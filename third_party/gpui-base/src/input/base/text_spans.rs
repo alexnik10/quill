@@ -1004,4 +1004,18 @@ mod state_tests {
             });
         });
     }
+
+    #[cfg(not(target_os = "macos"))]
+    #[gpui::test]
+    fn shift_insert_pastes_like_ctrl_v(cx: &mut TestAppContext) {
+        let (input, mut cx) = textarea(cx);
+        cx.update(|window, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string("xyz".to_string()));
+            input.update(cx, |state, cx| state.focus(window, cx));
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-v");
+        cx.simulate_keystrokes("shift-insert");
+        input.read_with(&cx, |state, _| assert_eq!(state.value(), "xyzxyz"));
+    }
 }
