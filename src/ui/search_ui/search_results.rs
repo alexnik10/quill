@@ -184,12 +184,13 @@ impl QuillApp {
                 });
             }
         }
+        let m = self.density();
         let bar = self.search_filter_bar(cx);
         let body = div()
             .id("search-results-body")
             .flex()
             .flex_col()
-            .gap_2()
+            .gap(px(m.sidebar_gap))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -243,7 +244,7 @@ impl QuillApp {
                     .id("search-chats")
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .gap(px(m.search_gap))
                     .child(
                         div()
                             .flex()
@@ -258,6 +259,7 @@ impl QuillApp {
                                     Button::new("clear-search-recents")
                                         .label(tr(keys::Q_CHAT_CLEAR))
                                         .ghost()
+                                        .with_size(self.control_size())
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.set_search_prompt(
                                                 Some(SearchConfirm::ClearRecents),
@@ -278,6 +280,7 @@ impl QuillApp {
                         &query,
                         photo,
                         self.list_row_corners(cx),
+                        m,
                         cx,
                         move |this, window, cx| {
                             this.select_search_chat(id, window, cx);
@@ -327,7 +330,7 @@ impl QuillApp {
                     .id("search-public-chats")
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .gap(px(m.search_gap))
                     .child(
                         div()
                             .text_xs()
@@ -344,6 +347,7 @@ impl QuillApp {
                         &query,
                         photo,
                         self.list_row_corners(cx),
+                        m,
                         cx,
                         move |this, window, cx| {
                             this.select_search_chat(id, window, cx);
@@ -369,7 +373,7 @@ impl QuillApp {
                     .id("search-messages")
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .gap(px(m.search_gap))
                     .child(div().text_xs().font_semibold().child(message_heading));
                 for (chat_id, message_id, title, preview, date) in messages {
                     let photo = self.chat_photo_for_row(chat_id);
@@ -381,6 +385,7 @@ impl QuillApp {
                         &query,
                         photo,
                         self.list_row_corners(cx),
+                        m,
                         cx,
                         move |this, window, cx| {
                             this.select_search_message(chat_id, message_id, window, cx);
@@ -406,7 +411,7 @@ impl QuillApp {
             .relative()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap(px(m.sidebar_gap))
             .flex_1()
             .min_h_0()
             .rounded_md()

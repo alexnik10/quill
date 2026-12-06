@@ -68,7 +68,7 @@ impl QuillApp {
                 .id(id)
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(px(self.density().search_gap))
                 .child(div().text_xs().font_semibold().child(heading.to_string()));
             for (chat_id, title, preview) in rows {
                 let photo = self.chat_photo_for_row(chat_id);
@@ -81,6 +81,7 @@ impl QuillApp {
                         "",
                         photo,
                         self.list_row_corners(cx),
+                        self.density(),
                         cx,
                         move |this, window, cx| {
                             this.select_search_chat(chat_id, window, cx);
@@ -92,7 +93,11 @@ impl QuillApp {
             }
             block
         };
-        let mut tab = div().id("search-channels").flex().flex_col().gap_2();
+        let mut tab = div()
+            .id("search-channels")
+            .flex()
+            .flex_col()
+            .gap(px(self.density().sidebar_gap));
         if !joined_rows.is_empty() {
             let mut block = section(
                 "search-channels-joined",
@@ -214,6 +219,7 @@ impl QuillApp {
             None => chat_title.clone(),
         };
         let label = one_line_preview(&label);
+        let m = self.density();
         div()
             .id(super::search_hit_id(
                 "search-media-item",
@@ -222,9 +228,9 @@ impl QuillApp {
             ))
             .flex()
             .items_center()
-            .gap_3()
-            .px_2()
-            .py_1p5()
+            .gap(px(m.row_gap))
+            .px(px(m.row_inset))
+            .py(px(m.search_inset_y))
             .rounded(self.list_row_corners(cx))
             .role(gpui_kit::Role::Button)
             .a11y_tag(redact::chat_tag(chat_id.0))
@@ -238,7 +244,7 @@ impl QuillApp {
             }))
             .child(
                 div()
-                    .w(px(40.))
+                    .w(px(m.search_photo))
                     .flex_none()
                     .flex()
                     .justify_center()
@@ -246,12 +252,7 @@ impl QuillApp {
                     .child(glyph),
             )
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
+                crate::ui::chat_row::row_text_lines(m)
                     .child(div().truncate().font_medium().child(label))
                     .child(
                         div()

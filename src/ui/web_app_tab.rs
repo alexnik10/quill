@@ -85,13 +85,17 @@ impl QuillApp {
             .data()
             .map(|ids| self.rows_matching(ids, query))
             .unwrap_or_default();
-        let mut block = div().id("search-apps").flex().flex_col().gap_2();
+        let mut block = div()
+            .id("search-apps")
+            .flex()
+            .flex_col()
+            .gap(px(self.density().sidebar_gap));
         let section =
             |heading: &str, rows: Vec<AppRow>, prefix: &'static str, cx: &mut Context<Self>| {
                 let mut section = div()
                     .flex()
                     .flex_col()
-                    .gap_1()
+                    .gap(px(self.density().search_gap))
                     .child(div().text_xs().font_semibold().child(heading.to_string()));
                 for row in rows {
                     let bot_id = row.bot_id;
@@ -111,6 +115,7 @@ impl QuillApp {
                             query,
                             photo,
                             self.list_row_corners(cx),
+                            self.density(),
                             cx,
                             move |this, _, cx| this.open_main_web_app(bot_id, "", cx),
                         )

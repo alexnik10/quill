@@ -7,18 +7,12 @@
 //! here.
 #![deny(clippy::indexing_slicing)]
 
+use crate::density::DensityMetrics;
 use crate::ids::ChatId;
 use crate::lang::{keys, tr};
 use crate::state::Session;
 use crate::telegram::envelope::ChatKind;
 
-/// One tile's width: `topPeers.photoLeft * 2 + topPeers.photo`
-/// (dialogs.style: 10 + 46 + 10).
-pub const TILE_WIDTH: f32 = 66.;
-/// The avatar: `topPeers.photo`.
-pub const PHOTO: f32 = 46.;
-/// One row of tiles: `topPeers.height` (the stories strip's full height).
-pub const TILE_HEIGHT: f32 = 78.;
 /// `st::slideDuration`, the expand and collapse animation.
 pub const EXPAND_MS: u64 = 240;
 
@@ -139,19 +133,22 @@ impl StripView {
     }
 }
 
-/// Tiles per row for a strip `width` wide (`std::max(width / single, 1)`).
-pub fn columns(width: f32) -> usize {
-    if !width.is_finite() || width < TILE_WIDTH {
+/// Tiles per row for a strip `width` wide (`std::max(width / single, 1)`),
+/// at the density's tile ([`DensityMetrics::top_tile_width`]).
+pub fn columns(width: f32, m: &DensityMetrics) -> usize {
+    let single = m.top_tile_width();
+    if !width.is_finite() || width < single {
         return 1;
     }
     // Truncating like the integer division in tdesktop.
-    ((width / TILE_WIDTH) as usize).max(1)
+    ((width / single) as usize).max(1)
 }
 
 /// Whether the people do not fit one row, so the header offers the
 /// expand link (`count * single > width + single * 2 / 3`).
-pub fn overflows(count: usize, width: f32) -> bool {
-    width.is_finite() && count as f32 * TILE_WIDTH > width + TILE_WIDTH * 2. / 3.
+pub fn overflows(count: usize, width: f32, m: &DensityMetrics) -> bool {
+    let single = m.top_tile_width();
+    width.is_finite() && count as f32 * single > width + single * 2. / 3.
 }
 
 /// Rows of an expanded grid.
@@ -231,9 +228,16 @@ pub fn step(
 
 /// The horizontal scroll that shows tile `index` in a collapsed strip
 /// (`scrollToSelected`): the least change to `scroll_left`.
-pub fn reveal_scroll(scroll_left: f32, viewport: f32, index: usize, max: f32) -> f32 {
-    let left = index as f32 * TILE_WIDTH;
-    let right = left + TILE_WIDTH;
+pub fn reveal_scroll(
+    scroll_left: f32,
+    viewport: f32,
+    index: usize,
+    max: f32,
+    m: &DensityMetrics,
+) -> f32 {
+    let single = m.top_tile_width();
+    let left = index as f32 * single;
+    let right = left + single;
     let next = if scroll_left > left {
         left
     } else if scroll_left + viewport < right {
@@ -251,25 +255,35 @@ pub fn reveal_scroll(scroll_left: f32, viewport: f32, index: usize, max: f32) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::density::{COMPACT, STANDARD};
 
     #[test]
     fn columns_never_drop_below_one() {
-        assert_eq!(columns(0.), 1);
-        assert_eq!(columns(f32::NAN), 1);
-        assert_eq!(columns(65.), 1);
-        assert_eq!(columns(330.), 5);
-        assert_eq!(columns(331.), 5);
+        let m = &STANDARD;
+        assert_eq!(columns(0., m), 1);
+        assert_eq!(columns(f32::NAN, m), 1);
+        assert_eq!(columns(65., m), 1);
+        assert_eq!(columns(330., m), 5);
+        assert_eq!(columns(331., m), 5);
+    }
+
+    #[test]
+    fn compact_tiles_fit_more_people_in_a_row() {
+        assert!(columns(330., &COMPACT) > columns(330., &STANDARD));
+        assert!(!overflows(6, 330., &COMPACT));
+        assert!(overflows(6, 330., &STANDARD));
     }
 
     #[test]
     fn the_link_shows_only_when_a_row_overflows() {
         // Five tiles exactly fit 330; a sixth tile pokes out.
-        assert!(!overflows(5, 330.));
-        assert!(overflows(6, 330.));
+        let m = &STANDARD;
+        assert!(!overflows(5, 330., m));
+        assert!(overflows(6, 330., m));
         // A tile that sticks out by less than two thirds still fits.
-        assert!(!overflows(5, 300.));
-        assert!(overflows(5, 280.));
-        assert!(!overflows(0, 0.));
+        assert!(!overflows(5, 300., m));
+        assert!(overflows(5, 280., m));
+        assert!(!overflows(0, 0., m));
     }
 
     #[test]
@@ -352,10 +366,10 @@ mod tests {
     #[test]
     fn reveal_scrolls_the_least() {
         // Viewport 200 wide over 66-wide tiles.
-        assert_eq!(reveal_scroll(0., 200., 1, 400.), 0.);
-        assert_eq!(reveal_scroll(0., 200., 3, 400.), 64.);
-        assert_eq!(reveal_scroll(300., 200., 2, 400.), 132.);
-        assert_eq!(reveal_scroll(0., 200., 20, 100.), 100.);
-        assert_eq!(reveal_scroll(5., 200., 0, f32::NAN), 0.);
+        assert_eq!(reveal_scroll(0., 200., 1, 400., &STANDARD), 0.);
+        assert_eq!(reveal_scroll(0., 200., 3, 400., &STANDARD), 64.);
+        assert_eq!(reveal_scroll(300., 200., 2, 400., &STANDARD), 132.);
+        assert_eq!(reveal_scroll(0., 200., 20, 100., &STANDARD), 100.);
+        assert_eq!(reveal_scroll(5., 200., 0, f32::NAN, &STANDARD), 0.);
     }
 }

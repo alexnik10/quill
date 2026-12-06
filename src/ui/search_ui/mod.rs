@@ -31,6 +31,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::connect::{ChatSearchQueryOutcome, SEARCH_DEBOUNCE, SearchQueryOutcome};
+use quill::density::DensityMetrics;
 use quill::diagnostics::{DiagnosticSink, MemorySink};
 use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr};
@@ -54,7 +55,8 @@ pub(super) fn search_hit_id(prefix: &str, chat: ChatId, message: MessageId) -> E
 }
 
 /// One search hit: avatar, title with the date (message hits), and the
-/// preview with the query's matches highlighted — the chat-row anatomy.
+/// preview with the query's matches highlighted — the chat-row anatomy, at
+/// the density's sizes.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn search_result_row(
     id: impl Into<ElementId>,
@@ -64,6 +66,7 @@ pub(super) fn search_result_row(
     query: &str,
     photo: Option<std::path::PathBuf>,
     corners: Pixels,
+    m: &DensityMetrics,
     cx: &mut Context<QuillApp>,
     on_pick: impl Fn(&mut QuillApp, &mut Window, &mut Context<QuillApp>) + 'static,
 ) -> gpui_kit::Stateful<Div> {
@@ -89,27 +92,23 @@ pub(super) fn search_result_row(
         .id(id)
         .flex()
         .items_center()
-        .gap_3()
-        .px_2()
-        .py_1p5()
+        .gap(px(m.row_gap))
+        .px(px(m.row_inset))
+        .py(px(m.search_inset_y))
         .rounded(corners)
-        // Same 2 px leading edge as a chat row, so avatars share one spine.
-        .border_l_2()
-        .border_color(transparent_black())
         .role(gpui_kit::Role::Button)
         .aria_label(format!("{title} · {preview}"))
         .tab_index(0)
         .cursor_pointer()
         .pressable(cx.theme())
         .on_click(cx.listener(move |this, _, window, cx| on_pick(this, window, cx)))
-        .child(super::chat_row::chat_avatar(&title, photo.as_deref(), 40.))
+        .child(super::chat_row::chat_avatar(
+            &title,
+            photo.as_deref(),
+            m.search_photo,
+        ))
         .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_0p5()
+            super::chat_row::row_text_lines(m)
                 .child(
                     div()
                         .flex()

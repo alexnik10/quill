@@ -5,6 +5,7 @@
 //! expands the grid, and the menu removes a person or disables the strip.
 
 use crate::ui::app::QuillApp;
+use crate::ui::appearance::own_appearance_prefs;
 use crate::ui::chat_list_keys::SearchRow;
 use crate::ui::keybindings::bind_keys;
 use crate::ui::screenshot_demo::ScreenshotDemo;
@@ -12,8 +13,10 @@ use crate::ui::shell::QuillShell;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    AppContext, Entity, Modifiers, MouseButton, Role, TestAppContext, VisualTestContext, px, size,
+    AppContext, Bounds, Entity, Modifiers, MouseButton, Pixels, Role, TestAppContext,
+    VisualTestContext, px, size,
 };
+use quill::density::Density;
 use quill::ids::ChatId;
 use quill::state::SearchConfirm;
 use quill::top_people::StripView;
@@ -258,34 +261,93 @@ fn tiles_still_open_after_a_drag_and_an_expand(cx: &mut TestAppContext) {
     assert_eq!(open_chat(&app, vcx), Some(ChatId(34)));
 }
 
-/// The strip is as wide as the list as laid out less the sidebar's
-/// padding, and the expanded grid shows every row it has.
+fn tile(vcx: &mut VisualTestContext, id: ChatId) -> Bounds<Pixels> {
+    vcx.debug_bounds(Box::leak(format!("top-tile-{}", id.0).into_boxed_str()))
+        .expect("tile")
+}
+
+/// The strip is drawn as wide as the width its columns are reckoned in
+/// (the list as laid out less the sidebar's inset and border), and the
+/// expanded grid draws as many tiles a row as the keys walk and shows
+/// every row it has.
 fn strip_fits(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
     let strip = vcx.debug_bounds("top-strip").expect("strip");
-    let list = app.update(vcx, |app, _| app.list_width());
-    assert_eq!(strip.size.width, list - px(25.));
+    let width = app.update(vcx, |app, _| app.top_people_width());
+    assert_eq!(strip.size.width, px(width));
     click(vcx, "top-toggle");
     finish_expand(vcx);
     let strip = vcx.debug_bounds("top-strip").expect("strip");
-    let ids = self::strip(app, vcx);
-    let last = ids.last().expect("people");
-    let tile = vcx
-        .debug_bounds(Box::leak(format!("top-tile-{}", last.0).into_boxed_str()))
-        .expect("last tile");
-    assert!(tile.bottom() <= strip.bottom(), "{tile:?} in {strip:?}");
-    assert!(tile.right() <= strip.right() + px(1.));
+    let (ids, columns, expanded) = app
+        .update(vcx, |app, _| app.top_people_layout())
+        .expect("the strip");
+    assert!(expanded);
+    let at = |index: usize| *ids.get(index).expect("a tile there");
+    let first_row = tile(vcx, at(0)).top();
+    assert_eq!(tile(vcx, at(columns - 1)).top(), first_row);
+    assert!(tile(vcx, at(columns)).top() > first_row, "{columns} a row");
+    let last = tile(vcx, *ids.last().expect("people"));
+    assert!(last.bottom() <= strip.bottom(), "{last:?} in {strip:?}");
+    assert!(last.right() <= strip.right() + px(1.));
 }
 
-#[gpui_kit::test]
-fn the_strip_fits_a_narrowed_list(cx: &mut TestAppContext) {
+fn set_density(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, density: Density) {
+    app.update(vcx, |app, cx| {
+        app.set_appearance(cx, |appearance| appearance.density = density);
+    });
+    frames(vcx);
+}
+
+fn narrowed_strip_fits(cx: &mut TestAppContext, density: Density) {
     let (app, mut vcx) = open(cx);
     let vcx = &mut vcx;
+    set_density(&app, vcx, density);
     app.update(vcx, |app, cx| {
         app.frame.sidebar_width = px(300.);
         cx.notify();
     });
     frames(vcx);
     strip_fits(&app, vcx);
+}
+
+#[gpui_kit::test]
+fn the_strip_fits_a_narrowed_list(cx: &mut TestAppContext) {
+    narrowed_strip_fits(cx, Density::Standard);
+}
+
+#[gpui_kit::test]
+fn the_compact_strip_fits_a_narrowed_list(cx: &mut TestAppContext) {
+    let _prefs = own_appearance_prefs("quill-top-people-compact-strip");
+    narrowed_strip_fits(cx, Density::Compact);
+}
+
+/// How far apart demo chats A and B sit in a list: the height one of its
+/// items takes. Recent chats are measured at their remove buttons.
+fn pitch(vcx: &mut VisualTestContext, prefix: &'static str) -> Pixels {
+    vcx.update(|window, _| {
+        let center = |chat: u64| {
+            let item = window.find((prefix, chat));
+            assert!(item.visible(), "{prefix} {chat} is not visible");
+            item.bounds().center().y
+        };
+        center(12) - center(11)
+    })
+}
+
+/// Compact search results are laid out like the compact chat list: the
+/// recent chats take exactly the height their rows take in the list.
+#[gpui_kit::test]
+fn compact_results_are_as_tall_as_the_chat_rows(cx: &mut TestAppContext) {
+    let _prefs = own_appearance_prefs("quill-top-people-compact-rows");
+    let (app, mut vcx) = open(cx);
+    let vcx = &mut vcx;
+    let standard = pitch(vcx, "search-recent-remove");
+    set_density(&app, vcx, Density::Compact);
+    let results = pitch(vcx, "search-recent-remove");
+    assert!(results < standard, "{results:?} vs {standard:?}");
+
+    app.update_in(vcx, |app, window, cx| app.cancel_search(window, cx));
+    frames(vcx);
+    assert_eq!(pitch(vcx, "chat-row"), results);
 }
 
 #[gpui_kit::test]
