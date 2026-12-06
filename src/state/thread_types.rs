@@ -217,6 +217,28 @@ impl ThreadView {
         self.root_ids.contains(&id.0)
     }
 
+    /// Whether this thread's view leaves out `message`'s reply strip: it
+    /// replies to the root, which heads the view anyway. Every comment on a
+    /// channel post replies to the post's copy in the discussion group.
+    /// A reply with a quote keeps its strip (tdesktop
+    /// `ChatWidget::listElementHideReply`).
+    pub fn hides_reply(&self, message: &HistoryMessage) -> bool {
+        let Some(reply) = message.reply_to.as_ref() else {
+            return false;
+        };
+        if reply.is_story() || reply.quote_text().is_some() {
+            return false;
+        }
+        let target_chat = if reply.chat_id().0 == 0 {
+            message.chat_id
+        } else {
+            reply.chat_id()
+        };
+        let target = reply.message_id();
+        (target_chat == self.chat_id && (target.0 == self.thread_id || self.is_root(target)))
+            || (target_chat == self.origin_chat_id && target == self.origin_message_id)
+    }
+
     /// Whether an incoming message belongs to this thread.
     pub fn accepts(&self, message: &ParsedMessage) -> bool {
         if message.chat_id != self.chat_id || self.thread_id == 0 {

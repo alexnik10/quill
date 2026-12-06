@@ -373,6 +373,29 @@ fn a_thread_reuses_its_rows_until_a_reply_arrives(cx: &mut TestAppContext) {
     assert_eq!(counts(&app, vcx).0, before.0 + 1);
 }
 
+#[gpui_kit::test]
+fn thread_rows_draw_no_reply_strip_for_comments_on_the_root(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx, "ready-thread");
+    let vcx = &mut vcx;
+    frames(vcx);
+    let strips = app.read_with(vcx, |app, _| {
+        app.history
+            .rows
+            .iter()
+            .filter_map(|row| {
+                let header = row.chrome().reply_header.as_ref();
+                Some((row.first_id()?.0, header.map(|header| header.text.clone())))
+            })
+            .collect::<Vec<_>>()
+    });
+    assert!(strips.contains(&(502, None)), "{strips:?}");
+    assert!(strips.contains(&(503, None)), "{strips:?}");
+    assert!(
+        strips.contains(&(504, Some("Does the new sync need a restart?".to_string()))),
+        "a reply to a comment resolves from the thread: {strips:?}"
+    );
+}
+
 fn tick_renders(
     app: &Entity<QuillApp>,
     cx: &mut VisualTestContext,

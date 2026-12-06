@@ -8,6 +8,9 @@ pub(super) struct ChromeInputs<'a> {
     pub(super) sender_name: &'a str,
     pub(super) media_roots: &'a [PathBuf],
     pub(super) wide: bool,
+    /// The comment / reply thread the rows belong to: its replies to the
+    /// root draw no reply strip.
+    pub(super) thread: Option<&'a quill::state::ThreadView>,
 }
 
 #[cfg(test)]
@@ -117,6 +120,11 @@ impl ChromeInputs<'_> {
             receipt,
             sender_avatar,
             reply_header: headers
+                .filter(|_| {
+                    !self
+                        .thread
+                        .is_some_and(|thread| thread.hides_reply(message))
+                })
                 .and_then(|s| s.reply_header(message))
                 .filter(|_| message.extras.suggested_post.is_none()),
             forward_header: headers.and_then(|s| s.forward_header(message)),

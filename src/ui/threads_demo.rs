@@ -22,7 +22,10 @@ const POST: MessageId = MessageId(101);
 pub(super) const DISCUSSION: ChatId = ChatId(14);
 const THREAD: i64 = 501;
 
-fn reply(id: i64, sender: Option<i64>, minute: i64, text: &str) -> String {
+/// A comment replying to `to` in the discussion group. TDLib sets
+/// `reply_to` on every comment: a comment on the post itself replies to the
+/// thread root.
+fn reply(id: i64, sender: Option<i64>, minute: i64, text: &str, to: i64) -> String {
     let (outgoing, sender) = match sender {
         Some(user) => (
             false,
@@ -32,12 +35,13 @@ fn reply(id: i64, sender: Option<i64>, minute: i64, text: &str) -> String {
     };
     let date = 1_790_631_720 + minute * 60;
     format!(
-        r#"{{"@type":"message","id":{id},"chat_id":14,{sender}"is_outgoing":{outgoing},"date":{date},"topic_id":{{"@type":"messageTopicThread","message_thread_id":{THREAD}}},"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"{text}","entities":[]}}}}}}"#
+        r#"{{"@type":"message","id":{id},"chat_id":14,{sender}"is_outgoing":{outgoing},"date":{date},"topic_id":{{"@type":"messageTopicThread","message_thread_id":{THREAD}}},"reply_to":{{"@type":"messageReplyToMessage","chat_id":14,"message_id":{to},"origin_send_date":0}},"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"{text}","entities":[]}}}}}}"#
     )
 }
 
 /// Open the comments of the demo channel's post: the root and three
-/// replies, the last one ours.
+/// replies, the last one ours. Two comment on the post (no reply strip in
+/// the thread); ours answers Maya's question (a strip).
 pub(super) fn apply_ready_thread(session: &mut Session, seq: &AtomicU64, sink: &Arc<MemorySink>) {
     let sink: Arc<dyn DiagnosticSink> = sink.clone();
     let apply = |session: &mut Session, json: &str| {
@@ -66,9 +70,15 @@ pub(super) fn apply_ready_thread(session: &mut Session, seq: &AtomicU64, sink: &
     session.open_chat(DISCUSSION);
     for page in [
         vec![
-            reply(504, None, 7, "Thanks, updating tonight."),
-            reply(503, Some(22), 5, "Works on Linux too."),
-            reply(502, Some(21), 3, "Does the new sync need a restart?"),
+            reply(504, None, 7, "No restart needed.", 502),
+            reply(503, Some(22), 5, "Works on Linux too.", THREAD),
+            reply(
+                502,
+                Some(21),
+                3,
+                "Does the new sync need a restart?",
+                THREAD,
+            ),
             root,
         ],
         Vec::new(),
