@@ -356,7 +356,7 @@ pub fn tray_tooltip(unread: u32) -> String {
 
 /// Convert straight RGBA to the StatusNotifierItem pixmap layout: ARGB32 in
 /// network byte order, i.e. bytes `[A, R, G, B]` per pixel.
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", test))]
 pub fn rgba_to_argb32(rgba: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(rgba.len());
     for px in rgba.as_chunks::<4>().0 {
@@ -567,7 +567,7 @@ impl Pixels {
 /// UI thread; construction fails (returning `None`) when the OS has no
 /// system tray. Linux uses [`crate::tray_sni`] instead: `tray-icon` there
 /// needs a GTK main loop that a GPUI process does not run.
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
 pub struct Tray {
     icon: tray_icon::TrayIcon,
     notifications_item: tray_icon::menu::MenuItem,
@@ -579,7 +579,7 @@ pub struct Tray {
     last_shown: Option<(u32, bool, Option<bool>, u64)>,
 }
 
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
 impl Tray {
     fn new() -> Option<Self> {
         #[cfg(target_os = "macos")]
@@ -724,7 +724,7 @@ impl Tray {
 /// show the full-color app icon, or the [`monochrome`] glyph when `dark` says
 /// the taskbar theme and "Use monochrome icon" are both known. Returns the RGBA, size and whether AppKit
 /// should treat it as a template.
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
 fn render_platform_icon(unread: u32, muted: bool, dark: Option<bool>) -> (Vec<u8>, u32, u32, bool) {
     #[cfg(target_os = "macos")]
     {
@@ -748,7 +748,7 @@ fn render_platform_icon(unread: u32, muted: bool, dark: Option<bool>) -> (Vec<u8
     }
 }
 
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
 thread_local! {
     /// UI-thread tray handle. `tray_icon::TrayIcon` is `!Send` on some
     /// platforms (macOS), so a process-wide static cannot hold it; every
@@ -756,7 +756,7 @@ thread_local! {
     static TRAY: std::cell::RefCell<Option<Tray>> = const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(all(feature = "ui", target_os = "linux"))]
+#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
 thread_local! {
     /// UI-thread StatusNotifierItem lifecycle (registration runs on a worker).
     static TRAY: std::cell::RefCell<crate::tray_sni::TrayState> =
@@ -766,7 +766,7 @@ thread_local! {
 /// Whether a click on the tray icon brings Quill up (Windows): a left
 /// button-up, as in Telegram Desktop. A double click raises it twice,
 /// which is harmless: `TrayAction::Open` only raises, never toggles.
-#[cfg(all(feature = "ui", not(target_os = "linux"), any(windows, test)))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd")), any(windows, test)))]
 fn icon_click_opens(event: &tray_icon::TrayIconEvent) -> bool {
     matches!(
         event,
@@ -784,7 +784,7 @@ fn icon_click_opens(event: &tray_icon::TrayIconEvent) -> bool {
 /// thread; a no-op when the count is unchanged or no system tray exists.
 /// The muted look (tdesktop `unreadBadgeMuted`) applies when every counted
 /// unread chat is muted.
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
 pub fn sync_tray(session: Option<&Session>, locked: bool) {
     let total = crate::notify_accounts::total_unread(session);
     let (unread, muted) = (total.count, total.muted);
@@ -818,7 +818,7 @@ pub fn sync_tray(session: Option<&Session>, locked: bool) {
 }
 
 /// Linux: drive the StatusNotifierItem lifecycle (see [`crate::tray_sni`]).
-#[cfg(all(feature = "ui", target_os = "linux"))]
+#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
 pub fn sync_tray(session: Option<&Session>, locked: bool) {
     let unread = crate::notify_accounts::total_unread(session).count;
     let toggles = TrayToggles::for_session(session, locked);
@@ -838,24 +838,24 @@ pub fn sync_tray(session: Option<&Session>, locked: bool) {
 /// synchronously; Linux only starts the StatusNotifierItem registration on a
 /// worker thread (never blocking the UI thread) and the caller watches
 /// [`tray_registering`] / [`tray_available`] to learn the outcome.
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
 pub fn sync_tray_startup(session: Option<&Session>, locked: bool) {
     sync_tray(session, locked);
 }
 
-#[cfg(all(feature = "ui", target_os = "linux"))]
+#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
 pub fn sync_tray_startup(session: Option<&Session>, locked: bool) {
     sync_tray(session, locked);
 }
 
 /// Whether the tray registration is still in flight (Linux only; the other
 /// platforms create the tray synchronously).
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
 pub fn tray_registering() -> bool {
     false
 }
 
-#[cfg(all(feature = "ui", target_os = "linux"))]
+#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
 pub fn tray_registering() -> bool {
     TRAY.with(|cell| cell.try_borrow().is_ok_and(|state| state.registering()))
 }
@@ -878,19 +878,19 @@ pub fn tray_startup_reveal(available: bool, registering: bool, waited_ms: u64) -
 
 /// Whether a tray icon is currently shown. The close/minimize/start-in-tray
 /// switches are only offered when this is true ([`tray_setting_switches`]).
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
 pub fn tray_available() -> bool {
     TRAY.with(|cell| cell.try_borrow().is_ok_and(|slot| slot.is_some()))
 }
 
-#[cfg(all(feature = "ui", target_os = "linux"))]
+#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
 pub fn tray_available() -> bool {
     TRAY.with(|cell| cell.try_borrow().is_ok_and(|state| state.available()))
 }
 
 /// Ids of the tray menu items clicked since the last drain (the menu
 /// event handler runs wherever the OS delivers the click).
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
 static MENU_CLICKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// What the tray menu asked for since the last call, plus "Quit" when a
@@ -905,7 +905,7 @@ pub fn take_tray_actions() -> Vec<TrayAction> {
     actions
 }
 
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
 fn native_tray_actions() -> Vec<TrayAction> {
     std::mem::take(&mut *crate::locks::lock_or_recover(&MENU_CLICKS))
         .iter()
@@ -913,7 +913,7 @@ fn native_tray_actions() -> Vec<TrayAction> {
         .collect()
 }
 
-#[cfg(all(feature = "ui", target_os = "linux"))]
+#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
 fn native_tray_actions() -> Vec<TrayAction> {
     crate::tray_sni::take_actions()
 }

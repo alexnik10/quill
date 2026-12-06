@@ -40,7 +40,10 @@ impl SessionEnv {
         Self { x11 }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "freebsd",
+    ))]
     fn detect() -> Self {
         let var = |name: &str| std::env::var(name).ok();
         Self::from_vars(
@@ -145,10 +148,16 @@ pub(super) fn idle_sampling_wanted(last_read_ms: Option<u64>, now_ms: u64) -> bo
     last_read_ms.is_some_and(|t| now_ms.saturating_sub(t) <= IDLE_ARMED_GRACE_MS)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+))]
 pub(super) use sampler::{linux_idle_known, linux_idle_ms};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+))]
 mod sampler {
     use super::*;
     use crate::locks::LockExt;

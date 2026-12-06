@@ -50,14 +50,15 @@ pub(in crate::ui) fn channel<T>() -> (Answer<T>, Receiver<T>) {
     )
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
 mod windows;
 
-#[cfg(target_os = "linux")]
+// GeoClue2 is a D-Bus service, so FreeBSD speaks the same API as Linux.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use linux as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;

@@ -118,7 +118,7 @@ impl BadgeStage {
 
     /// The platform can no longer answer what is in flight (its worker is
     /// gone): ask again after the wait.
-    #[cfg(any(all(target_os = "linux", feature = "ui"), test))]
+    #[cfg(any(all(any(target_os = "linux", target_os = "freebsd"), feature = "ui"), test))]
     fn abandoned(&mut self, now: std::time::Instant) {
         if let BadgeStage::Pending { count, .. } = *self {
             *self = BadgeStage::Failed { count, at: now };
@@ -210,7 +210,7 @@ fn sync_with(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn push_badge(unread: u32) -> Push {
     emit_launcher_entry(unread)
 }
@@ -301,7 +301,7 @@ fn push_badge(unread: u32) -> Push {
 }
 
 /// Core-only builds (no AppKit) and other targets have no app-icon badge.
-#[cfg(not(any(target_os = "linux", all(target_os = "macos", feature = "ui"), windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "freebsd", all(target_os = "macos", feature = "ui"), windows)))]
 fn push_badge(_unread: u32) -> Push {
     Push::Done
 }
@@ -393,13 +393,13 @@ mod windows_overlay {
 
 /// Latest-wins mailbox between the UI thread and the D-Bus worker: a burst
 /// of unread changes while the worker is busy collapses to the newest count.
-#[cfg(any(all(target_os = "linux", feature = "ui"), test))]
+#[cfg(any(all(any(target_os = "linux", target_os = "freebsd"), feature = "ui"), test))]
 pub(crate) struct LatestSlot<T> {
     value: std::sync::Mutex<Option<T>>,
     ready: std::sync::Condvar,
 }
 
-#[cfg(any(all(target_os = "linux", feature = "ui"), test))]
+#[cfg(any(all(any(target_os = "linux", target_os = "freebsd"), feature = "ui"), test))]
 impl<T> LatestSlot<T> {
     pub(crate) const fn new() -> Self {
         Self {
@@ -426,20 +426,20 @@ impl<T> LatestSlot<T> {
     }
 }
 
-#[cfg(all(target_os = "linux", feature = "ui"))]
+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "ui"))]
 static LAUNCHER_SLOT: LatestSlot<u32> = LatestSlot::new();
 
 /// The launcher worker, while it runs.
-#[cfg(all(target_os = "linux", feature = "ui"))]
+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "ui"))]
 static LAUNCHER_WORKER: std::sync::Mutex<Option<std::thread::JoinHandle<Option<()>>>> =
     std::sync::Mutex::new(None);
 
 /// Settles what the worker had in flight when it ends, normal or by a panic
 /// that `spawn_guarded` catches: the badge is asked again on the next tick.
-#[cfg(any(all(target_os = "linux", feature = "ui"), test))]
+#[cfg(any(all(any(target_os = "linux", target_os = "freebsd"), feature = "ui"), test))]
 struct WorkerEnd<'a>(&'a std::sync::Mutex<BadgeStage>);
 
-#[cfg(any(all(target_os = "linux", feature = "ui"), test))]
+#[cfg(any(all(any(target_os = "linux", target_os = "freebsd"), feature = "ui"), test))]
 impl Drop for WorkerEnd<'_> {
     fn drop(&mut self) {
         crate::locks::lock_or_recover(self.0).abandoned(std::time::Instant::now());
@@ -448,7 +448,7 @@ impl Drop for WorkerEnd<'_> {
 
 /// Whether the launcher worker runs, starting it when it does not (never
 /// started, died by a panic, or the thread could not be spawned earlier).
-#[cfg(all(target_os = "linux", feature = "ui"))]
+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "ui"))]
 fn launcher_worker_runs() -> bool {
     let mut worker = crate::locks::lock_or_recover(&LAUNCHER_WORKER);
     if worker.as_ref().is_some_and(|handle| !handle.is_finished()) {
@@ -460,7 +460,7 @@ fn launcher_worker_runs() -> bool {
 
 /// The worker: owns the session-bus connection and emits the signal for the
 /// newest count handed over, answering through `BADGE`.
-#[cfg(all(target_os = "linux", feature = "ui"))]
+#[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "ui"))]
 fn launcher_loop() {
     let _end = WorkerEnd(&BADGE);
     let mut connection: Option<zbus::blocking::Connection> = None;
@@ -501,7 +501,7 @@ fn launcher_loop() {
 /// starts on first use and again after it died; any failure (no session
 /// bus, no listening dock, no thread) is asked again after a wait
 /// (`BadgeStage::Failed`).
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn emit_launcher_entry(unread: u32) -> Push {
     #[cfg(feature = "ui")]
     {

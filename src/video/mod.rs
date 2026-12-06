@@ -496,7 +496,7 @@ const EXTRACTION_CANCELLED: &str = "ffmpeg extraction was cancelled";
 /// own until the caller reaps).
 #[cfg(unix)]
 fn wait_until_exited(child: &std::process::Child) {
-    let pid: libc::id_t = child.id();
+    let pid: libc::id_t = child.id().into();
     loop {
         // SAFETY: `info` is plain data the call fills in, and the pid is a
         // child of ours that has not been reaped.
