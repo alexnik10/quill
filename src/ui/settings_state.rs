@@ -254,6 +254,9 @@ pub(crate) struct PreferencesUi {
     /// Settings → Appearance → Glass effects: the tuning panel's sliders
     /// (`ui/glass/tuner.rs`).
     pub(super) glass_tuner: super::glass::tuner::GlassTuner,
+    /// Active custom app/tray icon import task (`ui/appearance/app_icon_row.rs`);
+    /// dropping it cancels a superseded import.
+    pub(super) app_icon_import: Option<Task<()>>,
 }
 
 impl PreferencesUi {
@@ -286,6 +289,7 @@ impl PreferencesUi {
             emoji_style: Default::default(),
             send_to: Default::default(),
             glass_tuner: Default::default(),
+            app_icon_import: None,
         }
     }
 }

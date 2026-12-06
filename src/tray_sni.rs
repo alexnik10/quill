@@ -167,13 +167,16 @@ enum Phase {
     /// No attempt in flight; the next one may start at the instant.
     Idle(Instant),
     /// A worker is registering with the watcher, with what the item is
-    /// created showing (what it shows on landing).
-    Connecting(Receiver<Option<Handle<SniTray>>>, Shown),
+    /// created showing (what it shows on landing) and the color icon
+    /// revision read before registration started.
+    Connecting(Receiver<Option<Handle<SniTray>>>, Shown, u64),
     /// Registered and showing.
     Ready {
         handle: Handle<SniTray>,
         publisher: Publisher,
         shown: Shown,
+        /// The color picture shown (`tray::color_icon::revision`).
+        picture: u64,
     },
 }
 
@@ -304,17 +307,22 @@ impl TrayState {
         match &mut self.phase {
             Phase::Idle(not_before) => {
                 if Instant::now() >= *not_before {
-                    self.phase =
-                        Phase::Connecting(start_registration(unread, toggles), (unread, toggles));
+                    let picture = crate::tray::color_icon::revision();
+                    self.phase = Phase::Connecting(
+                        start_registration(unread, toggles),
+                        (unread, toggles),
+                        picture,
+                    );
                 }
             }
-            Phase::Connecting(result, started_with) => match result.try_recv() {
+            Phase::Connecting(result, started_with, started_picture) => match result.try_recv() {
                 Ok(Some(handle)) => {
                     // The next poll publishes what changed while it registered.
                     self.phase = Phase::Ready {
                         publisher: spawn_publisher(&handle),
                         handle,
                         shown: *started_with,
+                        picture: *started_picture,
                     }
                 }
                 Ok(None) | Err(TryRecvError::Disconnected) => {
@@ -326,6 +334,7 @@ impl TrayState {
                 handle,
                 publisher,
                 shown,
+                picture,
             } => {
                 if handle.is_closed() {
                     // The watcher went away (shell restart): register again.
@@ -334,9 +343,12 @@ impl TrayState {
                     // The service stopped answering: start a fresh one.
                     drop(handle.shutdown());
                     self.phase = Phase::Idle(Instant::now() + RETRY_EVERY);
-                } else if *shown != (unread, toggles) {
+                } else if *shown != (unread, toggles)
+                    || *picture != crate::tray::color_icon::revision()
+                {
                     publisher.publish((unread, toggles));
                     *shown = (unread, toggles);
+                    *picture = crate::tray::color_icon::revision();
                 }
             }
         }

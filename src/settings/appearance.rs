@@ -236,6 +236,27 @@ pub struct AppearancePrefs {
         deserialize_with = "crate::layout_style::LayoutStyle::deserialize_or_classic"
     )]
     pub layout: crate::layout_style::LayoutStyle,
+    /// Appearance → App icon (`crate::app_icon`): Quill's icon or one of
+    /// its variants. Classic for a value this build does not know, so the
+    /// rest of the file still loads.
+    #[serde(
+        default,
+        deserialize_with = "crate::app_icon::AppIcon::deserialize_or_classic"
+    )]
+    pub app_icon: crate::app_icon::AppIcon,
+    /// The custom app icon's file in `app_icons/` (`crate::app_icon::custom`),
+    /// empty when none was chosen. Kept when another icon is chosen, so the
+    /// Custom tile still shows it.
+    #[serde(default)]
+    pub app_icon_custom: String,
+    /// Appearance → Tray icon: the picture of the full-color tray icon
+    /// (Windows and Linux), chosen from the same icons, the custom picture
+    /// included. Classic for a value this build does not know.
+    #[serde(
+        default,
+        deserialize_with = "crate::app_icon::AppIcon::deserialize_or_classic"
+    )]
+    pub tray_icon: crate::app_icon::AppIcon,
     /// Appearance → Glass effects: menus, tabs and floating buttons drawn as
     /// glass (`crate::glass`). Solid by default.
     #[serde(default)]
@@ -346,6 +367,9 @@ impl Default for AppearancePrefs {
             interface_scale_pct: INTERFACE_SCALE_DEFAULT,
             density: crate::density::Density::Standard,
             layout: crate::layout_style::LayoutStyle::Classic,
+            app_icon: crate::app_icon::AppIcon::Classic,
+            app_icon_custom: String::new(),
+            tray_icon: crate::app_icon::AppIcon::Classic,
             material: crate::glass::Material::Solid,
             glass_tuning: Default::default(),
             font_size_px: FONT_SIZE_DEFAULT,
@@ -437,6 +461,10 @@ pub fn load_appearance_prefs(paths: &AccountPaths) -> AppearancePrefs {
     prefs.preview_lines = crate::chatlist_style::clamp_preview_lines(prefs.preview_lines);
     prefs.night_start_minutes %= 24 * 60;
     prefs.night_end_minutes %= 24 * 60;
+    // Only a name the import writes: never a path out of its folder.
+    if !crate::app_icon::custom::is_file_name(&prefs.app_icon_custom) {
+        prefs.app_icon_custom.clear();
+    }
     prefs
 }
 
@@ -567,6 +595,9 @@ mod tests {
             interface_scale_pct: 150,
             density: crate::density::Density::Compact,
             layout: crate::layout_style::LayoutStyle::Floating,
+            app_icon: crate::app_icon::AppIcon::Sunset,
+            app_icon_custom: "custom-0123456789abcdef.png".into(),
+            tray_icon: crate::app_icon::AppIcon::Mint,
             material: crate::glass::Material::Glass,
             glass_tuning: crate::glass_tuning::GlassTuning::default()
                 .with(crate::glass_tuning::GlassDial::Bend, 120.0),

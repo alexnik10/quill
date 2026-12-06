@@ -316,11 +316,12 @@ pub fn set_native_window(hwnd: isize) {
 #[cfg(windows)]
 mod windows_overlay {
     use super::overlay_description;
+    use crate::app_icon::win::icon_from_rgba;
     use std::cell::{Cell, RefCell};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
     use windows::Win32::UI::Shell::{ITaskbarList3, TaskbarList};
-    use windows::Win32::UI::WindowsAndMessaging::{CreateIcon, DestroyIcon, HICON};
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
     use windows::core::PCWSTR;
 
     thread_local! {
@@ -330,29 +331,6 @@ mod windows_overlay {
 
     pub(super) fn set_window(hwnd: isize) {
         WINDOW.with(|w| w.set(hwnd));
-    }
-
-    /// Build an `HICON` from straight RGBA: BGRA XOR bits (32 bpp keeps the
-    /// per-pixel alpha) with an all-opaque AND mask.
-    fn icon_from_rgba(rgba: &[u8], width: u32, height: u32) -> windows::core::Result<HICON> {
-        let mut bgra = rgba.to_vec();
-        for px in bgra.as_chunks_mut::<4>().0.iter_mut() {
-            px.swap(0, 2);
-        }
-        let and_mask = vec![0u8; (width.div_ceil(16) * 2 * height) as usize];
-        // SAFETY: both buffers outlive the call and have the sizes
-        // CreateIcon reads for a width x height, 1-plane, 32 bpp icon.
-        unsafe {
-            CreateIcon(
-                None,
-                width as i32,
-                height as i32,
-                1,
-                32,
-                and_mask.as_ptr(),
-                bgra.as_ptr(),
-            )
-        }
     }
 
     /// Returns false when the taskbar button is not ready yet (window not

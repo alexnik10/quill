@@ -12,6 +12,7 @@ pub mod album;
 pub mod album_pin;
 pub mod animated_emoji;
 pub mod animation;
+pub mod app_icon;
 pub mod app_theme;
 pub mod archive_mute;
 pub mod auth;

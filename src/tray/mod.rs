@@ -31,6 +31,7 @@ use crate::state::{ChatSummary, Session};
 use crate::telegram::envelope::ChannelMemberStatus;
 
 pub mod badge_cache;
+pub mod color_icon;
 pub mod monochrome;
 pub mod work_mode;
 
@@ -253,7 +254,7 @@ struct BadgeColors {
 /// Rendered icon: raw RGBA bytes plus `(width, height)`.
 pub fn render_tray_icon(unread: u32) -> (Vec<u8>, u32, u32) {
     let mut px = Pixels::new(ICON_SIZE);
-    px.buf.copy_from_slice(BASE_ICON);
+    color_icon::copy_into(&mut px.buf, BASE_ICON);
     if unread > 0 {
         draw_badge(
             &mut px,
@@ -574,7 +575,8 @@ pub struct Tray {
     /// Last toggles set.
     toggles_shown: Option<TrayToggles>,
     /// Last drawn (unread, all-muted, dark menu bar) — redraw on change.
-    last_shown: Option<(u32, bool, Option<bool>)>,
+    /// Unread, muted, dark, and the color picture's `color_icon::revision`.
+    last_shown: Option<(u32, bool, Option<bool>, u64)>,
 }
 
 #[cfg(all(feature = "ui", not(target_os = "linux")))]
@@ -688,7 +690,7 @@ impl Tray {
         let dark = monochrome::monochrome()
             .then(monochrome::dark_taskbar)
             .flatten();
-        let key = (unread, muted, dark);
+        let key = (unread, muted, dark, color_icon::revision());
         if self.last_shown == Some(key) {
             return;
         }

@@ -239,7 +239,24 @@ impl QuillApp {
         f: impl FnOnce(&mut AppearancePrefs),
     ) {
         let rows = density::RowLayout::of(&self.appearance);
+        let icons = (
+            self.appearance.app_icon,
+            self.appearance.tray_icon,
+            self.appearance.app_icon_custom.clone(),
+        );
         f(&mut self.appearance);
+        let (app, tray, picture) = &icons;
+        let picture_changed = self.appearance.app_icon_custom != *picture;
+        if self.appearance.app_icon != *app
+            || (picture_changed && self.appearance.app_icon == quill::app_icon::AppIcon::Custom)
+        {
+            quill::app_icon::apply(app_icon_row::app_icon_artwork(&self.appearance));
+        }
+        if self.appearance.tray_icon != *tray
+            || (picture_changed && self.appearance.tray_icon == quill::app_icon::AppIcon::Custom)
+        {
+            quill::app_icon::apply_tray(&app_icon_row::tray_icon_artwork(&self.appearance));
+        }
         quill::tray::set_tray_enabled(self.appearance.work_mode.has_tray());
         quill::tray::monochrome::set_monochrome(self.appearance.tray_icon_monochrome);
         self.appearance.font_size_px = clamp_font_size(self.appearance.font_size_px);
@@ -667,6 +684,10 @@ impl QuillApp {
 
 mod night_clock;
 pub(super) use night_clock::NightClock;
+mod app_icon_row;
+pub(in crate::ui) use app_icon_row::apply_icons;
+#[cfg(feature = "demo-capture")]
+pub(in crate::ui) use app_icon_row::demo_custom_icon;
 mod appearance_keybindings_section;
 mod density;
 mod layout_row;

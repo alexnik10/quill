@@ -122,6 +122,10 @@ impl QuillApp {
                         self.appearance_bubble_section(cx),
                         self.appearance_chat_list_section(cx),
                     ]))
+                    .children(cards(
+                        std::iter::once(self.appearance_app_icon_section(cx))
+                            .chain(self.appearance_tray_icon_section(cx)),
+                    ))
             }
             Page::Power => column.children(cards([self.appearance_power_section(cx)])),
             Page::System => {

@@ -208,6 +208,9 @@ impl gpui_kit::gpui::AssetSource for QuillAssets {
     fn load(&self, path: &str) -> gpui_kit::gpui::Result<Option<std::borrow::Cow<'static, [u8]>>> {
         // The default bundle errors on unknown paths; fall through to the
         // scoped icons instead of propagating.
+        if let Some(png) = quill::app_icon::asset(path) {
+            return Ok(Some(std::borrow::Cow::Borrowed(png)));
+        }
         match gpui_kit::assets::Assets.load(path) {
             Ok(Some(data)) => Ok(Some(data)),
             _ => QuillIcons.load(path),

@@ -152,6 +152,9 @@ pub fn attach_main_window(
     view.update(cx, |this, _| {
         // "Show taskbar icon" off: the window starts out of the taskbar.
         this.apply_taskbar_icon(window);
+        // Appearance › App icon on this window, the taskbar and the Dock.
+        quill::app_icon::attach(&*window);
+        super::appearance::apply_icons(&this.appearance);
         this.frame.forget_native_window();
     });
     // The title-bar close button (`QuillApp::close_main_window`).

@@ -73,6 +73,16 @@ pub(super) const ENTRIES: &[Entry] = &[
     .keywords(&["zoom", "dpi", "size"]),
     Entry::new("appearance.layout", P, keys::Q_PREFS_LAYOUT)
         .keywords(&["layout", "floating", "classic", "cards", "rounded"]),
+    Entry::new("appearance.app_icon", P, keys::Q_PREFS_APP_ICON).keywords(&[
+        "icon",
+        "dock",
+        "taskbar",
+        "logo",
+        "alternative icon",
+    ]),
+    Entry::new("appearance.tray_icon", P, keys::Q_PREFS_TRAY_ICON)
+        .keywords(&["tray", "notification area", "system tray icon"])
+        .only(Platforms::WINDOWS.or(Platforms::LINUX)),
     Entry::new("appearance.compact_mode", P, keys::Q_PREFS_COMPACT_MODE).keywords(&[
         "density",
         "spacing",

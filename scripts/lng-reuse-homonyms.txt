@@ -12,3 +12,4 @@ qll_service_web_app a mini app with no title in a service message; lng_status_bo
 qll_whats_new_retry reloads the What's New page; lng_story_upload_retry is the failed story's menu item and some languages word it as uploading again.
 qll_ops_err_try_again lowercase tail of a password error sentence; lng_story_upload_retry is a menu item for a failed story upload.
 qll_location_request_retry asks for the location again; lng_story_upload_retry is a menu item for a failed story upload.
+qll_prefs_app_icon_custom app icon and tray icon custom picture tile; lng_* keys are invite, poll, or auto-delete durations and inflect differently in languages such as Russian ("Свой").

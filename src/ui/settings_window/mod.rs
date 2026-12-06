@@ -424,6 +424,28 @@ crate::ui::screenshot_demo::register_demos![
     ),
     crate::ui::screenshot_demo::DemoSpec::chat_list("ready-settings-appearance")
         .setup(|app, _, cx| app.demo_settings(Page::Appearance, cx)),
+    // App icon with a custom picture chosen, landed on its row.
+    crate::ui::screenshot_demo::DemoSpec::chat_list("ready-settings-app-icon-custom").setup(
+        |app, _, cx| {
+            crate::ui::appearance::demo_custom_icon(app, cx);
+            app.demo_settings(Page::Appearance, cx);
+            app.settings.arrival = Some(Arrival::new(
+                "appearance.app_icon",
+                cx.background_executor().now(),
+            ));
+        }
+    ),
+    // App icon with Sunset chosen, landed on its row.
+    crate::ui::screenshot_demo::DemoSpec::chat_list("ready-settings-app-icon").setup(
+        |app, _, cx| {
+            app.set_appearance(cx, |a| a.app_icon = quill::app_icon::AppIcon::Sunset);
+            app.demo_settings(Page::Appearance, cx);
+            app.settings.arrival = Some(Arrival::new(
+                "appearance.app_icon",
+                cx.background_executor().now(),
+            ));
+        }
+    ),
     // Glass effects on, landed on its tuning panel. QUILL_DEMO_GLASS_DIALS
     // ("bend=120,frost=20", stored steps) moves dials off the shipped look.
     crate::ui::screenshot_demo::DemoSpec::chat_list("ready-settings-glass-tuning").setup(
