@@ -294,6 +294,7 @@ impl QuillApp {
                         Button::new("search-load-more")
                             .label(tr(keys::Q_CHAT_COULD_NOT_LOAD_MORE_TRY))
                             .ghost()
+                            .with_size(self.control_size())
                             .accessibility_label(tr(keys::Q_CHAT_TRY_LOADING_MORE_SEARCH_RESULTS))
                             .on_click(cx.listener(|this, _, _, cx| this.load_more_search_ui(cx))),
                     )
