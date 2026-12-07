@@ -38,6 +38,10 @@ pub(super) type NotifyKey = (AccountKey, ChatId);
 struct Shown {
     chat_by_id: HashMap<u32, NotifyKey>,
     id_by_chat: HashMap<NotifyKey, u32>,
+    /// Wayland `xdg_activation_v1` tokens emitted by `ActivationToken(id, token)`
+    /// right before `ActionInvoked` / `NotificationReplied`, only for ids Quill
+    /// owns.
+    activation_tokens: HashMap<u32, String>,
     /// Toasts whose `Notify` round trip is out: their id is not known yet.
     /// One entry per call, so two calls for one chat each keep their own
     /// withdrawal mark.
@@ -94,11 +98,27 @@ impl Shown {
     fn insert(&mut self, id: u32, key: NotifyKey) {
         if let Some(previous) = self.id_by_chat.insert(key.clone(), id) {
             self.chat_by_id.remove(&previous);
+            self.activation_tokens.remove(&previous);
         }
         self.chat_by_id.insert(id, key);
     }
 
+    /// Record a daemon-issued Wayland activation token for a live notification
+    /// Quill owns (ignoring signals for other apps on the shared bus).
+    fn set_activation_token(&mut self, id: u32, token: String) {
+        if self.chat_by_id.contains_key(&id) {
+            self.activation_tokens.insert(id, token);
+        }
+    }
+
+    fn take_click_target(&mut self, id: u32) -> Option<(NotifyKey, Option<String>)> {
+        let key = self.chat_by_id.get(&id).cloned()?;
+        let token = self.activation_tokens.remove(&id);
+        Some((key, token))
+    }
+
     fn close(&mut self, id: u32) -> Option<NotifyKey> {
+        self.activation_tokens.remove(&id);
         let key = self.chat_by_id.remove(&id)?;
         if self.id_by_chat.get(&key) == Some(&id) {
             self.id_by_chat.remove(&key);
@@ -386,12 +406,18 @@ impl Notifier {
     }
 
     /// Queue a click with the account its notification was shown for.
-    fn push_click(&self, key: NotifyKey, action: NotificationAction) {
+    fn push_click(
+        &self,
+        key: NotifyKey,
+        action: NotificationAction,
+        activation_token: Option<String>,
+    ) {
         let (account, chat_id) = key;
         lock(&self.clicks).push(ChatClick {
             account,
             chat_id,
             action,
+            activation_token,
         });
         // The poll loop sleeps while idle; wake it for the click.
         quill::wake::UPDATES.poke();
@@ -399,17 +425,18 @@ impl Notifier {
 
     fn handle(&self, signal: Signal) {
         match signal {
+            Signal::ActivationToken { id, token } => {
+                lock(&self.shown).set_activation_token(id, token);
+            }
             Signal::Action { id, action } => {
-                let key = lock(&self.shown).chat_by_id.get(&id).cloned();
-                if let Some(key) = key {
-                    self.push_click(key, action);
+                if let Some((key, token)) = lock(&self.shown).take_click_target(id) {
+                    self.push_click(key, action, token);
                 }
             }
             Signal::Replied { id, text } => {
-                let key = lock(&self.shown).chat_by_id.get(&id).cloned();
-                if let Some(key) = key {
+                if let Some((key, token)) = lock(&self.shown).take_click_target(id) {
                     lock(&self.reply_texts).insert(key.clone(), text);
-                    self.push_click(key, NotificationAction::Reply);
+                    self.push_click(key, NotificationAction::Reply, token);
                 }
             }
             Signal::Closed { id } => {
@@ -428,8 +455,8 @@ fn listen(signals: MessageIterator) {
             continue;
         };
         let body = message.body();
-        // `ActionInvoked` and `NotificationReplied` carry `(u32, String)`,
-        // `NotificationClosed` `(u32, u32)`.
+        // `ActionInvoked`, `NotificationReplied` and `ActivationToken` carry
+        // `(u32, String)`; `NotificationClosed` carries `(u32, u32)`.
         let (id, text) = match body.deserialize::<(u32, String)>() {
             Ok((id, text)) => (id, Some(text)),
             Err(_) => match body.deserialize::<(u32, u32)>() {
@@ -548,5 +575,34 @@ mod tests {
         assert_eq!(shown.id_by_chat.get(&other), Some(&2));
         assert_eq!(shown.close(2), Some(other));
         assert_eq!(shown.id_by_chat.get(&active), Some(&1));
+    }
+
+    #[test]
+    fn activation_tokens_follow_owned_notifications_and_are_consumed_once() {
+        let mut shown = Shown::default();
+        let key = (AccountKey::primary(), ChatId(7));
+        shown.insert(10, key.clone());
+        // Signals for another application's notification id are ignored.
+        shown.set_activation_token(999, "foreign-token".into());
+        assert!(!shown.activation_tokens.contains_key(&999));
+
+        shown.set_activation_token(10, "wayland-tok-1".into());
+        assert_eq!(
+            shown.take_click_target(10),
+            Some((key.clone(), Some("wayland-tok-1".into())))
+        );
+        assert_eq!(
+            shown.take_click_target(10),
+            Some((key.clone(), None)),
+            "token is single-use"
+        );
+
+        // Replacement and close drop any parked token.
+        shown.set_activation_token(10, "stale-tok".into());
+        shown.insert(11, key.clone());
+        assert!(!shown.activation_tokens.contains_key(&10));
+        shown.set_activation_token(11, "closed-tok".into());
+        assert_eq!(shown.close(11), Some(key));
+        assert!(shown.activation_tokens.is_empty());
     }
 }

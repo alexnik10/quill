@@ -220,3 +220,17 @@ renderer, through `try_borrow` so a busy window reads as no support.
 Added in PR #1552: `src/linux/platform.rs` enables `SystemPowerEvent`,
 `start_power_listener`, and `listen_for_system_power_events` on
 `target_os = "freebsd"` alongside Linux.
+
+## Wayland activation tokens and immediate flush
+
+Changed by the Quill project in 2026 (issues #1556, #1557):
+
+- `src/gpui_linux.rs` and `src/linux.rs`: `with_activation_token` scopes an
+  external Wayland `xdg_activation_v1` token (forwarded from a second launch's
+  `XDG_ACTIVATION_TOKEN` or a notification daemon's `ActivationToken` D-Bus
+  signal) to the next `WaylandWindow::activate` call on the UI thread,
+  clearing any unconsumed token when the scope exits.
+- `src/linux/wayland/window.rs`: `WaylandWindow::activate` passes that
+  compositor-issued token directly to `xdg_activation_v1::activate`, no longer
+  drops activation when `app_id` is unset, and flushes the Wayland socket
+  immediately so requests reach the compositor while the window is occluded.

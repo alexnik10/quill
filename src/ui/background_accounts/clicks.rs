@@ -131,11 +131,17 @@ impl QuillApp {
         if switches.is_empty() {
             return;
         }
-        if let Ok(mut guard) = self.background.clicks.lock() {
-            guard.extend(switches);
-        }
+        let activation_token = switches
+            .iter_mut()
+            .rev()
+            .find_map(|click| click.activation_token.take());
+        self.background.pending_switch_clicks.extend(switches);
         // A hidden or minimized window may never render on its own.
-        crate::ui::notifications::activate_everything(&self.delivery.windows.window_ids(), cx);
+        crate::ui::notifications::activate_everything_with_token(
+            &self.delivery.windows.window_ids(),
+            activation_token.as_deref(),
+            cx,
+        );
         cx.notify();
     }
 
@@ -146,7 +152,8 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let clicks: Vec<ChatClick> = self.background.clicks.lock_or_recover().drain(..).collect();
+        let mut clicks = std::mem::take(&mut self.background.pending_switch_clicks);
+        clicks.extend(self.background.clicks.lock_or_recover().drain(..));
         let mut later = Vec::new();
         let mut on_screen = false;
         for click in clicks {
@@ -190,7 +197,10 @@ impl QuillApp {
             guard.extend(later);
         }
         if on_screen {
-            self.drain_background_clicks(cx);
+            self.drain_background_clicks_for_render(cx);
+            for click in self.take_on_screen_open_clicks() {
+                self.run_notification_action(click.chat_id, click.action, window, cx);
+            }
         }
         self.open_pending_account_chat(window, cx);
         self.flush_background_call_picks(window, cx);

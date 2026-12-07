@@ -332,6 +332,25 @@ pub struct ChatClick {
     pub account: AccountKey,
     pub chat_id: ChatId,
     pub action: NotificationAction,
+    /// Wayland `xdg_activation_v1` token from `org.freedesktop.Notifications.ActivationToken`,
+    /// if the notification daemon provided one for this click.
+    pub activation_token: Option<String>,
+}
+
+impl ChatClick {
+    pub fn new(account: AccountKey, chat_id: ChatId, action: NotificationAction) -> Self {
+        Self {
+            account,
+            chat_id,
+            action,
+            activation_token: None,
+        }
+    }
+
+    pub fn with_activation_token(mut self, token: Option<String>) -> Self {
+        self.activation_token = token;
+        self
+    }
 }
 
 /// The account a notification tag names (`account:<key>`, see

@@ -388,11 +388,9 @@ impl QuillApp {
                 return;
             };
             if let Ok(mut guard) = clicks.lock() {
-                guard.push(quill::notify_accounts::ChatClick {
-                    account,
-                    chat_id,
-                    action,
-                });
+                guard.push(quill::notify_accounts::ChatClick::new(
+                    account, chat_id, action,
+                ));
             }
             quill::wake::UPDATES.poke();
         });

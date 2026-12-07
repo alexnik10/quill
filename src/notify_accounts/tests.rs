@@ -483,11 +483,7 @@ fn the_unread_memo_sees_a_chat_marked_unread_before_tdlib_confirms() {
 fn a_click_shown_for_one_account_never_runs_on_the_next() {
     let shown_for = AccountKey::primary();
     let switched_to = AccountKey::new("account-1").unwrap();
-    let click = ChatClick {
-        account: shown_for.clone(),
-        chat_id: ChatId(42),
-        action: NotificationAction::Reply,
-    };
+    let click = ChatClick::new(shown_for.clone(), ChatId(42), NotificationAction::Reply);
     // Still on the account the toast was shown for: the usual path.
     let (here, elsewhere) = split_by_account(vec![click.clone()], Some(&shown_for));
     assert_eq!(here, vec![click.clone()]);

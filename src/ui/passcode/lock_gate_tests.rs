@@ -150,10 +150,12 @@ fn a_mark_as_read_click_waits_for_the_unlock(cx: &mut TestAppContext) {
     use quill::notify::NotificationAction;
     use quill::notify_accounts::ChatClick;
     let (app, mut vcx) = open_chat(cx);
-    let click = |app: &QuillApp| ChatClick {
-        account: app.session().expect("session").account.clone(),
-        chat_id: OTHER,
-        action: NotificationAction::MarkRead,
+    let click = |app: &QuillApp| {
+        ChatClick::new(
+            app.session().expect("session").account.clone(),
+            OTHER,
+            NotificationAction::MarkRead,
+        )
     };
     lock(&app, &mut vcx);
     app.update(&mut vcx, |app, cx| {

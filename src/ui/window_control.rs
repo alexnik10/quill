@@ -71,6 +71,19 @@ pub(crate) fn set_visible(window: &Window, visible: bool) -> bool {
     platform::set_visible(window, visible)
 }
 
+/// Ask the platform to raise and focus `window`, passing an external Wayland
+/// `xdg_activation_v1` token (from a second launch's `XDG_ACTIVATION_TOKEN` or
+/// a notification daemon's `ActivationToken` signal) when one is available.
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+pub(crate) fn activate_window_with_token(window: &Window, token: Option<&str>) {
+    gpui_linux::with_activation_token(token, || window.activate_window());
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+pub(crate) fn activate_window_with_token(window: &Window, _token: Option<&str>) {
+    window.activate_window();
+}
+
 /// Whether the window is minimised (iconified). Windows, macOS and X11
 /// read it from the window; Wayland has no such state for a client to read,
 /// so there it is always `false`.

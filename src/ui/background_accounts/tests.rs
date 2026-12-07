@@ -322,11 +322,11 @@ fn mark_as_read_on_another_account_never_switches(cx: &mut TestAppContext) {
     let before = app.read_with(&vcx, |app, _| app.session().unwrap().account.clone());
     app.update_in(&mut vcx, |app, _, cx| {
         app.background.clients.push(client(Down::SignedOut, 1));
-        app.background.clicks.lock().unwrap().push(ChatClick {
-            account: other_account(),
-            chat_id: ChatId(7),
-            action: NotificationAction::MarkRead,
-        });
+        app.background.clicks.lock().unwrap().push(ChatClick::new(
+            other_account(),
+            ChatId(7),
+            NotificationAction::MarkRead,
+        ));
         app.drain_account_clicks(cx);
         assert!(app.background.clicks.lock().unwrap().is_empty());
         assert!(app.background.pending_open.is_none());
@@ -345,11 +345,11 @@ fn a_click_on_the_account_on_screen_takes_the_usual_path(cx: &mut TestAppContext
         (session.account.clone(), closed_chat(session))
     });
     app.update_in(&mut vcx, |app, _, cx| {
-        app.background.clicks.lock().unwrap().push(ChatClick {
+        app.background.clicks.lock().unwrap().push(ChatClick::new(
             account,
             chat_id,
-            action: NotificationAction::Open,
-        });
+            NotificationAction::Open,
+        ));
         app.drain_account_clicks(cx);
         assert!(app.background.clicks.lock().unwrap().is_empty());
         cx.notify();
@@ -357,6 +357,42 @@ fn a_click_on_the_account_on_screen_takes_the_usual_path(cx: &mut TestAppContext
     vcx.run_until_parked();
     app.read_with(&vcx, |app, _| {
         assert_eq!(app.session().and_then(|s| s.open_chat_id()), Some(chat_id));
+    });
+}
+
+/// Issue #1557: a Linux D-Bus click arrives on `background.clicks` while the
+/// main window is inactive/hidden. `drain_account_clicks` must raise the
+/// window and schedule a render itself so the chat opens without waiting for
+/// manual focus.
+#[gpui_kit::test]
+fn a_linux_notification_click_while_inactive_raises_the_window_and_opens_the_chat(
+    cx: &mut TestAppContext,
+) {
+    let (app, mut vcx) = new_app(cx);
+    let (account, chat_id) = app.read_with(&vcx, |app, _| {
+        let session = app.session().unwrap();
+        (session.account.clone(), closed_chat(session))
+    });
+    vcx.update(|window, cx| crate::ui::link_inbox::note_main_window(window, cx));
+    vcx.deactivate_window();
+    assert!(!vcx.update(|window, _| window.is_window_active()));
+    app.update(&mut vcx, |app, cx| {
+        app.background.clicks.lock().unwrap().push(
+            ChatClick::new(account, chat_id, NotificationAction::Open)
+                .with_activation_token(Some("dbus-tok-1".into())),
+        );
+        app.drain_account_clicks(cx);
+        assert!(app.background.clicks.lock().unwrap().is_empty());
+        assert!(app.delivery.notify_clicks.lock().unwrap().is_empty());
+    });
+    vcx.run_until_parked();
+    assert!(
+        vcx.update(|window, _| window.is_window_active()),
+        "the click raised the inactive main window"
+    );
+    app.read_with(&vcx, |app, _| {
+        assert_eq!(app.session().and_then(|s| s.open_chat_id()), Some(chat_id));
+        assert!(app.delivery.pending_open_clicks.is_empty());
     });
 }
 
@@ -374,22 +410,26 @@ fn a_click_after_an_account_switch_runs_on_the_account_it_was_shown_for(cx: &mut
     app.update_in(&mut vcx, |app, _, cx| {
         // The click arrived while `shown_for` was on screen (a Linux
         // listener thread or a Quill notification window queued it).
-        app.delivery.notify_clicks.lock().unwrap().push(ChatClick {
-            account: shown_for.clone(),
-            chat_id,
-            action: NotificationAction::Reply,
-        });
+        app.delivery
+            .notify_clicks
+            .lock()
+            .unwrap()
+            .push(ChatClick::new(
+                shown_for.clone(),
+                chat_id,
+                NotificationAction::Reply,
+            ));
         // Then another account came on screen.
         app.session_mut().unwrap().account = other_account();
         app.drain_background_clicks(cx);
         assert!(app.delivery.notify_clicks.lock().unwrap().is_empty());
         assert_eq!(
             app.background.clicks.lock().unwrap().clone(),
-            vec![ChatClick {
-                account: shown_for.clone(),
+            vec![ChatClick::new(
+                shown_for.clone(),
                 chat_id,
-                action: NotificationAction::Reply,
-            }],
+                NotificationAction::Reply,
+            )],
             "back to its own account"
         );
         cx.notify();

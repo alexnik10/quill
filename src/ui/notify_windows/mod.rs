@@ -734,11 +734,7 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         self.queue_account_click(
-            quill::notify_accounts::ChatClick {
-                account: key.0.clone(),
-                chat_id: key.1,
-                action,
-            },
+            quill::notify_accounts::ChatClick::new(key.0.clone(), key.1, action),
             cx,
         );
         quill::wake::UPDATES.poke();

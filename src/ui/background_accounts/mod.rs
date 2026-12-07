@@ -235,6 +235,9 @@ pub(crate) struct BackgroundAccounts {
     /// The background poll; dropping it ends the loop.
     poll: Option<Task<()>>,
     pub(super) clicks: AccountClicks,
+    /// Account-switch clicks already drained and activated, waiting for the
+    /// next render (`flush_background_accounts`).
+    pub(super) pending_switch_clicks: Vec<ChatClick>,
     pub(super) pending_open: Option<PendingOpen>,
     /// tdesktop `notifyFromAll`, read from the account registry.
     pub(super) notify_from_all: bool,
@@ -268,6 +271,7 @@ impl BackgroundAccounts {
             screen_workers: Default::default(),
             poll: None,
             clicks: Arc::new(Mutex::new(Vec::new())),
+            pending_switch_clicks: Vec::new(),
             pending_open: None,
             notify_from_all: true,
             ringing: None,

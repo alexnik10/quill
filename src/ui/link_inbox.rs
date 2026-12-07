@@ -38,14 +38,17 @@ pub fn install_link_inbox(
                         }
                     })
                     .is_ok();
-                if alive
-                    && quill::deep_link_inbox::take_activation()
-                    && window_handle
-                        .update(cx, |_, window, cx| raise_main_window(window, cx))
+                if alive && let Some(ask) = quill::deep_link_inbox::take_activation_ask() {
+                    let target = cx.update(|cx| current_main_window(cx, window_handle));
+                    if target
+                        .update(cx, |_, window, cx| {
+                            raise_main_window_with_token(window, ask.token.as_deref(), cx)
+                        })
                         .is_err()
-                {
-                    // The main window is being recovered: it pokes the wake.
-                    quill::deep_link_inbox::keep_activation();
+                    {
+                        // The main window is being recovered: it pokes the wake.
+                        quill::deep_link_inbox::keep_activation_ask(ask);
+                    }
                 }
                 alive
             })
@@ -90,6 +93,16 @@ async fn answer_wakes(
 /// Brings the main window to the front, restoring it from the tray, the
 /// Dock (minimized) or a hidden app.
 pub fn raise_main_window(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) {
+    raise_main_window_with_token(window, None, cx);
+}
+
+/// Like [`raise_main_window`], passing any external Wayland activation token
+/// (`XDG_ACTIVATION_TOKEN` or D-Bus `ActivationToken`) to the compositor.
+pub fn raise_main_window_with_token(
+    window: &mut gpui_kit::Window,
+    activation_token: Option<&str>,
+    cx: &mut gpui_kit::App,
+) {
     if cx.has_global::<MainWindow>() {
         cx.global_mut::<MainWindow>().state = MainWindowState::Open;
     }
@@ -97,7 +110,17 @@ pub fn raise_main_window(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) 
     // again, then bring it to the front.
     super::window_control::set_visible(window, true);
     cx.activate(true);
-    window.activate_window();
+    super::window_control::activate_window_with_token(window, activation_token);
+    window.refresh();
+}
+
+fn current_main_window(
+    cx: &gpui_kit::App,
+    fallback: gpui_kit::AnyWindowHandle,
+) -> gpui_kit::AnyWindowHandle {
+    cx.try_global::<MainWindow>()
+        .map(|main| main.handle)
+        .unwrap_or(fallback)
 }
 
 /// The main window, for bringing it back on macOS ([`reopen_main_window`],
@@ -176,7 +199,6 @@ pub fn note_main_window(window: &gpui_kit::Window, cx: &mut gpui_kit::App) {
 }
 
 /// The main window's id, once it opened.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn main_window_id(cx: &gpui_kit::App) -> Option<gpui_kit::WindowId> {
     cx.try_global::<MainWindow>()
         .map(|main| main.handle.window_id())

@@ -7383,6 +7383,7 @@ dependencies = [
  "futures-lite",
  "gpui-base",
  "gpui-kit",
+ "gpui-pre-linux",
  "gpui-pre-macos",
  "gpui-pre-shared-string",
  "gpui-pre-wgpu",

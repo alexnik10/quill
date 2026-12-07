@@ -18,6 +18,7 @@ players.userpic_videos * | animated profile photos keyed by local file path (fil
 players.speed | the playback speed preference
 players.volume * | the playback volume preference, and the level the unmute click comes back to
 delivery.notify_clicks | OS notification clicks; each `ChatClick` names its account
+delivery.pending_open_clicks | already-activated OS notification clicks waiting for the next render; each `ChatClick` names its account
 delivery.notify_inflight | how many notification previews are being built, for the process
 delivery.avatar_decodes | avatar decodes in flight by photo path; each waiting notification names its account
 delivery.avatar_decodes._job | the decode's task, owned by its entry: dropping the entry ends the wait
@@ -125,6 +126,7 @@ background.poll | the background poll task; dropping it ends the loop
 background.prepare | the accounts whose database key is being read, by key, and the workers still running
 background.restarts | failures in a row and the next start of each background account, keyed by its AccountKey
 background.clicks | account clicks from the tray and notifications, each with its key
+background.pending_switch_clicks | already-activated account-switch clicks waiting for the next render, each with its key
 background.pending_open | the account to open once its client is ready, by key
 background.notify_from_all | the "notify from all accounts" setting
 background.ringing * | a background account's ring, with its key: the call id is that account's

@@ -164,7 +164,7 @@ pub fn linux_desktop_entry(exe: &std::path::Path) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nName=Quill\n\
          Comment=Unofficial Telegram desktop client\n\
-         Exec={exec} %u\nIcon=quill\nTerminal=false\nStartupWMClass={wm_class}\n\
+         Exec={exec} %u\nIcon=quill\nTerminal=false\nStartupNotify=true\nStartupWMClass={wm_class}\n\
          Categories=Network;Chat;\nMimeType={LINUX_SCHEME_MIME};\nActions=quit;\n\n\
          [Desktop Action quit]\nName=Quit Quill\nExec={exec} --quit\nIcon=application-exit\n",
         exec = crate::autostart::desktop_exec(exe),
@@ -1045,6 +1045,7 @@ mod tests {
                 .contains("[Desktop Action quit]\nName=Quit Quill\nExec=/opt/quill/quill --quit\n")
         );
         assert!(plain.starts_with("[Desktop Entry]\nType=Application\n"));
+        assert!(plain.contains("StartupNotify=true\n"));
         assert!(plain.contains("StartupWMClass=org.shinycake.quill\n"));
         let spaced = linux_desktop_entry(Path::new("/home/a b/Quill/quill"));
         assert!(spaced.contains("Exec=\"/home/a b/Quill/quill\" %u\n"));
@@ -1120,6 +1121,11 @@ mod packaged_entry_tests {
         // lines(): a Windows checkout may have CRLF line ends.
         let wm_class = format!("StartupWMClass={app_id}");
         assert!(SHIPPED.lines().any(|line| line.trim_end() == wm_class));
+        assert!(
+            SHIPPED
+                .lines()
+                .any(|line| line.trim_end() == "StartupNotify=true")
+        );
         assert!(SHIPPED.contains("MimeType=x-scheme-handler/tg;"));
     }
 }

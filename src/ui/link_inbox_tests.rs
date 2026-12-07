@@ -325,3 +325,37 @@ fn a_launch_that_pokes_before_the_inbox_first_runs_is_answered_at_once(cx: &mut 
         "the launch's activation is handled, not left for 60 s"
     );
 }
+
+/// Issue #1556: `install_link_inbox` resolves the current `MainWindow` handle
+/// at activation time rather than holding only the handle captured at install,
+/// so a bare relaunch still raises the window after it has been replaced.
+#[gpui_kit::test]
+fn a_bare_relaunch_raises_the_current_main_window_after_replacement(cx: &mut TestAppContext) {
+    let (app, mut first) = new_app(cx, "ready-privacy");
+    first.update(|window, cx| {
+        note_main_window(window, cx);
+        super::install_link_inbox(window, cx, &app);
+    });
+    first.run_until_parked();
+    // Simulate a recovered replacement main window becoming the current MainWindow.
+    let replacement = cx.open_window(size(px(1100.), px(800.)), {
+        let app = app.clone();
+        move |window, cx| {
+            note_main_window(window, cx);
+            let shell = cx.new(|_| QuillShell::new(app));
+            Root::new(shell, window, cx)
+        }
+    });
+    let mut second = VisualTestContext::from_window(replacement.into(), cx);
+    first.update(|window, _| window.remove_window());
+    second.deactivate_window();
+    second.run_until_parked();
+    assert!(!second.update(|window, _| window.is_window_active()));
+
+    quill::deep_link_inbox::handle_forwarded_launch_with_token(&[], Some("relaunch-tok".into()));
+    second.run_until_parked();
+    assert!(
+        second.update(|window, _| window.is_window_active()),
+        "bare relaunch raised the replacement main window"
+    );
+}
