@@ -226,16 +226,16 @@ impl ThreadView {
         let Some(reply) = message.reply_to.as_ref() else {
             return false;
         };
-        if reply.is_story() || reply.quote_text().is_some() {
+        if reply.is_story() || reply.has_quote() {
             return false;
         }
-        let target_chat = if reply.chat_id().0 == 0 {
-            message.chat_id
-        } else {
-            reply.chat_id()
-        };
         let target = reply.message_id();
-        (target_chat == self.chat_id && (target.0 == self.thread_id || self.is_root(target)))
+        if target.0 == 0 {
+            return false;
+        }
+        let target_chat = reply.target_chat(message.chat_id);
+        (target_chat == self.chat_id
+            && ((self.thread_id != 0 && target.0 == self.thread_id) || self.is_root(target)))
             || (target_chat == self.origin_chat_id && target == self.origin_message_id)
     }
 

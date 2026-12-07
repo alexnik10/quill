@@ -251,11 +251,7 @@ impl Session {
         message: &HistoryMessage,
         reply: &MessageReplyTo,
     ) -> (ChatId, Option<&'a HistoryMessage>) {
-        let target_chat = if reply.chat_id().0 == 0 {
-            message.chat_id
-        } else {
-            reply.chat_id()
-        };
+        let target_chat = reply.target_chat(message.chat_id);
         let original = self
             .histories
             .get(&target_chat.0)
@@ -274,13 +270,24 @@ impl Session {
         (target_chat, original)
     }
 
+    fn shown_threads_in(&self, chat_id: ChatId) -> impl Iterator<Item = &ThreadView> {
+        self.views_shown()
+            .filter_map(|view| view.thread)
+            .filter(move |thread| thread.chat_id == chat_id)
+    }
+
     /// `id` of `chat_id` in a shown comment / reply thread's loaded window:
     /// a thread's root and replies live there, not in the chat's history.
     fn thread_message(&self, chat_id: ChatId, id: MessageId) -> Option<&HistoryMessage> {
-        self.views_shown()
-            .filter_map(|view| view.thread)
-            .filter(|thread| thread.chat_id == chat_id)
+        self.shown_threads_in(chat_id)
             .find_map(|thread| thread.history.messages.get(&id.0))
+    }
+
+    /// Whether `id` of `chat_id` is a tombstone in a shown comment / reply
+    /// thread's window (deleted while the thread was open).
+    fn thread_tombstoned(&self, chat_id: ChatId, id: MessageId) -> bool {
+        self.shown_threads_in(chat_id)
+            .any(|thread| thread.history.is_tombstone(id))
     }
 
     /// The custom emoji repeated behind `message`'s reply strip:
@@ -362,7 +369,8 @@ impl Session {
         let tombstoned = self
             .histories
             .get(&target_chat.0)
-            .is_some_and(|history| history.is_tombstone(reply.message_id()));
+            .is_some_and(|history| history.is_tombstone(reply.message_id()))
+            || self.thread_tombstoned(target_chat, reply.message_id());
         let (quote, quote_entities) = match reply.quote_text().as_deref() {
             Some(text) => {
                 let (trimmed, entities) =
@@ -583,16 +591,13 @@ impl Session {
                 Some(ReplyTarget::Retry { until, .. }) if std::time::Instant::now() >= *until => {}
                 Some(_) => continue,
             }
-            let target_chat = if reply.chat_id().0 == 0 {
-                message.chat_id
-            } else {
-                reply.chat_id()
-            };
+            let target_chat = reply.target_chat(message.chat_id);
             let known = self.histories.get(&target_chat.0).is_some_and(|history| {
                 history.contains(reply.message_id()) || history.is_tombstone(reply.message_id())
             }) || self
                 .thread_message(target_chat, reply.message_id())
-                .is_some();
+                .is_some()
+                || self.thread_tombstoned(target_chat, reply.message_id());
             if known || (target_chat != message.chat_id && reply.content_preview().is_some()) {
                 continue;
             }

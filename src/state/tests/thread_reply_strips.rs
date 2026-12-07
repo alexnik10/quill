@@ -127,3 +127,46 @@ fn a_reply_to_a_comment_outside_the_thread_window_is_asked_for() {
         .expect("a reply strip");
     assert_eq!(header.state, ReplyTargetView::Loading);
 }
+
+#[test]
+fn a_reply_to_a_deleted_thread_comment_reads_as_deleted_without_fetching() {
+    let mut session = thread_with(&[
+        comment(503, "agreed", &reply_to(14, 502)),
+        comment(502, "first!", &reply_to(14, 501)),
+    ]);
+    let seq = AtomicU64::new(100);
+    let sink = Arc::new(MemorySink::default());
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        r#"{"@type":"updateDeleteMessages","chat_id":14,"message_ids":[502],"is_permanent":true,"from_cache":false}"#,
+    );
+    let header = session
+        .reply_header(&row(&session, 503))
+        .expect("a reply strip");
+    assert_eq!(header.state, ReplyTargetView::Deleted);
+    assert!(session.reply_fetch_candidates().is_empty());
+}
+
+#[test]
+fn whitespace_quotes_hide_and_zero_target_ids_stay_visible() {
+    let blank_quote = r#"{"@type":"messageReplyToMessage","chat_id":14,"message_id":501,"origin_send_date":0,"quote":{"@type":"textQuote","text":{"@type":"formattedText","text":"   ","entities":[]},"position":0,"is_manual":true}}"#;
+    let hidden_origin = r#"{"@type":"messageReplyToMessage","chat_id":0,"message_id":0,"origin":{"@type":"messageOriginHiddenUser","sender_name":"Alex"},"origin_send_date":1700000000}"#;
+    let session = thread_with(&[
+        comment(503, "external hidden reply", hidden_origin),
+        comment(502, "blank quote on root", blank_quote),
+    ]);
+    let thread = session.thread_for_chat(ChatId(14)).expect("thread");
+    assert!(
+        thread.hides_reply(&row(&session, 502)),
+        "whitespace-only quote renders as a plain reply and should hide on the root"
+    );
+    assert!(
+        !thread.hides_reply(&row(&session, 503)),
+        "zero target id must not hide even if thread_id is unresolved"
+    );
+    let mut unresolved = ThreadView::resolving(ChatId(13), MessageId(101), RequestId(1));
+    unresolved.chat_id = ChatId(14);
+    assert!(!unresolved.hides_reply(&row(&session, 503)));
+}
