@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use gpui_kit::*;
 use quill::emoji_sets_style::catalog::EmojiSetId;
-use quill::emoji_sets_style::pack::{Cell, SpritePack, sheet_path};
+use quill::emoji_sets_style::pack::{Cell, SpritePack, sheet_path, valid_sheet_bytes};
 use smallvec::SmallVec;
 
 /// Reads of an unreadable sheet before it stays on the system glyphs, and
@@ -157,6 +157,9 @@ fn decode_sheet(
     pack: &SpritePack,
 ) -> Option<Vec<Option<Arc<RenderImage>>>> {
     let bytes = std::fs::read(path).ok()?;
+    if !valid_sheet_bytes(&bytes) {
+        return None;
+    }
     let sheet = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
         .ok()?
         .to_rgba8();
@@ -182,6 +185,51 @@ fn decode_sheet(
         ])))));
     }
     Some(cells)
+}
+
+/// Extract individual preview cells (BGRA) from `pack` in `dir`, reading only
+/// the sheets referenced by `emojis`. Missing or unreadable cells are `None`.
+/// Blocking; call off the UI thread.
+pub(super) fn decode_preview(
+    dir: &std::path::Path,
+    pack: &SpritePack,
+    emojis: &[&str],
+) -> Vec<Option<Arc<RenderImage>>> {
+    let mut sheets: std::collections::HashMap<u16, Option<image::RgbaImage>> =
+        std::collections::HashMap::new();
+    let edge = pack.cell;
+    emojis
+        .iter()
+        .map(|emoji| {
+            let cell = pack.lookup(emoji)?;
+            let sheet = sheets
+                .entry(cell.sheet)
+                .or_insert_with(|| {
+                    let bytes = std::fs::read(sheet_path(dir, cell.sheet)).ok()?;
+                    if !valid_sheet_bytes(&bytes) {
+                        return None;
+                    }
+                    image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
+                        .ok()
+                        .map(|img| img.to_rgba8())
+                })
+                .as_ref()?;
+            let (x, y) = pack.cell_origin(cell.index);
+            if x.saturating_add(edge) > sheet.width() || y.saturating_add(edge) > sheet.height() {
+                return None;
+            }
+            let mut crop = image::imageops::crop_imm(sheet, x, y, edge, edge).to_image();
+            if crop.pixels().all(|p| p.0[3] == 0) {
+                return None;
+            }
+            for pixel in crop.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+            Some(Arc::new(RenderImage::new(SmallVec::from_buf([
+                image::Frame::new(crop),
+            ]))))
+        })
+        .collect()
 }
 
 fn image_of(atlas: &Rc<Atlas>, cell: Cell) -> Option<Arc<RenderImage>> {

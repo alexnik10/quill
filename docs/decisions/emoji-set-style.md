@@ -165,10 +165,44 @@ upload is Idan's step).
   than "Android").
 - Packs come from Quill's GitHub release, not Telegram's channel.
 - Composer, dialog titles and toasts keep system emoji.
-- "Install from file…" in the box (Quill-only): installs a zip downloaded
-  by hand from the landing page footer, for a machine that can't reach the
-  release. The file's SHA-256 picks the set, so a renamed zip works and
-  anything else is refused before unpacking.
+- "Install from file…" in the box (Quill-only): installs either an official
+  pack zip (identified by SHA-256, for machines that can't reach GitHub
+  releases) or any user-supplied sprite-pack zip into a local `Custom` slot
+  (`<app data>/emoji-sets/custom/`).
+
+## Custom local emoji packs
+
+Users can build and load their own sprite packs through Settings → Chats →
+"Choose emoji set" → "Install from file…".
+
+- **Archive layout:** A `.zip` archive (stored or deflated, up to 32 MB)
+  containing `config.json`, `emoji_0.webp` … `emoji_<sheets-1>.webp`, and an
+  optional `LICENSE.txt`. Entries may sit at the archive root or inside one
+  top-level folder (macOS `__MACOSX/` metadata is ignored; traversal paths
+  and other filenames are skipped).
+- **`config.json` schema:**
+  ```json
+  {
+    "version": 1,
+    "name": "My Emoji Pack",
+    "cell": 72,
+    "columns": 16,
+    "rows": 16,
+    "sheets": 1,
+    "index": { "😀": [0, 0], "👍🏽": [0, 1] }
+  }
+  ```
+  - `version` must be `1`.
+  - `name` is optional (trimmed, control characters stripped, capped at 48
+    characters; defaults to "Custom").
+  - `cell` is in `16..=256`; `columns`, `rows`, and `sheets` are in `1..=64`.
+  - `index` maps each emoji (without U+FE0F) to `[sheet, cell_index]`
+    (row-major) and must contain at least one valid entry.
+- **Validation & limits:** Unpacked files are capped at 16 MB per entry and
+  64 MB total; every sheet must be a valid WebP within 4096×4096 pixels.
+  The row's 2×2 preview is decoded from the pack's own `😃 😉 😔 😰` cells
+  (falling back per cell to the system glyph), and a trash button on the
+  custom row removes the pack and reverts to the system set if active.
 
 ## What the build changed from this design
 

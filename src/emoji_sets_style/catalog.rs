@@ -14,18 +14,23 @@ pub const RELEASE_TAG: &str = "emoji-sets-v1";
 pub const MAX_PACK_BYTES: u64 = 32 * 1024 * 1024;
 
 /// One emoji set. `System` draws emoji with the platform's emoji font
-/// (tdesktop's built-in set); the others are sprite packs Quill downloads.
+/// (tdesktop's built-in set); `Noto` and `Twemoji` are sprite packs Quill
+/// downloads; `Custom` is a user-supplied local sprite pack zip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum EmojiSetId {
     #[default]
     System,
     Noto,
     Twemoji,
+    Custom,
 }
 
 impl EmojiSetId {
     /// In the box's order (tdesktop lists the built-in set first).
-    pub const ALL: [EmojiSetId; 3] = [Self::System, Self::Noto, Self::Twemoji];
+    pub const ALL: [EmojiSetId; 4] = [Self::System, Self::Noto, Self::Twemoji, Self::Custom];
+
+    /// Sets Quill downloads from its pinned GitHub release.
+    pub const DOWNLOADABLE: [EmojiSetId; 2] = [Self::Noto, Self::Twemoji];
 
     /// The id used in file names and the saved choice.
     pub fn key(self) -> &'static str {
@@ -33,6 +38,7 @@ impl EmojiSetId {
             Self::System => "system",
             Self::Noto => "noto",
             Self::Twemoji => "twemoji",
+            Self::Custom => "custom",
         }
     }
 
@@ -42,6 +48,8 @@ impl EmojiSetId {
 
     /// The row's title. The system set is named after the platform's
     /// emoji, as tdesktop names its built-in set after the art ("Mac").
+    /// For `Custom`, callers prefer the pack's own `config.json` name when
+    /// present and fall back to this label.
     pub fn name(self) -> &'static str {
         match self {
             Self::System if cfg!(target_os = "macos") => "Apple",
@@ -49,13 +57,14 @@ impl EmojiSetId {
             Self::System => tr(keys::Q_MEDIA_EMOJI_SET_SYSTEM),
             Self::Noto => "Noto",
             Self::Twemoji => "Twemoji",
+            Self::Custom => tr(keys::Q_MISC_CUSTOM),
         }
     }
 
-    /// The pack's size in bytes ("Download 4.3 MB"); 0 for the system set.
+    /// The pack's size in bytes ("Download 4.3 MB"); 0 for non-downloadable sets.
     pub fn bytes(self) -> u64 {
         match self {
-            Self::System => 0,
+            Self::System | Self::Custom => 0,
             Self::Noto => 4_477_582,
             Self::Twemoji => 3_126_471,
         }
@@ -65,7 +74,7 @@ impl EmojiSetId {
     /// is thrown away.
     pub fn sha256(self) -> &'static str {
         match self {
-            Self::System => "",
+            Self::System | Self::Custom => "",
             Self::Noto => "5901f09e92fac8ebf905f9ff15de51e823bd590b26a9646605ee2a824a03ef92",
             Self::Twemoji => "f767bf24fb1c3dc8fb1d1a4cf884599ae2e2b4b838397d27db4ea0ade0ea9b6f",
         }
@@ -75,19 +84,29 @@ impl EmojiSetId {
         self == Self::System
     }
 
-    /// Where the pack is downloaded from.
-    pub fn download_url(self) -> String {
-        format!(
-            "https://github.com/shinycake/quill/releases/download/{RELEASE_TAG}/emoji-set-{}.zip",
-            self.key()
-        )
+    pub fn is_custom(self) -> bool {
+        self == Self::Custom
+    }
+
+    pub fn is_downloadable(self) -> bool {
+        matches!(self, Self::Noto | Self::Twemoji)
+    }
+
+    /// Where the pack is downloaded from (`None` for system and local custom sets).
+    pub fn download_url(self) -> Option<String> {
+        self.is_downloadable().then(|| {
+            format!(
+                "https://github.com/shinycake/quill/releases/download/{RELEASE_TAG}/emoji-set-{}.zip",
+                self.key()
+            )
+        })
     }
 
     /// The art's license, shown under the list (Twemoji's CC-BY needs
     /// attribution).
     pub fn credit(self) -> Option<&'static str> {
         match self {
-            Self::System => None,
+            Self::System | Self::Custom => None,
             Self::Noto => Some("Noto Emoji by Google, Apache License 2.0, resized by Quill"),
             Self::Twemoji => {
                 Some("Twemoji by Twitter, Inc. and contributors, CC-BY 4.0, resized by Quill")
@@ -201,6 +220,15 @@ impl SetRowView {
         }
     }
 
+    /// The status line for a specific set: local custom packs read
+    /// "Installed" when ready instead of "Downloaded".
+    pub fn description_for(&self, id: EmojiSetId) -> String {
+        match self {
+            Self::Ready if id.is_custom() => tr(keys::Q_WHATS_NEW_INSTALLED).to_string(),
+            _ => self.description(),
+        }
+    }
+
     /// Clicking the row downloads or switches (tdesktop: only Ready and
     /// Available rows react).
     pub fn clickable(&self) -> bool {
@@ -249,19 +277,19 @@ mod tests {
 
     #[test]
     fn packs_have_a_url_size_and_hash() {
-        for id in EmojiSetId::ALL.into_iter().filter(|id| !id.is_system()) {
-            assert!(
-                id.download_url()
-                    .starts_with("https://github.com/shinycake/quill/")
-            );
-            assert!(
-                id.download_url()
-                    .ends_with(&format!("emoji-set-{}.zip", id.key()))
-            );
+        for id in EmojiSetId::DOWNLOADABLE {
+            let url = id.download_url().expect("downloadable url");
+            assert!(url.starts_with("https://github.com/shinycake/quill/"));
+            assert!(url.ends_with(&format!("emoji-set-{}.zip", id.key())));
             assert!(id.bytes() > 0 && id.bytes() < MAX_PACK_BYTES);
             assert_eq!(id.sha256().len(), 64);
             assert!(id.credit().is_some());
         }
+        assert!(EmojiSetId::System.download_url().is_none());
+        assert!(EmojiSetId::Custom.download_url().is_none());
+        assert_eq!(EmojiSetId::Custom.bytes(), 0);
+        assert!(EmojiSetId::Custom.sha256().is_empty());
+        assert!(EmojiSetId::Custom.credit().is_none());
     }
 
     #[test]
@@ -302,6 +330,14 @@ mod tests {
     fn descriptions_match_tdesktop_strings() {
         assert_eq!(SetRowView::Active.description(), "Current set");
         assert_eq!(SetRowView::Ready.description(), "Downloaded");
+        assert_eq!(
+            SetRowView::Ready.description_for(EmojiSetId::Custom),
+            "Installed"
+        );
+        assert_eq!(
+            SetRowView::Ready.description_for(EmojiSetId::Noto),
+            "Downloaded"
+        );
         assert_eq!(
             SetRowView::Available(3 * 1024 * 1024).description(),
             "Download 3.0 MB"
