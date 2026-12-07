@@ -352,11 +352,13 @@ impl Cache {
         });
         self.bytes += bytes;
         // Images on screen are looked up on every paint, so they sit at
-        // the back; the newest one always stays, and so does a window's
-        // backdrop while shown: two windows whose backdrops together pass
-        // the budget (a window-wide wallpaper on a 5K display beside a chat
-        // window) would otherwise retire each other's on every paint.
-        // Pictures of closed windows go in `take_unshown`.
+        // the back; the newest one always stays, and so do pictures that
+        // may still be on screen (the gallery's thumbnails, a preview, a
+        // cached slice's) and each window's backdrop while shown: a large
+        // window's backdrop (or two windows') can pass the budget alone,
+        // and retiring on-screen thumbnails would thrash and blink the
+        // wallpaper gallery every frame. Off-screen pictures go in age
+        // order, and pictures of closed windows go in `take_unshown`.
         let kept: HashSet<u64> = self
             .shown
             .values()
@@ -366,7 +368,11 @@ impl Cache {
         let mut retired = Vec::new();
         let mut at = 0;
         while self.bytes > BUDGET_BYTES && at + 1 < self.entries.len() {
-            if self.entries.get(at).is_some_and(|e| kept.contains(&e.key)) {
+            if self
+                .entries
+                .get(at)
+                .is_some_and(|e| kept.contains(&e.key) || image_budget::may_still_show(e.painted))
+            {
                 at += 1;
                 continue;
             }
@@ -449,6 +455,14 @@ fn settle(
     shown: Shown,
     composite: Option<Composite>,
 ) -> (Option<Composite>, bool) {
+    // A window paints either its History or its Window seat, never both:
+    // switching chrome replaces the previous backdrop slot instead of
+    // pinning both window-sized textures forever.
+    if shown.keep == Keep::Shown {
+        cache.shown.retain(|&other_slot, other| {
+            other_slot == slot || other.keep != Keep::Shown || other.window != shown.window
+        });
+    }
     let previous = cache.shown.insert(slot, shown);
     if let Some(previous) = previous
         && previous.key != shown.key
@@ -904,13 +918,14 @@ mod tests {
 
     /// The budget never retires a picture a slot shows: two windows whose
     /// pictures together pass it both keep theirs, and a third picture no
-    /// slot shows is the one that goes.
+    /// longer on screen is the one that goes.
     #[test]
     fn window_backdrops_outlive_the_budget() {
         use super::{BUDGET_BYTES, Keep};
         let mut cache = Cache::default();
         // Each picture is 0.4 of the budget (one row, 4 bytes a pixel).
         let width = (BUDGET_BYTES * 2 / 5 / 4) as u32;
+        begin_frame();
         cache.insert(1, Some(composite(width)), window(MAIN));
         show_kept(&mut cache, 7, 1, MAIN, Keep::Shown);
         cache.insert(2, Some(composite(width + 1)), window(CHAT));
@@ -918,7 +933,9 @@ mod tests {
         cache.insert(3, Some(composite(width + 2)), window(MAIN));
         assert!(cache.get(1, window(MAIN)).is_some(), "the main window's");
         assert!(cache.get(2, window(CHAT)).is_some(), "the chat window's");
-        // A fourth: the unshown third goes, the shown two stay over budget.
+        // Key 3 left the screen; a fourth retires it while the shown two stay over budget.
+        begin_frame();
+        begin_frame();
         cache.insert(4, Some(composite(width + 3)), window(MAIN));
         let keys: Vec<u64> = cache.entries.iter().map(|e| e.key).collect();
         assert!(!keys.contains(&3), "{keys:?}");
@@ -930,14 +947,108 @@ mod tests {
         use super::BUDGET_BYTES;
         let mut cache = Cache::default();
         let width = (BUDGET_BYTES * 2 / 5 / 4) as u32;
+        begin_frame();
         cache.insert(1, Some(composite(width)), window(MAIN));
         show(&mut cache, 7, 1, MAIN);
+        begin_frame();
         cache.insert(2, Some(composite(width + 1)), window(CHAT));
         show(&mut cache, 8, 2, CHAT);
+        begin_frame();
         cache.insert(3, Some(composite(width + 2)), window(MAIN));
         let keys: Vec<u64> = cache.entries.iter().map(|e| e.key).collect();
-        assert!(!keys.contains(&1), "the oldest goes though shown: {keys:?}");
+        assert!(
+            !keys.contains(&1),
+            "the oldest goes once off screen: {keys:?}"
+        );
         assert!(keys.contains(&3), "the newest stays");
+    }
+
+    /// A large window's backdrop (or two windows') can pass `BUDGET_BYTES`
+    /// alone; the wallpaper gallery's thumbnails painted on screen must stay
+    /// cached instead of evicting each other every frame and blinking.
+    #[test]
+    fn on_screen_thumbnails_survive_when_window_backdrops_pass_the_budget() {
+        use super::{BUDGET_BYTES, Keep};
+        let mut cache = Cache::default();
+        let backdrop_width = (BUDGET_BYTES * 3 / 5 / 4) as u32;
+        begin_frame();
+        cache.insert(1, Some(composite(backdrop_width)), window(MAIN));
+        show_kept(&mut cache, 7, 1, MAIN, Keep::Shown);
+        cache.insert(2, Some(composite(backdrop_width + 1)), window(CHAT));
+        show_kept(&mut cache, 8, 2, CHAT, Keep::Shown);
+        assert!(
+            cache.bytes > BUDGET_BYTES,
+            "backdrops alone pass the budget"
+        );
+
+        // First batch of thumbnails lands on frame N.
+        begin_frame();
+        for key in 100..140 {
+            cache.insert(key, Some(composite(128)), window(MAIN));
+        }
+        // Next frame: the rest of the gallery lands before all of the first
+        // batch has been repainted (so it is still at `on_screen`).
+        begin_frame();
+        for key in 140..180 {
+            cache.insert(key, Some(composite(128)), window(MAIN));
+        }
+        for key in 100..180 {
+            assert!(
+                cache.get(key, window(MAIN)).is_some(),
+                "thumbnail {key} stayed cached while on screen"
+            );
+        }
+
+        // Once the gallery closes (two frames pass without painting them),
+        // the next insert retires the off-screen thumbnails.
+        begin_frame();
+        begin_frame();
+        cache.insert(200, Some(composite(128)), window(MAIN));
+        let keys: Vec<u64> = cache.entries.iter().map(|e| e.key).collect();
+        assert!(keys.contains(&1) && keys.contains(&2), "backdrops stay");
+        assert!(keys.contains(&200), "newest stays");
+        assert!(
+            (100..180).all(|k| !keys.contains(&k)),
+            "off-screen thumbnails retired: {keys:?}"
+        );
+    }
+
+    #[test]
+    fn switching_window_backdrop_slot_releases_the_previous_seat() {
+        use super::{Keep, settle};
+        let mut cache = Cache::default();
+        begin_frame();
+        cache.insert(1, Some(composite(10)), window(MAIN));
+        settle(
+            &mut cache,
+            100,
+            Shown {
+                key: 1,
+                identity: 1,
+                area: (10, 1),
+                window: window(MAIN),
+                keep: Keep::Shown,
+            },
+            None,
+        );
+        // Switching chrome in the same window settles the other seat's slot.
+        begin_frame();
+        begin_frame();
+        cache.insert(2, Some(composite(20)), window(MAIN));
+        settle(
+            &mut cache,
+            200,
+            Shown {
+                key: 2,
+                identity: 2,
+                area: (20, 1),
+                window: window(MAIN),
+                keep: Keep::Shown,
+            },
+            None,
+        );
+        assert_eq!(released(&mut cache, &[MAIN]), [10]);
+        assert!(cache.get(2, window(MAIN)).is_some());
     }
 
     #[test]
@@ -1188,5 +1299,25 @@ mod tests {
         assert!(result.is_none());
         board.finish(job.slot, job.key, result);
         assert!(board.done_slot(7) == Some(1));
+    }
+
+    #[test]
+    fn board_keeps_a_full_gallery_and_evicts_only_the_oldest_done_past_cap() {
+        use crate::ui::wallpaper_board::DONE_CAP;
+        let mut board = Board::default();
+        let total = DONE_CAP as u64 + 5;
+        for key in 1..=total {
+            board.request(job(key, 9, 0), false);
+            let running = board.next(Instant::now()).ok().unwrap();
+            assert_eq!(running.key, key);
+            board.finish(running.slot, running.key, None);
+        }
+        // Only the 5 oldest finished entries were evicted; the newest DONE_CAP all stay.
+        for key in 1..=5 {
+            assert!(!board.has_done(&key), "oldest key {key} evicted");
+        }
+        for key in 6..=total {
+            assert!(board.has_done(&key), "recent key {key} stayed");
+        }
     }
 }
