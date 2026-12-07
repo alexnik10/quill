@@ -313,3 +313,10 @@ Added in 2026 with gpui-pre's `WheelGlider` (`docs/decisions/smooth-wheel-scroll
   `ordinary_mouse_wheel_keeps_the_shared_viewport_undisplaced`,
   `wheel_scrolling_interrupts_the_shared_return`, and the `wheel` helper of
   the `scrollable_mask` tests.
+
+## FreeBSD support
+
+Added in PR #1552: `Cargo.toml` enables `ashpd` on `target_os = "freebsd"`
+alongside Linux, `src/reduce_motion.rs` reads the portal setting on FreeBSD,
+and `src/input/base/state.rs` (including its keybinding tests) shares Linux's
+non-macOS word/block-selection bindings on FreeBSD.

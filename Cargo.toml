@@ -233,12 +233,14 @@ optional = true
 tar = { version = "0.4", default-features = false }
 
 # tray-icon is GTK/libappindicator on Linux and needs gtk::init plus a GTK main
-# loop, neither of which a GPUI process has; Linux uses ksni (pure-Rust
+# loop, neither of which a GPUI process has; Linux and FreeBSD use ksni (pure-Rust
 # StatusNotifierItem over D-Bus, same zbus/async-io stack as GPUI) instead.
-[target.'cfg(not(target_os = "linux"))'.dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 tray-icon = { version = "0.27", optional = true, default-features = false }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+# The Linux and FreeBSD desktop stack: tray (ksni), D-Bus services, portals and
+# the wgpu GPUI renderer — the same backend gpui-pre-linux ships for both.
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 ksni = { version = "0.3.8", optional = true, default-features = false, features = ["async-io", "ayatana"] }
 # MPRIS (org.mpris.MediaPlayer2) on the session bus; same zbus GPUI and ksni already link.
 zbus = { version = "5", optional = true }
@@ -247,12 +249,15 @@ zbus = { version = "5", optional = true }
 async-io = { version = "2", optional = true }
 futures-lite = { version = "2", optional = true }
 # System-wide push-to-talk (docs/decisions/codex-ptt-global.md): the X11 RECORD
-# extension. Same x11rb 0.13 GPUI already links; only the `record` feature is new. `screensaver` (MIT-SCREEN-SAVER QueryInfo)
-# gives OS idle time on X11 sessions (src/passcode/idle.rs).
+# extension. Same x11rb 0.13 GPUI already links; only the `record` feature is new.
+# The *BSDs share Linux's X11 client here (pure Rust, no D-Bus needed), so
+# push-to-talk works the same way as on Linux (src/calls/ptt_global_x11.rs).
+[target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd", target_os = "dragonfly"))'.dependencies]
 x11rb = { version = "0.13", default-features = false, features = ["record", "composite", "randr", "screensaver"] }
 # Screen sharing (src/calls/capture/screen_linux.rs): the screen cast portal on
 # Wayland (async-io and futures-lite are declared above);
 # libpipewire is loaded at run time (pipewire_dl.rs), so no build dependency.
+[target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.14", optional = true, default-features = false, features = ["async-io", "screencast"] }
 # A GPU lost for good ends in the launch failure alert (src/ui/startup_failure.rs):
 # the renderer GPUI's Linux backend already links reports it.

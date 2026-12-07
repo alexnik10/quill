@@ -350,7 +350,6 @@ impl QuillApp {
 
 /// Screenshot demos: a made-up picture (a warm disc on a dark tile)
 /// imported as the custom icon and chosen.
-#[cfg(feature = "demo-capture")]
 pub(in crate::ui) fn demo_custom_icon(app: &mut QuillApp, cx: &mut Context<QuillApp>) {
     const SIDE: u32 = 256;
     let picture = image::RgbaImage::from_fn(SIDE, SIDE, |x, y| {

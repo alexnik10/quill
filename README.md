@@ -91,7 +91,7 @@ Windows and Linux haven't been measured yet.
 
 ## Privacy
 
-Quill runs on your computer and keeps its data there. The local database is encrypted with a key held in the macOS keychain, Windows DPAPI, or a private file on Linux. Quill has no server of its own and no analytics. Besides Telegram, it only contacts GitHub to check for updates, and you can turn that off in Settings.
+Quill runs on your computer and keeps its data there. The local database is encrypted with a key held in the macOS keychain, Windows DPAPI, or a private file on Linux and the *BSDs (FreeBSD, OpenBSD, NetBSD, DragonFly). Quill has no server of its own and no analytics. Besides Telegram, it only contacts GitHub to check for updates, and you can turn that off in Settings.
 
 ## Use Quill with an AI agent
 

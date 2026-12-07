@@ -1,8 +1,9 @@
 //! OS credential store for the TDLib database encryption key.
 //!
-//! macOS uses Keychain. Linux uses a 0600 file under the account-scoped app data
-//! directory (`FileSecretStore`). `MemorySecretStore` remains for unit tests only
-//! and must not be the live-connect path on Linux.
+//! macOS uses Keychain. Linux and the *BSDs (FreeBSD, OpenBSD, NetBSD,
+//! DragonFly) use a 0600 file under the account-scoped app data directory
+//! (`FileSecretStore`). `MemorySecretStore` remains for unit tests only
+//! and must not be the live-connect path on Linux or the BSDs.
 //! A missing or locked item must never be replaced silently against an existing DB.
 #![deny(clippy::indexing_slicing)]
 
@@ -81,7 +82,8 @@ impl SecretStore for Box<dyn SecretStore> {
     }
 }
 
-/// In-memory store for unit tests. Not used for live connect on Linux or macOS.
+/// In-memory store for unit tests. Not used for live connect on Linux,
+/// macOS, Windows or the *BSDs.
 #[derive(Clone, Default)]
 pub struct MemorySecretStore {
     inner: Arc<Mutex<HashMap<String, Vec<u8>>>>,
@@ -150,7 +152,8 @@ impl SecretStore for MemorySecretStore {
     }
 }
 
-/// Persistent file-backed store for Linux (and other non-Keychain hosts in tests).
+/// Persistent file-backed store for Linux and the *BSDs (and other
+/// non-Keychain hosts in tests).
 ///
 /// Key path: `{app_root}/accounts/{account}/db-encryption.key`, mode `0600`.
 /// Bytes read from disk are zeroized after copying into `DatabaseKey`.
@@ -397,9 +400,9 @@ const ERR_SEC_INTERACTION_NOT_ALLOWED: i32 = -25308;
 const ERR_SEC_NOT_AVAILABLE: i32 = -25291;
 
 /// Secret store used by live connect (GPUI and `--connect-smoke`).
-/// macOS Keychain; Linux file store under the app data dir; Windows the same
-/// file store with the key sealed by DPAPI for the current user. Memory is
-/// only for any other host.
+/// macOS Keychain; Linux and the *BSDs the file store under the app data
+/// dir; Windows the same file store with the key sealed by DPAPI for the
+/// current user. Memory is only for any other host.
 pub fn live_secret_store() -> Box<dyn SecretStore> {
     let inner = os_secret_store();
     // A local passcode (`crate::passcode`) keeps the database keys wrapped
@@ -420,7 +423,17 @@ pub fn os_secret_store() -> Box<dyn SecretStore> {
     {
         Box::new(keychain::KeychainSecretStore)
     }
-    #[cfg(any(target_os = "linux", windows))]
+    // Linux and the *BSDs share the 0600 key file: the BSDs have no
+    // first-class keyring facility (GNOME Keyring is a D-Bus service, not an
+    // OS one), so the same `FileSecretStore` as Linux applies.
+    #[cfg(any(
+        windows,
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
     {
         // Fail closed: with no platform data directory there is no safe
         // home for the database key — every operation errors instead of
@@ -430,7 +443,15 @@ pub fn os_secret_store() -> Box<dyn SecretStore> {
             None => Box::new(UnavailableSecretStore),
         }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    #[cfg(not(any(
+        target_os = "macos",
+        windows,
+        target_os = "linux",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    )))]
     {
         Box::new(MemorySecretStore::new())
     }

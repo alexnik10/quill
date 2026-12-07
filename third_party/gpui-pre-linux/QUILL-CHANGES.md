@@ -214,3 +214,9 @@ Changed by the Quill project in 2026 (docs/decisions/snapshot-transitions.md):
 `src/linux/x11/window.rs` and `src/linux/wayland/window.rs` forward
 `snapshot_max_side`, `draw_snapshot` and `take_snapshot_losses` to the wgpu
 renderer, through `try_borrow` so a busy window reads as no support.
+
+## FreeBSD support
+
+Added in PR #1552: `src/linux/platform.rs` enables `SystemPowerEvent`,
+`start_power_listener`, and `listen_for_system_power_events` on
+`target_os = "freebsd"` alongside Linux.
