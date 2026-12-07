@@ -13,9 +13,8 @@ use gpui_kit::component::badge::Badge;
 use quill::lang::{keys, tr};
 use quill::top_people::{self as model, StripKey, StripMove, StripView, TopPerson};
 
-/// What the sidebar takes from the list's width before the results: its
-/// `p_3` padding on both sides (24) and the right border (1).
-const LIST_CHROME: f32 = 25.;
+/// The sidebar's right border, which the list's width includes.
+const LIST_BORDER: f32 = 1.;
 /// `QApplication::startDragDistance`.
 const START_DRAG: f32 = 4.;
 /// The presence dot on a tile's avatar.
@@ -24,9 +23,11 @@ const DOT: f32 = 12.;
 impl QuillApp {
     /// The width the strip lays out in: the list as laid out (narrowed
     /// beside the chat, the whole window in one column) less the sidebar's
-    /// own padding.
+    /// inset on both sides and its border.
     fn top_people_width(&self) -> f32 {
-        (f32::from(self.list_width()) - LIST_CHROME).max(model::TILE_WIDTH)
+        let m = self.density();
+        let chrome = 2. * m.sidebar_inset_x + LIST_BORDER;
+        (f32::from(self.list_width()) - chrome).max(m.top_tile_width())
     }
 
     /// The strip's people, its columns when expanded, and whether it is
@@ -48,10 +49,11 @@ impl QuillApp {
             return None;
         }
         let width = self.top_people_width();
+        let m = self.density();
         let expanded =
-            model::overflows(people.len(), width) && session.search.search.top_view.expanded();
+            model::overflows(people.len(), width, m) && session.search.search.top_view.expanded();
         let ids = people.iter().map(|person| person.chat_id).collect();
-        Some((ids, model::columns(width), expanded))
+        Some((ids, model::columns(width, m), expanded))
     }
 
     /// How far the strip is toward its expanded form: 0 collapsed, 1
@@ -128,11 +130,12 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let id = person.chat_id;
+        let m = self.density();
         let avatar = if person.is_saved_messages() {
-            super::super::chat_row::saved_messages_avatar(model::PHOTO)
+            super::super::chat_row::saved_messages_avatar(m.top_photo)
         } else {
             let photo = self.chat_photo_for_row(id);
-            super::super::chat_row::chat_avatar(title, photo.as_deref(), model::PHOTO)
+            super::super::chat_row::chat_avatar(title, photo.as_deref(), m.top_photo)
                 .into_any_element()
         };
         let avatar = super::super::chat_row::with_presence_dot(avatar, person.online(), DOT, cx)
@@ -144,7 +147,7 @@ impl QuillApp {
             .debug_selector(move || format!("top-tile-{}", id.0))
             .flex_none()
             .w(px(width))
-            .h(px(model::TILE_HEIGHT))
+            .h(px(m.top_tile_height()))
             .pt(px(8.))
             .flex()
             .flex_col()
@@ -230,15 +233,17 @@ impl QuillApp {
             return None;
         }
         let width = self.top_people_width();
+        let m = self.density();
         let count = people.len();
-        let overflow = model::overflows(count, width);
+        let overflow = model::overflows(count, width, m);
         let view = session.search.search.top_view;
         let expanded = overflow && view.expanded();
         let progress = self.top_expand_progress(expanded, cx);
-        let columns = model::columns(width);
+        let columns = model::columns(width, m);
         let grid_rows = model::rows(count, columns);
-        let height = model::TILE_HEIGHT * (1. + (grid_rows as f32 - 1.) * progress);
-        let single = model::TILE_WIDTH + (width / columns as f32 - model::TILE_WIDTH) * progress;
+        let (tile_width, tile_height) = (m.top_tile_width(), m.top_tile_height());
+        let height = tile_height * (1. + (grid_rows as f32 - 1.) * progress);
+        let single = tile_width + (width / columns as f32 - tile_width) * progress;
         let menu_target = self
             .message_ui
             .menu
@@ -279,7 +284,7 @@ impl QuillApp {
                 .flex()
                 .items_start()
                 .w_full()
-                .h(px(model::TILE_HEIGHT))
+                .h(px(tile_height))
                 .overflow_x_scroll()
                 .track_scroll(&self.search_ui.top_scroll)
                 .on_mouse_down(
@@ -334,6 +339,7 @@ impl QuillApp {
                 Button::new("search-frequent-toggle")
                     .label(label)
                     .ghost()
+                    .with_size(self.control_size())
                     .aria_expanded(view.expanded())
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_top_people(cx))),
             )
@@ -392,6 +398,7 @@ impl QuillApp {
                 f32::from(scroll.bounds().size.width),
                 index,
                 f32::from(scroll.max_offset().x),
+                self.density(),
             );
             scroll.set_offset(point(px(-next), scroll.offset().y));
         }

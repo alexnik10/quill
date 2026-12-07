@@ -64,7 +64,8 @@ pub struct DensityMetrics {
     pub sidebar_inset_x: f32,
     /// The sidebar's top and bottom inset.
     pub sidebar_inset_y: f32,
-    /// Between the sidebar's header, folder tabs and list.
+    /// Between the sidebar's header, folder tabs and list, and between the
+    /// search's sections.
     pub sidebar_gap: f32,
     /// A labelled sidebar tab's horizontal padding plus its share of the
     /// segmented bar (`TabVariant::Segmented` at `control`).
@@ -119,8 +120,39 @@ pub struct DensityMetrics {
     /// Above the first message of a sender's run.
     pub sender_gap: f32,
 
-    /// The chat search field.
+    /// The chat search field: the kit input at `control`, this tall.
     pub search_field: f32,
+    /// A search result's photo (a chat, a message or an app), and the
+    /// glyph column of a media result.
+    pub search_photo: f32,
+    /// A search result's top and bottom padding.
+    pub search_inset_y: f32,
+    /// Between a search section's heading and its results, and between
+    /// the results.
+    pub search_gap: f32,
+    /// A frequent contact's photo in the empty search (tdesktop
+    /// `topPeers.photo`); its tile is sized around it
+    /// ([`DensityMetrics::top_tile_width`], [`DensityMetrics::top_tile_height`]).
+    pub top_photo: f32,
+}
+
+/// tdesktop `topPeers.photoLeft`: each side of a frequent contact's photo.
+const TOP_PHOTO_SIDE: f32 = 10.;
+/// tdesktop `topPeers.height` (78) less its photo (46): the padding above
+/// the photo and the name under it.
+const TOP_NAME_BAND: f32 = 32.;
+
+impl DensityMetrics {
+    /// A frequent contact's tile width: the photo with its side margins
+    /// (tdesktop `topPeers.photoLeft * 2 + topPeers.photo`).
+    pub fn top_tile_width(&self) -> f32 {
+        self.top_photo + 2. * TOP_PHOTO_SIDE
+    }
+
+    /// One row of frequent-contact tiles (tdesktop `topPeers.height`).
+    pub fn top_tile_height(&self) -> f32 {
+        self.top_photo + TOP_NAME_BAND
+    }
 }
 
 /// The default density.
@@ -153,6 +185,10 @@ pub const STANDARD: DensityMetrics = DensityMetrics {
     message_gap: 4.,
     sender_gap: 8.,
     search_field: 40.,
+    search_photo: 40.,
+    search_inset_y: 6.,
+    search_gap: 4.,
+    top_photo: 46.,
 };
 
 /// Standard in the Floating layout: Web K's 72 px rows, 54 px photos and
@@ -197,7 +233,14 @@ pub const COMPACT: DensityMetrics = DensityMetrics {
     channel_bar: 36.,
     message_gap: 0.,
     sender_gap: 4.,
-    search_field: 32.,
+    // The kit's Small input, as tall as the Small tabs above it.
+    search_field: 24.,
+    // A result is as tall as a compact chat row (`row_base`): its two
+    // text lines, taller than the photo, with 2px over and under them.
+    search_photo: 32.,
+    search_inset_y: 2.,
+    search_gap: 0.,
+    top_photo: 32.,
 };
 
 // The compact title bar still holds a compact button.
@@ -216,6 +259,16 @@ mod tests {
                 assert!(line <= m.row_line);
             }
         }
+    }
+
+    #[test]
+    fn compact_search_results_are_as_tall_as_compact_chat_rows() {
+        // A result is not held to a height: it is its photo or its two
+        // lines, whichever is taller, and its padding.
+        let m = &COMPACT;
+        let lines = m.line_height.map(|line| 2. * line + m.row_lines_gap);
+        let content = lines.map_or(m.search_photo, |lines| lines.max(m.search_photo));
+        assert_eq!(content + 2. * m.search_inset_y, m.row_base);
     }
 
     #[test]

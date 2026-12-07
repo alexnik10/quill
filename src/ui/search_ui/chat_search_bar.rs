@@ -537,6 +537,7 @@ impl QuillApp {
                     .child(crate::ui::chrome::list_parts::search_field(
                         Textarea::new(&self.search_ui.input)
                             .aria_label(tr(keys::Q_CHAT_SEARCH))
+                            .with_size(self.control_size())
                             .h(px(self.row_density().search_field)),
                         self.chrome_metrics(),
                     )),
@@ -593,10 +594,12 @@ impl QuillApp {
         } else {
             tr(keys::SEARCH_FILTER_ALL)
         };
+        let size = self.control_size();
         chips = chips.child(
             Button::new("search-community-filter-all")
                 .label(all_label)
                 .ghost()
+                .with_size(size)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.set_search_community_filter(None, cx);
                 })),
@@ -611,6 +614,7 @@ impl QuillApp {
                 Button::new(("search-community-filter", id as u64))
                     .label(label)
                     .ghost()
+                    .with_size(size)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_search_community_filter(Some(id), cx);
                     })),
