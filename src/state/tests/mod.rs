@@ -98,6 +98,7 @@ mod sweep_r4_05_fix6;
 mod sweep_r4_05_fix7;
 mod sweep_s4_accounts;
 mod sweep_s4_links_tdlib_1;
+mod thread_reply_strips;
 mod threads;
 mod topic_load;
 mod topic_window_cap;

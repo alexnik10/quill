@@ -273,6 +273,17 @@ impl MessageReplyTo {
     pub fn is_same_chat(&self, open_chat: ChatId) -> bool {
         self.chat_id().0 == 0 || self.chat_id() == open_chat
     }
+
+    pub fn target_chat(&self, in_chat: ChatId) -> ChatId {
+        let chat = self.chat_id();
+        if chat.0 == 0 { in_chat } else { chat }
+    }
+
+    pub fn has_quote(&self) -> bool {
+        self.quote_text()
+            .as_deref()
+            .is_some_and(|text| !text.trim().is_empty())
+    }
 }
 
 /// M1: `messageSchedulingState` (TDLib 1.8.67, `schema/td_api.tl:5902` /

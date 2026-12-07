@@ -251,15 +251,12 @@ impl Session {
         message: &HistoryMessage,
         reply: &MessageReplyTo,
     ) -> (ChatId, Option<&'a HistoryMessage>) {
-        let target_chat = if reply.chat_id().0 == 0 {
-            message.chat_id
-        } else {
-            reply.chat_id()
-        };
+        let target_chat = reply.target_chat(message.chat_id);
         let original = self
             .histories
             .get(&target_chat.0)
             .and_then(|history| history.messages.get(&reply.message_id().0))
+            .or_else(|| self.thread_message(target_chat, reply.message_id()))
             .or(
                 match self
                     .messages
@@ -271,6 +268,26 @@ impl Session {
                 },
             );
         (target_chat, original)
+    }
+
+    fn shown_threads_in(&self, chat_id: ChatId) -> impl Iterator<Item = &ThreadView> {
+        self.views_shown()
+            .filter_map(|view| view.thread)
+            .filter(move |thread| thread.chat_id == chat_id)
+    }
+
+    /// `id` of `chat_id` in a shown comment / reply thread's loaded window:
+    /// a thread's root and replies live there, not in the chat's history.
+    fn thread_message(&self, chat_id: ChatId, id: MessageId) -> Option<&HistoryMessage> {
+        self.shown_threads_in(chat_id)
+            .find_map(|thread| thread.history.messages.get(&id.0))
+    }
+
+    /// Whether `id` of `chat_id` is a tombstone in a shown comment / reply
+    /// thread's window (deleted while the thread was open).
+    fn thread_tombstoned(&self, chat_id: ChatId, id: MessageId) -> bool {
+        self.shown_threads_in(chat_id)
+            .any(|thread| thread.history.is_tombstone(id))
     }
 
     /// The custom emoji repeated behind `message`'s reply strip:
@@ -352,7 +369,8 @@ impl Session {
         let tombstoned = self
             .histories
             .get(&target_chat.0)
-            .is_some_and(|history| history.is_tombstone(reply.message_id()));
+            .is_some_and(|history| history.is_tombstone(reply.message_id()))
+            || self.thread_tombstoned(target_chat, reply.message_id());
         let (quote, quote_entities) = match reply.quote_text().as_deref() {
             Some(text) => {
                 let (trimmed, entities) =
@@ -523,12 +541,14 @@ impl Session {
     }
 
     /// Rows of the chats on screen (the main window's and each chat
-    /// window's, with their loaded topics) whose replied-to message is
-    /// neither loaded, known deleted nor already requested.
+    /// window's, with their loaded topics and comment / reply threads)
+    /// whose replied-to message is neither loaded, known deleted nor
+    /// already requested. A thread's replies to its root draw no strip, so
+    /// they ask for nothing.
     pub fn reply_fetch_candidates(&self) -> Vec<(ChatId, MessageId)> {
         let shown = self.chats_shown();
         let mut wanted = Vec::new();
-        let rows = shown.iter().flat_map(|open| {
+        let chat_rows = shown.iter().flat_map(|open| {
             self.histories
                 .get(&open.0)
                 .into_iter()
@@ -541,6 +561,17 @@ impl Session {
                         .flat_map(|(_, topic)| topic.messages.values()),
                 )
         });
+        let thread_rows = self
+            .views_shown()
+            .filter_map(|view| view.thread)
+            .flat_map(|thread| {
+                thread
+                    .history
+                    .messages
+                    .values()
+                    .filter(move |message| !thread.hides_reply(message))
+            });
+        let rows = chat_rows.chain(thread_rows);
         for message in rows {
             if message.id.0 <= 0 || message.pending() {
                 continue;
@@ -560,15 +591,18 @@ impl Session {
                 Some(ReplyTarget::Retry { until, .. }) if std::time::Instant::now() >= *until => {}
                 Some(_) => continue,
             }
-            let target_chat = if reply.chat_id().0 == 0 {
-                message.chat_id
-            } else {
-                reply.chat_id()
-            };
+            let target_chat = reply.target_chat(message.chat_id);
             let known = self.histories.get(&target_chat.0).is_some_and(|history| {
                 history.contains(reply.message_id()) || history.is_tombstone(reply.message_id())
-            });
+            }) || self
+                .thread_message(target_chat, reply.message_id())
+                .is_some()
+                || self.thread_tombstoned(target_chat, reply.message_id());
             if known || (target_chat != message.chat_id && reply.content_preview().is_some()) {
+                continue;
+            }
+            // A row in both its chat's history and a thread is asked once.
+            if wanted.contains(&(message.chat_id, message.id)) {
                 continue;
             }
             // A quote carries its own text; the original is only needed for
