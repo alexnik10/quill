@@ -13,6 +13,18 @@ pub const PACK_VERSION: u32 = 1;
 /// Upper bound for one file inside a pack.
 const MAX_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
 
+/// Upper bound across all files unpacked from one zip (guards against
+/// zip bombs in user-supplied packs).
+const MAX_TOTAL_UNPACKED_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Maximum pixel edge and total pixel count of a single sprite sheet.
+/// Keeps a crafted WebP header from asking for a huge RGBA allocation.
+pub const MAX_SHEET_EDGE: u32 = 4096;
+pub const MAX_SHEET_PIXELS: u64 = 4096 * 4096;
+
+/// Maximum length (in Unicode scalar values) of an optional pack display name.
+const MAX_PACK_NAME_CHARS: usize = 48;
+
 /// Where an emoji sits: sheet number and cell within the sheet (row-major).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cell {
@@ -23,6 +35,8 @@ pub struct Cell {
 #[derive(serde::Deserialize)]
 struct Config {
     version: u32,
+    #[serde(default)]
+    name: Option<String>,
     cell: u32,
     columns: u32,
     rows: u32,
@@ -33,6 +47,8 @@ struct Config {
 /// A parsed `config.json`.
 #[derive(Debug)]
 pub struct SpritePack {
+    /// Optional user-facing pack name from `config.json` (sanitized).
+    pub name: Option<Box<str>>,
     /// Edge of one cell in pixels.
     pub cell: u32,
     pub columns: u32,
@@ -40,6 +56,20 @@ pub struct SpritePack {
     pub sheets: u16,
     /// Keyed by the emoji without U+FE0F.
     index: HashMap<Box<str>, Cell>,
+}
+
+fn clean_pack_name(raw: Option<String>) -> Option<Box<str>> {
+    let raw = raw?;
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(MAX_PACK_NAME_CHARS)
+        .collect();
+    let cleaned = cleaned.trim();
+    (!cleaned.is_empty()).then(|| cleaned.into())
 }
 
 impl SpritePack {
@@ -66,6 +96,7 @@ impl SpritePack {
             .map(|(key, (sheet, index))| (key.into_boxed_str(), Cell { sheet, index }))
             .collect();
         Some(Self {
+            name: clean_pack_name(config.name),
             cell: config.cell,
             columns: config.columns,
             rows: config.rows,
@@ -140,10 +171,63 @@ pub enum UnpackError {
     Io(#[from] std::io::Error),
 }
 
+/// Whether `bytes` is a WebP image whose dimensions stay within the
+/// sprite-sheet bounds (`MAX_SHEET_EDGE` / `MAX_SHEET_PIXELS`).
+pub fn valid_sheet_bytes(bytes: &[u8]) -> bool {
+    let header_ok =
+        bytes.len() >= 12 && bytes.get(0..4) == Some(b"RIFF") && bytes.get(8..12) == Some(b"WEBP");
+    #[cfg(feature = "ui")]
+    {
+        if !header_ok {
+            return false;
+        }
+        let Ok((width, height)) =
+            image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::WebP)
+                .into_dimensions()
+        else {
+            return false;
+        };
+        width > 0
+            && height > 0
+            && width <= MAX_SHEET_EDGE
+            && height <= MAX_SHEET_EDGE
+            && u64::from(width).saturating_mul(u64::from(height)) <= MAX_SHEET_PIXELS
+    }
+    #[cfg(not(feature = "ui"))]
+    {
+        header_ok
+    }
+}
+
+/// Serializes directory swaps and removals so overlapping installs or
+/// uninstalls of a pack never race each other's renames.
+static SWAP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Unpack `zip` into `dir`, replacing what was there. The files go to a
 /// sibling temp folder first, which is renamed into place only once the
 /// pack in it loads, so `dir` never holds half a pack.
 pub fn unpack(zip: &[u8], dir: &Path) -> Result<(), UnpackError> {
+    unpack_with(zip, dir, false)
+}
+
+/// Unpack a user-supplied custom pack `zip` into `dir`. In addition to
+/// [`unpack`]'s checks, requires at least one emoji mapping and valid
+/// bounded WebP sheets.
+pub fn unpack_custom(zip: &[u8], dir: &Path) -> Result<(), UnpackError> {
+    unpack_with(zip, dir, true)
+}
+
+/// Delete an unpacked pack directory if it exists.
+pub fn remove(dir: &Path) -> std::io::Result<()> {
+    let _swap = SWAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+fn unpack_with(zip: &[u8], dir: &Path, strict_custom: bool) -> Result<(), UnpackError> {
     let parent = dir.parent().ok_or(UnpackError::Invalid)?;
     let name = dir
         .file_name()
@@ -158,8 +242,19 @@ pub fn unpack(zip: &[u8], dir: &Path) -> Result<(), UnpackError> {
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp)?;
     let result = extract(zip, &tmp).and_then(|()| {
-        if !is_ready(&tmp) {
+        let Some(pack) = SpritePack::load(&tmp) else {
             return Err(UnpackError::Invalid);
+        };
+        if strict_custom {
+            if pack.is_empty() {
+                return Err(UnpackError::Invalid);
+            }
+            for sheet in 0..pack.sheets {
+                let bytes = std::fs::read(sheet_path(&tmp, sheet))?;
+                if !valid_sheet_bytes(&bytes) {
+                    return Err(UnpackError::Invalid);
+                }
+            }
         }
         // Move the old pack aside rather than deleting it first, so a
         // failed rename puts it back.
@@ -167,7 +262,6 @@ pub fn unpack(zip: &[u8], dir: &Path) -> Result<(), UnpackError> {
         let _ = std::fs::remove_dir_all(&old);
         // One swap at a time, so two installs of a set never rename `dir`
         // between each other's move-aside and move-in.
-        static SWAP: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _swap = SWAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let had_old = crate::fs_retry::rename_retrying(dir, &old, crate::fs_retry::LONG).is_ok();
         if let Err(err) = crate::fs_retry::rename_retrying(&tmp, dir, crate::fs_retry::LONG) {
@@ -185,18 +279,59 @@ pub fn unpack(zip: &[u8], dir: &Path) -> Result<(), UnpackError> {
     result
 }
 
+/// If the archive has no top-level `config.json` but wraps its files inside
+/// one top-level folder (as macOS Finder / Windows Explorer do when zipping
+/// a folder), return that `"<folder>/"` prefix.
+fn single_root_prefix(archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>) -> Option<String> {
+    let mut found: Option<String> = None;
+    for i in 0..archive.len() {
+        let Ok(entry) = archive.by_index(i) else {
+            continue;
+        };
+        let Ok(name) = entry.name() else {
+            continue;
+        };
+        if name == "config.json" {
+            return None;
+        }
+        if let Some(root) = name.strip_suffix("/config.json")
+            && !root.is_empty()
+            && !root.contains('/')
+            && !root.contains('\\')
+            && root != ".."
+            && root != "."
+            && root != "__MACOSX"
+        {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(format!("{root}/"));
+        }
+    }
+    found
+}
+
 fn extract(zip: &[u8], dir: &Path) -> Result<(), UnpackError> {
     let mut archive =
         zip::ZipArchive::new(std::io::Cursor::new(zip)).map_err(|_| UnpackError::Invalid)?;
+    let prefix = single_root_prefix(&mut archive);
+    let mut total_written: u64 = 0;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|_| UnpackError::Invalid)?;
         if entry.is_dir() {
             continue;
         }
-        let Ok(name) = entry.name().map(|n| n.to_string()) else {
+        let Ok(raw_name) = entry.name().map(|n| n.to_string()) else {
             continue;
         };
-        if !good_part_name(&name) {
+        let name = match &prefix {
+            Some(p) => match raw_name.strip_prefix(p.as_str()) {
+                Some(rest) => rest,
+                None => continue,
+            },
+            None => raw_name.as_str(),
+        };
+        if !good_part_name(name) {
             continue;
         }
         if entry.size() > MAX_ENTRY_BYTES {
@@ -207,16 +342,21 @@ fn extract(zip: &[u8], dir: &Path) -> Result<(), UnpackError> {
             .take(MAX_ENTRY_BYTES + 1)
             .read_to_end(&mut bytes)
             .map_err(|_| UnpackError::Invalid)?;
-        if bytes.len() as u64 > MAX_ENTRY_BYTES {
+        let len = bytes.len() as u64;
+        if len > MAX_ENTRY_BYTES {
             return Err(UnpackError::Invalid);
         }
-        std::fs::write(dir.join(&name), bytes)?;
+        total_written = total_written.saturating_add(len);
+        if total_written > MAX_TOTAL_UNPACKED_BYTES {
+            return Err(UnpackError::Invalid);
+        }
+        std::fs::write(dir.join(name), bytes)?;
     }
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Write;
 
@@ -355,6 +495,90 @@ mod tests {
         assert!(is_ready(&dir));
         let left = std::fs::read_dir(dir.parent().unwrap()).unwrap().count();
         assert_eq!(left, 1);
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    pub(crate) fn sample_webp() -> Vec<u8> {
+        #[cfg(feature = "ui")]
+        {
+            let sheet = image::RgbaImage::from_pixel(32, 16, image::Rgba([255, 0, 0, 255]));
+            let mut bytes = Vec::new();
+            image::codecs::webp::WebPEncoder::new_lossless(&mut bytes)
+                .encode(&sheet, 32, 16, image::ExtendedColorType::Rgba8)
+                .unwrap();
+            bytes
+        }
+        #[cfg(not(feature = "ui"))]
+        {
+            b"RIFF\x12\x00\x00\x00WEBPVP8L\x06\x00\x00\x00\x2f\x00\x00\x00\x00\x00".to_vec()
+        }
+    }
+
+    #[test]
+    fn pack_name_is_sanitized_and_bounded() {
+        let cfg = r#"{"version":1,"name":"  My\n\tEmoji Pack  ","cell":72,"columns":16,"rows":16,"sheets":1,"index":{"😀":[0,0]}}"#;
+        let pack = SpritePack::parse(cfg.as_bytes()).unwrap();
+        assert_eq!(pack.name.as_deref(), Some("MyEmoji Pack"));
+
+        let blank = r#"{"version":1,"name":"   \n  ","cell":72,"columns":16,"rows":16,"sheets":1,"index":{"😀":[0,0]}}"#;
+        assert_eq!(SpritePack::parse(blank.as_bytes()).unwrap().name, None);
+
+        let long = format!(
+            r#"{{"version":1,"name":"{}","cell":72,"columns":16,"rows":16,"sheets":1,"index":{{"😀":[0,0]}}}}"#,
+            "a".repeat(80)
+        );
+        let parsed = SpritePack::parse(long.as_bytes()).unwrap();
+        assert_eq!(
+            parsed.name.as_deref().map(str::len),
+            Some(MAX_PACK_NAME_CHARS)
+        );
+    }
+
+    #[test]
+    fn custom_unpack_supports_single_root_folder_and_validates_sheets() {
+        let dir = temp("custom-folder").join("custom");
+        let cfg = r#"{"version":1,"name":"Folder Pack","cell":16,"columns":2,"rows":1,"sheets":1,"index":{"😀":[0,0]}}"#;
+        let webp = sample_webp();
+        let zip = zip_of(&[
+            ("my-pack/config.json", cfg.as_bytes()),
+            ("my-pack/emoji_0.webp", &webp),
+            ("__MACOSX/my-pack/._config.json", b"junk"),
+            ("my-pack/../escape.txt", b"no"),
+        ]);
+        unpack_custom(&zip, &dir).unwrap();
+        let pack = SpritePack::load(&dir).unwrap();
+        assert_eq!(pack.name.as_deref(), Some("Folder Pack"));
+        assert_eq!(pack.lookup("😀"), Some(Cell { sheet: 0, index: 0 }));
+        assert!(!dir.parent().unwrap().join("escape.txt").exists());
+
+        // Non-WebP sheet is rejected without clobbering the installed pack.
+        let bad_sheet = zip_of(&[
+            ("config.json", cfg.as_bytes()),
+            ("emoji_0.webp", b"not a webp"),
+        ]);
+        assert!(matches!(
+            unpack_custom(&bad_sheet, &dir),
+            Err(UnpackError::Invalid)
+        ));
+
+        // Empty emoji index is rejected without clobbering the installed pack.
+        let empty_index = zip_of(&[
+            (
+                "config.json",
+                br#"{"version":1,"cell":16,"columns":2,"rows":1,"sheets":1,"index":{}}"#,
+            ),
+            ("emoji_0.webp", &webp),
+        ]);
+        assert!(matches!(
+            unpack_custom(&empty_index, &dir),
+            Err(UnpackError::Invalid)
+        ));
+        assert!(is_ready(&dir));
+
+        remove(&dir).unwrap();
+        assert!(!dir.exists());
+        // Removing again when absent succeeds cleanly.
+        remove(&dir).unwrap();
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 }

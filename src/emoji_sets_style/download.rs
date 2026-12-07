@@ -22,7 +22,7 @@ pub fn is_allowed_url(url: &str) -> bool {
 /// Check `zip` against the pack's hash and install it into
 /// `<app_root>/emoji-sets/<key>`.
 pub fn install(app_root: &Path, id: EmojiSetId, zip: &[u8]) -> Result<(), String> {
-    if id.is_system() {
+    if !id.is_downloadable() {
         return Err("Unknown emoji set.".into());
     }
     let hash = Sha256::digest(zip);
@@ -33,14 +33,16 @@ pub fn install(app_root: &Path, id: EmojiSetId, zip: &[u8]) -> Result<(), String
     super::pack::unpack(zip, &set_dir(app_root, id)).map_err(|e| e.to_string())
 }
 
-/// Install a pack the user downloaded by hand (the landing page links the
-/// release zips): the file's hash says which set it is, so any name works.
+/// Install a pack zip from disk. A zip matching an official pack's SHA-256
+/// installs as that set (for machines that can't reach GitHub releases);
+/// any other valid sprite-pack zip installs as [`EmojiSetId::Custom`].
 pub fn install_file(app_root: &Path, file: &Path) -> Result<EmojiSetId, String> {
     use std::io::Read;
 
     use super::catalog::MAX_PACK_BYTES;
+    use super::pack::UnpackError;
 
-    const NOT_A_PACK: &str = "That file isn't a Quill emoji set.";
+    const NOT_A_PACK: &str = "That file isn't a valid Quill emoji pack.";
     let mut zip = Vec::new();
     std::fs::File::open(file)
         .and_then(|f| f.take(MAX_PACK_BYTES + 1).read_to_end(&mut zip))
@@ -50,12 +52,30 @@ pub fn install_file(app_root: &Path, file: &Path) -> Result<EmojiSetId, String> 
     }
     let hash = Sha256::digest(&zip);
     let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
-    let id = EmojiSetId::ALL
+    if let Some(id) = EmojiSetId::DOWNLOADABLE
         .into_iter()
-        .find(|id| !id.is_system() && id.sha256() == hex)
-        .ok_or(NOT_A_PACK)?;
-    install(app_root, id, &zip)?;
-    Ok(id)
+        .find(|id| id.sha256() == hex)
+    {
+        install(app_root, id, &zip)?;
+        return Ok(id);
+    }
+    super::pack::unpack_custom(&zip, &set_dir(app_root, EmojiSetId::Custom)).map_err(|err| {
+        match err {
+            UnpackError::Invalid => NOT_A_PACK.into(),
+            UnpackError::Io(io) => format!("Couldn't save the emoji set: {io}"),
+        }
+    })?;
+    Ok(EmojiSetId::Custom)
+}
+
+/// Remove the installed custom emoji pack and reset the saved choice to
+/// [`EmojiSetId::System`] if custom was active.
+pub fn remove_custom(app_root: &Path) -> std::io::Result<()> {
+    super::pack::remove(&set_dir(app_root, EmojiSetId::Custom))?;
+    if super::catalog::load_current(app_root) == EmojiSetId::Custom {
+        super::catalog::save_current(app_root, EmojiSetId::System)?;
+    }
+    Ok(())
 }
 
 #[cfg(feature = "ui")]
@@ -112,7 +132,10 @@ fn fetch(url: &str, progress: &Progress) -> Result<Vec<u8>, DownloadError> {
 /// cancel shows nothing.
 #[cfg(feature = "ui")]
 pub fn download(app_root: &Path, id: EmojiSetId, progress: &Progress) -> Result<(), DownloadError> {
-    let zip = fetch(&id.download_url(), progress)?;
+    let Some(url) = id.download_url() else {
+        return Err(DownloadError::Message("Unknown emoji set.".into()));
+    };
+    let zip = fetch(&url, progress)?;
     if progress.is_cancelled() {
         return Err(DownloadError::Cancelled);
     }
@@ -125,8 +148,9 @@ mod tests {
 
     #[test]
     fn only_quill_release_urls() {
-        for id in EmojiSetId::ALL.into_iter().filter(|id| !id.is_system()) {
-            assert!(is_allowed_url(&id.download_url()));
+        for id in EmojiSetId::DOWNLOADABLE {
+            let url = id.download_url().expect("url");
+            assert!(is_allowed_url(&url));
         }
         assert!(!is_allowed_url(
             "http://github.com/shinycake/quill/releases/download/x.zip"
@@ -147,6 +171,7 @@ mod tests {
         assert!(err.contains("damaged"));
         assert!(!set_dir(&root, EmojiSetId::Noto).exists());
         assert!(install(&root, EmojiSetId::System, b"").is_err());
+        assert!(install(&root, EmojiSetId::Custom, b"").is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -158,9 +183,56 @@ mod tests {
         let file = root.join("emoji-set-noto.zip");
         let _ = std::fs::write(&file, b"renamed holiday photo");
         let err = install_file(&root, &file).unwrap_err();
-        assert!(err.contains("isn't a Quill emoji set"));
+        assert!(err.contains("valid Quill emoji pack"));
         assert!(install_file(&root, &root.join("missing.zip")).is_err());
         assert!(!set_dir(&root, EmojiSetId::Noto).exists());
+        assert!(!set_dir(&root, EmojiSetId::Custom).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn custom_pack_installs_replaces_and_removes() {
+        let root = std::env::temp_dir().join(format!("quill-emoji-custom-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::create_dir_all(&root);
+
+        let webp = super::super::pack::tests::sample_webp();
+        let cfg1 = r#"{"version":1,"name":"Pack One","cell":16,"columns":2,"rows":1,"sheets":1,"index":{"😀":[0,0]}}"#;
+        let zip1 = super::super::pack::tests::zip_of(&[
+            ("config.json", cfg1.as_bytes()),
+            ("emoji_0.webp", &webp),
+        ]);
+        let path1 = root.join("one.zip");
+        std::fs::write(&path1, &zip1).unwrap();
+        assert_eq!(install_file(&root, &path1), Ok(EmojiSetId::Custom));
+        let loaded = super::super::pack::SpritePack::load(&set_dir(&root, EmojiSetId::Custom))
+            .expect("custom pack loaded");
+        assert_eq!(loaded.name.as_deref(), Some("Pack One"));
+        assert!(loaded.lookup("😀").is_some());
+
+        // Installing a second custom zip replaces the first.
+        let cfg2 = r#"{"version":1,"name":"Pack Two","cell":16,"columns":2,"rows":1,"sheets":1,"index":{"🚀":[0,0]}}"#;
+        let zip2 = super::super::pack::tests::zip_of(&[
+            ("folder/config.json", cfg2.as_bytes()),
+            ("folder/emoji_0.webp", &webp),
+        ]);
+        let path2 = root.join("two.zip");
+        std::fs::write(&path2, &zip2).unwrap();
+        assert_eq!(install_file(&root, &path2), Ok(EmojiSetId::Custom));
+        let loaded2 = super::super::pack::SpritePack::load(&set_dir(&root, EmojiSetId::Custom))
+            .expect("replaced pack loaded");
+        assert_eq!(loaded2.name.as_deref(), Some("Pack Two"));
+        assert!(loaded2.lookup("🚀").is_some());
+        assert!(loaded2.lookup("😀").is_none());
+
+        // Saving custom as current and removing it resets current to System.
+        super::super::catalog::save_current(&root, EmojiSetId::Custom).unwrap();
+        remove_custom(&root).unwrap();
+        assert!(!set_dir(&root, EmojiSetId::Custom).exists());
+        assert_eq!(
+            super::super::catalog::load_current(&root),
+            EmojiSetId::System
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }
@@ -179,7 +251,7 @@ mod built_packs {
             return;
         };
         let root = std::env::temp_dir().join(format!("quill-emoji-built-{}", std::process::id()));
-        for id in EmojiSetId::ALL.into_iter().filter(|id| !id.is_system()) {
+        for id in EmojiSetId::DOWNLOADABLE {
             let zip = std::fs::read(Path::new(&dir).join(format!("emoji-set-{}.zip", id.key())))
                 .expect("pack");
             assert_eq!(zip.len() as u64, id.bytes(), "{id:?} size");

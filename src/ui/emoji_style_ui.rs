@@ -58,6 +58,8 @@ enum SetStage {
         progress: Arc<Progress>,
         task: Task<()>,
     },
+    /// Deleting the installed custom pack off the UI thread.
+    Removing { task: Task<()> },
     /// The last download (or a fresh install that does not load) failed.
     Failed { id: EmojiSetId, why: String },
 }
@@ -75,7 +77,9 @@ impl SetStage {
     /// dropping (cancelling) it from inside itself.
     fn finish(&mut self, next: SetStage) {
         match std::mem::replace(self, next) {
-            Self::Switching { task, .. } | Self::Downloading { task, .. } => task.detach(),
+            Self::Switching { task, .. }
+            | Self::Downloading { task, .. }
+            | Self::Removing { task } => task.detach(),
             Self::Idle | Self::Failed { .. } => {}
         }
     }
@@ -141,6 +145,10 @@ pub(super) struct EmojiStyleUi {
     current: EmojiSetId,
     /// Sets whose pack is installed.
     ready: HashSet<EmojiSetId>,
+    /// Display name from the installed custom pack's `config.json`, if any.
+    custom_name: Option<String>,
+    /// Preview faces decoded from the installed custom pack's sheets.
+    custom_preview: Option<Vec<Option<Arc<RenderImage>>>>,
     stage: SetStage,
     /// The latest write of the choice; the next one waits for it.
     save_task: Option<Task<()>>,
@@ -156,15 +164,20 @@ fn app_root() -> Option<PathBuf> {
 /// (the builder's output folder) into the demo's throwaway data root and
 /// pick `QUILL_DEMO_EMOJI_SET`.
 fn demo_install(root: &std::path::Path) {
-    let Ok(dir) = std::env::var("QUILL_DEMO_EMOJI_PACKS") else {
-        return;
-    };
-    for id in EmojiSetId::ALL.into_iter().filter(|id| !id.is_system()) {
-        if let Ok(zip) =
-            std::fs::read(PathBuf::from(&dir).join(format!("emoji-set-{}.zip", id.key())))
-        {
-            let _ = quill::emoji_sets_style::download::install(root, id, &zip);
+    if let Ok(dir) = std::env::var("QUILL_DEMO_EMOJI_PACKS") {
+        for id in EmojiSetId::DOWNLOADABLE {
+            if let Ok(zip) =
+                std::fs::read(PathBuf::from(&dir).join(format!("emoji-set-{}.zip", id.key())))
+            {
+                let _ = quill::emoji_sets_style::download::install(root, id, &zip);
+            }
         }
+    }
+    if let Ok(custom_zip) = std::env::var("QUILL_DEMO_CUSTOM_EMOJI_PACK") {
+        let _ = quill::emoji_sets_style::download::install_file(
+            root,
+            std::path::Path::new(&custom_zip),
+        );
     }
     if let Some(id) = std::env::var("QUILL_DEMO_EMOJI_SET")
         .ok()
@@ -179,23 +192,38 @@ struct Loaded {
     current: EmojiSetId,
     ready: HashSet<EmojiSetId>,
     pack: Option<(PathBuf, Arc<SpritePack>)>,
+    custom_name: Option<String>,
+    custom_preview: Option<Vec<Option<Arc<RenderImage>>>>,
     /// No color emoji font and no saved choice: this pack should be
     /// downloaded and switched to.
     fallback: Option<EmojiSetId>,
 }
 
 fn load_state(root: &std::path::Path, wanted: Option<EmojiSetId>) -> Loaded {
-    let ready: HashSet<EmojiSetId> = EmojiSetId::ALL
+    let mut ready: HashSet<EmojiSetId> = EmojiSetId::DOWNLOADABLE
         .into_iter()
-        .filter(|id| !id.is_system() && is_ready(&set_dir(root, *id)))
+        .filter(|id| is_ready(&set_dir(root, *id)))
         .collect();
+    let custom_dir = set_dir(root, EmojiSetId::Custom);
+    let custom_pack = SpritePack::load(&custom_dir).map(Arc::new);
+    let (custom_name, custom_preview) = match custom_pack.as_ref() {
+        Some(pack) => {
+            ready.insert(EmojiSetId::Custom);
+            let name = pack.name.as_deref().map(str::to_string);
+            let preview = super::emoji_sprites::decode_preview(&custom_dir, pack, &PREVIEW);
+            (name, Some(preview))
+        }
+        None => (None, None),
+    };
     let wanted = wanted.unwrap_or_else(|| load_current(root));
-    let pack = (!wanted.is_system())
-        .then(|| {
-            let dir = set_dir(root, wanted);
+    let pack = match wanted {
+        EmojiSetId::System => None,
+        EmojiSetId::Custom => custom_pack.map(|pack| (custom_dir, pack)),
+        other => {
+            let dir = set_dir(root, other);
             SpritePack::load(&dir).map(|pack| (dir, Arc::new(pack)))
-        })
-        .flatten();
+        }
+    };
     // A set whose files went missing falls back to the system font.
     let current = if pack.is_some() {
         wanted
@@ -206,6 +234,8 @@ fn load_state(root: &std::path::Path, wanted: Option<EmojiSetId>) -> Loaded {
         current,
         ready,
         pack,
+        custom_name,
+        custom_preview,
         fallback: None,
     }
 }
@@ -245,19 +275,22 @@ impl QuillApp {
                 {
                     task.detach();
                 }
-                this.apply_emoji_state(loaded, cx)
+                this.apply_emoji_state(loaded, false, cx)
             });
         }));
     }
 
-    fn apply_emoji_state(&mut self, loaded: Loaded, cx: &mut Context<Self>) {
+    fn apply_emoji_state(&mut self, loaded: Loaded, force_reinstall: bool, cx: &mut Context<Self>) {
         let state = &mut self.preferences.emoji_style;
         state.ready = loaded.ready;
+        state.custom_name = loaded.custom_name;
+        state.custom_preview = loaded.custom_preview;
         // A choice made while this loaded wins over the saved one and over
         // the startup fallback download.
         let download_fallback = loaded.fallback.filter(|_| state.stage.is_idle());
-        let changed =
-            state.current != loaded.current || super::emoji_sprites::active_set() != loaded.current;
+        let changed = force_reinstall
+            || state.current != loaded.current
+            || super::emoji_sprites::active_set() != loaded.current;
         state.current = loaded.current;
         if changed {
             super::emoji_sprites::install(
@@ -270,6 +303,15 @@ impl QuillApp {
             self.download_emoji_set(id, cx);
         }
         cx.notify();
+    }
+
+    fn emoji_set_display_name(&self, id: EmojiSetId) -> String {
+        if id.is_custom()
+            && let Some(name) = self.preferences.emoji_style.custom_name.as_deref()
+        {
+            return name.to_string();
+        }
+        id.name().to_string()
     }
 
     /// No writable data folder: say so on the set's row instead of leaving
@@ -369,7 +411,7 @@ impl QuillApp {
                         }
                         let _ = save_current(&saved_root, id);
                     }));
-                    this.apply_emoji_state(loaded, cx);
+                    this.apply_emoji_state(loaded, after_download, cx);
                 } else if after_download {
                     // A pack that was just installed and still does not load
                     // (a version mismatch, an unwritable folder): say so and
@@ -379,11 +421,16 @@ impl QuillApp {
                         id,
                         why: tr(keys::Q_MEDIA_COULDNT_LOAD_THE_EMOJI_SET).to_string(),
                     });
-                } else {
+                } else if id.is_downloadable() {
                     // It loaded before and no longer does: install it again.
                     this.preferences.emoji_style.ready.remove(&id);
                     this.preferences.emoji_style.stage.finish(SetStage::Idle);
                     this.download_emoji_set(id, cx);
+                } else {
+                    // A local custom pack went missing from disk: drop it and
+                    // fall back cleanly to the system font.
+                    this.preferences.emoji_style.stage.finish(SetStage::Idle);
+                    this.apply_emoji_state(loaded, true, cx);
                 }
                 cx.notify();
             });
@@ -497,6 +544,43 @@ impl QuillApp {
         self.preferences.emoji_style.file = FileInstall::Running(task);
     }
 
+    /// Delete the installed custom emoji pack and revert to the system font
+    /// if custom was active.
+    pub(super) fn remove_custom_emoji_set(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = app_root() else {
+            self.emoji_set_needs_data_folder(EmojiSetId::Custom, cx);
+            return;
+        };
+        let state = &mut self.preferences.emoji_style;
+        state.file.forget_refusal();
+        let earlier = state.save_task.take();
+        let worker = cx.background_spawn(async move {
+            if let Some(earlier) = earlier {
+                earlier.await;
+            }
+            let _ = quill::emoji_sets_style::download::remove_custom(&root);
+            load_state(&root, None)
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let loaded = worker.await;
+            let _ = this.update(cx, |this, cx| {
+                if !matches!(
+                    this.preferences.emoji_style.stage,
+                    SetStage::Removing { .. }
+                ) {
+                    return;
+                }
+                this.preferences.emoji_style.stage.finish(SetStage::Idle);
+                this.apply_emoji_state(loaded, true, cx);
+            });
+        });
+        self.preferences
+            .emoji_style
+            .stage
+            .replace(SetStage::Removing { task });
+        cx.notify();
+    }
+
     /// The Settings row that opens the box (tdesktop: Chat settings,
     /// "Choose emoji set" with the emoji menu icon).
     pub(super) fn emoji_set_settings_row(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -516,7 +600,9 @@ impl QuillApp {
                         div()
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
-                            .child(self.preferences.emoji_style.current.name()),
+                            .child(
+                                self.emoji_set_display_name(self.preferences.emoji_style.current),
+                            ),
                     ),
             )
             .child(
@@ -541,13 +627,17 @@ impl QuillApp {
             SetRowView::Failed(_) => cx.theme().danger,
             _ => cx.theme().muted_foreground,
         };
-        let status = state.description();
+        let name = self.emoji_set_display_name(id);
+        let status = state.description_for(id);
         let clickable = state.clickable();
-        let label = format!("{}, {status}", id.name());
+        let label = format!("{name}, {status}");
         let trailing = match state.progress() {
             Some(fraction) => ProgressCircle::new(("emoji-set-progress", id as usize))
                 .value(fraction * 100.)
-                .accessibility_label(tr_with(keys::Q_MEDIA_DOWNLOADING, &[("name", (id.name()))]))
+                .accessibility_label(tr_with(
+                    keys::Q_MEDIA_DOWNLOADING,
+                    &[("name", name.as_str())],
+                ))
                 .small()
                 .into_any_element(),
             None => Radio::new(("emoji-set-radio", id as usize))
@@ -573,7 +663,10 @@ impl QuillApp {
                     .pressable(cx.theme())
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_emoji_set(id, cx)))
             })
-            .child(preview(id))
+            .child(preview(
+                id,
+                self.preferences.emoji_style.custom_preview.as_deref(),
+            ))
             .child(
                 div()
                     .flex()
@@ -581,9 +674,23 @@ impl QuillApp {
                     .flex_1()
                     .min_w_0()
                     .gap_0p5()
-                    .child(div().text_sm().font_medium().child(id.name()))
+                    .child(div().text_sm().font_medium().truncate().child(name.clone()))
                     .child(div().text_xs().text_color(status_color).child(status)),
             )
+            .when(id.is_custom(), |row| {
+                row.child(
+                    Button::new("emoji-set-remove-custom")
+                        .icon(gpui_kit::assets::IconName::Trash)
+                        .ghost()
+                        .xsmall()
+                        .tooltip(tr(keys::BOX_REMOVE))
+                        .accessibility_label(format!("{} {name}", tr(keys::BOX_REMOVE)))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.remove_custom_emoji_set(cx);
+                        })),
+                )
+            })
             .child(div().flex_none().child(trailing))
             .into_any_element()
     }
@@ -600,7 +707,16 @@ impl QuillApp {
             });
         app.update(cx, |this, cx| {
             let mut list = div().id("emoji-sets").flex().flex_col().gap_1();
+            let has_custom = this
+                .preferences
+                .emoji_style
+                .ready
+                .contains(&EmojiSetId::Custom)
+                || this.preferences.emoji_style.current == EmojiSetId::Custom;
             for id in EmojiSetId::ALL {
+                if id.is_custom() && !has_custom {
+                    continue;
+                }
                 list = list.child(this.emoji_set_row(id, cx));
             }
             let credits: Vec<&str> = EmojiSetId::ALL
@@ -651,34 +767,45 @@ impl QuillApp {
     }
 }
 
-/// The row's 2×2 preview: the system font's faces, or the pack's own
-/// (bundled, as tdesktop bundles its previews, so a set shows its art
-/// before it is downloaded).
-fn preview(id: EmojiSetId) -> AnyElement {
-    let cells: Vec<AnyElement> = match preview_images(id) {
-        Some(images) => images
-            .into_iter()
-            .map(|image| {
-                img(ImageSource::Render(image))
-                    .size(px(PREVIEW_EMOJI))
-                    .object_fit(ObjectFit::Contain)
-                    .into_any_element()
-            })
-            .collect(),
-        None => PREVIEW
+/// The row's 2×2 preview: the system font's faces, the pack's bundled
+/// preview strip, or the four faces decoded from a custom local pack.
+fn preview(id: EmojiSetId, custom_preview: Option<&[Option<Arc<RenderImage>>]>) -> AnyElement {
+    let fallback_cell = |emoji: &'static str| {
+        div()
+            .size(px(PREVIEW_EMOJI))
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_size(px(PREVIEW_EMOJI * 0.8))
+            .line_height(px(PREVIEW_EMOJI))
+            .child(emoji)
+            .into_any_element()
+    };
+    let image_cell = |image: Arc<RenderImage>| {
+        img(ImageSource::Render(image))
+            .size(px(PREVIEW_EMOJI))
+            .object_fit(ObjectFit::Contain)
+            .into_any_element()
+    };
+    let cells: Vec<AnyElement> = if id.is_custom() {
+        PREVIEW
             .iter()
-            .map(|emoji| {
-                div()
-                    .size(px(PREVIEW_EMOJI))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(PREVIEW_EMOJI * 0.8))
-                    .line_height(px(PREVIEW_EMOJI))
-                    .child(*emoji)
-                    .into_any_element()
+            .enumerate()
+            .map(|(i, emoji)| {
+                match custom_preview
+                    .and_then(|imgs| imgs.get(i))
+                    .and_then(|img| img.clone())
+                {
+                    Some(image) => image_cell(image),
+                    None => fallback_cell(emoji),
+                }
             })
-            .collect(),
+            .collect()
+    } else {
+        match preview_images(id) {
+            Some(images) => images.into_iter().map(image_cell).collect(),
+            None => PREVIEW.iter().copied().map(fallback_cell).collect(),
+        }
     };
     div()
         .size(px(PREVIEW_BOX))
@@ -699,7 +826,7 @@ thread_local! {
 /// The bundled preview strip of `id` cut into its four faces (BGRA).
 fn preview_images(id: EmojiSetId) -> Option<Vec<Arc<RenderImage>>> {
     let bytes: &[u8] = match id {
-        EmojiSetId::System => return None,
+        EmojiSetId::System | EmojiSetId::Custom => return None,
         EmojiSetId::Noto => include_bytes!("../../assets/emoji/sets/emoji-set-noto-preview.png"),
         EmojiSetId::Twemoji => {
             include_bytes!("../../assets/emoji/sets/emoji-set-twemoji-preview.png")
