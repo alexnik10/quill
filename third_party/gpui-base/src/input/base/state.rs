@@ -3050,7 +3050,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         // Multi-cursor placement, multi-line only.
         if self.is_multi_line() && event.button == MouseButton::Left {
             if event.modifiers.alt
-                && (event.modifiers.shift || (cfg!(any(target_os = "linux", target_os = "freebsd")) && event.modifiers.control))
+                && (event.modifiers.shift
+                    || (cfg!(any(target_os = "linux", target_os = "freebsd"))
+                        && event.modifiers.control))
             {
                 // Alt+Shift starts a block; Linux also accepts Ghostty's Ctrl+Alt.
                 // Mark selecting so the drag handler extends the block.
@@ -11386,7 +11388,7 @@ mod tests {
                 shift: true,
                 ..Default::default()
             },
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             gpui::Modifiers {
                 alt: true,
                 control: true,
@@ -11874,16 +11876,16 @@ mod tests {
         cx.update(|window, cx| {
             view.input.update(cx, |state, cx| state.focus(window, cx));
         });
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         cx.simulate_keystrokes("alt-shift-right");
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
         cx.simulate_keystrokes("ctrl-shift-right");
         cx.simulate_keystrokes("x");
         assert_cursors(&mut cx, &view.input, "one x|\none x|");
         setup_cursors(&mut cx, &view.input, "one two|\none two|");
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         cx.simulate_keystrokes("alt-shift-left");
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
         cx.simulate_keystrokes("ctrl-shift-left");
         cx.simulate_keystrokes("x");
         assert_cursors(&mut cx, &view.input, "one x|\none x|");
@@ -11902,9 +11904,9 @@ mod tests {
         cx.simulate_keystrokes("ctrl-alt-up");
         #[cfg(not(target_os = "windows"))]
         cx.simulate_keystrokes("alt-shift-up");
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         cx.simulate_keystrokes("shift-right");
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         cx.simulate_keystrokes("alt-shift-right");
         view.input.read_with(&cx, |state, _| {
             assert_eq!(
@@ -11916,9 +11918,9 @@ mod tests {
                 vec![4..5, 1..2]
             );
         });
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         cx.simulate_keystrokes("shift-left shift-left");
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         cx.simulate_keystrokes("alt-shift-left alt-shift-left");
         view.input.read_with(&cx, |state, _| {
             assert_eq!(

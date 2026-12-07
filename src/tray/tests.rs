@@ -536,7 +536,7 @@ fn badge_count_skips_topics_of_a_forum_the_user_left() {
     assert_eq!(badge_count(&session, &BadgePrefs::default()), 44 + 30);
 }
 
-#[cfg(all(feature = "ui", not(target_os = "linux")))]
+#[cfg(all(feature = "ui", any(windows, target_os = "macos")))]
 #[test]
 fn a_left_click_on_the_icon_opens_quill_and_other_clicks_do_not() {
     use tray_icon::{MouseButton, MouseButtonState, Rect, TrayIconEvent, TrayIconId};

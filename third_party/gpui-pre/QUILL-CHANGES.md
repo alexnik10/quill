@@ -879,3 +879,9 @@ read as a jump.
 
 The crate's own tests do not build in Quill's tree; `src/ui/wheel_glide_tests.rs`
 holds them.
+
+## FreeBSD support
+
+Added in PR #1552: `src/gpui.rs`, `src/platform.rs`, and `src/window.rs`
+enable the `queue` module, Wayland layer-shell types/methods, and
+`PlatformScreenCaptureFrame` on `target_os = "freebsd"` alongside Linux.

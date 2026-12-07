@@ -494,8 +494,10 @@ const EXTRACTION_CANCELLED: &str = "ffmpeg extraction was cancelled";
 
 /// Blocks until `child` has exited, without reaping it (so its id stays its
 /// own until the caller reaps).
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "openbsd")))]
 fn wait_until_exited(child: &std::process::Child) {
+    // `libc::id_t` is `u32` on Linux/macOS and `i64` on FreeBSD.
+    #[allow(clippy::useless_conversion)]
     let pid: libc::id_t = child.id().into();
     loop {
         // SAFETY: `info` is plain data the call fills in, and the pid is a
@@ -508,6 +510,41 @@ fn wait_until_exited(child: &std::process::Child) {
         {
             return;
         }
+    }
+}
+
+/// OpenBSD has no `waitid`; watch `EVFILT_PROC` / `NOTE_EXIT` through `kqueue`
+/// so the child is awaited without reaping it (keeping `ChildKill`'s pid valid).
+#[cfg(target_os = "openbsd")]
+fn wait_until_exited(child: &std::process::Child) {
+    // SAFETY: `kqueue()` takes no pointers and returns a fresh fd or -1.
+    let kq = unsafe { libc::kqueue() };
+    if kq < 0 {
+        return;
+    }
+    let change = libc::kevent {
+        ident: child.id() as libc::uintptr_t,
+        filter: libc::EVFILT_PROC,
+        flags: libc::EV_ADD | libc::EV_ONESHOT,
+        fflags: libc::NOTE_EXIT,
+        data: 0,
+        udata: std::ptr::null_mut(),
+    };
+    let mut event: libc::kevent = unsafe {
+        // SAFETY: `kevent` is plain C data written by the kernel.
+        std::mem::zeroed()
+    };
+    loop {
+        // SAFETY: `kq` is our valid kqueue fd; `change` and `event` are valid
+        // single-element pointers with counts of 1; null timeout blocks.
+        let rc = unsafe { libc::kevent(kq, &change, 1, &mut event, 1, std::ptr::null()) };
+        if rc >= 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            break;
+        }
+    }
+    // SAFETY: `kq` is the valid fd returned above and is closed once here.
+    unsafe {
+        libc::close(kq);
     }
 }
 

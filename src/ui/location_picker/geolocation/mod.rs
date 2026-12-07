@@ -65,6 +65,43 @@ use macos as platform;
 #[cfg(windows)]
 use windows as platform;
 
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "macos",
+    windows
+)))]
+mod platform {
+    use super::{PromptGate, Receiver, channel, locale_region};
+    use quill::location_picker::{GeoOutcome, GeoPoint};
+
+    pub(super) fn locate(
+        _gate: &std::sync::Arc<PromptGate>,
+        _cancelled: futures_channel::oneshot::Receiver<()>,
+    ) -> Receiver<GeoOutcome> {
+        let (answer, receiver) = channel();
+        answer.send(GeoOutcome::Unavailable);
+        receiver
+    }
+
+    pub(super) fn cancel(_gate: &PromptGate) {}
+
+    pub(super) fn reverse_geocode(_point: GeoPoint) -> Option<Receiver<Option<String>>> {
+        None
+    }
+
+    pub(super) fn system_country() -> Option<String> {
+        for key in ["LC_ALL", "LC_CTYPE", "LANG"] {
+            if let Ok(value) = std::env::var(key)
+                && let Some(region) = locale_region(&value)
+            {
+                return Some(region);
+            }
+        }
+        None
+    }
+}
+
 /// Whether the system's "Allow location" prompt is open: the user's turn,
 /// not the lookup's. Closing it wakes the task that waits for the lookup, so
 /// the wait starts its full limit again from that moment.
@@ -172,7 +209,7 @@ pub(in crate::ui) fn system_country() -> Option<String> {
 }
 
 /// The region of a POSIX locale name such as `en_US.UTF-8` or `pt_BR@euro`.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(any(target_os = "macos", windows), allow(dead_code))]
 fn locale_region(locale: &str) -> Option<String> {
     let name = locale.split(['.', '@']).next()?;
     let (_, region) = name.split_once(['_', '-'])?;

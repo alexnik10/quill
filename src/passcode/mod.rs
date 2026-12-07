@@ -806,7 +806,7 @@ pub fn autolock_label(secs: u32) -> String {
 /// OS-wide idle time (time since the last keyboard or mouse input anywhere
 /// on the desktop) where the platform exposes it without extra
 /// dependencies: macOS (CoreGraphics) and Windows (`GetLastInputInfo`).
-/// On Linux and the *BSDs a sampler probes GNOME's idle monitor, the KDE
+/// On Linux and FreeBSD a sampler probes GNOME's idle monitor, the KDE
 /// screensaver service and (X11 sessions only) MIT-SCREEN-SAVER, see `idle.rs`; `None`
 /// when none answers (for example wlroots compositors), so callers fall back to in-window input ("inactive" instead of
 /// "away").
@@ -842,10 +842,7 @@ pub fn os_idle_ms() -> Option<u64> {
         let now = unsafe { GetTickCount() };
         Some(u64::from(now.wrapping_sub(info.dwTime)))
     }
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "freebsd",
-    ))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
         linux_idle_ms()
     }
@@ -853,44 +850,31 @@ pub fn os_idle_ms() -> Option<u64> {
         target_os = "macos",
         windows,
         target_os = "linux",
-        target_os = "freebsd",
+        target_os = "freebsd"
     )))]
     {
         None
     }
 }
 
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-    test
-))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", test))]
 mod idle;
 #[cfg(test)]
 use idle::{
     IDLE_ARMED_GRACE_MS, IDLE_RETRY_FIRST_MS, IDLE_RETRY_MAX_MS, IdleBackend, IdleCache,
     SessionEnv, candidate_backends, idle_sampling_wanted, select_backend,
 };
-#[cfg(any(
-    target_os = "linux",
-    target_os = "freebsd",
-))]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use idle::{linux_idle_known, linux_idle_ms};
 
 /// Whether OS idle time is currently known, without starting any sampling
 /// (for render paths). Equivalent to `os_idle_ms().is_some()` elsewhere.
 pub fn os_idle_known() -> bool {
-    #[cfg(any(
-        target_os = "linux",
-        target_os = "freebsd",
-    ))]
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
         linux_idle_known()
     }
-    #[cfg(not(any(
-        target_os = "linux",
-        target_os = "freebsd",
-    )))]
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     {
         os_idle_ms().is_some()
     }

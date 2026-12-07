@@ -565,218 +565,337 @@ impl Pixels {
 
 /// Live tray handle (macOS / Windows via `tray-icon`). Created lazily on the
 /// UI thread; construction fails (returning `None`) when the OS has no
-/// system tray. Linux uses [`crate::tray_sni`] instead: `tray-icon` there
-/// needs a GTK main loop that a GPUI process does not run.
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
-pub struct Tray {
-    icon: tray_icon::TrayIcon,
-    notifications_item: tray_icon::menu::MenuItem,
-    sounds_item: tray_icon::menu::MenuItem,
-    /// Last toggles set.
-    toggles_shown: Option<TrayToggles>,
-    /// Last drawn (unread, all-muted, dark menu bar) — redraw on change.
-    /// Unread, muted, dark, and the color picture's `color_icon::revision`.
-    last_shown: Option<(u32, bool, Option<bool>, u64)>,
-}
+/// system tray. Linux and FreeBSD use [`crate::tray_sni`] instead: `tray-icon`
+/// there needs a GTK main loop that a GPUI process does not run.
+#[cfg(all(feature = "ui", any(windows, target_os = "macos")))]
+mod backend {
+    use super::*;
 
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
-impl Tray {
-    fn new() -> Option<Self> {
-        #[cfg(target_os = "macos")]
-        use tray_icon::menu::ContextMenu;
-        use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
-        let menu = Menu::new();
-        // Tray commands stay enabled even while the app has no active window.
-        #[cfg(target_os = "macos")]
-        // SAFETY: `ns_menu` returns the live NSMenu owned by `menu`, which
-        // outlives this block; we only flip a flag on it on the main thread.
-        unsafe {
-            let native = &*menu.ns_menu().cast::<objc2_app_kit::NSMenu>();
-            native.setAutoenablesItems(false);
-        }
-        // tdesktop's tray menu: Open / Disable notifications / Quit, plus
-        // Quill's notification-sounds toggle next to it.
-        let notifications_item = MenuItem::with_id(
-            "quill-tray-notifications",
-            notifications_label(true),
-            true,
-            None,
-        );
-        let sounds_item = MenuItem::with_id("quill-tray-sounds", sounds_label(true), true, None);
-        menu.append_items(&[
-            &MenuItem::with_id("quill-tray-open", "Open Quill", true, None),
-            &MenuItem::with_id("quill-tray-lock", "Lock Quill", true, None),
-            &notifications_item,
-            &sounds_item,
-            &PredefinedMenuItem::separator(),
-            &MenuItem::with_id("quill-tray-quit", "Quit Quill", true, None),
-        ])
-        .ok()?;
-        #[cfg(target_os = "macos")]
-        let dark = Some(true);
-        #[cfg(not(target_os = "macos"))]
-        let dark = monochrome::monochrome()
-            .then(monochrome::dark_taskbar)
-            .flatten();
-        let (rgba, w, h, _) = render_platform_icon(0, false, dark);
-        let icon = tray_icon::Icon::from_rgba(rgba, w, h).ok()?;
-        let builder = tray_icon::TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
-            .with_tooltip("Quill");
-        // Windows, as in Telegram Desktop: a left click (or a double click)
-        // brings Quill up and a right click opens the menu.
-        #[cfg(windows)]
-        let builder = builder.with_menu_on_left_click(false);
-        // Templated icons exist on macOS only.
-        #[cfg(target_os = "macos")]
-        let builder = builder.with_icon_templated(icon);
-        #[cfg(not(target_os = "macos"))]
-        let builder = builder.with_icon(icon);
-        let tray = builder.build().ok()?;
-        // Menu clicks wake the UI's tray task, which sleeps between events.
-        tray_icon::menu::MenuEvent::set_event_handler(Some(std::sync::Arc::new(
-            |event: tray_icon::menu::MenuEvent| {
-                crate::locks::lock_or_recover(&MENU_CLICKS).push(event.id.as_ref().to_owned());
-                crate::wake::CHROME.poke();
-            },
-        )));
-        #[cfg(windows)]
-        tray_icon::TrayIconEvent::set_event_handler(Some(|event: tray_icon::TrayIconEvent| {
-            if icon_click_opens(&event) {
-                crate::locks::lock_or_recover(&MENU_CLICKS).push("quill-tray-open".to_owned());
-                crate::wake::CHROME.poke();
+    pub struct Tray {
+        icon: tray_icon::TrayIcon,
+        notifications_item: tray_icon::menu::MenuItem,
+        sounds_item: tray_icon::menu::MenuItem,
+        /// Last toggles set.
+        toggles_shown: Option<TrayToggles>,
+        /// Last drawn (unread, all-muted, dark menu bar) — redraw on change.
+        /// Unread, muted, dark, and the color picture's `color_icon::revision`.
+        last_shown: Option<(u32, bool, Option<bool>, u64)>,
+    }
+
+    impl Tray {
+        fn new() -> Option<Self> {
+            #[cfg(target_os = "macos")]
+            use tray_icon::menu::ContextMenu;
+            use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
+            let menu = Menu::new();
+            // Tray commands stay enabled even while the app has no active window.
+            #[cfg(target_os = "macos")]
+            // SAFETY: `ns_menu` returns the live NSMenu owned by `menu`, which
+            // outlives this block; we only flip a flag on it on the main thread.
+            unsafe {
+                let native = &*menu.ns_menu().cast::<objc2_app_kit::NSMenu>();
+                native.setAutoenablesItems(false);
             }
-        }));
-        Some(Self {
-            icon: tray,
-            notifications_item,
-            sounds_item,
-            toggles_shown: None,
-            last_shown: None,
-        })
+            // tdesktop's tray menu: Open / Disable notifications / Quit, plus
+            // Quill's notification-sounds toggle next to it.
+            let notifications_item = MenuItem::with_id(
+                "quill-tray-notifications",
+                notifications_label(true),
+                true,
+                None,
+            );
+            let sounds_item =
+                MenuItem::with_id("quill-tray-sounds", sounds_label(true), true, None);
+            menu.append_items(&[
+                &MenuItem::with_id("quill-tray-open", "Open Quill", true, None),
+                &MenuItem::with_id("quill-tray-lock", "Lock Quill", true, None),
+                &notifications_item,
+                &sounds_item,
+                &PredefinedMenuItem::separator(),
+                &MenuItem::with_id("quill-tray-quit", "Quit Quill", true, None),
+            ])
+            .ok()?;
+            #[cfg(target_os = "macos")]
+            let dark = Some(true);
+            #[cfg(not(target_os = "macos"))]
+            let dark = monochrome::monochrome()
+                .then(monochrome::dark_taskbar)
+                .flatten();
+            let (rgba, w, h, _) = render_platform_icon(0, false, dark);
+            let icon = tray_icon::Icon::from_rgba(rgba, w, h).ok()?;
+            let builder = tray_icon::TrayIconBuilder::new()
+                .with_menu(Box::new(menu))
+                .with_tooltip("Quill");
+            // Windows, as in Telegram Desktop: a left click (or a double click)
+            // brings Quill up and a right click opens the menu.
+            #[cfg(windows)]
+            let builder = builder.with_menu_on_left_click(false);
+            // Templated icons exist on macOS only.
+            #[cfg(target_os = "macos")]
+            let builder = builder.with_icon_templated(icon);
+            #[cfg(not(target_os = "macos"))]
+            let builder = builder.with_icon(icon);
+            let tray = builder.build().ok()?;
+            // Menu clicks wake the UI's tray task, which sleeps between events.
+            tray_icon::menu::MenuEvent::set_event_handler(Some(std::sync::Arc::new(
+                |event: tray_icon::menu::MenuEvent| {
+                    crate::locks::lock_or_recover(&MENU_CLICKS).push(event.id.as_ref().to_owned());
+                    crate::wake::CHROME.poke();
+                },
+            )));
+            #[cfg(windows)]
+            tray_icon::TrayIconEvent::set_event_handler(Some(|event: tray_icon::TrayIconEvent| {
+                if icon_click_opens(&event) {
+                    crate::locks::lock_or_recover(&MENU_CLICKS).push("quill-tray-open".to_owned());
+                    crate::wake::CHROME.poke();
+                }
+            }));
+            Some(Self {
+                icon: tray,
+                notifications_item,
+                sounds_item,
+                toggles_shown: None,
+                last_shown: None,
+            })
+        }
+
+        /// A menu item cannot be hidden here, so the toggles are disabled while
+        /// locked.
+        fn set_toggles(&mut self, toggles: TrayToggles) {
+            if self.toggles_shown == Some(toggles) {
+                return;
+            }
+            self.toggles_shown = Some(toggles);
+            if let TrayToggles::Shown {
+                notifications,
+                sounds,
+            } = toggles
+            {
+                self.notifications_item
+                    .set_text(notifications_label(notifications));
+                self.sounds_item.set_text(sounds_label(sounds));
+            }
+            let enabled = matches!(toggles, TrayToggles::Shown { .. });
+            self.notifications_item.set_enabled(enabled);
+            self.sounds_item.set_enabled(enabled);
+        }
+
+        fn set_unread(&mut self, unread: u32, muted: bool) {
+            // macOS: whether the menu bar is dark. Windows: whether the taskbar
+            // is, when the one-color icon is on (`None` keeps the color logo).
+            #[cfg(target_os = "macos")]
+            let dark = Some(
+                self.icon
+                    .ns_status_item()
+                    .is_none_or(|item| crate::tray_mac::menu_bar_is_dark(&item)),
+            );
+            #[cfg(not(target_os = "macos"))]
+            let dark = monochrome::monochrome()
+                .then(monochrome::dark_taskbar)
+                .flatten();
+            let key = (unread, muted, dark, color_icon::revision());
+            if self.last_shown == Some(key) {
+                return;
+            }
+            let (rgba, w, h, template) = render_platform_icon(unread, muted, dark);
+            let Ok(icon) = tray_icon::Icon::from_rgba(rgba, w, h) else {
+                return;
+            };
+            #[cfg(target_os = "macos")]
+            let set = if template {
+                self.icon.set_icon_templated(Some(icon))
+            } else {
+                self.icon.set_icon(Some(icon))
+            };
+            #[cfg(not(target_os = "macos"))]
+            let set = {
+                let _ = template;
+                self.icon.set_icon(Some(icon))
+            };
+            // Recorded only once the icon is on screen, so a failed set is retried
+            // on the next tick instead of waiting for the count to change.
+            if set.is_err() {
+                return;
+            }
+            self.last_shown = Some(key);
+            let _ = self.icon.set_tooltip(Some(tray_tooltip(unread)));
+        }
     }
 
-    /// A menu item cannot be hidden here, so the toggles are disabled while
-    /// locked.
-    fn set_toggles(&mut self, toggles: TrayToggles) {
-        if self.toggles_shown == Some(toggles) {
-            return;
-        }
-        self.toggles_shown = Some(toggles);
-        if let TrayToggles::Shown {
-            notifications,
-            sounds,
-        } = toggles
+    /// macOS: the monochrome template while nothing is unread, and tdesktop's
+    /// tinted glyph + red counter otherwise ([`crate::tray_mac`]). Windows trays
+    /// show the full-color app icon, or the [`monochrome`] glyph when `dark` says
+    /// the taskbar theme and "Use monochrome icon" are both known. Returns the RGBA, size and whether AppKit
+    /// should treat it as a template.
+    fn render_platform_icon(
+        unread: u32,
+        muted: bool,
+        dark: Option<bool>,
+    ) -> (Vec<u8>, u32, u32, bool) {
+        #[cfg(target_os = "macos")]
         {
-            self.notifications_item
-                .set_text(notifications_label(notifications));
-            self.sounds_item.set_text(sounds_label(sounds));
+            if unread == 0 {
+                let (rgba, w, h) = render_tray_template(0);
+                return (rgba, w, h, true);
+            }
+            let (rgba, w, h) =
+                crate::tray_mac::render(TEMPLATE_MASK, unread, muted, dark.unwrap_or(true));
+            (rgba, w, h, false)
         }
-        let enabled = matches!(toggles, TrayToggles::Shown { .. });
-        self.notifications_item.set_enabled(enabled);
-        self.sounds_item.set_enabled(enabled);
-    }
-
-    fn set_unread(&mut self, unread: u32, muted: bool) {
-        // macOS: whether the menu bar is dark. Windows: whether the taskbar
-        // is, when the one-color icon is on (`None` keeps the color logo).
-        #[cfg(target_os = "macos")]
-        let dark = Some(
-            self.icon
-                .ns_status_item()
-                .is_none_or(|item| crate::tray_mac::menu_bar_is_dark(&item)),
-        );
         #[cfg(not(target_os = "macos"))]
-        let dark = monochrome::monochrome()
-            .then(monochrome::dark_taskbar)
-            .flatten();
-        let key = (unread, muted, dark, color_icon::revision());
-        if self.last_shown == Some(key) {
-            return;
+        {
+            // Windows with "Use monochrome icon" on: the one-color glyph.
+            if let Some(dark) = dark {
+                let (rgba, w, h) = monochrome::render_monochrome(unread, muted, dark);
+                return (rgba, w, h, false);
+            }
+            let (rgba, w, h) = render_tray_icon(unread);
+            (rgba, w, h, false)
         }
-        let (rgba, w, h, template) = render_platform_icon(unread, muted, dark);
-        let Ok(icon) = tray_icon::Icon::from_rgba(rgba, w, h) else {
-            return;
-        };
-        #[cfg(target_os = "macos")]
-        let set = if template {
-            self.icon.set_icon_templated(Some(icon))
-        } else {
-            self.icon.set_icon(Some(icon))
-        };
-        #[cfg(not(target_os = "macos"))]
-        let set = {
-            let _ = template;
-            self.icon.set_icon(Some(icon))
-        };
-        // Recorded only once the icon is on screen, so a failed set is retried
-        // on the next tick instead of waiting for the count to change.
-        if set.is_err() {
-            return;
-        }
-        self.last_shown = Some(key);
-        let _ = self.icon.set_tooltip(Some(tray_tooltip(unread)));
+    }
+
+    thread_local! {
+        /// UI-thread tray handle. `tray_icon::TrayIcon` is `!Send` on some
+        /// platforms (macOS), so a process-wide static cannot hold it; every
+        /// call to `sync_tray` comes from the GPUI main thread anyway.
+        static TRAY: std::cell::RefCell<Option<Tray>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// Ids of the tray menu items clicked since the last drain (the menu
+    /// event handler runs wherever the OS delivers the click).
+    static MENU_CLICKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+    /// Whether a click on the tray icon brings Quill up (Windows): a left
+    /// button-up, as in Telegram Desktop. A double click raises it twice,
+    /// which is harmless: `TrayAction::Open` only raises, never toggles.
+    #[cfg(any(windows, test))]
+    pub(super) fn icon_click_opens(event: &tray_icon::TrayIconEvent) -> bool {
+        matches!(
+            event,
+            tray_icon::TrayIconEvent::Click {
+                button: tray_icon::MouseButton::Left,
+                button_state: tray_icon::MouseButtonState::Up,
+                ..
+            }
+        )
+    }
+
+    pub(super) fn sync_tray(session: Option<&Session>, locked: bool) {
+        let total = crate::notify_accounts::total_unread(session);
+        let (unread, muted) = (total.count, total.muted);
+        let toggles = TrayToggles::for_session(session, locked);
+        TRAY.with(|cell| {
+            let Ok(mut slot) = cell.try_borrow_mut() else {
+                return;
+            };
+            if !tray_enabled() {
+                // "Show tray icon" is off: dropping the handle removes the icon.
+                *slot = None;
+                return;
+            }
+            // AppKit can return a status-item handle before its native window
+            // exists during launch. Retry on the running event loop instead of
+            // treating an invisible handle as a reachable tray.
+            #[cfg(target_os = "macos")]
+            if slot.as_ref().is_some_and(|tray| tray.icon.rect().is_none()) {
+                *slot = None;
+            }
+            if slot.is_none() {
+                // Retry until it succeeds: a system tray that appears after startup
+                // (e.g. the notifier host starting late) is picked up on the next tick.
+                *slot = Tray::new();
+            }
+            if let Some(tray) = slot.as_mut() {
+                tray.set_unread(unread, muted);
+                tray.set_toggles(toggles);
+            }
+        });
+    }
+
+    pub(super) fn tray_registering() -> bool {
+        false
+    }
+
+    pub(super) fn tray_available() -> bool {
+        TRAY.with(|cell| cell.try_borrow().is_ok_and(|slot| slot.is_some()))
+    }
+
+    pub(super) fn native_tray_actions() -> Vec<TrayAction> {
+        std::mem::take(&mut *crate::locks::lock_or_recover(&MENU_CLICKS))
+            .iter()
+            .filter_map(|id| menu_action(id))
+            .collect()
     }
 }
 
-/// macOS: the monochrome template while nothing is unread, and tdesktop's
-/// tinted glyph + red counter otherwise ([`crate::tray_mac`]). Windows trays
-/// show the full-color app icon, or the [`monochrome`] glyph when `dark` says
-/// the taskbar theme and "Use monochrome icon" are both known. Returns the RGBA, size and whether AppKit
-/// should treat it as a template.
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
-fn render_platform_icon(unread: u32, muted: bool, dark: Option<bool>) -> (Vec<u8>, u32, u32, bool) {
-    #[cfg(target_os = "macos")]
-    {
-        if unread == 0 {
-            let (rgba, w, h) = render_tray_template(0);
-            return (rgba, w, h, true);
-        }
-        let (rgba, w, h) =
-            crate::tray_mac::render(TEMPLATE_MASK, unread, muted, dark.unwrap_or(true));
-        (rgba, w, h, false)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        // Windows with "Use monochrome icon" on: the one-color glyph.
-        if let Some(dark) = dark {
-            let (rgba, w, h) = monochrome::render_monochrome(unread, muted, dark);
-            return (rgba, w, h, false);
-        }
-        let (rgba, w, h) = render_tray_icon(unread);
-        (rgba, w, h, false)
-    }
-}
-
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
-thread_local! {
-    /// UI-thread tray handle. `tray_icon::TrayIcon` is `!Send` on some
-    /// platforms (macOS), so a process-wide static cannot hold it; every
-    /// call to `sync_tray` comes from the GPUI main thread anyway.
-    static TRAY: std::cell::RefCell<Option<Tray>> = const { std::cell::RefCell::new(None) };
-}
-
+/// Linux / FreeBSD: drive the StatusNotifierItem lifecycle (see [`crate::tray_sni`]).
 #[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
-thread_local! {
-    /// UI-thread StatusNotifierItem lifecycle (registration runs on a worker).
-    static TRAY: std::cell::RefCell<crate::tray_sni::TrayState> =
-        std::cell::RefCell::new(crate::tray_sni::TrayState::new());
+mod backend {
+    use super::*;
+
+    thread_local! {
+        /// UI-thread StatusNotifierItem lifecycle (registration runs on a worker).
+        static TRAY: std::cell::RefCell<crate::tray_sni::TrayState> =
+            std::cell::RefCell::new(crate::tray_sni::TrayState::new());
+    }
+
+    pub(super) fn sync_tray(session: Option<&Session>, locked: bool) {
+        let unread = crate::notify_accounts::total_unread(session).count;
+        let toggles = TrayToggles::for_session(session, locked);
+        TRAY.with(|cell| {
+            let Ok(mut state) = cell.try_borrow_mut() else {
+                return;
+            };
+            if tray_enabled() {
+                state.poll(unread, toggles);
+            } else {
+                state.hide();
+            }
+        });
+    }
+
+    pub(super) fn tray_registering() -> bool {
+        TRAY.with(|cell| cell.try_borrow().is_ok_and(|state| state.registering()))
+    }
+
+    pub(super) fn tray_available() -> bool {
+        TRAY.with(|cell| cell.try_borrow().is_ok_and(|state| state.available()))
+    }
+
+    pub(super) fn native_tray_actions() -> Vec<TrayAction> {
+        crate::tray_sni::take_actions()
+    }
 }
 
-/// Whether a click on the tray icon brings Quill up (Windows): a left
-/// button-up, as in Telegram Desktop. A double click raises it twice,
-/// which is harmless: `TrayAction::Open` only raises, never toggles.
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd")), any(windows, test)))]
-fn icon_click_opens(event: &tray_icon::TrayIconEvent) -> bool {
-    matches!(
-        event,
-        tray_icon::TrayIconEvent::Click {
-            button: tray_icon::MouseButton::Left,
-            button_state: tray_icon::MouseButtonState::Up,
-            ..
-        }
-    )
+/// Targets without a system tray backend (OpenBSD, NetBSD, DragonFly, etc.).
+#[cfg(all(
+    feature = "ui",
+    not(any(
+        windows,
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "freebsd"
+    ))
+))]
+mod backend {
+    use super::*;
+
+    pub(super) fn sync_tray(_session: Option<&Session>, _locked: bool) {}
+    pub(super) fn tray_registering() -> bool {
+        false
+    }
+    pub(super) fn tray_available() -> bool {
+        false
+    }
+    pub(super) fn native_tray_actions() -> Vec<TrayAction> {
+        Vec::new()
+    }
 }
+
+#[cfg(all(feature = "ui", any(windows, target_os = "macos")))]
+pub use backend::Tray;
+#[cfg(all(feature = "ui", any(windows, target_os = "macos"), test))]
+use backend::icon_click_opens;
 
 /// Sync the system tray icon with the unread count of every account (the
 /// one on screen plus the background ones, like tdesktop's
@@ -784,80 +903,25 @@ fn icon_click_opens(event: &tray_icon::TrayIconEvent) -> bool {
 /// thread; a no-op when the count is unchanged or no system tray exists.
 /// The muted look (tdesktop `unreadBadgeMuted`) applies when every counted
 /// unread chat is muted.
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
+#[cfg(feature = "ui")]
 pub fn sync_tray(session: Option<&Session>, locked: bool) {
-    let total = crate::notify_accounts::total_unread(session);
-    let (unread, muted) = (total.count, total.muted);
-    let toggles = TrayToggles::for_session(session, locked);
-    TRAY.with(|cell| {
-        let Ok(mut slot) = cell.try_borrow_mut() else {
-            return;
-        };
-        if !tray_enabled() {
-            // "Show tray icon" is off: dropping the handle removes the icon.
-            *slot = None;
-            return;
-        }
-        // AppKit can return a status-item handle before its native window
-        // exists during launch. Retry on the running event loop instead of
-        // treating an invisible handle as a reachable tray.
-        #[cfg(target_os = "macos")]
-        if slot.as_ref().is_some_and(|tray| tray.icon.rect().is_none()) {
-            *slot = None;
-        }
-        if slot.is_none() {
-            // Retry until it succeeds: a system tray that appears after startup
-            // (e.g. the notifier host starting late) is picked up on the next tick.
-            *slot = Tray::new();
-        }
-        if let Some(tray) = slot.as_mut() {
-            tray.set_unread(unread, muted);
-            tray.set_toggles(toggles);
-        }
-    });
-}
-
-/// Linux: drive the StatusNotifierItem lifecycle (see [`crate::tray_sni`]).
-#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
-pub fn sync_tray(session: Option<&Session>, locked: bool) {
-    let unread = crate::notify_accounts::total_unread(session).count;
-    let toggles = TrayToggles::for_session(session, locked);
-    TRAY.with(|cell| {
-        let Ok(mut state) = cell.try_borrow_mut() else {
-            return;
-        };
-        if tray_enabled() {
-            state.poll(unread, toggles);
-        } else {
-            state.hide();
-        }
-    });
+    backend::sync_tray(session, locked);
 }
 
 /// First sync at window creation. macOS/Windows create the tray
-/// synchronously; Linux only starts the StatusNotifierItem registration on a
-/// worker thread (never blocking the UI thread) and the caller watches
+/// synchronously; Linux/FreeBSD only start the StatusNotifierItem registration
+/// on a worker thread (never blocking the UI thread) and the caller watches
 /// [`tray_registering`] / [`tray_available`] to learn the outcome.
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
+#[cfg(feature = "ui")]
 pub fn sync_tray_startup(session: Option<&Session>, locked: bool) {
     sync_tray(session, locked);
 }
 
-#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
-pub fn sync_tray_startup(session: Option<&Session>, locked: bool) {
-    sync_tray(session, locked);
-}
-
-/// Whether the tray registration is still in flight (Linux only; the other
-/// platforms create the tray synchronously).
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
+/// Whether the tray registration is still in flight (Linux/FreeBSD only; the
+/// other platforms create the tray synchronously).
+#[cfg(feature = "ui")]
 pub fn tray_registering() -> bool {
-    false
-}
-
-#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
-pub fn tray_registering() -> bool {
-    TRAY.with(|cell| cell.try_borrow().is_ok_and(|state| state.registering()))
+    backend::tray_registering()
 }
 
 /// How long start-in-tray waits for the tray host before revealing the window.
@@ -878,44 +942,21 @@ pub fn tray_startup_reveal(available: bool, registering: bool, waited_ms: u64) -
 
 /// Whether a tray icon is currently shown. The close/minimize/start-in-tray
 /// switches are only offered when this is true ([`tray_setting_switches`]).
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
+#[cfg(feature = "ui")]
 pub fn tray_available() -> bool {
-    TRAY.with(|cell| cell.try_borrow().is_ok_and(|slot| slot.is_some()))
+    backend::tray_available()
 }
-
-#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
-pub fn tray_available() -> bool {
-    TRAY.with(|cell| cell.try_borrow().is_ok_and(|state| state.available()))
-}
-
-/// Ids of the tray menu items clicked since the last drain (the menu
-/// event handler runs wherever the OS delivers the click).
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
-static MENU_CLICKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// What the tray menu asked for since the last call, plus "Quit" when a
 /// later `quill --quit` launch (Windows jump list, Linux desktop action)
 /// asked the running instance to quit.
 #[cfg(feature = "ui")]
 pub fn take_tray_actions() -> Vec<TrayAction> {
-    let mut actions = native_tray_actions();
+    let mut actions = backend::native_tray_actions();
     if crate::deep_link_inbox::take_quit_request() {
         actions.push(TrayAction::Quit);
     }
     actions
-}
-
-#[cfg(all(feature = "ui", not(any(target_os = "linux", target_os = "freebsd"))))]
-fn native_tray_actions() -> Vec<TrayAction> {
-    std::mem::take(&mut *crate::locks::lock_or_recover(&MENU_CLICKS))
-        .iter()
-        .filter_map(|id| menu_action(id))
-        .collect()
-}
-
-#[cfg(all(feature = "ui", any(target_os = "linux", target_os = "freebsd")))]
-fn native_tray_actions() -> Vec<TrayAction> {
-    crate::tray_sni::take_actions()
 }
 
 #[cfg(test)]
