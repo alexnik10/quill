@@ -8,8 +8,10 @@ use super::wallpaper_source::Rendered;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-/// Finished results nobody picked up are dropped past this many.
-const DONE_CAP: usize = 48;
+/// Finished results nobody picked up are dropped past this many (oldest first).
+/// Large enough that a full Telegram wallpaper gallery finishes in one pass
+/// without discarding earlier thumbnails before the next frame drains them.
+pub(super) const DONE_CAP: usize = 256;
 
 pub(super) struct Job {
     pub(super) key: u64,
@@ -29,8 +31,12 @@ enum Stage {
     /// Handed to the worker, which ends it with `finish` (a render that
     /// panics still finishes, `render_guarded`).
     Claimed { slot: u64 },
-    /// Finished, with its slot, until a lookup takes it.
-    Done { slot: u64, result: Option<Rendered> },
+    /// Finished, with its slot and completion order, until a lookup takes it.
+    Done {
+        slot: u64,
+        order: u64,
+        result: Option<Rendered>,
+    },
 }
 
 impl Stage {
@@ -106,11 +112,30 @@ impl Board {
             self.stages.get(&key),
             Some(Stage::Queued { .. } | Stage::Claimed { .. })
         ) {
-            if self.done() >= DONE_CAP {
-                self.stages
-                    .retain(|_, stage| !matches!(stage, Stage::Done { .. }));
+            while self.done() >= DONE_CAP {
+                let oldest = self
+                    .stages
+                    .iter()
+                    .filter_map(|(k, stage)| match stage {
+                        Stage::Done { order, .. } => Some((*order, *k)),
+                        _ => None,
+                    })
+                    .min()
+                    .map(|(_, k)| k);
+                let Some(oldest) = oldest else {
+                    break;
+                };
+                self.stages.remove(&oldest);
             }
-            self.stages.insert(key, Stage::Done { slot, result });
+            self.next_order = self.next_order.wrapping_add(1);
+            self.stages.insert(
+                key,
+                Stage::Done {
+                    slot,
+                    order: self.next_order,
+                    result,
+                },
+            );
         }
     }
 
@@ -157,7 +182,9 @@ impl Board {
     #[cfg(test)]
     pub(super) fn done_slot(&self, key: u64) -> Option<u64> {
         match self.stages.get(&key) {
-            Some(Stage::Done { slot, result: None }) => Some(*slot),
+            Some(Stage::Done {
+                slot, result: None, ..
+            }) => Some(*slot),
             _ => None,
         }
     }
