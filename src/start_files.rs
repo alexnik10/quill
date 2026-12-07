@@ -28,6 +28,10 @@ const MAX_QUEUED: usize = 256;
 /// Prefix of a file path forwarded to the running instance, so the owner
 /// can tell it from a link or a flag.
 const FORWARD_PREFIX: &str = "--send-file=";
+/// Prefix of a Wayland activation token (`XDG_ACTIVATION_TOKEN` /
+/// `DESKTOP_STARTUP_ID`) forwarded from a second launch so the running
+/// instance can raise its window on compositors that require a launcher token.
+const ACTIVATION_TOKEN_PREFIX: &str = "--activation-token=";
 /// Asks a running Quill to quit (tdesktop `-quit`, which its Windows jump
 /// list and Linux desktop action pass). `-quit` is accepted too.
 pub const QUIT_FLAG: &str = "--quit";
@@ -153,13 +157,29 @@ fn percent_decode(input: &str) -> Option<String> {
 
 /// What a second launch sends the running instance: its links and flags
 /// (`--start-minimized`, `--quit`) as the instance already understands them,
-/// plus one `--send-file=<absolute path>` per file.
+/// plus one `--send-file=<absolute path>` per file and any Wayland activation
+/// token from the launcher's environment.
 pub fn forwarded_args(args: &[String], cwd: &Path) -> Vec<String> {
+    let token = launch_activation_token();
+    forwarded_args_with_activation(args, cwd, token.as_deref())
+}
+
+/// Pure half of [`forwarded_args`], taking the launcher's Wayland activation
+/// token explicitly.
+pub fn forwarded_args_with_activation(
+    args: &[String],
+    cwd: &Path,
+    activation_token: Option<&str>,
+) -> Vec<String> {
     if quit_requested(args) {
         return vec![QUIT_FLAG.to_string()];
     }
     let parsed = parse_start_args(args, cwd);
     let start_minimized = args.iter().any(|arg| arg == "--start-minimized");
+    let token = (!start_minimized)
+        .then_some(activation_token)
+        .flatten()
+        .and_then(crate::deep_link_inbox::sanitize_activation_token);
     parsed
         .links
         .into_iter()
@@ -169,8 +189,25 @@ pub fn forwarded_args(args: &[String], cwd: &Path) -> Vec<String> {
                 .iter()
                 .map(|file| format!("{FORWARD_PREFIX}{}", file.display())),
         )
+        .chain(token.map(|token| format!("{ACTIVATION_TOKEN_PREFIX}{token}")))
         .chain(start_minimized.then(|| "--start-minimized".to_string()))
         .collect()
+}
+
+/// The Wayland activation token the desktop launcher placed in this process's
+/// environment (`XDG_ACTIVATION_TOKEN`, falling back to `DESKTOP_STARTUP_ID`).
+fn launch_activation_token() -> Option<String> {
+    #[cfg(unix)]
+    {
+        for key in ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"] {
+            if let Ok(value) = std::env::var(key)
+                && let Some(token) = crate::deep_link_inbox::sanitize_activation_token(&value)
+            {
+                return Some(token);
+            }
+        }
+    }
+    None
 }
 
 /// What a launch that installs a staged update passes on to the new version
@@ -199,24 +236,28 @@ pub fn relaunch_args(args: &[String], cwd: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The files in a forwarded argument list and the arguments that are left
-/// for the link handler. Each file is checked again: the sender is another
-/// process, and the path must still be there.
-fn split_forwarded(args: &[String]) -> (Vec<PathBuf>, Vec<String>) {
+/// The files, activation token and remaining arguments in a forwarded
+/// argument list. Each file is checked again: the sender is another process,
+/// and the path must still be there.
+fn split_forwarded(args: &[String]) -> (Vec<PathBuf>, Option<String>, Vec<String>) {
     let mut files = Vec::new();
+    let mut activation_token = None;
     let mut rest = Vec::new();
     for arg in args {
-        match arg.strip_prefix(FORWARD_PREFIX) {
-            Some(path) => {
-                let path = PathBuf::from(path);
-                if path.is_absolute() && path.exists() && !files.contains(&path) {
-                    files.push(path);
-                }
+        if let Some(path) = arg.strip_prefix(FORWARD_PREFIX) {
+            let path = PathBuf::from(path);
+            if path.is_absolute() && path.exists() && !files.contains(&path) {
+                files.push(path);
             }
-            None => rest.push(arg.clone()),
+        } else if let Some(raw_token) = arg.strip_prefix(ACTIVATION_TOKEN_PREFIX) {
+            if let Some(token) = crate::deep_link_inbox::sanitize_activation_token(raw_token) {
+                activation_token = Some(token);
+            }
+        } else {
+            rest.push(arg.clone());
         }
     }
-    (files, rest)
+    (files, activation_token, rest)
 }
 
 static INBOX: Mutex<VecDeque<PathBuf>> = Mutex::new(VecDeque::new());
@@ -246,6 +287,10 @@ fn queue_files(queue: &mut VecDeque<PathBuf>, files: Vec<PathBuf>) -> usize {
 
 /// Queues files for the UI and asks for the window to be raised.
 pub fn push_files(files: Vec<PathBuf>) {
+    push_files_with_activation(files, None);
+}
+
+fn push_files_with_activation(files: Vec<PathBuf>, activation_token: Option<String>) {
     if files.is_empty() {
         return;
     }
@@ -255,7 +300,7 @@ pub fn push_files(files: Vec<PathBuf>) {
     if dropped > 0 {
         DROPPED.fetch_add(dropped, std::sync::atomic::Ordering::Relaxed);
     }
-    crate::deep_link_inbox::request_activation();
+    crate::deep_link_inbox::request_activation_with_token(activation_token);
 }
 
 /// Queues the files named by this process's own launch arguments.
@@ -286,12 +331,14 @@ pub fn push_file_url(url: &str) -> bool {
 /// Handles the arguments of a later launch (on the single-instance listener
 /// thread): queue its files, then let the link handler have the rest.
 pub fn handle_forwarded_launch(args: &[String]) {
-    let (files, rest) = split_forwarded(args);
+    let (files, activation_token, rest) = split_forwarded(args);
     let has_files = !files.is_empty();
-    push_files(files);
+    if has_files {
+        push_files_with_activation(files, activation_token.clone());
+    }
     // Files already raise the window; a bare relaunch still must.
     if !has_files || !rest.is_empty() {
-        crate::deep_link_inbox::handle_forwarded_launch(&rest);
+        crate::deep_link_inbox::handle_forwarded_launch_with_token(&rest, activation_token);
     }
 }
 
@@ -308,8 +355,9 @@ pub fn take_files() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FORWARD_PREFIX, MAX_ARG_BYTES, MAX_QUEUED, QUIT_FLAG, StartArgs, forwarded_args,
-        parse_start_args, queue_files, quit_requested, relaunch_args, split_forwarded,
+        ACTIVATION_TOKEN_PREFIX, FORWARD_PREFIX, MAX_ARG_BYTES, MAX_QUEUED, QUIT_FLAG, StartArgs,
+        forwarded_args, forwarded_args_with_activation, parse_start_args, queue_files,
+        quit_requested, relaunch_args, split_forwarded,
     };
     use std::path::PathBuf;
 
@@ -395,9 +443,46 @@ mod tests {
                 "--start-minimized".to_string(),
             ]
         );
-        let (files, rest) = split_forwarded(&sent);
+        let (files, token, rest) = split_forwarded(&sent);
         assert_eq!(files, vec![file]);
+        assert_eq!(token, None);
         assert_eq!(rest, vec!["tg://resolve?domain=a", "--start-minimized"]);
+    }
+
+    #[test]
+    fn forwarded_launch_carries_wayland_activation_token_unless_silent_or_quit() {
+        let dir = scratch("activation-token");
+        let bare = forwarded_args_with_activation(&[], &dir, Some("xdg-tok-123"));
+        assert_eq!(bare, vec![format!("{ACTIVATION_TOKEN_PREFIX}xdg-tok-123")]);
+        let (files, token, rest) = split_forwarded(&bare);
+        assert!(files.is_empty());
+        assert_eq!(token.as_deref(), Some("xdg-tok-123"));
+        assert!(rest.is_empty());
+
+        let with_link = forwarded_args_with_activation(
+            &args(&["tg://resolve?domain=durov"]),
+            &dir,
+            Some("xdg-tok-456"),
+        );
+        let (_, token, rest) = split_forwarded(&with_link);
+        assert_eq!(token.as_deref(), Some("xdg-tok-456"));
+        assert_eq!(rest, vec!["tg://resolve?domain=durov"]);
+
+        // `--start-minimized` and `--quit` must never forward a focus token.
+        let silent =
+            forwarded_args_with_activation(&args(&["--start-minimized"]), &dir, Some("xdg-tok"));
+        assert_eq!(silent, vec!["--start-minimized"]);
+        let quit = forwarded_args_with_activation(&args(&["--quit"]), &dir, Some("xdg-tok"));
+        assert_eq!(quit, vec![QUIT_FLAG]);
+
+        // Malformed tokens are ignored on both sides.
+        assert!(forwarded_args_with_activation(&[], &dir, Some("bad\ntok")).is_empty());
+        let (_, token, rest) = split_forwarded(&args(&[
+            "--activation-token=bad tok",
+            "--activation-token=   ",
+        ]));
+        assert_eq!(token, None);
+        assert!(rest.is_empty());
     }
 
     #[test]
@@ -439,12 +524,13 @@ mod tests {
 
     #[test]
     fn a_forwarded_file_that_vanished_or_is_relative_is_dropped() {
-        let (files, rest) = split_forwarded(&args(&[
+        let (files, token, rest) = split_forwarded(&args(&[
             "--send-file=relative.txt",
             "--send-file=/no/such/file",
             "--other",
         ]));
         assert!(files.is_empty());
+        assert_eq!(token, None);
         assert_eq!(rest, vec!["--other"]);
     }
 

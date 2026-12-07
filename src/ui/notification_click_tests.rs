@@ -60,11 +60,11 @@ fn click(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, chat: ChatId) {
         app.delivery
             .notify_clicks
             .lock_or_recover()
-            .push(quill::notify_accounts::ChatClick {
+            .push(quill::notify_accounts::ChatClick::new(
                 account,
-                chat_id: chat,
-                action: NotificationAction::Open,
-            });
+                chat,
+                NotificationAction::Open,
+            ));
         cx.notify();
     });
     frames(vcx);

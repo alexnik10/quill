@@ -126,14 +126,14 @@ fn a_click_opens_the_chat_and_hide_all_clears(cx: &mut TestAppContext) {
             .unwrap_or(0);
         app.notify_window_event(id, ViewEvent::Activate, cx);
         // Read before the next frame hands the click on.
-        let clicks = quill::locks::lock_or_recover(&app.delivery.notify_clicks).clone();
+        let clicks = app.delivery.pending_open_clicks.clone();
         assert_eq!(
             clicks,
-            vec![quill::notify_accounts::ChatClick {
-                account: me.clone(),
-                chat_id: ChatId(7),
-                action: NotificationAction::Open,
-            }]
+            vec![quill::notify_accounts::ChatClick::new(
+                me.clone(),
+                ChatId(7),
+                NotificationAction::Open,
+            )]
         );
         assert_eq!(app.delivery.windows.live(), 1);
     });

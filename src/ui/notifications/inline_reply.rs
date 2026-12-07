@@ -67,19 +67,12 @@ impl QuillApp {
                 // Run on the account on screen; another account's
                 // notification (`parity:notify-all-accounts`) reads there,
                 // or switches to it and opens the chat.
-                this.queue_account_click(
-                    ChatClick {
-                        account,
-                        chat_id,
-                        action,
-                    },
-                    cx,
-                );
+                this.queue_account_click(ChatClick::new(account, chat_id, action), cx);
             });
         });
     }
 
-    /// Take the queued clicks of the account on screen. One shown for
+    /// Take the queued incoming clicks of the account on screen. One shown for
     /// another account (switched away since) goes back to
     /// `background.clicks`, which runs it on its own account.
     pub(in crate::ui) fn take_on_screen_clicks(&mut self) -> Vec<ChatClick> {
@@ -89,6 +82,18 @@ impl QuillApp {
             .lock_or_recover()
             .drain(..)
             .collect();
+        self.split_on_screen_clicks(queued)
+    }
+
+    /// Take the already-activated clicks waiting for the main window's render
+    /// (`flush_notifications`), returning any whose account switched away to
+    /// `background.clicks`.
+    pub(in crate::ui) fn take_on_screen_open_clicks(&mut self) -> Vec<ChatClick> {
+        let queued = std::mem::take(&mut self.delivery.pending_open_clicks);
+        self.split_on_screen_clicks(queued)
+    }
+
+    fn split_on_screen_clicks(&mut self, queued: Vec<ChatClick>) -> Vec<ChatClick> {
         if queued.is_empty() {
             return queued;
         }
@@ -108,6 +113,17 @@ impl QuillApp {
     /// Called from the response callback and from every poll (Linux clicks
     /// arrive on the listener thread).
     pub(in crate::ui) fn drain_background_clicks(&mut self, cx: &mut Context<Self>) {
+        self.drain_background_clicks_with(true, cx);
+    }
+
+    /// Render-time half (`flush_notifications`): handle any incoming clicks
+    /// that arrived between the last poll and this frame without re-triggering
+    /// window activation or another redraw.
+    pub(in crate::ui) fn drain_background_clicks_for_render(&mut self, cx: &mut Context<Self>) {
+        self.drain_background_clicks_with(false, cx);
+    }
+
+    fn drain_background_clicks_with(&mut self, activate: bool, cx: &mut Context<Self>) {
         let clicks = self.take_on_screen_clicks();
         if clicks.is_empty() {
             return;
@@ -135,13 +151,23 @@ impl QuillApp {
         if open.is_empty() {
             return;
         }
-        if let Ok(mut guard) = self.delivery.notify_clicks.lock() {
-            guard.extend(open);
+        let activation_token = open
+            .iter_mut()
+            .rev()
+            .find_map(|click| click.activation_token.take());
+        self.delivery.pending_open_clicks.extend(open);
+        if !activate {
+            return;
         }
-        // A hidden (close-to-tray) or minimized window may never render
-        // again on its own: bring the app forward so `flush_notifications`
-        // runs and opens the chat.
-        activate_everything(&self.delivery.windows.window_ids(), cx);
+        // A hidden (close-to-tray), occluded or minimized window may never
+        // render again on its own: bring the app forward and mark dirty so
+        // `flush_notifications` runs and opens the chat.
+        activate_everything_with_token(
+            &self.delivery.windows.window_ids(),
+            activation_token.as_deref(),
+            cx,
+        );
+        cx.notify();
     }
 
     /// Send what was typed into `account`'s notification for the chat, if
@@ -325,11 +351,44 @@ impl InlineReplyOutcome {
 /// window, and on Windows GPUI's activation sends a synthetic Alt press
 /// into it.
 pub(in crate::ui) fn activate_everything(skip: &[WindowId], cx: &mut App) {
+    activate_everything_with_token(skip, None, cx);
+}
+
+/// Like [`activate_everything`], passing a single-use Wayland
+/// `xdg_activation_v1` token (from D-Bus `ActivationToken`) to the main
+/// window first and restoring hidden windows (tray / minimized) so they
+/// render.
+pub(in crate::ui) fn activate_everything_with_token(
+    skip: &[WindowId],
+    activation_token: Option<&str>,
+    cx: &mut App,
+) {
+    let main_id = crate::ui::link_inbox::main_window_id(cx);
+    let mut windows: Vec<AnyWindowHandle> = cx
+        .windows()
+        .into_iter()
+        .filter(|window| !skip.contains(&window.window_id()))
+        .collect();
+    if let Some(main_id) = main_id
+        && let Some(pos) = windows
+            .iter()
+            .position(|window| window.window_id() == main_id)
+    {
+        windows.swap(0, pos);
+    }
     cx.activate(true);
-    for window in cx.windows() {
-        if skip.contains(&window.window_id()) {
-            continue;
-        }
-        let _ = window.update(cx, |_, window, _| window.activate_window());
+    let mut token = activation_token;
+    for window in windows {
+        let is_main = main_id == Some(window.window_id());
+        let window_token = token.take();
+        let _ = window.update(cx, |_, window, cx| {
+            if is_main {
+                crate::ui::link_inbox::raise_main_window_with_token(window, window_token, cx);
+            } else {
+                crate::ui::window_control::set_visible(window, true);
+                crate::ui::window_control::activate_window_with_token(window, window_token);
+                window.refresh();
+            }
+        });
     }
 }

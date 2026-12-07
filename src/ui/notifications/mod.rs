@@ -614,9 +614,9 @@ impl QuillApp {
         // Inline replies and "Mark as read" need no window; what is left
         // opens a chat.
         // main-only: clicks are the app's; a chat they open is routed.
-        self.drain_background_clicks(cx);
+        self.drain_background_clicks_for_render(cx);
         // main-only: as above.
-        for click in self.take_on_screen_clicks() {
+        for click in self.take_on_screen_open_clicks() {
             self.run_notification_action(click.chat_id, click.action, window, cx);
         }
         // Other accounts: switches asked for by their notifications.
@@ -647,7 +647,7 @@ mod deliver;
 #[cfg(test)]
 pub(in crate::ui) use deliver::attention_asks;
 mod inline_reply;
-pub(in crate::ui) use inline_reply::activate_everything;
+pub(in crate::ui) use inline_reply::activate_everything_with_token;
 #[cfg(target_os = "linux")]
 mod linux_dbus;
 #[cfg(target_os = "linux")]

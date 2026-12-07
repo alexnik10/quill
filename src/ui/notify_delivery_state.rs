@@ -12,11 +12,16 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 
 pub(crate) struct NotifyDelivery {
-    /// Phase 8.1: clicks on notifications of the account on screen, waiting
-    /// for the next render to open the chat. Each names the account it was
-    /// shown for; one whose account is no longer on screen goes back to
-    /// `background.clicks` instead of running here.
+    /// Phase 8.1: incoming clicks on notifications of the account on screen,
+    /// drained by `drain_background_clicks` (inline replies and read receipts
+    /// run immediately; chat opens move to `pending_open_clicks` and raise the
+    /// window). Each names the account it was shown for; one whose account is
+    /// no longer on screen goes back to `background.clicks`.
     pub(super) notify_clicks: Arc<Mutex<Vec<quill::notify_accounts::ChatClick>>>,
+    /// On-screen notification clicks that need a window (`Open`, or `Reply`
+    /// without inline text) and have already asked the platform to activate;
+    /// drained on the next render by `flush_notifications`.
+    pub(super) pending_open_clicks: Vec<quill::notify_accounts::ChatClick>,
     /// Phase 8.1: in-flight OS notification workers; capped so a message
     /// burst cannot stack threads.
     pub(super) notify_inflight: Arc<AtomicUsize>,
@@ -65,6 +70,7 @@ impl NotifyDelivery {
     pub(super) fn new(audio_output: &super::audio::SharedOutput) -> Self {
         Self {
             notify_clicks: Arc::new(Mutex::new(Vec::new())),
+            pending_open_clicks: Vec::new(),
             notify_inflight: Arc::new(AtomicUsize::new(0)),
             reply_targets: std::collections::HashMap::new(),
             unsent_replies: std::collections::HashMap::new(),

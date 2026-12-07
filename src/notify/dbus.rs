@@ -122,12 +122,14 @@ pub enum Signal {
     Action { id: u32, action: NotificationAction },
     /// `NotificationReplied(id, text)`: the inline reply field was sent.
     Replied { id: u32, text: String },
+    /// `ActivationToken(id, token)`: a Wayland `xdg_activation_v1` token
+    /// emitted right before `ActionInvoked` / `NotificationReplied`.
+    ActivationToken { id: u32, token: String },
     /// `NotificationClosed(id, reason)`: gone from the screen and the shade.
     Closed { id: u32 },
 }
 
-/// Interpret a signal by member name and decoded body. `None` for members
-/// this backend does not act on (`ActivationToken`).
+/// Interpret a signal by member name and decoded body.
 pub fn interpret_signal(member: &str, id: u32, text: Option<&str>) -> Option<Signal> {
     match member {
         "ActionInvoked" => Some(Signal::Action {
@@ -138,6 +140,10 @@ pub fn interpret_signal(member: &str, id: u32, text: Option<&str>) -> Option<Sig
             id,
             text: text.unwrap_or_default().to_string(),
         }),
+        "ActivationToken" => {
+            let token = crate::deep_link_inbox::sanitize_activation_token(text?)?;
+            Some(Signal::ActivationToken { id, token })
+        }
         "NotificationClosed" => Some(Signal::Closed { id }),
         _ => None,
     }
@@ -233,7 +239,16 @@ mod tests {
             interpret_signal("NotificationClosed", 4, None),
             Some(Signal::Closed { id: 4 })
         );
-        assert_eq!(interpret_signal("ActivationToken", 4, Some("x")), None);
+        assert_eq!(
+            interpret_signal("ActivationToken", 4, Some("tok-abc")),
+            Some(Signal::ActivationToken {
+                id: 4,
+                token: "tok-abc".to_string()
+            })
+        );
+        assert_eq!(interpret_signal("ActivationToken", 4, Some("  ")), None);
+        assert_eq!(interpret_signal("ActivationToken", 4, Some("a\nb")), None);
+        assert_eq!(interpret_signal("UnknownSignal", 4, Some("x")), None);
     }
 
     #[test]

@@ -1942,13 +1942,19 @@ impl PlatformWindow for WaylandWindow {
 
     fn activate(&self) {
         let state = self.borrow();
-        if let (Some(activation), Some(app_id)) = (&state.globals.activation, state.app_id.clone())
-        {
+        let Some(activation) = &state.globals.activation else {
+            return;
+        };
+        if let Some(external_token) = crate::linux::take_pending_activation_token() {
+            activation.activate(external_token, &state.surface);
+        } else {
             let token = activation.get_activation_token(
                 &state.globals.qh,
                 PendingActivation::Window(state.surface.id()),
             );
-            token.set_app_id(app_id);
+            if let Some(app_id) = state.app_id.clone() {
+                token.set_app_id(app_id);
+            }
             // Without a recent press the compositor won't grant focus, but still request a
             // token: KWin and Mutter mark the window as demanding attention and end their
             // launch feedback once the token is passed to `activate`.
@@ -1959,6 +1965,11 @@ impl PlatformWindow for WaylandWindow {
                 token.set_surface(&state.surface);
             }
             token.commit();
+        }
+        // Quill: flush the Wayland socket immediately so activation requests
+        // reach the compositor even when the window is occluded and idle.
+        if let Some(backend) = state.surface.backend().upgrade() {
+            let _ = backend.flush();
         }
     }
 
