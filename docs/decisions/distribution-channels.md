@@ -80,8 +80,10 @@ repository it is given, and this one is large. Its contents live here under
 `packaging/homebrew-tap/` and are pushed from there once
 (`packaging/README.md`); after that the tap updates itself on a
 schedule with its own `GITHUB_TOKEN`, so no token for another repository is
-stored anywhere. Homebrew's main cask repository needs 75 stars for a
-self-submitted app, so the tap is the channel until Quill qualifies.
+stored anywhere. Homebrew's main cask repository requires 75 stars (or 30 forks or 30 watchers)
+for a community submission and 3× as much — 225 stars (or 90 forks or 90
+watchers) — for a self-submission by the repository owner, so the tap is the
+channel until Quill qualifies.
 
 The in-app updater already stands aside for package managers
 (`src/update_install/swap.rs` `distro_managed`, and Homebrew's Caskroom on
