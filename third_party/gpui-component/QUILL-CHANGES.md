@@ -266,6 +266,11 @@ changing around the reader) keeps a mouse wheel glide going instead of
 stopping it (`docs/decisions/smooth-wheel-scroll.md`). Re-apply when
 re-vendoring.
 
+`src/message_scroller.rs`: `MessageScrollerState::visible_scroll_top` forwards
+`ListState::visible_scroll_top` so callers can read the top visible row even
+while a bottom-aligned list shows its end (`logical_scroll_top().item_ix ==
+item_count`). Re-apply when re-vendoring.
+
 ## Button focus ring on keyboard focus only
 
 Changed by the Quill project in 2026 (`docs/decisions/gpui-kit-0-12-0.md`,

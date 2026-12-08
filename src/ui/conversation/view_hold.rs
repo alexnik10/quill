@@ -28,15 +28,16 @@ impl QuillApp {
     pub(super) fn capture_view_hold(&self, cx: &App) -> ViewHold {
         let rows = &self.history.rows;
         let state = self.history.scroller.read(cx);
-        let top = state.logical_scroll_top();
         let reaches_latest = !self.history.had_newer;
         let following = state.is_following_tail() && reaches_latest;
         ViewHold {
-            top: rows
-                .get(top.item_ix)
-                .and_then(HistoryRow::first_id)
-                .filter(|_| !following)
-                .map(|message| (message, f32::from(top.offset_in_item))),
+            top: (!following)
+                .then(|| state.visible_scroll_top())
+                .flatten()
+                .and_then(|top| {
+                    let message = rows.get(top.item_ix)?.first_id()?;
+                    Some((message, f32::from(top.offset_in_item)))
+                }),
             newest: reaches_latest
                 .then(|| messages_newest_first(rows).next().map(|m| m.id))
                 .flatten(),

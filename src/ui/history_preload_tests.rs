@@ -6,8 +6,8 @@
 use super::history_fx::preload_due;
 use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-    TestAppContext, VisualTestContext, Window, div, px,
+    AppContext as _, Context, Entity, IntoElement, ListAlignment, ListOffset, ParentElement as _,
+    Render, Styled as _, TestAppContext, VisualTestContext, Window, div, px,
 };
 
 struct Harness {
@@ -66,6 +66,86 @@ fn distance_to_edges_counts_rows_not_laid_out_yet(cx: &mut TestAppContext) {
         (below - (30. * 72. - 720. - viewport)).abs() < 80.,
         "below: {below}"
     );
+}
+
+#[gpui_kit::test]
+fn bottom_aligned_edges_visible_top_and_scroll_by(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
+    };
+
+    // Tall list aligned to bottom: `logical_scroll_top` reports item_count at
+    // the end, while `visible_scroll_top`, `distance_to_edges`, and `scroll_by`
+    // resolve from the real bottom-aligned position.
+    let tall = cx.new(|cx| MessageScrollerState::new(30, cx).with_alignment(ListAlignment::Bottom));
+    let (_, tall_cx) = cx.add_window_view({
+        let state = tall.clone();
+        move |_, _| Harness { state }
+    });
+    draw(tall_cx);
+
+    tall_cx.update(|_, cx| {
+        let state = tall.read(cx);
+        assert_eq!(state.logical_scroll_top().item_ix, 30);
+        assert!(state.is_following_tail());
+        assert!(!state.is_scrolled_up());
+        assert_eq!(state.top_anchor(), None);
+
+        let visible = state.visible_scroll_top().expect("visible top");
+        assert!(visible.item_ix < 30, "visible top: {visible:?}");
+
+        let (above, below, viewport) = state.distance_to_edges().expect("laid out");
+        assert!(below < px(1.), "at the tail: {below:?}");
+        assert!(
+            (f32::from(above) - (30. * 72. - f32::from(viewport))).abs() < 120.,
+            "above the tail: {above:?} (viewport {viewport:?})"
+        );
+    });
+
+    tall_cx.update(|_, cx| tall.update(cx, |state, cx| state.scroll_by(px(-100.), cx)));
+    draw(tall_cx);
+
+    tall_cx.update(|_, cx| {
+        let state = tall.read(cx);
+        assert!(state.logical_scroll_top().item_ix < 30);
+        assert!(!state.is_following_tail());
+        assert!(state.is_scrolled_up());
+        let (_, below, _) = state.distance_to_edges().expect("laid out");
+        assert!(
+            (f32::from(below) - 100.).abs() < 20.,
+            "scrolled up 100px from tail: {below:?}"
+        );
+    });
+
+    // Short list aligned to bottom: `distance_to_edges` reports `above == 0`
+    // and `below == 0`, while `visible_scroll_top` starts at row 0.
+    let short = cx.new(|cx| MessageScrollerState::new(3, cx).with_alignment(ListAlignment::Bottom));
+    let (_, short_cx) = cx.add_window_view({
+        let state = short.clone();
+        move |_, _| Harness { state }
+    });
+    draw(short_cx);
+
+    short_cx.update(|_, cx| {
+        let state = short.read(cx);
+        assert_eq!(state.logical_scroll_top().item_ix, 3);
+        assert_eq!(
+            state.visible_scroll_top(),
+            Some(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            })
+        );
+        assert!(state.is_following_tail());
+        assert!(!state.is_scrolled_up());
+        let (above, below, _) = state.distance_to_edges().expect("laid out");
+        assert!(above < px(1.), "short list has nothing above: {above:?}");
+        assert!(below < px(1.), "short list has nothing below: {below:?}");
+    });
 }
 
 #[test]

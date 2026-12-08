@@ -129,6 +129,15 @@ impl MessageScrollerState {
         self.list_state.logical_scroll_top()
     }
 
+    /// QUILL: the row at the top of the viewport and how far into it the list
+    /// is scrolled, resolved even while a bottom-aligned list shows its end
+    /// (where [`Self::logical_scroll_top`] reports [`Self::item_count`]).
+    /// Always returns an offset accepted by [`Self::scroll_to_offset`] and
+    /// [`Self::hold_offset`], or `None` when empty or not laid out yet.
+    pub fn visible_scroll_top(&self) -> Option<ListOffset> {
+        self.list_state.visible_scroll_top()
+    }
+
     /// How far the viewport is from the first row's top and from the last
     /// row's bottom, with rows not measured yet counted at the mean row
     /// height, and the viewport's height. `None` until a row is laid out.

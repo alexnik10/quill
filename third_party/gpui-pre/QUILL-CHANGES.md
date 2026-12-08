@@ -887,3 +887,20 @@ holds them.
 Added in PR #1552: `src/gpui.rs`, `src/platform.rs`, and `src/window.rs`
 enable the `queue` module, Wayland layer-shell types/methods, and
 `PlatformScreenCaptureFrame` on `target_os = "freebsd"` alongside Linux.
+
+## Bottom-aligned list end semantics
+
+Changed by the Quill project in 2026 when adopting `ListAlignment::Bottom`
+for short chats (`src/elements/list.rs`):
+
+- `ListState::visible_scroll_top`: resolves the top visible row and pixel
+  offset even while a bottom-aligned list shows its end (where
+  `logical_scroll_top()` reports `item_count`).
+- `ListState::scroll_by`: starts from `max_scroll_offset()` instead of
+  `total_height` when `logical_scroll_top().item_ix >= item_count`.
+- `ListState::estimated_distance_to_edges`: clamps to `(content - viewport, 0)`
+  when `logical_scroll_top().item_ix >= total.count`, so short bottom-aligned
+  lists report `above == 0` instead of `above == content`.
+- `StateInner::scroll`: starts from `scroll_max` instead of `total_height` when
+  `scroll_top.item_ix >= count` (e.g. `wheel_notch_glides` starting from the end
+  of a bottom-aligned list).

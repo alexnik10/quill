@@ -233,7 +233,9 @@ impl QuillApp {
     /// Keep where the bar sat in its row, so the next open lands there at
     /// once.
     fn learn_bar_offset(&mut self, cx: &App) {
-        let top = self.history.scroller.read(cx).logical_scroll_top();
+        let Some(top) = self.history.scroller.read(cx).visible_scroll_top() else {
+            return;
+        };
         if let Some(row) = self.history.rows.get(top.item_ix)
             && row.unread_divider()
         {

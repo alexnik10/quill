@@ -83,9 +83,7 @@ impl SyntheticChat {
             ),
         ];
         let scroller = cx.new(|cx| {
-            let mut state = MessageScrollerState::new(rows.len(), cx);
-            state.scroll_to_item(0, cx);
-            state
+            MessageScrollerState::new(rows.len(), cx).with_alignment(ListAlignment::Bottom)
         });
         Self {
             next_id: 6,

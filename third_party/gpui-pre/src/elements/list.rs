@@ -545,6 +545,42 @@ impl ListState {
         self.0.borrow().logical_scroll_top()
     }
 
+    /// Quill: the row at the viewport's top and how far into it the list is
+    /// scrolled, resolved even while a bottom-aligned list shows its end
+    /// (where [`Self::logical_scroll_top`] reports [`Self::item_count`]).
+    /// `None` when the list is empty or has no measured layout yet for an end
+    /// anchor.
+    pub fn visible_scroll_top(&self) -> Option<ListOffset> {
+        let state = self.0.borrow();
+        let item_count = state.items.summary().count;
+        if item_count == 0 {
+            return None;
+        }
+        let top = state.logical_scroll_top();
+        if top.item_ix < item_count {
+            return Some(top);
+        }
+        // A pending `scroll_to_end` / `set_follow_mode(Tail)` that has not
+        // laid out yet holds `scroll_anchor = Some((count, 0))`, whereas a
+        // bottom-aligned list settled at its end has `scroll_anchor == None`.
+        if state.scroll_anchor.is_some()
+            || state.reset
+            || state.last_layout_bounds.is_none()
+            || state.items.summary().rendered_count == 0
+        {
+            return None;
+        }
+        let scroll_max = state.max_scroll_offset();
+        if scroll_max <= px(0.) {
+            return Some(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            });
+        }
+        let resolved = state.list_offset_at_y(scroll_max);
+        (resolved.item_ix < item_count).then_some(resolved)
+    }
+
     /// Scroll the list by the given offset
     pub fn scroll_by(&self, distance: Pixels) {
         if distance == px(0.) {
@@ -559,12 +595,16 @@ impl ListState {
             state.follow_state.stop_following();
         }
 
+        let item_count = state.items.summary().count;
         let mut cursor = state.items.cursor::<ListItemSummary>(());
-        cursor.seek(&Count(current_offset.item_ix), Bias::Right);
-
-        let start_pixel_offset = cursor.start().height + current_offset.offset_in_item;
+        let start_pixel_offset = if current_offset.item_ix >= item_count {
+            state.max_scroll_offset()
+        } else {
+            cursor.seek(&Count(current_offset.item_ix), Bias::Right);
+            cursor.start().height + current_offset.offset_in_item
+        };
         let new_pixel_offset = (start_pixel_offset + distance).max(px(0.));
-        if new_pixel_offset > start_pixel_offset {
+        if current_offset.item_ix < item_count && new_pixel_offset > start_pixel_offset {
             cursor.seek_forward(&Height(new_pixel_offset), Bias::Right);
         } else {
             cursor.seek(&Height(new_pixel_offset), Bias::Right);
@@ -811,11 +851,15 @@ impl ListState {
         }
         let mean = total.height / total.rendered_count as f32;
         let top = state.logical_scroll_top();
-        let mut cursor = state.items.cursor::<ListItemSummary>(());
-        let before: ListItemSummary = cursor.summary(&Count(top.item_ix), Bias::Right);
-        let above = before.height + mean * before.unrendered_count as f32 + top.offset_in_item;
         let content = total.height + mean * total.unrendered_count as f32;
-        let below = content - above - viewport;
+        let (above, below) = if top.item_ix >= total.count {
+            (content - viewport, Pixels::ZERO)
+        } else {
+            let mut cursor = state.items.cursor::<ListItemSummary>(());
+            let before: ListItemSummary = cursor.summary(&Count(top.item_ix), Bias::Right);
+            let above = before.height + mean * before.unrendered_count as f32 + top.offset_in_item;
+            (above, content - above - viewport)
+        };
         Some((above.max(Pixels::ZERO), below.max(Pixels::ZERO), viewport))
     }
 
@@ -958,7 +1002,12 @@ impl StateInner {
         let padding = self.last_padding.unwrap_or_default();
         let scroll_max =
             (self.items.summary().height + padding.top + padding.bottom - height).max(px(0.));
-        let new_scroll_top = (self.scroll_top(scroll_top) - delta.y)
+        let current_scroll_top = if scroll_top.item_ix >= self.items.summary().count {
+            scroll_max
+        } else {
+            self.scroll_top(scroll_top)
+        };
+        let new_scroll_top = (current_scroll_top - delta.y)
             .max(px(0.))
             .min(scroll_max);
 

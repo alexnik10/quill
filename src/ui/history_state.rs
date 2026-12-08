@@ -285,7 +285,8 @@ impl HistoryUi {
 
     pub(super) fn new(cx: &mut App) -> Self {
         Self {
-            scroller: cx.new(|cx| MessageScrollerState::new(0, cx)),
+            scroller: cx
+                .new(|cx| MessageScrollerState::new(0, cx).with_alignment(ListAlignment::Bottom)),
             rows: Vec::new(),
             painted_ids: Default::default(),
             forum_peek: ForumPeek::Off,

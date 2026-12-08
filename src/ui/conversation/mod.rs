@@ -566,6 +566,11 @@ mod open_position_tests;
 
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
+#[path = "bottom_align_tests.rs"]
+mod bottom_align_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
 #[path = "thread_root_jump_tests.rs"]
 mod thread_root_jump_tests;
 
