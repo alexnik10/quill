@@ -11195,7 +11195,7 @@ SOFTWARE.
 
 Used by:
 - [muda 0.22.0](https://github.com/tauri-apps/muda)
-- [tray-icon 0.27.0](https://github.com/tauri-apps/tray-icon)
+- [tray-icon 0.28.0](https://github.com/tauri-apps/tray-icon)
 
 ````text
 MIT License

@@ -237,7 +237,7 @@ tar = { version = "0.4", default-features = false }
 # loop, neither of which a GPUI process has; Linux and FreeBSD use ksni (pure-Rust
 # StatusNotifierItem over D-Bus, same zbus/async-io stack as GPUI) instead.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
-tray-icon = { version = "0.27", optional = true, default-features = false }
+tray-icon = { version = "0.28", optional = true, default-features = false }
 
 # The Linux and FreeBSD desktop stack: tray (ksni), D-Bus services, portals and
 # the wgpu GPUI renderer — the same backend gpui-pre-linux ships for both.
