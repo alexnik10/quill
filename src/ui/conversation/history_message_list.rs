@@ -757,8 +757,9 @@ impl QuillApp {
         let corner = hover.corner_actions(first_id, self.a11y_tree_wanted(window));
         let palette = self.history.palette.get();
         let outgoing = super::chat_palette::row_is_outgoing(row);
+        let can_preview = window.can_preview_files();
         let element = super::chat_palette::with_palette(palette, outgoing, || {
-            self.render_history_row_body(row, corner, cx)
+            self.render_history_row_body(row, corner, can_preview, cx)
         });
         let element = match first_id {
             Some(id) => hover.area(id, element),
@@ -813,7 +814,7 @@ impl QuillApp {
         };
         // A channel's ads follow the message they were placed after, under
         // its row and outside the row's tracked bounds (`sponsored_spots`).
-        let sponsored = self.sponsored_under_row(row, cx);
+        let sponsored = self.sponsored_under_row(row, can_preview, cx);
         let row = div()
             .relative()
             .flex()

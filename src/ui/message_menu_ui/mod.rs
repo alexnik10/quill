@@ -186,6 +186,7 @@ impl QuillApp {
         message: &quill::state::HistoryMessage,
         target: &MediaTarget,
         actions: Option<MessageActions>,
+        can_preview: bool,
     ) -> MediaFacts {
         let protected = session.chat_has_protected_content(chat_id);
         let file = session.file(target.file_id);
@@ -253,6 +254,7 @@ impl QuillApp {
             in_profile: session.profile_audio_known(target.file_id),
             joins_sticker_set: joins.0,
             joins_emoji_set: joins.1,
+            can_preview,
             tone_ok: message.self_destruct.is_none()
                 && quill::message_menu::tone_offered(
                     target,
@@ -270,6 +272,7 @@ impl QuillApp {
         chat_id: ChatId,
         message: &quill::state::HistoryMessage,
         actions: Option<MessageActions>,
+        can_preview: bool,
         cx: &mut Context<Self>,
     ) -> Vec<MenuRow> {
         let Some(session) = self.session() else {
@@ -282,7 +285,7 @@ impl QuillApp {
         let Some(target) = media_target(content) else {
             return Vec::new();
         };
-        let facts = self.menu_media_facts(session, chat_id, message, &target, actions);
+        let facts = self.menu_media_facts(session, chat_id, message, &target, actions, can_preview);
         let message_id = message.id;
         let finder = cfg!(target_os = "macos");
         let mut rows = Vec::new();
@@ -300,7 +303,6 @@ impl QuillApp {
                 &self.frame.menu.items,
                 cx,
                 move |this, window, cx| {
-                    let _ = window;
                     match action {
                         MediaAction::CancelDownload => {
                             this.cancel_media_download(target.file_id, cx)
@@ -312,6 +314,13 @@ impl QuillApp {
                         }
                         MediaAction::ToggleFavorite { remove } => {
                             this.favorite_message_sticker(target.file_id, !remove, cx)
+                        }
+                        MediaAction::QuickLook => {
+                            let file_id = this
+                                .menu_media_local(chat_id, message_id)
+                                .map(|(id, _)| id)
+                                .unwrap_or(target.file_id);
+                            this.preview_downloaded_file(file_id, window, cx)
                         }
                         MediaAction::ShowInFolder => {
                             let file_id = this
@@ -608,6 +617,7 @@ fn media_action_icon(action: MediaAction) -> IconName {
         MediaAction::ViewStickerSet { .. } | MediaAction::AddToSet { .. } => IconName::Sticker,
         MediaAction::ToggleFavorite { remove: false } => IconName::Star,
         MediaAction::ToggleFavorite { remove: true } => IconName::StarOff,
+        MediaAction::QuickLook => IconName::Eye,
         MediaAction::ShowInFolder => IconName::FolderOpen,
         MediaAction::SaveForNotifications => IconName::BellPlus,
         MediaAction::SaveTo | MediaAction::SaveAs => IconName::Download,

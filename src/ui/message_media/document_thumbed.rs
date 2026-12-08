@@ -28,6 +28,7 @@ pub(in crate::ui) fn thumbed_document_chip(
     media_roots: &[PathBuf],
     origin: DocOrigin,
     room: crate::ui::history::bubble_width::BubbleRoom,
+    can_preview: bool,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let file_id = doc.file_id;
@@ -206,18 +207,43 @@ pub(in crate::ui) fn thumbed_document_chip(
                 .child(div().text_xs().opacity(0.7).child(status))
                 .child(
                     div()
-                        .id(("doc-action", row_id))
-                        .role(gpui_kit::Role::Button)
-                        .aria_label(link_label)
-                        .tab_index(0)
-                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap_x_3()
                         .mt_1()
-                        .text_sm()
-                        .font_semibold()
-                        .text_color(link_color)
-                        .hover(|style| style.underline())
-                        .child(link_label)
-                        .on_click(cx.listener(move |this, _, _, cx| link_action(this, cx))),
+                        .child(
+                            div()
+                                .id(("doc-action", row_id))
+                                .role(gpui_kit::Role::Button)
+                                .aria_label(link_label)
+                                .tab_index(0)
+                                .cursor_pointer()
+                                .text_sm()
+                                .font_semibold()
+                                .text_color(link_color)
+                                .hover(|style| style.underline())
+                                .child(link_label)
+                                .on_click(cx.listener(move |this, _, _, cx| link_action(this, cx))),
+                        )
+                        .when(ready && can_preview, |this| {
+                            this.child(
+                                div()
+                                    .id(("doc-quick-look", row_id))
+                                    .debug_selector(move || format!("doc-quick-look-{row_id}"))
+                                    .role(gpui_kit::Role::Button)
+                                    .aria_label(tr(keys::Q_OPS_QUICK_LOOK))
+                                    .tab_index(0)
+                                    .cursor_pointer()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .text_color(link_color)
+                                    .hover(|style| style.underline())
+                                    .child(tr(keys::Q_OPS_QUICK_LOOK))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.preview_downloaded_file(file_id, window, cx);
+                                    })),
+                            )
+                        }),
                 ),
         )
         .into_any_element()

@@ -39,15 +39,15 @@ pub mod order {
     /// First slot of the media block; each action adds its own
     /// [`MediaAction::slot`](super::MediaAction::slot), `MEDIA_SLOTS` wide.
     pub const MEDIA: u8 = 32;
-    pub const COPY_TEXT: u8 = 45;
-    pub const COPY_LINK: u8 = 46;
+    pub const COPY_TEXT: u8 = 46;
+    pub const COPY_LINK: u8 = 47;
     /// "Translate" (`ui/translate_ui.rs`).
-    pub const TRANSLATE: u8 = 47;
+    pub const TRANSLATE: u8 = 48;
     /// "View in Explorer" of a TON address sits right after Translate.
-    pub const TON_EXPLORER: u8 = 48;
+    pub const TON_EXPLORER: u8 = 49;
     /// "Send Money" to a TON address follows View in Explorer.
-    pub const TON_SEND_MONEY: u8 = 49;
-    pub const COPY_POST_LINK: u8 = 50;
+    pub const TON_SEND_MONEY: u8 = 50;
+    pub const COPY_POST_LINK: u8 = 51;
     pub const FORWARD: u8 = 55;
     /// "Add Offer" follows Forward (tdesktop `AddOfferAction`).
     pub const ADD_OFFER: u8 = 56;
@@ -209,6 +209,8 @@ pub struct MediaFacts {
     pub joins_sticker_set: bool,
     /// ... or one of the user's own emoji sets (animated, or at most 100 px).
     pub joins_emoji_set: bool,
+    /// Native Quick Look file preview is available on this window.
+    pub can_preview: bool,
 }
 
 /// How long, how big and how many notification tones Telegram accepts
@@ -289,6 +291,9 @@ pub fn media_actions(target: &MediaTarget, facts: &MediaFacts) -> Vec<MediaActio
         }
     }
     if facts.file == MediaFileView::Local {
+        if target.kind == MediaKind::Document && facts.can_save && facts.can_preview {
+            actions.push(MediaAction::QuickLook);
+        }
         actions.push(MediaAction::ShowInFolder);
     }
     if facts.can_save && facts.tone_ok {
@@ -664,6 +669,56 @@ mod tests {
             media_actions(&target(MediaKind::Document), &remote),
             vec![MediaAction::SaveAs, MediaAction::CopyFilename]
         );
+        // Native Quick Look shows for local, savable documents when the window supports it.
+        let previewable = MediaFacts {
+            can_preview: true,
+            ..local()
+        };
+        assert_eq!(
+            media_actions(&target(MediaKind::Document), &previewable),
+            vec![
+                MediaAction::QuickLook,
+                MediaAction::ShowInFolder,
+                MediaAction::SaveAs,
+                MediaAction::CopyFilename
+            ]
+        );
+        assert!(
+            !media_actions(
+                &target(MediaKind::Document),
+                &MediaFacts {
+                    can_save: false,
+                    ..previewable
+                }
+            )
+            .contains(&MediaAction::QuickLook)
+        );
+        assert!(
+            !media_actions(
+                &target(MediaKind::Document),
+                &MediaFacts {
+                    file: MediaFileView::Remote,
+                    ..previewable
+                }
+            )
+            .contains(&MediaAction::QuickLook)
+        );
+        assert!(
+            !media_actions(
+                &target(MediaKind::Document),
+                &MediaFacts {
+                    file: MediaFileView::Downloading,
+                    ..previewable
+                }
+            )
+            .contains(&MediaAction::QuickLook)
+        );
+        for kind in [MediaKind::Video, MediaKind::Audio, MediaKind::Photo] {
+            assert!(
+                !media_actions(&target(kind), &previewable).contains(&MediaAction::QuickLook),
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]

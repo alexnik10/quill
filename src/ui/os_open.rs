@@ -153,6 +153,39 @@ impl QuillApp {
         self.report_failed_open(open, failure, cx);
     }
 
+    /// Show the platform's file preview (macOS Quick Look) for a local file.
+    /// Refused while passcode-locked or while an agent is driving the window;
+    /// reports `failure` if the file is missing or not a regular file on disk.
+    pub(in crate::ui) fn preview_file(
+        &mut self,
+        path: &std::path::Path,
+        failure: impl Into<String> + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.refused_while_locked() {
+            return;
+        }
+        if quill::agent::ui_driver::guard::refuse_outside_if_injecting(
+            "preview a file with Quick Look",
+        ) {
+            return;
+        }
+        if !window.can_preview_files() {
+            return;
+        }
+        let target = if path.is_absolute() {
+            Some(path.to_path_buf())
+        } else {
+            std::fs::canonicalize(path).ok()
+        };
+        let Some(target) = target.filter(|p| p.is_file()) else {
+            self.report_failed_open(OsOpen::Answered(false), failure, cx);
+            return;
+        };
+        window.preview_file(&target, &super::actions::ViewerQuickLook);
+    }
+
     /// Show `failure` if the OS could not open what it was handed.
     pub(in crate::ui) fn report_failed_open(
         &mut self,
@@ -221,3 +254,8 @@ pub(in crate::ui) fn open_link_in(app: &WeakEntity<QuillApp>, url: &str, cx: &mu
 #[cfg(feature = "demo-capture")]
 #[path = "os_open_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "quick_look_tests.rs"]
+mod quick_look_tests;

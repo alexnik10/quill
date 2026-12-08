@@ -54,6 +54,7 @@ media_actions! {
     ToggleFavorite { remove: bool } => [
         Self::ToggleFavorite { .. } => Self::ToggleFavorite { remove: false },
     ],
+    QuickLook => [Self::QuickLook => Self::QuickLook],
     ShowInFolder => [Self::ShowInFolder => Self::ShowInFolder],
     /// "Save for Notifications" (`addSavedNotificationSound`).
     SaveForNotifications => [Self::SaveForNotifications => Self::SaveForNotifications],
@@ -95,6 +96,7 @@ impl MediaAction {
             }
             Self::ToggleFavorite { remove: false } => tr(keys::FAVED_STICKERS_ADD),
             Self::ToggleFavorite { remove: true } => tr(keys::FAVED_STICKERS_REMOVE),
+            Self::QuickLook => tr(keys::Q_OPS_QUICK_LOOK),
             Self::ShowInFolder if finder => tr(keys::Q_CHAT_MENU_SHOW_IN_FINDER),
             Self::ShowInFolder => tr(keys::Q_CHAT_MENU_SHOW_IN_FOLDER),
             Self::SaveForNotifications => tr(keys::Q_CHAT_MENU_SAVE_FOR_NOTIFICATIONS),
@@ -115,6 +117,7 @@ impl MediaAction {
             Self::AddToSet { emoji: false } => "menu-add-to-sticker-set",
             Self::AddToSet { emoji: true } => "menu-add-to-emoji-set",
             Self::ToggleFavorite { .. } => "menu-favorite-sticker",
+            Self::QuickLook => "menu-quick-look",
             Self::ShowInFolder => "menu-show-in-folder",
             Self::SaveForNotifications => "menu-save-notification-tone",
             Self::SaveTo => "menu-save-to",

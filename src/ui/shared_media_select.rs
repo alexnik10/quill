@@ -188,7 +188,7 @@ impl QuillApp {
         cx.notify();
     }
 
-    fn shared_media_menu_facts(&self, item: &SharedMediaItem) -> MediaMenuFacts {
+    pub(super) fn shared_media_menu_facts(&self, item: &SharedMediaItem) -> MediaMenuFacts {
         let Some(session) = self.session() else {
             return MediaMenuFacts::default();
         };
@@ -234,6 +234,7 @@ impl QuillApp {
             can_select: actions.is_none_or(|_| can_forward || can_delete),
             group_can_forward: gallery.can_forward_selection(),
             group_can_delete: gallery.can_delete_selection(),
+            can_preview: gallery.active_tab == SharedMediaTab::Files,
         }
     }
 
@@ -243,14 +244,16 @@ impl QuillApp {
         item: &SharedMediaItem,
         cx: &mut Context<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-        let items = media_menu_items(&self.shared_media_menu_facts(item));
+        let facts = self.shared_media_menu_facts(item);
         let (message_id, file) = (item.message_id, item.file);
         let owner = cx.entity().downgrade();
         // The chat the menu was built for: a click acts on it only while
         // the gallery still shows it.
         let built_for = self.shared_media_gallery_owner();
-        move |mut menu, _, _| {
-            for kind in items.iter().copied() {
+        move |mut menu, window, _| {
+            let mut facts = facts;
+            facts.can_preview &= window.can_preview_files();
+            for kind in media_menu_items(&facts) {
                 let owner = owner.clone();
                 let built_for = built_for.clone();
                 menu = menu.item(PopupMenuItem::new(menu_label(kind)).on_click(
@@ -269,7 +272,7 @@ impl QuillApp {
         }
     }
 
-    fn shared_media_menu_action(
+    pub(super) fn shared_media_menu_action(
         &mut self,
         kind: MediaMenuItem,
         message_id: MessageId,
@@ -286,6 +289,7 @@ impl QuillApp {
         match kind {
             MediaMenuItem::GoToMessage => self.jump_to_shared_media_item_ui(message_id, cx),
             MediaMenuItem::CancelDownload => self.cancel_media_download(file, cx),
+            MediaMenuItem::QuickLook => self.preview_downloaded_file(file, window, cx),
             MediaMenuItem::ShowInFolder => self.reveal_downloaded_file(file, cx),
             MediaMenuItem::Forward => {
                 self.begin_forward_one(chat_id, message_id, false, window, cx)
@@ -429,6 +433,7 @@ fn menu_label(kind: MediaMenuItem) -> String {
     match kind {
         MediaMenuItem::GoToMessage => tr(keys::Q_OPS_GO_TO_MESSAGE),
         MediaMenuItem::CancelDownload => tr(keys::Q_OPS_CANCEL_DOWNLOAD),
+        MediaMenuItem::QuickLook => tr(keys::Q_OPS_QUICK_LOOK),
         MediaMenuItem::ShowInFolder if cfg!(target_os = "macos") => tr(keys::Q_AV_SHOW_IN_FINDER),
         MediaMenuItem::ShowInFolder => tr(keys::Q_AV_SHOW_IN_FOLDER),
         MediaMenuItem::Forward => tr(keys::CONTEXT_FORWARD_MSG),

@@ -92,6 +92,48 @@ impl QuillApp {
             self.session().map(|s| &s.media.folder_saves),
         ))
     }
+
+    /// Space in the media viewer: open or toggle Quick Look for a local
+    /// non-video `FileCard`, leaving videos, pictures, remote cards, and
+    /// open dialogs/menus to their own handlers.
+    pub(in crate::ui) fn viewer_quick_look(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.viewer.state.is_open()
+            || !window.can_preview_files()
+            || self.account.passcode.is_locked()
+            || window.has_active_dialog(cx)
+            || self.context_menu_open()
+        {
+            return false;
+        }
+        let Some(item) = self.viewer.state.current().cloned() else {
+            return false;
+        };
+        if item.kind.is_playable() || self.viewer_ttl().is_some() {
+            return false;
+        }
+        let Some(session) = self.session() else {
+            return false;
+        };
+        if session.chat_has_protected_content(item.chat_id) {
+            return false;
+        }
+        let Some(card) =
+            self.viewer_file_card(&item, &session.media.files, &session.media.downloads)
+        else {
+            return false;
+        };
+        if !card.is_local() {
+            return false;
+        }
+        let file_id = card.file_id();
+        self.viewer_note_activity(cx);
+        self.preview_downloaded_file(file_id, window, cx);
+        true
+    }
 }
 
 /// tdesktop `CheckImageOpenInApp`: smaller than `kReadBytesLimit`, named
@@ -166,10 +208,18 @@ impl FileCard {
         }
     }
 
+    pub(super) fn is_local(&self) -> bool {
+        self.state == FileView::Local
+    }
+
+    pub(super) fn file_id(&self) -> FileId {
+        self.file_id
+    }
+
     /// The card: a file glyph, the name, the size or progress, and the
     /// actions. `view` runs them (no `cx` here, so the picture fallback
     /// can build it).
-    pub(super) fn render(self, view: WeakEntity<QuillApp>) -> AnyElement {
+    pub(super) fn render(self, view: WeakEntity<QuillApp>, can_preview: bool) -> AnyElement {
         let Self {
             row_id,
             file_id,
@@ -185,6 +235,7 @@ impl FileCard {
             FileView::Downloading(None) => tr(keys::Q_AV_DOWNLOADING_4).to_string(),
             _ => format_bytes(size),
         };
+        let quick_look_view = view.clone();
         let act = move |action: fn(&mut QuillApp, FileId, &mut Context<QuillApp>)| {
             let view = view.clone();
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -209,7 +260,20 @@ impl FileCard {
             ),
             FileView::Local => div()
                 .flex()
+                .flex_wrap()
                 .gap_1()
+                .when(can_preview, |row| {
+                    let view = quick_look_view.clone();
+                    row.child(
+                        button("viewer-file-quick-look", tr(keys::Q_OPS_QUICK_LOOK))
+                            .debug_selector(move || format!("viewer-file-quick-look-{row_id}"))
+                            .on_click(move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                                let _ = view.update(cx, |this, cx| {
+                                    this.preview_downloaded_file(file_id, window, cx)
+                                });
+                            }),
+                    )
+                })
                 .child(
                     button("viewer-file-open", tr(keys::Q_AV_OPEN_IN_ANOTHER_APP))
                         .on_click(act(|this, id, cx| this.open_downloaded_file(id, cx))),

@@ -33,12 +33,16 @@ impl QuillApp {
         })
     }
 
-    pub(super) fn shared_media_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn shared_media_panel(
+        &self,
+        can_preview: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let shared = &self.session()?.media.shared_media;
         if shared.playlist_user().is_none() && !shared.open() {
             return None;
         }
-        self.shared_media_panel_body(cx)
+        self.shared_media_panel_body(can_preview, cx)
     }
 
     /// `shared_media_panel` past its cheap check. A debug build reserves this
@@ -46,7 +50,11 @@ impl QuillApp {
     /// it (docs/decisions/main-thread-stack.md).
     /// The outer function repeats this body's first check; keep the two in step.
     #[inline(never)]
-    fn shared_media_panel_body(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn shared_media_panel_body(
+        &self,
+        can_preview: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let session = self.session()?;
         if let Some(user_id) = session.media.shared_media.playlist_user() {
             return Some(self.playlist_panel(user_id, cx));
@@ -218,7 +226,9 @@ impl QuillApp {
             {
                 self.shared_media_tile_grid(active_tab, cx)
             }
-            SharedMediaTabStatus::Ready { .. } => self.shared_media_ready_list(active_tab, cx),
+            SharedMediaTabStatus::Ready { .. } => {
+                self.shared_media_ready_list(active_tab, can_preview, cx)
+            }
         };
         if let Some(bar) = self.shared_media_selection_bar(active_tab, cx) {
             panel = panel.child(bar);

@@ -13,6 +13,7 @@ impl QuillApp {
     pub(in crate::ui) fn message_menu_overlay(
         &self,
         menu: MessageMenuState,
+        can_preview: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let (chat_id, message_id) = (menu.chat_id, menu.message_id);
@@ -773,7 +774,7 @@ impl QuillApp {
             rows.push(cancel);
         }
         // Telegram Desktop's media block, Report, and the audience rows.
-        rows.extend(self.menu_media_rows(chat_id, &message, actions, cx));
+        rows.extend(self.menu_media_rows(chat_id, &message, actions, can_preview, cx));
         // The task or poll option under the pointer, a shared contact's phone.
         rows.extend(self.menu_item_rows(chat_id, message_id, content, can_reply, cx));
         rows.extend(self.menu_gift_row(chat_id, &message, cx));

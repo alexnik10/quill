@@ -38,6 +38,7 @@ impl SelectedMedia {
 pub enum MediaMenuItem {
     GoToMessage,
     CancelDownload,
+    QuickLook,
     ShowInFolder,
     Forward,
     Delete,
@@ -80,6 +81,8 @@ pub struct MediaMenuFacts {
     /// What the whole ticked group may do.
     pub group_can_forward: bool,
     pub group_can_delete: bool,
+    /// Native Quick Look file preview is available on this window and tab.
+    pub can_preview: bool,
 }
 
 /// The menu of a gallery row in Telegram Desktop's order
@@ -105,7 +108,12 @@ pub fn media_menu_items(facts: &MediaMenuFacts) -> Vec<MediaMenuItem> {
     items.push(MediaMenuItem::GoToMessage);
     match facts.file {
         MenuFileView::Downloading => items.push(MediaMenuItem::CancelDownload),
-        MenuFileView::OnDisk => items.push(MediaMenuItem::ShowInFolder),
+        MenuFileView::OnDisk => {
+            if facts.can_preview {
+                items.push(MediaMenuItem::QuickLook);
+            }
+            items.push(MediaMenuItem::ShowInFolder);
+        }
         MenuFileView::Remote => {}
     }
     if facts.can_forward {
@@ -314,13 +322,38 @@ mod tests {
             media_menu_items(&local),
             [GoToMessage, ShowInFolder, Forward, Delete, Select]
         );
+        let previewable = MediaMenuFacts {
+            can_preview: true,
+            ..local
+        };
+        assert_eq!(
+            media_menu_items(&previewable),
+            [
+                GoToMessage,
+                QuickLook,
+                ShowInFolder,
+                Forward,
+                Delete,
+                Select
+            ]
+        );
         let busy = MediaMenuFacts {
             file: MenuFileView::Downloading,
+            can_preview: true,
             ..facts()
         };
         assert_eq!(
             media_menu_items(&busy),
             [GoToMessage, CancelDownload, Forward, Delete, Select]
+        );
+        let remote = MediaMenuFacts {
+            file: MenuFileView::Remote,
+            can_preview: true,
+            ..facts()
+        };
+        assert_eq!(
+            media_menu_items(&remote),
+            [GoToMessage, Forward, Delete, Select]
         );
     }
 

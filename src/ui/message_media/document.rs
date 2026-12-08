@@ -117,6 +117,7 @@ impl DocOrigin {
 /// download, progress ring with cancel, open, or retry — then the name and
 /// a compact meta line ("450 KB · PDF", "1.2 MB of 3.4 MB") carrying the
 /// secondary actions (Show in folder, Pause/Resume).
+#[allow(clippy::too_many_arguments)]
 pub(in crate::ui) fn document_chip(
     row_id: u64,
     doc: &quill::telegram::envelope::DocumentContent,
@@ -135,6 +136,7 @@ pub(in crate::ui) fn document_chip(
     // the row takes Telegram Desktop's bubble widths whole, with no
     // padding to leave out; a narrow history narrows them.
     room: crate::ui::history::bubble_width::BubbleRoom,
+    can_preview: bool,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     if doc.thumbnail.is_some() {
@@ -148,6 +150,7 @@ pub(in crate::ui) fn document_chip(
             media_roots,
             origin,
             room,
+            can_preview,
             cx,
         );
     }
@@ -313,6 +316,15 @@ pub(in crate::ui) fn document_chip(
                         .gap_x_2()
                         .text_xs()
                         .child(div().opacity(0.7).child(meta))
+                        .when(ready && can_preview, |this| {
+                            this.child(
+                                link(("doc-quick-look", row_id), tr(keys::Q_OPS_QUICK_LOOK))
+                                    .debug_selector(move || format!("doc-quick-look-{row_id}"))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.preview_downloaded_file(file_id, window, cx);
+                                    })),
+                            )
+                        })
                         .when(ready, |this| {
                             this.child(
                                 link(("doc-action", row_id), tr(keys::Q_MISC_SHOW_IN_FOLDER))

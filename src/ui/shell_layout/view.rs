@@ -167,10 +167,11 @@ impl QuillApp {
             Some((list, column))
         });
         let peek = self.sidebar_peek_layer(&layout, cx);
+        let can_preview = window.can_preview_files();
         let panels: Vec<AnyElement> = [
             self.info_panel(cx),
-            self.downloads_panel(cx),
-            self.shared_media_panel(cx),
+            self.downloads_panel(can_preview, cx),
+            self.shared_media_panel(can_preview, cx),
         ]
         .into_iter()
         .flatten()

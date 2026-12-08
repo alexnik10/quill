@@ -208,7 +208,7 @@ impl QuillApp {
                     .children(self.posts_paid_block(cx))
             })
             .when(tab == SearchTab::Downloads, |this| {
-                this.child(self.search_downloads_block(&query, cx))
+                this.child(self.search_downloads_block(&query, window.can_preview_files(), cx))
             })
             .when(channels_idle, |this| {
                 this.children(self.channels_tab_block(cx))

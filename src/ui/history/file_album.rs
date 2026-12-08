@@ -29,6 +29,7 @@ pub(in crate::ui) fn file_album_history_row(
     session: Option<&Session>,
     revealed: &crate::ui::message_text::revealed::Revealed,
     corner: CornerActions,
+    can_preview: bool,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let FileAlbum {
@@ -70,6 +71,8 @@ pub(in crate::ui) fn file_album_history_row(
                     .map(|s| s.media.downloads.is_paused(doc.file_id.0)),
                 DocOrigin::Message(message.chat_id, message.id),
                 room,
+                can_preview
+                    && !session.is_some_and(|s| s.chat_has_protected_content(message.chat_id)),
                 cx,
             )),
             (MessageContent::Audio(audio), Some(seek_bar)) => Some(audio_row(

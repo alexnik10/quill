@@ -149,6 +149,24 @@ impl QuillApp {
         }
     }
 
+    /// Preview a downloaded file with native Quick Look (`QuillApp::preview_file`).
+    pub(super) fn preview_downloaded_file(
+        &mut self,
+        file_id: FileId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.refused_while_locked() {
+            return;
+        }
+        let path = self.document_local_path_or_prune(file_id, cx);
+        let failure = tr(keys::Q_OPS_COULD_NOT_PREVIEW_THE_FILE);
+        match path {
+            Some(path) => self.preview_file(&path, failure, window, cx),
+            None => self.report_failed_open(OsOpen::Answered(false), failure, cx),
+        }
+    }
+
     /// Cancel an in-flight download: listed (user-initiated) downloads go
     /// through `removeFileFromDownloads`; one-shot automatic downloads use
     /// `cancelDownloadFile` (TGX's cancel button on downloading media).
@@ -233,12 +251,16 @@ impl QuillApp {
         self.session().is_some() && self.chat_list.downloads_panel_open
     }
 
-    pub(super) fn downloads_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn downloads_panel(
+        &self,
+        can_preview: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         // Also while it slides out after closing (`panel_reveal`).
         if !self.drawn_panels().downloads {
             return None;
         }
-        self.downloads_panel_body(cx)
+        self.downloads_panel_body(can_preview, cx)
     }
 
     /// `downloads_panel` past its cheap check. A debug build reserves this
@@ -246,7 +268,11 @@ impl QuillApp {
     /// it (docs/decisions/main-thread-stack.md).
     /// The outer function repeats this body's first check; keep the two in step.
     #[inline(never)]
-    fn downloads_panel_body(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn downloads_panel_body(
+        &self,
+        can_preview: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if !self.drawn_panels().downloads {
             return None;
         }
@@ -314,7 +340,7 @@ impl QuillApp {
                     .child(tr(keys::Q_OPS_NO_DOWNLOADS_YET)),
             );
         } else {
-            panel = panel.children(self.download_sections("", cx));
+            panel = panel.children(self.download_sections("", can_preview, cx));
         }
         Some(panel.into_any_element())
     }
@@ -336,7 +362,12 @@ impl QuillApp {
     /// The Active / Failed / Recent sections of the list, rows whose file
     /// name contains `query` (empty = all). Shared by the downloads panel
     /// and the Downloads tab of the global search.
-    pub(super) fn download_sections(&self, query: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn download_sections(
+        &self,
+        query: &str,
+        can_preview: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let Some(session) = self.session() else {
             return Vec::new();
         };
@@ -378,19 +409,19 @@ impl QuillApp {
         if !active.is_empty() {
             out.push(heading(tr(keys::Q_OPS_ACTIVE)));
             for file_id in active {
-                out.push(self.download_row(file_id, DownloadRowKind::Active, cx));
+                out.push(self.download_row(file_id, DownloadRowKind::Active, can_preview, cx));
             }
         }
         if !failed.is_empty() {
             out.push(heading(tr(keys::Q_OPS_FAILED)));
             for file_id in failed {
-                out.push(self.download_row(file_id, DownloadRowKind::Failed, cx));
+                out.push(self.download_row(file_id, DownloadRowKind::Failed, can_preview, cx));
             }
         }
         if !recent.is_empty() {
             out.push(heading(tr(keys::Q_OPS_RECENT)));
             for file_id in recent.into_iter().rev() {
-                out.push(self.download_row(file_id, DownloadRowKind::Recent, cx));
+                out.push(self.download_row(file_id, DownloadRowKind::Recent, can_preview, cx));
             }
         }
         out
@@ -403,6 +434,7 @@ impl QuillApp {
         &self,
         file_id: i32,
         kind: DownloadRowKind,
+        can_preview: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let active = kind == DownloadRowKind::Active;
@@ -495,7 +527,7 @@ impl QuillApp {
                 this.open_downloaded_file(id, cx);
             }
         }));
-        let secondary = if active {
+        let secondary: Option<AnyElement> = if active {
             Some(
                 Button::new(("download-cancel", file_id as u64))
                     .icon(IconName::X)
@@ -505,19 +537,42 @@ impl QuillApp {
                     .accessibility_label(tr(keys::Q_OPS_CANCEL_DOWNLOAD))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.cancel_media_download(FileId(file_id), cx);
-                    })),
+                    }))
+                    .into_any_element(),
             )
         } else if !failed {
+            let has_local = session.is_some_and(|s| s.has_local_file(FileId(file_id)));
             Some(
-                Button::new(("download-reveal", file_id as u64))
-                    .icon(IconName::FolderOpen)
-                    .ghost()
-                    .small()
-                    .tooltip(tr(keys::Q_OPS_SHOW_IN_FOLDER))
-                    .accessibility_label(tr(keys::Q_OPS_SHOW_DOWNLOADED_FILE_IN_FOLDER))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.reveal_downloaded_file(FileId(file_id), cx);
-                    })),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .when(can_preview && has_local, |row| {
+                        row.child(
+                            Button::new(("download-quick-look", file_id as u64))
+                                .debug_selector(move || format!("download-quick-look-{file_id}"))
+                                .icon(IconName::Eye)
+                                .ghost()
+                                .small()
+                                .tooltip(tr(keys::Q_OPS_QUICK_LOOK))
+                                .accessibility_label(tr(keys::Q_OPS_QUICK_LOOK))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.preview_downloaded_file(FileId(file_id), window, cx);
+                                })),
+                        )
+                    })
+                    .child(
+                        Button::new(("download-reveal", file_id as u64))
+                            .icon(IconName::FolderOpen)
+                            .ghost()
+                            .small()
+                            .tooltip(tr(keys::Q_OPS_SHOW_IN_FOLDER))
+                            .accessibility_label(tr(keys::Q_OPS_SHOW_DOWNLOADED_FILE_IN_FOLDER))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.reveal_downloaded_file(FileId(file_id), cx);
+                            })),
+                    )
+                    .into_any_element(),
             )
         } else {
             None

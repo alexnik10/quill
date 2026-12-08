@@ -580,7 +580,7 @@ impl Render for QuillApp {
             // Dialog via the shell sync — render wiring deleted.
             // M1: right-click message context menu.
             .when_some(self.message_ui.menu.at(), |this, menu| {
-                this.child(self.message_menu_overlay(menu, cx))
+                this.child(self.message_menu_overlay(menu, window.can_preview_files(), cx))
             })
             // The expanded reaction selector, where the menu was, or the
             // emoji status selector under the main menu.

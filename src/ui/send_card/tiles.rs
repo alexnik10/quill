@@ -13,7 +13,7 @@ use crate::ui::app::QuillApp;
 use crate::ui::composer_sends::TrayItem;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::*;
@@ -82,6 +82,7 @@ impl QuillApp {
         &self,
         layout: &TrayLayout,
         max_height: i32,
+        can_preview: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if layout.media.is_empty() {
@@ -111,7 +112,7 @@ impl QuillApp {
                 .h(px(height as f32));
             for (tile, index) in tiles.iter().zip(message) {
                 let corners = TileCorners::of(tile, (width, height));
-                block = block.child(self.send_card_tile(*index, tile, corners, cx));
+                block = block.child(self.send_card_tile(*index, tile, corners, can_preview, cx));
             }
             let first = message.first().copied().unwrap_or_default();
             // An album taller than its room scrolls (`narrowest_album`). The
@@ -163,6 +164,7 @@ impl QuillApp {
         index: usize,
         tile: &AlbumRect,
         corners: TileCorners,
+        can_preview: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(attachment) = self.pending_attachments().get(index) else {
@@ -211,16 +213,14 @@ impl QuillApp {
             AttachmentKind::Photo => IconName::Image,
             _ => IconName::Film,
         };
-        div()
+        let preview_item = (can_preview && !attachment.path.as_os_str().is_empty())
+            .then(|| self.tray_item(index))
+            .flatten();
+        let preview_owner = cx.entity().downgrade();
+        let inner = div()
             .id(("send-card-tile", index as u64))
-            .absolute()
-            .left(px(tile.x as f32))
-            .top(px(tile.y as f32))
-            .w(px(tile.width as f32))
-            .h(px(tile.height as f32))
-            .overflow_hidden()
-            .map(|this| corners.round(this, round))
-            .bg(muted_bg)
+            .relative()
+            .size_full()
             .map(|this| match picture {
                 Some(path) => this.child(
                     img(path)
@@ -275,7 +275,40 @@ impl QuillApp {
                         .child(badge),
                 )
             })
-            .child(self.send_card_tile_controls(index, attachment, tile.width, cx))
+            .child(self.send_card_tile_controls(index, attachment, tile.width, cx));
+        let content = if let Some(item) = preview_item {
+            inner
+                .context_menu(move |menu, _, _| {
+                    let owner = preview_owner.clone();
+                    let item = item.clone();
+                    menu.item(
+                        PopupMenuItem::new(tr(keys::Q_OPS_QUICK_LOOK))
+                            .icon(IconName::Eye)
+                            .on_click(move |_, window, cx| {
+                                let _ = owner.update(cx, |this, cx| {
+                                    let scope = this.window_scope_of(window);
+                                    this.in_window_scope(scope, cx, |this, cx| {
+                                        this.preview_send_card_item(&item, window, cx)
+                                    });
+                                });
+                            }),
+                    )
+                })
+                .occlude(true)
+                .into_any_element()
+        } else {
+            inner.into_any_element()
+        };
+        div()
+            .absolute()
+            .left(px(tile.x as f32))
+            .top(px(tile.y as f32))
+            .w(px(tile.width as f32))
+            .h(px(tile.height as f32))
+            .overflow_hidden()
+            .map(|this| corners.round(this, round))
+            .bg(muted_bg)
+            .child(content)
             .into_any_element()
     }
 
@@ -499,10 +532,35 @@ impl QuillApp {
         }
     }
 
+    fn preview_send_card_item(
+        &mut self,
+        item: &TrayItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.tray_index_of(item) else {
+            return;
+        };
+        let Some(path) = self
+            .pending_attachments()
+            .get(index)
+            .map(|attachment| attachment.photo_file().to_path_buf())
+        else {
+            return;
+        };
+        self.preview_file(
+            &path,
+            tr(keys::Q_OPS_COULD_NOT_PREVIEW_THE_FILE),
+            window,
+            cx,
+        );
+    }
+
     #[inline(never)]
     pub(super) fn send_card_files(
         &self,
         layout: &TrayLayout,
+        can_preview: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if layout.files.is_empty() {
@@ -511,7 +569,7 @@ impl QuillApp {
         let rows: Vec<AnyElement> = layout
             .files
             .iter()
-            .filter_map(|index| self.send_card_file_row(*index, cx))
+            .filter_map(|index| self.send_card_file_row(*index, can_preview, cx))
             .collect();
         Some(
             div()
@@ -527,9 +585,19 @@ impl QuillApp {
         )
     }
 
-    fn send_card_file_row(&self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn send_card_file_row(
+        &self,
+        index: usize,
+        can_preview: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let attachment = self.pending_attachments().get(index)?;
         let item = self.tray_item(index)?;
+        let has_path = !attachment.path.as_os_str().is_empty()
+            && !matches!(
+                self.composer_sends.reads.file_sizes.done(&attachment.path),
+                Some(None)
+            );
         // An image sent as a file still previews as the picture; one the
         // card can't read shows the thumbnail made for sending.
         let picture = attachment
@@ -600,6 +668,21 @@ impl QuillApp {
                 )
                 .when(reading, |row| {
                     row.child(Spinner::new().xsmall().color(muted))
+                })
+                .when(can_preview && has_path, |row| {
+                    let preview_item = item.clone();
+                    row.child(
+                        Button::new(("send-card-file-quick-look", index as u64))
+                            .debug_selector(move || format!("send-card-file-quick-look-{index}"))
+                            .icon(IconName::Eye)
+                            .ghost()
+                            .xsmall()
+                            .tooltip(tr(keys::Q_OPS_QUICK_LOOK))
+                            .accessibility_label(tr(keys::Q_OPS_QUICK_LOOK))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.preview_send_card_item(&preview_item, window, cx);
+                            })),
+                    )
                 })
                 .child(
                     Button::new(("send-card-file-remove", index as u64))

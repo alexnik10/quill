@@ -138,6 +138,7 @@ impl QuillApp {
     pub(super) fn sponsored_under_row(
         &self,
         row: &HistoryRow,
+        can_preview: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let spots: Vec<SponsoredSpot> = self
@@ -158,7 +159,7 @@ impl QuillApp {
                 .children(
                     spots
                         .iter()
-                        .filter_map(|spot| self.sponsored_spot(spot, cx)),
+                        .filter_map(|spot| self.sponsored_spot(spot, can_preview, cx)),
                 )
                 .into_any_element(),
         )

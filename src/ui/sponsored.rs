@@ -71,6 +71,7 @@ pub(super) fn apply_ready_sponsored(
 /// sponsor button, and a Report button when `can_be_reported` is set.
 /// Media reuses the history attachment helpers, so thumbs download at
 /// priority 1 and a tap fetches the full file at priority 32.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sponsored_message_row(
     chat_id: ChatId,
     message: &SponsoredMessage,
@@ -81,6 +82,7 @@ pub(super) fn sponsored_message_row(
     // Settings → Appearance: font size + bubble/plain style.
     look: BubbleLook,
     metrics: &quill::layout_style::ChromeMetrics,
+    can_preview: bool,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let row_id = message.message_id as u64;
@@ -246,6 +248,7 @@ pub(super) fn sponsored_message_row(
             None,
             DocOrigin::Sponsored(chat_id, message.message_id),
             room,
+            can_preview,
             cx,
         )),
         _ => None,
@@ -330,6 +333,7 @@ impl QuillApp {
     pub(super) fn sponsored_spot(
         &self,
         spot: &super::sponsored_spots::SponsoredSpot,
+        can_preview: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let session = self.session()?;
@@ -431,6 +435,7 @@ impl QuillApp {
                 &self.message_ui.revealed,
                 look,
                 self.chrome_metrics(),
+                can_preview,
                 cx,
             );
             list = list.child(div().relative().child(card).child(seen_probe));

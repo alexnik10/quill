@@ -347,8 +347,13 @@ impl QuillApp {
 
     /// The Downloads tab: the download list (shared with the downloads
     /// panel), rows narrowed by the typed text.
-    pub(super) fn search_downloads_block(&self, query: &str, cx: &mut Context<Self>) -> AnyElement {
-        let rows = self.download_sections(query, cx);
+    pub(super) fn search_downloads_block(
+        &self,
+        query: &str,
+        can_preview: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rows = self.download_sections(query, can_preview, cx);
         let block = div().id("search-downloads").flex().flex_col();
         if rows.is_empty() {
             let text = if query.trim().is_empty() {

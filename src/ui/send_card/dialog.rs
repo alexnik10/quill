@@ -133,7 +133,12 @@ impl QuillApp {
     /// sent, then every send option. In a box that may stand `box_max`
     /// tall the previews take what the rest leaves, so a short window
     /// shrinks them before any option row scrolls out of view.
-    fn send_box_body(&self, box_max: Pixels, cx: &mut Context<Self>) -> AnyElement {
+    fn send_box_body(
+        &self,
+        box_max: Pixels,
+        can_preview: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let layout = TrayLayout::of(
             self.pending_attachments(),
             self.composer_group_media_effective(),
@@ -164,8 +169,8 @@ impl QuillApp {
             // Files dragged over the previews will join them
             // (`send_box_drop_layer` takes the drop).
             .drag_over::<ExternalPaths>(move |style, _, _, _| style.border_color(accent))
-            .children(self.send_card_media(&layout, layout.max_height(room), cx))
-            .children(self.send_card_files(&layout, cx));
+            .children(self.send_card_media(&layout, layout.max_height(room), can_preview, cx))
+            .children(self.send_card_files(&layout, can_preview, cx));
         div()
             .id("send-box-body")
             .flex()
@@ -443,10 +448,14 @@ impl QuillApp {
                 let box_max = viewport.height - cx.theme().spacing_tokens().lg * 2.;
                 // The body follows the window's height, known only here,
                 // and is the window's own: its state is put in place.
+                let can_preview = window.can_preview_files();
                 let (body, lines) = body_app
                     .update(cx, |this, cx| {
                         this.in_window_of(window, cx, |this, _, cx| {
-                            (this.send_box_body(box_max, cx), this.caption_lines(cx))
+                            (
+                                this.send_box_body(box_max, can_preview, cx),
+                                this.caption_lines(cx),
+                            )
                         })
                     })
                     .unwrap_or_else(|| (div().into_any_element(), 1));

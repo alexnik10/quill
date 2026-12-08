@@ -160,7 +160,16 @@ impl QuillApp {
             // A file that is not a picture (or too large to show as one) is a
             // card; a picture file decodes through `image_decode` (HEIC, AVIF,
             // JPEG XL, colour profiles), falling back to the card.
+            let can_preview_card = window.can_preview_files() && !protected;
             let file_card = self.viewer_file_card(&item, &files, &downloading);
+            let menu_quick_look_file: Option<FileId> = can_preview_card
+                .then(|| {
+                    file_card
+                        .as_ref()
+                        .filter(|card| card.is_local())
+                        .map(|card| card.file_id())
+                })
+                .flatten();
             let fallback_card = (item.kind == MediaViewerKind::ImageFile).then(|| {
                 let saves = self.session().map(|s| &s.media.folder_saves);
                 files::FileCard::new(&item, &files, &downloading, saves)
@@ -179,7 +188,7 @@ impl QuillApp {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(card.render(card_view))
+                    .child(card.render(card_view, can_preview_card))
                     .into_any_element()
             } else if let Some(hdr_frame) = hdr_frame {
                 hdr_frame
@@ -219,7 +228,7 @@ impl QuillApp {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .child(card.render(card_view.clone()))
+                                    .child(card.render(card_view.clone(), can_preview_card))
                                     .into_any_element();
                             }
                             div()
@@ -438,6 +447,17 @@ impl QuillApp {
                             menu = menu.item(item(tr(keys::BOX_DELETE), |this, window, cx| {
                                 this.delete_viewer_media(window, cx)
                             }));
+                        }
+                        if let Some(file_id) = menu_quick_look_file {
+                            let view = menu_view.clone();
+                            menu =
+                                menu.item(PopupMenuItem::new(tr(keys::Q_OPS_QUICK_LOOK)).on_click(
+                                    move |_, window, cx| {
+                                        let _ = view.update(cx, |this, cx| {
+                                            this.preview_downloaded_file(file_id, window, cx)
+                                        });
+                                    },
+                                ));
                         }
                         if !menu_protected {
                             menu = menu

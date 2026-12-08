@@ -15,4 +15,5 @@ disallowed-methods = [
     { path = "quill::platform::open_local_file", reason = "a failed open must show a note: use QuillApp::open_file (src/ui/os_open.rs)" },
     { path = "quill::platform::open_system_settings", reason = "a failed open must show a note: use QuillApp::open_system_settings (src/ui/os_open.rs)" },
     { path = "quill::platform::reveal_in_file_manager", reason = "a failed open must show a note: use QuillApp::reveal_in_folder (src/ui/os_open.rs)" },
+    { path = "gpui_kit::Window::preview_file", reason = "Quick Look must check passcode lock, agent guard and path existence: use QuillApp::preview_file (src/ui/os_open.rs)" },
 ]

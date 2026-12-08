@@ -20,7 +20,8 @@ use super::actions::{
     OpenChatSearch, ReplyToNext, ReplyToPrevious, SelectionExtendNewer, SelectionExtendOlder,
     SelectionFocusNewer, SelectionFocusOlder, SpellingIgnore, SpellingLearn, SpellingReplace,
     SpellingUnlearn, ToggleMessageSelection, ViewerCopy, ViewerFlipHorizontal, ViewerFlipVertical,
-    ViewerNext, ViewerPrev, ViewerSave, ViewerZoomIn, ViewerZoomOut, ViewerZoomReset,
+    ViewerNext, ViewerPrev, ViewerQuickLook, ViewerSave, ViewerZoomIn, ViewerZoomOut,
+    ViewerZoomReset,
 };
 use super::actions::{
     LockApp, MinimizeWindow, OpenHelp, OpenSettings, OpenShortcuts, QuitApp, ToggleFullscreen,
@@ -349,11 +350,14 @@ fn viewer_actions<E: InteractiveElement>(
             true
         }
     });
-    on::<_, ViewerSave>(el, o, scope, |app, _, _, cx| {
+    let el = on::<_, ViewerSave>(el, o, scope, |app, _, _, cx| {
         app.viewer.state.is_open() && {
             app.save_viewer_media(cx);
             true
         }
+    });
+    on::<_, ViewerQuickLook>(el, o, scope, |app, _, window, cx| {
+        app.viewer_quick_look(window, cx)
     })
 }
 

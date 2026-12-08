@@ -47,6 +47,7 @@ pub(in crate::ui) fn session_history_row(
     look: BubbleLook,
     corner: CornerActions,
     reveal: Option<crate::ui::text_reveal::TextReveal>, // `bot_stream`
+    can_preview: bool,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     // Stickers, dice, round video messages and emoji-only messages (the ones
@@ -286,6 +287,7 @@ pub(in crate::ui) fn session_history_row(
                 .map(|s| s.media.downloads.is_paused(doc.file_id.0)),
             DocOrigin::Message(message.chat_id, message.id),
             room,
+            can_preview && !session.is_some_and(|s| s.chat_has_protected_content(message.chat_id)),
             cx,
         )),
         MessageContent::Sticker(sticker) => Some(crate::ui::send_fly::wrap(

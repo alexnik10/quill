@@ -24,6 +24,7 @@ impl QuillApp {
     pub(super) fn shared_media_ready_list(
         &self,
         tab: SharedMediaTab,
+        can_preview: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(session) = self.session() else {
@@ -34,6 +35,7 @@ impl QuillApp {
         };
         let sections = month_sections(&state.items);
         let state_chat = session.media.shared_media.chat_id();
+        let protected = state_chat.is_some_and(|chat| session.chat_has_protected_content(chat));
         let selecting = !session.media.shared_media.selection.is_empty();
         let mut list = div()
             .id(("shared-media-items", tab.index() as u64))
@@ -136,7 +138,40 @@ impl QuillApp {
                         ),
                         _ => this.activate_shared_media_item(action, message_id, cx),
                     }
-                }));
+                }))
+                .when(
+                    can_preview
+                        && !selecting
+                        && is_message
+                        && tab == SharedMediaTab::Files
+                        && !protected
+                        && session.has_local_file(item.file),
+                    |row| {
+                        let file_id = item.file;
+                        row.child(
+                            div()
+                                .flex_none()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
+                                .child(
+                                    Button::new(("shared-media-quick-look", item_ix))
+                                        .debug_selector(move || {
+                                            format!("shared-media-quick-look-{item_ix}")
+                                        })
+                                        .icon(gpui_kit::assets::IconName::Eye)
+                                        .ghost()
+                                        .small()
+                                        .tooltip(tr(keys::Q_OPS_QUICK_LOOK))
+                                        .accessibility_label(tr(keys::Q_OPS_QUICK_LOOK))
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            cx.stop_propagation();
+                                            this.preview_downloaded_file(file_id, window, cx);
+                                        })),
+                                ),
+                        )
+                    },
+                );
             // Telegram Desktop's row menu: Go to message, Forward, Delete, Select.
             list = list.child(if is_message {
                 let selected = self.shared_media_is_selected(message_id);

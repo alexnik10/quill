@@ -22,6 +22,7 @@ impl QuillApp {
         &self,
         row: &HistoryRow,
         corner: crate::ui::history::CornerActions,
+        can_preview: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let shared = &self.history.shared;
@@ -117,6 +118,7 @@ impl QuillApp {
                         session,
                         &self.message_ui.revealed,
                         corner,
+                        can_preview,
                         cx,
                     )
                 } else {
@@ -244,6 +246,7 @@ impl QuillApp {
                     },
                     corner,
                     reveal,
+                    can_preview,
                     cx,
                 );
                 let row = self.with_suggested_post_block(message, row, cx);

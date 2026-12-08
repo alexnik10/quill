@@ -84,6 +84,9 @@ actions!(
         ViewerFlipVertical,
         ViewerCopy,
         ViewerSave,
+        /// Quick Look (`space` on a local non-video file card in the media
+        /// viewer, and the dismiss keystroke handed to `Window::preview_file`).
+        ViewerQuickLook,
         /// B14: Space pauses / resumes the open story (story viewer only).
         StoryTogglePause,
         /// Shortcut pack (tdesktop `replyToPreviousMessage` /

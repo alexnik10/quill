@@ -12,8 +12,8 @@ use super::actions::{
     SelectionFocusOlder, SendSilently, ShowAccount, ShowAdminLog, ShowChatMenu, ShowChatPreview,
     ShowScheduledMessages, StoryTogglePause, ToggleFullscreen, ToggleLinkPreview,
     ToggleMessageSelection, ToggleSidebar, ToggleTheme, ViewerCopy, ViewerFlipHorizontal,
-    ViewerFlipVertical, ViewerNext, ViewerPrev, ViewerSave, ViewerZoomIn, ViewerZoomOut,
-    ViewerZoomReset,
+    ViewerFlipVertical, ViewerNext, ViewerPrev, ViewerQuickLook, ViewerSave, ViewerZoomIn,
+    ViewerZoomOut, ViewerZoomReset,
 };
 use super::actions::{HideApp, HideOtherApps};
 use super::host_os::HOST_OS;
@@ -430,7 +430,12 @@ fn default_bindings() -> Vec<KeyBinding> {
     bindings.extend(app_menu_bindings());
     bindings.extend(composer_scoped_bindings());
     bindings.extend(super::chat_list_keys::chat_list_bindings());
+    bindings.extend(quick_look_bindings());
     bindings
+}
+
+fn quick_look_bindings() -> Vec<KeyBinding> {
+    vec![KeyBinding::new("space", ViewerQuickLook, None)]
 }
 
 /// The shortcut-pack bindings that are not user-rebindable. They are
@@ -745,6 +750,7 @@ pub fn apply_custom_bindings(cx: &mut App, customs: &[CustomKeybinding]) -> bool
     // switch on depth and the later binding wins.
     bindings.extend(composer_bindings());
     bindings.extend(super::chat_list_keys::chat_list_bindings());
+    bindings.extend(quick_look_bindings());
     cx.clear_key_bindings();
     cx.bind_keys(bindings);
     true
@@ -1374,6 +1380,42 @@ mod tests {
             .collect();
         let (found, _) = keymap.bindings_for_input(&[Keystroke::parse("cmd-p").unwrap()], &stack);
         assert_eq!(found[0].action().name(), "quill_ui::OpenSearch");
+    }
+
+    #[test]
+    #[cfg(feature = "demo-capture")]
+    fn quick_look_space_binding_resolves_after_default_and_custom_apply() {
+        assert_eq!(
+            resolve("space", &[]).as_deref(),
+            Some("quill_ui::ViewerQuickLook")
+        );
+        assert!(
+            resolve_keybindings(&[])
+                .iter()
+                .any(|row| row.id == "story-pause")
+        );
+        assert!(
+            default_bindings()
+                .iter()
+                .any(|binding| binding.action().name() == "quill_ui::StoryTogglePause")
+        );
+        let cx = gpui_kit::TestAppContext::single();
+        cx.update(|cx| {
+            assert!(super::apply_custom_bindings(cx, &[]));
+            let bindings = cx.key_bindings();
+            let keymap = bindings.borrow();
+            let input = [Keystroke::parse_with_os("space", HOST_OS).unwrap()];
+            let (found, _) = keymap.bindings_for_input(&input, &[]);
+            assert_eq!(
+                found.first().map(|binding| binding.action().name()),
+                Some("quill_ui::ViewerQuickLook")
+            );
+            assert!(
+                keymap
+                    .bindings()
+                    .any(|binding| binding.action().name() == "quill_ui::StoryTogglePause")
+            );
+        });
     }
 }
 
