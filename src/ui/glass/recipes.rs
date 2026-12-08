@@ -41,7 +41,8 @@ pub(crate) enum GlassRole {
     /// Bars over the chat list (the sidebar header, folder strip).
     Bar,
     /// The selected tab's capsule (segmented tabs): frosted at rest,
-    /// clearing while it slides ([`sliding`]).
+    /// clearing while it slides ([`sliding`]), ringed in the accent so it
+    /// reads in any theme.
     Selection,
     /// The lit row of a menu or list (hover, keyboard, selection): a clear
     /// dome over the menu's glass, tinted towards the accent so it reads as
@@ -287,7 +288,17 @@ pub(crate) fn recipe(role: GlassRole, colors: &ThemeColor, t: &GlassTuning) -> L
             border: None,
             ..slab(black(), 0.0, BEND)
         },
-        GlassRole::Control | GlassRole::Selection => dome(colors.background),
+        GlassRole::Control => dome(colors.background),
+        // The accent ring marks the capsule where the background frost
+        // alone barely shows on the bar; a tint would cost the label its
+        // contrast over a bright backdrop.
+        GlassRole::Selection => LensStyle {
+            border: Some(LensBorder {
+                color: colors.primary,
+                width: px(SELECTION_RING),
+            }),
+            ..dome(colors.background)
+        },
         GlassRole::Highlight => LensStyle {
             shadow: 0.0,
             ..dome(mix(colors.background, colors.primary, HIGHLIGHT_TINT))
@@ -298,6 +309,17 @@ pub(crate) fn recipe(role: GlassRole, colors: &ThemeColor, t: &GlassTuning) -> L
 
 /// How far the highlight's tint leans from the background to the accent.
 const HIGHLIGHT_TINT: f32 = 0.25;
+/// Width of the accent ring around the selected tab's glass capsule.
+const SELECTION_RING: f32 = 1.3;
+/// How far the selected tab's solid capsule leans from the background to
+/// the accent: a background capsule alone barely shows on the bar in
+/// themes whose background and panel colours are close.
+const SELECTION_TINT: f32 = 0.25;
+
+/// The selected segmented tab's solid capsule (`TabBar::selection_fill`).
+pub(crate) fn selection_fill(colors: &ThemeColor) -> Hsla {
+    mix(colors.background, colors.primary, SELECTION_TINT)
+}
 
 /// `from` moved `t` of the way to `to`, in sRGB.
 fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {

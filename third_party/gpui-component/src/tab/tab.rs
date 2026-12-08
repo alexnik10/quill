@@ -573,6 +573,10 @@ pub struct Tab {
     /// when the bar was given its own (`TabBar::bar_radius`); the segmented
     /// pill keeps concentric with it.
     pub(super) bar_radius: Option<Pixels>,
+    /// QUILL: the bar's solid segmented selection fill
+    /// ([`super::TabBar::selection_fill`]), for the selected tab's own
+    /// pill before the bar's indicator is ready.
+    pub(super) selection_fill: Option<Hsla>,
     /// Whether a [`TabVariant::Folder`] tab draws the divider after it.
     pub(super) separator: bool,
     /// Whether the [`super::TabBar`] reports the pointer over this tab. Kept
@@ -629,6 +633,7 @@ impl Default for Tab {
             indicator_epoch: 0,
             glass_selection: false,
             bar_radius: None,
+            selection_fill: None,
             separator: false,
             hovered: false,
             prefix: None,
@@ -858,7 +863,9 @@ impl RenderOnce for Tab {
             self.variant == TabVariant::Segmented && self.indicator_active;
         let has_inline_inner_bg =
             self.selected && segmented_indicator_active && !self.indicator_ready;
-        let inline_inner_bg = tab_style.inner_bg;
+        let inline_inner_bg = self
+            .selection_fill
+            .map_or(tab_style.inner_bg, Background::from);
         let (inner_bg, hover_inner_bg) = if segmented_indicator_active && self.indicator_ready {
             (cx.theme().transparent.into(), cx.theme().transparent.into())
         } else if has_inline_inner_bg {

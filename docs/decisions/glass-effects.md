@@ -57,8 +57,8 @@ budget.
 | Control | the jump-to-latest and jump-to-mention buttons, the floating date pill |
 | MediaIcon | the media viewer's arrows, the story viewer's arrows, the plain call buttons |
 | MediaText | the media viewer's docked bar, captions, the video controller |
-| Selection | the Chats/Contacts/Calls selection, which slides as clearer glass |
-| Bar | the chat list's header, folder tabs and search field, floating over the rows (Classic only: in Floating the list card is the glass) |
+| Selection | the Chats/Contacts/Calls selection, which slides as clearer glass ringed in the accent (1.3 px), and its label is semibold; the solid look fills its capsule a quarter of the way from the background to the accent. A background-coloured capsule barely showed in themes whose background and panel colours are close (2026-12-08, Idan). The glass takes a ring, not a tint: a tint drops the label under the contrast floor over a bright backdrop |
+| Bar | the chat list's header, folder tabs and search field, fixed above the column's body on every sidebar tab (Classic only: in Floating the list card is the glass). It first floated over the rows, which scrolled under it; on 2026-12-08 Idan asked for it to stay put above the list and look the same on Chats, Contacts and Calls |
 | Card | the Floating layout's cards: the chat list card, the header-and-bars card, the composer card, the side-panel card and the left tab column. The liquid look (2026-11-26, after #1508): the bar's 30 px pull gathered at the rim, a quiet rim light (0.35, no glowing frame) and the bar's frost and 8 px blur under the rows (docs/decisions/floating-layout.md, "Glass on the cards") |
 
 Message bubbles, chat rows, wallpapers, service messages and bot buttons
@@ -176,8 +176,8 @@ Button magnify (0.18) and Color split (0.25).
 - **Rim light that follows the pointer** and the **96% scale-in** when a
   menu opens: GPUI has no element scale, and the rim light needs a pointer
   feed into every lens; both are polish for later.
-- **A separate scroll edge fade** under the header: the bar's clear,
-  bending lower edge already marks where the rows pass under it.
+- **A separate scroll edge fade** under the header: nothing scrolls under
+  it.
 - **Underline folder tabs** keep their underline: there is no capsule to
   turn into glass.
 - **Picture-in-picture** has no filled control to turn into glass.
@@ -222,10 +222,11 @@ solid bars on battery).
 - **Tests.** `quill::glass` resolve rules (seven cases), the recipe
   contrast test in light and dark, and scene tests in a drawn window:
   the solid look paints no lens; an open menu adds exactly one lens and
-  switching off removes them all; with the header floating, a click just
-  under the bar opens the first row, and after walking up from the end of
-  a long list with the arrow keys the row just under the bar is the
-  highlighted one (the test fails without the list's top inset).
+  switching off removes them all; with glass on, the header bar sits above
+  the rows (a click just under it opens the first row, and after walking
+  up from the end of a long list with the arrow keys the row just under it
+  is the highlighted one), and Contacts and Calls show the same bar in the
+  same place.
 - **macOS captures** (`/verify`, demo builds): menus, the main menu, the
   emoji panel, toasts, the media and story viewers, video controls, calls,
   jump buttons, the date pill, the tab selection and the floating header,

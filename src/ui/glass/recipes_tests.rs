@@ -201,6 +201,19 @@ fn a_card_keeps_a_quieter_rim_than_a_menu() {
     }
 }
 
+/// The solid selected tab's label stays readable on its accent-leaning
+/// capsule.
+#[test]
+fn the_solid_selection_keeps_its_label_readable() {
+    for (theme, colors) in [("light", ThemeColor::light()), ("dark", ThemeColor::dark())] {
+        let ratio = contrast(
+            colors.tab_active_foreground,
+            Rgba::from(selection_fill(&colors)),
+        );
+        assert!(ratio >= 4.5, "{theme}: {ratio:.2}:1");
+    }
+}
+
 /// The default dials draw the shipped look; a dial moves every role's
 /// value together, and media glass keeps its frost whatever the dial.
 #[test]

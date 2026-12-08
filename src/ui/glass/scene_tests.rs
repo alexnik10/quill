@@ -106,14 +106,15 @@ fn highlighted(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) -> Option<Ch
     })
 }
 
-/// Clicks just below the bar and says which chat opened.
-fn click_below_bar(
+/// Clicks just below `top` (the rows' top edge) and says which chat
+/// opened.
+fn click_below(
     app: &Entity<QuillApp>,
     vcx: &mut VisualTestContext,
-    bar: gpui_kit::Bounds<gpui_kit::Pixels>,
+    top: gpui_kit::Bounds<gpui_kit::Pixels>,
 ) -> Option<ChatId> {
     vcx.simulate_click(
-        point(bar.left() + px(120.), bar.bottom() + px(3.)),
+        point(top.left() + px(120.), top.top() + px(3.)),
         gpui_kit::Modifiers::default(),
     );
     frames(vcx);
@@ -121,7 +122,7 @@ fn click_below_bar(
 }
 
 #[gpui_kit::test]
-fn the_chat_list_scrolls_under_a_glass_header_and_the_keys_stay_below_it(cx: &mut TestAppContext) {
+fn the_glass_header_stays_above_the_rows_on_every_tab(cx: &mut TestAppContext) {
     quill::settings::use_isolated_app_root(quill::scratch::process_dir("quill-glass-bar"));
     let (app, mut vcx) = new_app(cx);
     let vcx = &mut vcx;
@@ -139,27 +140,21 @@ fn the_chat_list_scrolls_under_a_glass_header_and_the_keys_stay_below_it(cx: &mu
     );
     set_material(&app, vcx, Material::Glass);
     let Some(bar) = vcx.debug_bounds("chat-list-glass-bar") else {
-        panic!("glass on: the header floats as a bar");
+        panic!("glass on: the header is a glass bar");
     };
-    let inset = app.update(vcx, |app, _| app.chat_list.header_inset.get());
-    assert_eq!(
-        inset, bar.size.height,
-        "the rows' padding is the bar's height"
-    );
     let Some(rows) = vcx.debug_bounds("chat-list-rows") else {
         panic!("the rows are drawn");
     };
-    assert!(rows.top() <= bar.top(), "the rows run under the bar");
-    // The first row starts at the bar's lower edge, not under it.
+    assert!(rows.top() >= bar.bottom(), "the rows start below the bar");
     let first = app.update(vcx, |app, _| {
         app.chat_list.items.iter().find_map(|item| match item {
             ChatListItem::Chat { id, .. } => Some(*id),
             _ => None,
         })
     });
-    assert_eq!(click_below_bar(&app, vcx, bar), first);
-    // Walking up from the end, the highlight scrolls in below the bar:
-    // the row just under its edge is the highlighted one.
+    assert_eq!(click_below(&app, vcx, rows), first);
+    // Walking up from the end, the highlight scrolls in at the rows' top,
+    // just under the bar.
     app.update_in(vcx, |app, window, cx| window.focus(&app.focus_sidebar, cx));
     frames(vcx);
     vcx.simulate_keystrokes("end");
@@ -171,7 +166,20 @@ fn the_chat_list_scrolls_under_a_glass_header_and_the_keys_stay_below_it(cx: &mu
     let Some(target) = highlighted(&app, vcx) else {
         panic!("a row is highlighted");
     };
-    assert_eq!(click_below_bar(&app, vcx, bar), Some(target));
+    assert_eq!(click_below(&app, vcx, rows), Some(target));
+    let Some(scrolled) = vcx.debug_bounds("chat-list-rows") else {
+        panic!("the rows are drawn");
+    };
+    assert_eq!(scrolled.origin, rows.origin, "scrolled, the rows stay put");
+    // Contacts and Calls keep the same bar at the same place.
+    for open in [QuillApp::open_contacts_tab, QuillApp::open_calls_tab] {
+        app.update(vcx, open);
+        frames(vcx);
+        let Some(tab_bar) = vcx.debug_bounds("chat-list-glass-bar") else {
+            panic!("every tab has the glass bar");
+        };
+        assert_eq!(tab_bar.origin, bar.origin, "the bar keeps its place");
+    }
 }
 
 #[gpui_kit::test]

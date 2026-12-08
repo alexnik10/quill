@@ -101,7 +101,7 @@ impl QuillApp {
             SidebarTab::Calls => 2,
         };
         let weak = cx.weak_entity();
-        let tab = |icon: IconName, label: &'static str| {
+        let tab = |ix: usize, icon: IconName, label: &'static str| {
             if icon_only {
                 // Spread the icons evenly across the segmented bar.
                 Tab::new()
@@ -111,22 +111,31 @@ impl QuillApp {
                     .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
             } else {
                 // Each label keeps its natural width and the tabs share the
-                // rest of the bar, so it never ends in empty space.
-                Tab::new().flex_grow(1.).label(label)
+                // rest of the bar, so it never ends in empty space. The
+                // selected label is heavier, so the selection reads by its
+                // text as well as its capsule.
+                Tab::new().flex_grow(1.).aria_label(label).child(
+                    div()
+                        .when(ix == selected, |this| this.font_semibold())
+                        .child(label),
+                )
             }
         };
         let bar = TabBar::new("list-tabs")
             .w_full()
             .segmented()
-            .glass_selection();
+            .glass_selection()
+            .selection_fill(crate::ui::glass::recipes::selection_fill(
+                &cx.theme().colors,
+            ));
         crate::ui::chrome::list_parts::segmented_tabs(bar, self.chrome_metrics(), cx.theme())
             .with_size(self.control_size())
             .selected_index(selected)
-            .child(tab(IconName::MessageCircle, tr(keys::RECENT_CHATS)))
-            .child(tab(IconName::Users, tr(keys::MENU_CONTACTS)))
+            .child(tab(0, IconName::MessageCircle, tr(keys::RECENT_CHATS)))
+            .child(tab(1, IconName::Users, tr(keys::MENU_CONTACTS)))
             // Recent-calls tab (server-side `searchCallMessages` history +
             // call settings).
-            .child(tab(IconName::Phone, tr(keys::MENU_CALLS)))
+            .child(tab(2, IconName::Phone, tr(keys::MENU_CALLS)))
             .on_click(move |ix, _window, cx| {
                 let _ = weak.update(cx, |this, cx| match ix {
                     0 => this.open_chats_tab(cx),

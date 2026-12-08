@@ -128,22 +128,23 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         if self.chat_list.tab == SidebarTab::Contacts {
-            return list.child(self.contacts_panel(cx));
+            let contacts = self.contacts_panel(cx);
+            return self.chat_list_header_over(list, contacts, cx);
         }
         if self.chat_list.tab == SidebarTab::Calls {
-            return list.child(
-                div()
-                    .id("calls-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.call_boxes.history_scroll)
-                    .on_scroll(crate::ui::scroll_load::watch_scroll(
-                        cx,
-                        Self::calls_history_more,
-                    ))
-                    .child(self.calls_list(cx)),
-            );
+            let calls = div()
+                .id("calls-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&self.call_boxes.history_scroll)
+                .on_scroll(crate::ui::scroll_load::watch_scroll(
+                    cx,
+                    Self::calls_history_more,
+                ))
+                .child(self.calls_list(cx))
+                .into_any_element();
+            return self.chat_list_header_over(list, calls, cx);
         }
         // Searching spans every chat: the folder tabs step aside.
         if !self.search_is_open() {
@@ -165,7 +166,10 @@ impl QuillApp {
         };
         list = list.child(self.sidebar_search_field(story_stack, cx));
         if self.search_is_open() {
-            return list.child(self.search_results(focus_visible, window, cx));
+            let results = self
+                .search_results(focus_visible, window, cx)
+                .into_any_element();
+            return self.chat_list_header_over(list, results, cx);
         }
         self.sidebar_chats(list, focus_visible, window, cx)
     }
@@ -180,6 +184,14 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        // The empty state and the rows: the body below the header.
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .gap(px(self.density().sidebar_gap));
         let folder = self.chat_list.view.folder();
         let filter = self.chat_list.view.filter();
         // Parity slice: folder names + tags flag for chat-row chips.
@@ -205,16 +217,16 @@ impl QuillApp {
             let loading = self
                 .session()
                 .is_some_and(|s| !s.chat_list.main_paging.is_exhausted());
-            list = if loading && folder.is_none() {
+            body = if loading && folder.is_none() {
                 // kit Phase 9: skeleton rows while the first chat batch is
                 // still loading.
-                let mut loading_list = list;
+                let mut loading_list = body;
                 for i in 0..4 {
                     loading_list = loading_list.child(chat_list_skeleton_row(i, m));
                 }
                 loading_list
             } else {
-                list.child(self.chat_list_empty(filter, folder, cx))
+                body.child(self.chat_list_empty(filter, folder, cx))
             };
         }
         // kit Phase 3: the chat rows (main list + archive section) render
@@ -324,7 +336,7 @@ impl QuillApp {
             }
             self.keep_frozen_order(&mut archived, |chat| chat.id.0);
             if archived.is_empty() && filter == ChatListFilter::Archived {
-                list = list.child(
+                body = body.child(
                     EmptyState::new("chat-list-empty", IconName::Archive)
                         .title(tr(keys::Q_CHATLIST_NO_ARCHIVED_CHATS))
                         .hint(tr(keys::Q_CHATLIST_CHATS_YOU_ARCHIVE_STAY_HERE)),
@@ -364,10 +376,7 @@ impl QuillApp {
         self.chat_list.folder_tags = folder_tags;
         let rows = self.chat_list_rows(sizes, focus_visible, window, cx);
         let rows = self.folder_slide_rows(rows, window, cx);
-        match self.chat_list_bar_glass(cx) {
-            Some(lens) => self.float_chat_list_header(list, rows, lens, cx),
-            None => list.child(rows),
-        }
+        self.chat_list_header_over(list, body.child(rows).into_any_element(), cx)
     }
 
     /// The empty main list: the reason it is empty and what to do.
@@ -448,8 +457,7 @@ impl QuillApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let inset = self.chat_list_top_inset(cx);
-        let pull_gap = self.story_pull_gap(inset, cx);
+        let pull_gap = self.story_pull_gap(cx);
         self.players.userpic_videos.begin_render(
             super::userpic_videos::Surface::ChatList,
             self.slices.current(),
@@ -469,8 +477,6 @@ impl QuillApp {
         // The app-owned handle keeps scroll position across re-renders
         // (scroll restoration).
         .track_scroll(&self.chat_list.scroll)
-        // Under a glass header the rows start below it and scroll under it.
-        .pt(inset)
         .flex_1()
         .min_h_0()
         .w_full();

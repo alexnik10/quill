@@ -2,7 +2,8 @@ use std::{cell::RefCell, rc::Rc};
 
 use gpui::{
     Anchor, AnyElement, App, Background, Bounds, ClickEvent, Context, Edges, ElementId, Entity,
-    EntityId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce, ScrollHandle,
+    EntityId, Hsla, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
+    ScrollHandle,
     SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, div, point,
     prelude::FluentBuilder as _, px,
 };
@@ -69,6 +70,9 @@ pub struct TabBar {
     glass_selection: bool,
     /// QUILL: the bar's own corner radius, in place of the theme's.
     bar_radius: Option<Pixels>,
+    /// QUILL: the solid segmented selection's fill, in place of the
+    /// theme's background (which some themes barely tell from the bar).
+    selection_fill: Option<Hsla>,
     /// QUILL: suppress the internal spring indicator so an external layer paints it.
     external_indicator: bool,
     /// QUILL: reports the selected tab's prepainted window bounds.
@@ -92,6 +96,7 @@ impl TabBar {
             last_empty_space: div().w_3().into_any_element(),
             glass_selection: false,
             bar_radius: None,
+            selection_fill: None,
             external_indicator: false,
             on_selected_bounds: None,
             selected_index: None,
@@ -137,6 +142,13 @@ impl TabBar {
     /// its selected pill follows, concentric with it.
     pub fn bar_radius(mut self, radius: Pixels) -> Self {
         self.bar_radius = Some(radius);
+        self
+    }
+
+    /// QUILL: fill the solid segmented selection with `fill` instead of the
+    /// theme's background, so it stands out from the bar in any theme.
+    pub fn selection_fill(mut self, fill: Hsla) -> Self {
+        self.selection_fill = Some(fill);
         self
     }
 
@@ -362,9 +374,11 @@ impl TabBar {
                         .rounded(inner_radius)
                         .map(|pill| match selection_glass {
                             Some(lens) => pill.backdrop_glass(Some(lens)),
-                            None => pill
-                                .bg(cx.theme().tokens.background)
-                                .shadow(raised_shadow()),
+                            None => match self.selection_fill {
+                                Some(fill) => pill.bg(fill),
+                                None => pill.bg(cx.theme().tokens.background),
+                            }
+                            .shadow(raised_shadow()),
                         }),
                 ),
                 TabVariant::Pill => el.flex().items_center().child(
@@ -643,6 +657,7 @@ impl RenderOnce for TabBar {
             tab.indicator_ready = indicator_ready;
             tab.indicator_epoch = indicator_epoch;
             tab.glass_selection = glass_selection;
+            tab.selection_fill = self.selection_fill;
             tab.bar_radius = self.bar_radius;
             tab.hovered = hovered_ix == Some(ix);
             tab.separator = self.variant == TabVariant::Folder

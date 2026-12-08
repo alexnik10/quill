@@ -410,9 +410,6 @@ pub(crate) struct ChatListUi {
     /// put back on top by the next build of the list. Another view or
     /// leaving the rows (`show_view`, `leave_rows`) drops it.
     pub(super) keep_top: Option<super::chat_list::ListTop>,
-    /// The glass header's height at its last paint: the rows' top padding
-    /// while it floats over them (`chat_list/header_glass.rs`).
-    pub(super) header_inset: super::chat_list::HeaderInset,
     /// Floating's folder pages sliding (`chat_list/folder_slide.rs`).
     pub(super) folder_slide: super::page_cross::PageStage<super::folder_tabs::FolderSlotKind>,
 }
@@ -449,7 +446,6 @@ impl ChatListUi {
             drop_topic: None,
             keys: Default::default(),
             keep_top: None,
-            header_inset: Default::default(),
             folder_slide: Default::default(),
         }
     }
