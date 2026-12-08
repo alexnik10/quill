@@ -138,10 +138,6 @@ pub struct FakePhone {
 
 /// Serve one tunnel on localhost as the phone that scanned `scanned` and
 /// advertised `eid`.
-#[expect(
-    clippy::result_large_err,
-    reason = "tungstenite's handshake callback returns its own ErrorResponse"
-)]
 pub fn serve(scanned: ScannedQr, eid: Eid, script: PhoneScript) -> FakePhone {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");

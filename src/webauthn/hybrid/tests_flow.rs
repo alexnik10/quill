@@ -312,10 +312,6 @@ fn a_phone_error_ends_with_the_phone_error() {
 }
 
 #[test]
-#[expect(
-    clippy::result_large_err,
-    reason = "tungstenite's handshake callback returns its own ErrorResponse"
-)]
 fn a_phone_without_ctap_is_refused() {
     let (env, rig, addr) = late_environment(Some(true));
     let mut ceremony = watch(register(creation(), env));

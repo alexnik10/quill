@@ -549,7 +549,8 @@ struct Unset;
 impl gpui_kit::Global for Unset {}
 
 thread_local! {
-    static KEPT: std::cell::RefCell<Vec<Entity<KeptView>>> = const { std::cell::RefCell::new(Vec::new()) };
+    static KEPT: std::cell::RefCell<Vec<(Entity<KeptView>, futures_channel::oneshot::Sender<()>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// The check names each kind of leak and each row that does not open or
@@ -568,12 +569,18 @@ fn a_surface_that_keeps_what_it_made_is_named(cx: &mut TestAppContext) {
                     h.act(|app, window, cx| {
                         app.open_poll_dialog(window, cx);
                         let kept = cx.new(|_| KeptView);
-                        KEPT.with(|kept_views| kept_views.borrow_mut().push(kept));
+                        // Hold a live sender so the detached task keeps a registered
+                        // waker; `async-task` 4.8 drops unreachable detached futures
+                        // (such as `std::future::pending()`) once no waker remains.
+                        let (tx, rx) = futures_channel::oneshot::channel();
+                        KEPT.with(|kept_views| kept_views.borrow_mut().push((kept, tx)));
                         cx.observe_global::<Unset>(|_, _| {}).detach();
                         cx.on_app_quit(|_, _| async {}).detach();
                         cx.observe_window_activation(window, |_, _, _| {}).detach();
-                        cx.spawn(async |_, _| std::future::pending::<()>().await)
-                            .detach();
+                        cx.spawn(async move |_, _| {
+                            let _ = rx.await;
+                        })
+                        .detach();
                     })
                 },
                 close: |h| h.act(|app, _, cx| app.close_poll_dialog(cx)),

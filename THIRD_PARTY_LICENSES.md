@@ -13,7 +13,7 @@ under `licenses/`.
 
 ## Overview
 
-- MIT License: 670
+- MIT License: 680
 - Apache License 2.0: 43
 - Unicode License v3: 27
 - ISC License: 22
@@ -1444,7 +1444,7 @@ Used by:
 - [dunce 1.0.5](https://gitlab.com/kornelski/dunce)
 - [gpui-kit-assets 0.12.0](https://github.com/longbridge/gpui-kit)
 - [gpui-kit 0.12.0](https://github.com/longbridge/gpui-kit)
-- [interprocess 2.4.10](https://github.com/kotauskas/interprocess)
+- [interprocess 2.4.11](https://github.com/kotauskas/interprocess)
 - [ryu 1.0.23](https://github.com/dtolnay/ryu)
 - [spirv 0.4.0+sdk-1.4.341.0](https://github.com/gfx-rs/rspirv)
 
@@ -4860,7 +4860,7 @@ fn main() {
 
 Used by:
 - [atomic-waker 1.1.2](https://github.com/smol-rs/atomic-waker)
-- [futures-lite 2.6.1](https://github.com/smol-rs/futures-lite)
+- [futures-lite 2.7.0](https://github.com/smol-rs/futures-lite)
 
 ````text
 ===============================================================================
@@ -6043,7 +6043,7 @@ THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [which 8.0.6](https://github.com/harryfei/which-rs.git)
+- [which 8.0.7](https://github.com/harryfei/which-rs.git)
 
 ````text
 Copyright (c) 2015 fangyuanziti
@@ -6382,7 +6382,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [rustls 0.23.46](https://github.com/rustls/rustls)
+- [rustls 0.23.48](https://github.com/rustls/rustls)
 
 ````text
 Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
@@ -6719,7 +6719,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 - [sha1 0.11.0](https://github.com/RustCrypto/hashes)
-- [sha2 0.11.1](https://github.com/RustCrypto/hashes)
+- [sha2 0.11.3](https://github.com/RustCrypto/hashes)
 
 ````text
 Copyright (c) 2016-2026 The RustCrypto Project Developers
@@ -7111,7 +7111,7 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- [http 1.5.0](https://github.com/hyperium/http)
+- [http 1.6.0](https://github.com/hyperium/http)
 
 ````text
 Copyright (c) 2017 http-rs authors
@@ -9434,11 +9434,11 @@ SOFTWARE.
 
 Used by:
 - [zbus 5.19.0](https://github.com/z-galaxy/zbus/)
-- [zbus 6.5.0](https://github.com/z-galaxy/zbus/)
+- [zbus 6.6.0](https://github.com/z-galaxy/zbus/)
 - [zbus_macros 5.19.0](https://github.com/z-galaxy/zbus/)
-- [zbus_macros 6.5.0](https://github.com/z-galaxy/zbus/)
+- [zbus_macros 6.6.0](https://github.com/z-galaxy/zbus/)
 - [zbus_names 4.3.5](https://github.com/z-galaxy/zbus/)
-- [zbus_utils 6.1.0](https://github.com/z-galaxy/zbus/)
+- [zbus_utils 6.2.0](https://github.com/z-galaxy/zbus/)
 - [zbus_xml 5.2.1](https://github.com/z-galaxy/zbus/)
 - [zvariant 5.15.1](https://github.com/z-galaxy/zbus/)
 - [zvariant_derive 5.15.1](https://github.com/z-galaxy/zbus/)
@@ -9687,7 +9687,7 @@ Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
 Used by:
 - [annotate-snippets 0.12.18](https://github.com/rust-lang/annotate-snippets-rs)
-- [anstyle 1.0.14](https://github.com/rust-cli/anstyle.git)
+- [anstyle 1.0.15](https://github.com/rust-cli/anstyle.git)
 - [serde_spanned 0.6.9](https://github.com/toml-rs/toml)
 - [toml 0.8.23](https://github.com/toml-rs/toml)
 - [toml_datetime 0.6.11](https://github.com/toml-rs/toml)
@@ -11052,7 +11052,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [xcursor 0.3.11](https://github.com/esposm03/xcursor-rs)
+- [xcursor 0.3.12](https://github.com/esposm03/xcursor-rs)
 
 ````text
 MIT License
@@ -11232,7 +11232,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [muda 0.22.0](https://github.com/tauri-apps/muda)
+- [muda 0.22.2](https://github.com/tauri-apps/muda)
 - [tray-icon 0.28.0](https://github.com/tauri-apps/tray-icon)
 
 ````text
@@ -11481,7 +11481,7 @@ Used by:
 - [wgpu-hal 30.0.2](https://github.com/gfx-rs/wgpu)
 - [wgpu-naga-bridge 30.0.2](https://github.com/gfx-rs/wgpu)
 - [wgpu-types 30.0.2](https://github.com/gfx-rs/wgpu)
-- [wgpu 30.0.1](https://github.com/gfx-rs/wgpu)
+- [wgpu 30.0.2](https://github.com/gfx-rs/wgpu)
 
 ````text
 MIT License
@@ -11667,23 +11667,33 @@ Used by:
 - [taffy 0.15.1](https://github.com/DioxusLabs/taffy)
 - [tauri-winrt-notification 0.8.1](https://github.com/tauri-apps/winrt-notification)
 - [windows-collections 0.3.2](https://github.com/microsoft/windows-rs)
+- [windows-core 0.57.0](https://github.com/microsoft/windows-rs)
 - [windows-core 0.62.2](https://github.com/microsoft/windows-rs)
 - [windows-future 0.3.2](https://github.com/microsoft/windows-rs)
+- [windows-implement 0.57.0](https://github.com/microsoft/windows-rs)
 - [windows-implement 0.60.2](https://github.com/microsoft/windows-rs)
+- [windows-interface 0.57.0](https://github.com/microsoft/windows-rs)
 - [windows-interface 0.59.3](https://github.com/microsoft/windows-rs)
+- [windows-link 0.101.0](https://github.com/microsoft/windows-rs)
 - [windows-link 0.2.1](https://github.com/microsoft/windows-rs)
 - [windows-numerics 0.3.1](https://github.com/microsoft/windows-rs)
 - [windows-registry 0.6.1](https://github.com/microsoft/windows-rs)
+- [windows-result 0.1.2](https://github.com/microsoft/windows-rs)
 - [windows-result 0.4.1](https://github.com/microsoft/windows-rs)
 - [windows-strings 0.5.1](https://github.com/microsoft/windows-rs)
+- [windows-sys 0.101.0](https://github.com/microsoft/windows-rs)
 - [windows-sys 0.48.0](https://github.com/microsoft/windows-rs)
 - [windows-sys 0.61.2](https://github.com/microsoft/windows-rs)
 - [windows-targets 0.48.5](https://github.com/microsoft/windows-rs)
+- [windows-targets 0.52.6](https://github.com/microsoft/windows-rs)
 - [windows-threading 0.2.1](https://github.com/microsoft/windows-rs)
 - [windows-version 0.1.7](https://github.com/microsoft/windows-rs)
+- [windows 0.57.0](https://github.com/microsoft/windows-rs)
 - [windows 0.62.2](https://github.com/microsoft/windows-rs)
 - [windows_x86_64_gnu 0.48.5](https://github.com/microsoft/windows-rs)
+- [windows_x86_64_gnu 0.52.6](https://github.com/microsoft/windows-rs)
 - [windows_x86_64_msvc 0.48.5](https://github.com/microsoft/windows-rs)
+- [windows_x86_64_msvc 0.52.6](https://github.com/microsoft/windows-rs)
 - [xim-ctext 0.3.0](https://github.com/Riey/xim-rs)
 - [xim-parser 0.2.2](https://github.com/Riey/xim-rs)
 - [zune-inflate 0.2.54](https://crates.io/crates/zune-inflate)
@@ -11743,7 +11753,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
-- [zune-core 0.5.3](https://github.com/etemesi254/zune-image)
+- [zune-core 0.5.4](https://github.com/etemesi254/zune-image)
 - [zune-jpeg 0.5.15](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg)
 
 ````text
@@ -11844,7 +11854,7 @@ SOFTWARE.
 
 Used by:
 - [fdeflate 0.3.7](https://github.com/image-rs/fdeflate)
-- [image-webp 0.2.4](https://github.com/image-rs/image-webp)
+- [image-webp 0.2.5](https://github.com/image-rs/image-webp)
 - [image 0.25.10](https://github.com/image-rs/image)
 
 ````text
@@ -12104,7 +12114,7 @@ Used by:
 - [async-net 2.0.0](https://github.com/smol-rs/async-net)
 - [async-process 2.5.0](https://github.com/smol-rs/async-process)
 - [async-signal 0.2.14](https://github.com/smol-rs/async-signal)
-- [async-task 4.7.1](https://github.com/smol-rs/async-task)
+- [async-task 4.8.0](https://github.com/smol-rs/async-task)
 - [async-trait 0.1.92](https://github.com/dtolnay/async-trait)
 - [atomic-waker 1.1.2](https://github.com/smol-rs/atomic-waker)
 - [concurrent-queue 2.5.0](https://github.com/smol-rs/concurrent-queue)
@@ -12115,7 +12125,7 @@ Used by:
 - [event-listener-strategy 0.5.4](https://github.com/smol-rs/event-listener-strategy)
 - [event-listener 5.4.2](https://github.com/smol-rs/event-listener)
 - [fastrand 2.5.0](https://github.com/smol-rs/fastrand)
-- [futures-lite 2.6.1](https://github.com/smol-rs/futures-lite)
+- [futures-lite 2.7.0](https://github.com/smol-rs/futures-lite)
 - [group 0.14.0](https://github.com/zkcrypto/group)
 - [inventory 0.3.25](https://github.com/dtolnay/inventory)
 - [itoa 1.0.19](https://github.com/dtolnay/itoa)
@@ -12144,7 +12154,7 @@ Used by:
 - [pin-project-lite 0.2.19](https://github.com/taiki-e/pin-project-lite)
 - [pin-project 1.2.0](https://github.com/taiki-e/pin-project)
 - [piper 0.2.5](https://github.com/smol-rs/piper)
-- [polling 3.11.0](https://github.com/smol-rs/polling)
+- [polling 3.12.0](https://github.com/smol-rs/polling)
 - [proc-macro-crate 3.5.0](https://github.com/bkchr/proc-macro-crate)
 - [proc-macro2 1.0.107](https://github.com/dtolnay/proc-macro2)
 - [quote 1.0.47](https://github.com/dtolnay/quote)
@@ -12547,14 +12557,14 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 Used by:
 - [aho-corasick 1.1.5](https://github.com/BurntSushi/aho-corasick)
 - [byteorder-lite 0.1.0](https://github.com/image-rs/byteorder-lite)
-- [byteorder 1.5.0](https://github.com/BurntSushi/byteorder)
+- [byteorder 1.5.1](https://github.com/BurntSushi/byteorder)
 - [encoding_rs_io 0.1.8](https://github.com/BurntSushi/encoding_rs_io)
 - [globset 0.4.22](https://github.com/BurntSushi/ripgrep/tree/master/crates/globset)
 - [ignore 0.4.35](https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore)
-- [jiff-core 1.0.2](https://github.com/BurntSushi/jiff)
+- [jiff-core 1.1.0](https://github.com/BurntSushi/jiff)
 - [jiff-tzdb-platform 1.0.0](https://github.com/BurntSushi/jiff)
 - [jiff-tzdb 1.0.0](https://github.com/BurntSushi/jiff)
-- [jiff 1.0.3](https://github.com/BurntSushi/jiff)
+- [jiff 1.1.0](https://github.com/BurntSushi/jiff)
 - [memchr 2.8.3](https://github.com/BurntSushi/memchr)
 - [walkdir 2.5.1](https://github.com/BurntSushi/walkdir)
 
