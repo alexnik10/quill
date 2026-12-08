@@ -208,7 +208,7 @@ fn open_side_window<V: Render>(
         ..Default::default()
     };
     let window = vcx.update(|_, cx| {
-        cx.open_window(options, |_, cx| cx.new(build))
+        cx.open_window_sync(options, |_, cx| cx.new(build))
             .expect("the window")
     });
     vcx.run_until_parked();

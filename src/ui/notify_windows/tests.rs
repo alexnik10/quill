@@ -285,7 +285,11 @@ fn clicking_a_notification_window_opens_the_chat(cx: &mut TestAppContext) {
     });
     vcx.run_until_parked();
     let handle = app.read_with(vcx, |app, _| {
-        app.delivery.windows.shown.first().map(|s| s.popup.handle)
+        app.delivery
+            .windows
+            .shown
+            .first()
+            .and_then(|s| s.popup.handle())
     });
     let Some(handle) = handle else {
         panic!("no notification window opened");

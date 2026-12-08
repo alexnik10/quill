@@ -127,14 +127,14 @@ fn new_depth(device: &ID3D11Device, width: u32, height: u32) -> Result<Option<ID
 
 impl DirectXRenderer {
     /// The largest side of a snapshot texture, `None` without a device.
-    pub(crate) fn snapshot_max_side(&self) -> Option<u32> {
+    pub fn snapshot_max_side(&self) -> Option<u32> {
         self.devices
             .is_some()
             .then(|| self.pipelines.snapshots.pool.max_side())
     }
 
     /// What this renderer lost since the last call.
-    pub(crate) fn take_snapshot_losses(&mut self) -> SnapshotLosses {
+    pub fn take_snapshot_losses(&mut self) -> SnapshotLosses {
         let mut losses = std::mem::take(&mut self.snapshot_losses);
         losses.merge(self.pipelines.snapshots.pool.take_losses());
         losses
@@ -143,7 +143,7 @@ impl DirectXRenderer {
     /// Draws one snapshot scene now, outside a frame
     /// (`Window::snapshot_last_frame`). Direct3D keeps the atlas textures it
     /// reads alive until the GPU is done with them.
-    pub(crate) fn draw_snapshot(&mut self, snapshot: &SnapshotScene) -> bool {
+    pub fn draw_snapshot(&mut self, snapshot: &SnapshotScene) -> bool {
         self.try_draw_snapshot(snapshot)
     }
 

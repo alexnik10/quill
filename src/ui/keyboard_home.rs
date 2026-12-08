@@ -62,7 +62,7 @@ impl KeyboardHome {
                 .or_else(|| {
                     places(owner, cx)
                         .into_iter()
-                        .find(|place| reaches_actions(place, window))
+                        .find(|place| reaches_actions(place, window, cx))
                 })
                 .unwrap_or_else(|| home.clone());
             window.focus(&target, cx);
@@ -77,6 +77,6 @@ impl KeyboardHome {
 
 /// Whether `handle` is drawn this frame inside the element that binds the
 /// window's actions: every Quill window root binds Settings.
-pub(in crate::ui) fn reaches_actions(handle: &FocusHandle, window: &Window) -> bool {
-    window.is_action_available_in(&OpenSettings, handle)
+pub(in crate::ui) fn reaches_actions(handle: &FocusHandle, window: &Window, cx: &App) -> bool {
+    window.is_action_available_in(&OpenSettings, handle, cx)
 }

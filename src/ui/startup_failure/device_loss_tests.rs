@@ -86,7 +86,11 @@ fn reset(opened: &Opened, cx: &mut TestAppContext) -> VisualTestContext {
     cx.update(|cx| {
         watch_closed_windows(
             |_| false,
-            |cx, kept| reopen_main_window(WindowOptions::default(), kept, cx),
+            |cx, kept| {
+                cx.spawn(async move |cx| {
+                    reopen_main_window(WindowOptions::default(), kept, cx).await
+                })
+            },
             cx,
         )
     });
@@ -248,7 +252,7 @@ fn closing_the_rest_after_a_lost_gpu_still_reaches_the_last_close(cx: &mut TestA
                 seen_in.set(seen_in.get() + 1);
                 true
             },
-            |_, _| Ok(()),
+            |_, _| gpui_kit::Task::ready(Ok(())),
             cx,
         )
     });
@@ -274,7 +278,7 @@ fn state_kept_by_elements_comes_back_in_the_new_window(cx: &mut TestAppContext) 
     let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let first_seen = seen.clone();
     let first = cx.update(|cx| {
-        cx.open_window(WindowOptions::default(), move |window, cx| {
+        cx.open_window_sync(WindowOptions::default(), move |window, cx| {
             window.keep_when_closed();
             cx.new(|_| Keyed(first_seen))
         })
@@ -295,7 +299,7 @@ fn state_kept_by_elements_comes_back_in_the_new_window(cx: &mut TestAppContext) 
         panic!("the window kept its root");
     };
     let second = cx.update(|cx| {
-        cx.open_window(WindowOptions::default(), move |window, cx| {
+        cx.open_window_sync(WindowOptions::default(), move |window, cx| {
             window.take_over(kept, cx);
             root
         })
@@ -325,7 +329,11 @@ fn a_main_window_lost_beside_a_pip_comes_back_and_the_pip_stays(cx: &mut TestApp
     cx.update(|cx| {
         watch_closed_windows(
             |_| false,
-            |cx, kept| reopen_main_window(WindowOptions::default(), kept, cx),
+            |cx, kept| {
+                cx.spawn(async move |cx| {
+                    reopen_main_window(WindowOptions::default(), kept, cx).await
+                })
+            },
             cx,
         )
     });

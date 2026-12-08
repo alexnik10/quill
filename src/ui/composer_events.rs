@@ -11,6 +11,10 @@ use gpui_kit::*;
 use quill::composer::{SendKeyMode, should_send_on_enter};
 use quill::lang::{keys, tr};
 
+/// Consecutive composer edits within this window share one undo step.
+pub(super) const COMPOSER_UNDO_GROUP_INTERVAL: std::time::Duration =
+    std::time::Duration::from_secs(1);
+
 impl QuillApp {
     /// A compose field with Quill's placeholder, growth, send key and
     /// formatting, with [`Self::subscribe_composer_events`] attached.
@@ -27,7 +31,8 @@ impl QuillApp {
             let mut state = TextareaState::new(window, cx)
                 .placeholder(tr(keys::MESSAGE_PH))
                 .auto_grow(1, 8)
-                .submit_on_enter(submit_on_enter);
+                .submit_on_enter(submit_on_enter)
+                .undo_group_interval(COMPOSER_UNDO_GROUP_INTERVAL);
             // Formatting shows in the field (codex:composer-input).
             state.set_span_styler(Some(super::composer_field::span_styler()), cx);
             state
@@ -133,6 +138,97 @@ impl QuillApp {
                     );
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod tests {
+    use super::COMPOSER_UNDO_GROUP_INTERVAL;
+    use gpui_kit::component::Root;
+    use gpui_kit::component::input::Textarea;
+    use gpui_kit::test::TestWindowExt;
+    use gpui_kit::{
+        AppContext as _, Entity, IntoElement, ParentElement as _, Render, Styled as _,
+        TestAppContext, VisualTestContext, div, px, size,
+    };
+    use std::time::Duration;
+
+    struct FieldHost(Entity<gpui_kit::component::input::TextareaState>);
+
+    impl Render for FieldHost {
+        fn render(
+            &mut self,
+            _: &mut gpui_kit::Window,
+            _: &mut gpui_kit::Context<Self>,
+        ) -> impl IntoElement {
+            div().size_full().child(Textarea::new(&self.0))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn composer_field_coalesces_immediate_typing_into_one_undo_step(cx: &mut TestAppContext) {
+        assert!(!COMPOSER_UNDO_GROUP_INTERVAL.is_zero());
+        cx.update(gpui_kit::init);
+        let composer_cell = std::rc::Rc::new(std::cell::Cell::new(None));
+        let composer_in = composer_cell.clone();
+        let window = cx.open_window(size(px(600.), px(400.)), |window, cx| {
+            let app = cx.new(|cx| crate::ui::app::QuillApp::new_with_demo(window, cx, None, None));
+            let field = app.update(cx, |_, cx| {
+                super::QuillApp::new_composer_field(quill::composer::SendKeyMode::Enter, window, cx)
+            });
+            composer_in.set(Some(field.clone()));
+            let view = cx.new(|_| FieldHost(field));
+            Root::new(view, window, cx)
+        });
+        let composer = composer_cell.take();
+        assert!(composer.is_some(), "composer field should be initialized");
+        if let Some(composer) = composer {
+            let mut vcx = VisualTestContext::from_window(window.into(), cx);
+            vcx.update(|window, cx| {
+                window.activate_window();
+                window.render_frame(cx);
+                composer.update(cx, |state, cx| state.focus(window, cx));
+                window.render_frame(cx);
+                window.input("a", cx);
+                window.input("b", cx);
+                assert_eq!(composer.read(cx).value(), "ab");
+
+                window.press("secondary-z", cx);
+                window.render_frame(cx);
+                assert_eq!(composer.read(cx).value(), "");
+            });
+        }
+
+        let split_cell = std::rc::Rc::new(std::cell::Cell::new(None));
+        let split_in = split_cell.clone();
+        let split_window = cx.open_window(size(px(600.), px(400.)), |window, cx| {
+            let field = cx.new(|cx| {
+                gpui_kit::component::input::TextareaState::new(window, cx)
+                    .undo_group_interval(Duration::ZERO)
+            });
+            split_in.set(Some(field.clone()));
+            let view = cx.new(|_| FieldHost(field));
+            Root::new(view, window, cx)
+        });
+        let split = split_cell.take();
+        assert!(split.is_some(), "split field should be initialized");
+        if let Some(split) = split {
+            let mut split_vcx = VisualTestContext::from_window(split_window.into(), cx);
+            split_vcx.update(|window, cx| {
+                window.activate_window();
+                window.render_frame(cx);
+                split.update(cx, |state, cx| state.focus(window, cx));
+                window.render_frame(cx);
+                window.input("a", cx);
+                window.input("b", cx);
+                assert_eq!(split.read(cx).value(), "ab");
+
+                window.press("secondary-z", cx);
+                window.render_frame(cx);
+                assert_eq!(split.read(cx).value(), "a");
+            });
         }
     }
 }

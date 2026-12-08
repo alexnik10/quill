@@ -394,6 +394,7 @@ fn comment_row(
                     )
                 })
         })
+        .occlude(true)
         .into_any_element()
 }
 

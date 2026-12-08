@@ -388,6 +388,7 @@ impl QuillApp {
                                 None => menu,
                             }
                         })
+                        .occlude(true)
                         .into_any_element()
                 }
                 None => tapped.into_any_element(),

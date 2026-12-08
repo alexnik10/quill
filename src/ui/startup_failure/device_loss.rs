@@ -176,7 +176,7 @@ fn kept_app(kept: &KeptWindow, cx: &App) -> Option<(Entity<Root>, Entity<QuillAp
 }
 
 /// Open a window around the app `kept` holds.
-pub(crate) fn reopen_main_window(
+pub(crate) async fn reopen_main_window(
     options: WindowOptions,
     kept: KeptWindow,
     cx: &mut AsyncApp,
@@ -197,7 +197,8 @@ pub(crate) fn reopen_main_window(
             window.focus(&app.focus_handle(cx), cx);
         }
         root
-    })?;
+    })
+    .await?;
     // What came in while there was no window can run now.
     quill::wake::LINKS.poke();
     quill::wake::CHROME.poke();
@@ -208,7 +209,7 @@ pub(crate) fn reopen_main_window(
 /// what the old one kept.
 pub(crate) fn recover_after_gpu_loss(
     cx: &mut App,
-    reopen: impl Fn(&mut AsyncApp, KeptWindow) -> gpui_kit::Result<()> + 'static,
+    reopen: impl Fn(AsyncApp, KeptWindow) -> gpui_kit::Task<gpui_kit::Result<()>> + 'static,
 ) {
     // Quill never asks the platform to go headless, so headless here means
     // the platform dropped a device it could not recreate.
@@ -217,7 +218,7 @@ pub(crate) fn recover_after_gpu_loss(
 
 fn watch_closed_windows(
     gpu_gone: impl Fn(&App) -> bool + 'static,
-    reopen: impl Fn(&mut AsyncApp, KeptWindow) -> gpui_kit::Result<()> + 'static,
+    reopen: impl Fn(AsyncApp, KeptWindow) -> gpui_kit::Task<gpui_kit::Result<()>> + 'static,
     cx: &mut App,
 ) {
     cx.set_quit_mode(QuitMode::Explicit);
@@ -268,7 +269,7 @@ fn watch_closed_windows(
 fn reopen_task(
     attach: bool,
     left: KeptWindow,
-    reopen: Rc<impl Fn(&mut AsyncApp, KeptWindow) -> gpui_kit::Result<()> + 'static>,
+    reopen: Rc<impl Fn(AsyncApp, KeptWindow) -> gpui_kit::Task<gpui_kit::Result<()>> + 'static>,
     cx: &mut App,
 ) -> gpui_kit::Task<()> {
     cx.spawn(async move |cx| {
@@ -281,7 +282,10 @@ fn reopen_task(
         } else {
             Ok(())
         };
-        let reopened = attached.and_then(|()| reopen(cx, left));
+        let reopened = match attached {
+            Ok(()) => reopen(cx.clone(), left).await,
+            Err(err) => Err(err),
+        };
         if let Err(error) = reopened {
             log::error!("could not draw again after the GPU was lost: {error:#}");
             cx.update(|cx| give_up(&format!("{error:#}"), cx));

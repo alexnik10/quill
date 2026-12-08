@@ -505,6 +505,7 @@ impl QuillApp {
                         }
                         menu
                     })
+                    .occlude(true)
             })
         } else {
             None

@@ -117,9 +117,13 @@ pub(super) fn pip_of(
             .pip
             .as_ref()
             .expect("a Picture-in-Picture window");
+        let window = link
+            .window
+            .window()
+            .expect("a finished Picture-in-Picture window");
         (
-            link.window.window,
-            link.window.view.upgrade().expect("its view is alive"),
+            window.window,
+            window.view.upgrade().expect("its view is alive"),
         )
     })
 }

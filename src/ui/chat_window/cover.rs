@@ -128,7 +128,7 @@ impl ChatWindows {
         let Some(main) = main_place else {
             return false;
         };
-        self.open.iter().any(|open| {
+        self.iter_open().any(|open| {
             // A slot in use (a re-entrant read) counts as not covering.
             open.slot.try_borrow().is_ok_and(|slot| {
                 slot.stand.active && slot.stand.place.is_some_and(|place| place.covers(&main))
@@ -150,7 +150,7 @@ impl ChatWindows {
         let front = if main_active {
             main_place
         } else {
-            self.open.iter().find_map(|open| {
+            self.iter_open().find_map(|open| {
                 let slot = open.slot.try_borrow().ok()?;
                 slot.stand.place.filter(|_| slot.stand.active)
             })
@@ -158,8 +158,7 @@ impl ChatWindows {
         let Some(front) = front else {
             return Vec::new();
         };
-        self.open
-            .iter()
+        self.iter_open()
             .filter(|open| {
                 open.slot.try_borrow().is_ok_and(|slot| {
                     !slot.stand.active && slot.stand.place.is_some_and(|place| front.covers(&place))
@@ -172,7 +171,7 @@ impl ChatWindows {
     /// Whether `view` is a chat window's, its slices and layers included,
     /// that the app's gate holds.
     pub(in crate::ui) fn holds_view(&self, view: EntityId, cx: &App) -> bool {
-        self.open.iter().any(|open| {
+        self.iter_open().any(|open| {
             (open.view.entity_id() == view || open.views.contains(&view))
                 && AppGate::holds(cx, open.handle.window_id())
         })
@@ -333,7 +332,7 @@ impl QuillApp {
             cx.set_global(gate);
             // A chat window that shows again draws what it skipped.
             let was_held = before.map(|gate| gate.held).unwrap_or_default();
-            for open in self.windows.open.iter() {
+            for open in self.windows.iter_open() {
                 let id = open.handle.window_id();
                 if was_held.contains(&id) && !chats.contains(&id) {
                     // By id: this may run in that view's own observer.

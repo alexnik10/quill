@@ -21,11 +21,14 @@ pub(crate) const SHOW_DELAY: Duration = Duration::from_millis(1000);
 /// Telegram Desktop.
 pub(crate) const GRACE_PERIOD: Duration = Duration::ZERO;
 
-/// The timing Quill installs at startup.
+/// The timing Quill installs at startup. Move transitions stay off so a
+/// tooltip switching from one trigger to its neighbour follows Telegram
+/// Desktop without sliding between them.
 pub(crate) fn defaults() -> TooltipDefaults {
     TooltipDefaults::new()
         .with_show_delay(SHOW_DELAY)
         .with_grace_period(GRACE_PERIOD)
+        .with_move_transition(false)
 }
 
 /// Installs the app-wide tooltip timing. `QuillApp::new_with_demo` calls it,
@@ -48,6 +51,7 @@ mod tests {
         let defaults = defaults();
         assert_eq!(defaults.show_delay(), Duration::from_millis(1000));
         assert_eq!(defaults.grace_period(), Duration::ZERO);
+        assert!(!defaults.move_transition());
     }
 
     #[cfg(feature = "demo-capture")]
@@ -55,8 +59,10 @@ mod tests {
     fn show_delay_reads_the_installed_global(cx: &mut gpui_kit::TestAppContext) {
         cx.update(|cx| {
             assert_eq!(show_delay(cx), Duration::from_millis(500));
+            assert!(TooltipDefaults::global(cx).move_transition());
             install(cx);
             assert_eq!(show_delay(cx), SHOW_DELAY);
+            assert!(!TooltipDefaults::global(cx).move_transition());
         });
     }
 

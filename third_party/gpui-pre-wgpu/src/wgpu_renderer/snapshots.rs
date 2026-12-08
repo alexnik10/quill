@@ -114,6 +114,7 @@ impl WgpuRendererCore {
             size,
             clear_color(snapshot.backing),
             FrameKind::Snapshot,
+            None,
         )
     }
 

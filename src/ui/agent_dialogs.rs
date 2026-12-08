@@ -286,11 +286,13 @@ impl QuillApp {
                 cx.listener(move |this, _, window, cx| {
                     this.answer_agent_request(&prompt, allow, cx);
                     // The next request, if any, gets a dialog of its own.
-                    shell
+                    if let Some(id) = shell
                         .read(cx)
                         .open_dialog
-                        .close_kind(DialogKind::AgentRequest);
-                    window.close_dialog(cx);
+                        .take_kind(DialogKind::AgentRequest)
+                    {
+                        window.close_dialog_by_id(id, cx);
+                    }
                 })
             };
             footer_row()

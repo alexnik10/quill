@@ -113,6 +113,7 @@ impl QuillApp {
                 this.select_topic_ui(topic_id, cx);
             }))
             .context_menu(menu)
+            .occlude(true)
             .child(
                 div()
                     .flex()

@@ -24,7 +24,7 @@ use crate::ui::app::QuillApp;
 use crate::ui::status_note::StatusNote;
 use crate::ui::video_player::VideoPlayer;
 use crate::ui::video_player::controls::pip::{
-    LivePip, LivePipFacts, PipHooks, PipOpen, PipWindow, open_pip_window,
+    LivePip, LivePipFacts, PipHooks, PipOpen, PipWindow, PipWindowStage, open_pip_window,
 };
 use gpui_kit::*;
 use quill::calls::engine::StreamState;
@@ -49,31 +49,6 @@ pub(crate) struct LivePipLink {
     account: Option<AccountKey>,
     /// The window the picture was in, brought to the front on enlarge.
     return_to: Option<AnyWindowHandle>,
-}
-
-/// The PiP's window: it opens deferred, so the link exists first. The
-/// deferred open is a task owned by the stage that waits for it: a PiP
-/// closed or replaced before it ran drops it, so the open never happens
-/// (and never attaches its window to a newer link).
-pub(crate) enum PipWindowStage {
-    Opening { _open: Task<()> },
-    Open(PipWindow),
-}
-
-impl PipWindowStage {
-    pub(crate) fn window(&self) -> Option<&PipWindow> {
-        match self {
-            Self::Opening { .. } => None,
-            Self::Open(window) => Some(window),
-        }
-    }
-
-    fn into_window(self) -> Option<PipWindow> {
-        match self {
-            Self::Opening { .. } => None,
-            Self::Open(window) => Some(window),
-        }
-    }
 }
 
 impl QuillApp {
@@ -173,7 +148,7 @@ impl QuillApp {
         // window-scope: the live PiP is the app's (`group_call`), no chat window's.
         // screen-scope: the live PiP belongs to the app and outlives an account switch; this opens or closes its window.
         let task = cx.spawn(async move |this, cx| {
-            let opened = cx.update(|cx| open_pip_window(open, cx));
+            let opened = cx.update(|cx| open_pip_window(open, cx)).await;
             let _ = this.update(cx, |app, cx| {
                 let Some(link) = app.group_call.live_pip.as_mut() else {
                     // The link is gone (the task would have been dropped

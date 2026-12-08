@@ -21,12 +21,13 @@ impl QuillApp {
         &mut self,
         part: ConversationPart,
         forum_on_screen: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mode = self.pane_mode();
         let frame = self.conversation_frame();
         match part {
-            ConversationPart::Bars => self.floating_bars(mode, cx),
+            ConversationPart::Bars => self.floating_bars(mode, window, cx),
             ConversationPart::Top => {
                 crate::ui::frame_clock::trace_slice_render("history");
                 // One instant for the rows work and the dust of this frame,
@@ -35,7 +36,7 @@ impl QuillApp {
                 let history = self.history_pane(mode, forum_on_screen, cx);
                 let dust = self.vanish_overlay(cx);
                 let (calls, strips) = match frame {
-                    ConversationFrame::Stacked => (self.call_rows(cx), self.strip_rows(cx)),
+                    ConversationFrame::Stacked => (self.call_rows(window, cx), self.strip_rows(cx)),
                     ConversationFrame::Floating(_) => (Vec::new(), Vec::new()),
                 };
                 div()
@@ -102,9 +103,14 @@ impl QuillApp {
     }
 
     /// The bars of a call, the player and a capture notice, top to bottom.
-    pub(super) fn call_rows(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn call_rows(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         [
-            self.player_bar(cx).map(IntoElement::into_any_element),
+            self.player_bar(window, cx)
+                .map(IntoElement::into_any_element),
             self.call_bar(cx)
                 .or_else(|| self.group_call_bar(cx))
                 .map(IntoElement::into_any_element),

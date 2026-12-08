@@ -231,6 +231,7 @@ impl QuillApp {
         if is_message {
             tile_view
                 .context_menu(self.shared_media_context_menu(item, cx))
+                .occlude(true)
                 .into_any_element()
         } else {
             tile_view.into_any_element()

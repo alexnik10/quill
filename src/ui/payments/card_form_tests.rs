@@ -404,11 +404,19 @@ fn saving_without_a_password_asks_to_turn_it_on(cx: &mut TestAppContext) {
     );
 
     // Another method drops the prompt; the new card again asks again.
-    vcx.update(|window, cx| window.within("payment-method").click(1usize, cx));
+    vcx.update(|window, cx| {
+        window
+            .within("payment-method")
+            .click("payment-method-1", cx)
+    });
     draw(&mut vcx);
     assert!(!prompt_shown(&app, &mut vcx));
     assert_eq!(pay_enabled(&mut vcx), Some(true));
-    vcx.update(|window, cx| window.within("payment-method").click(2usize, cx));
+    vcx.update(|window, cx| {
+        window
+            .within("payment-method")
+            .click("payment-method-2", cx)
+    });
     draw(&mut vcx);
     assert!(prompt_shown(&app, &mut vcx));
 
@@ -450,7 +458,11 @@ fn saving_without_a_password_asks_to_turn_it_on(cx: &mut TestAppContext) {
     draw(&mut vcx);
     assert_eq!(pay_enabled(&mut vcx), Some(true), "back on the checkout");
     assert!(vcx.update(|_, cx| app.read(cx).checkout_can_save_credentials()));
-    vcx.update(|window, cx| window.within("payment-method").click(2usize, cx));
+    vcx.update(|window, cx| {
+        window
+            .within("payment-method")
+            .click("payment-method-2", cx)
+    });
     draw(&mut vcx);
     assert!(!prompt_shown(&app, &mut vcx), "nothing left to ask");
 }
@@ -531,7 +543,12 @@ fn new_card_opens_the_form_over_the_checkout(cx: &mut TestAppContext) {
         vcx.update(|window, _| window.try_find(id).is_some())
     };
     let saved_listed = |vcx: &mut VisualTestContext| {
-        vcx.update(|window, _| window.within("payment-method").try_find(1usize).is_some())
+        vcx.update(|window, _| {
+            window
+                .within("payment-method")
+                .try_find("payment-method-1")
+                .is_some()
+        })
     };
     assert!(saved_listed(&mut vcx), "the saved card is listed");
     assert!(shown(&mut vcx, "p1-payment-pay"));
@@ -547,7 +564,11 @@ fn new_card_opens_the_form_over_the_checkout(cx: &mut TestAppContext) {
         Some(PaymentCredentialChoice::Saved("saved-1".into()))
     );
 
-    vcx.update(|window, cx| window.within("payment-method").click(0usize, cx));
+    vcx.update(|window, cx| {
+        window
+            .within("payment-method")
+            .click("payment-method-0", cx)
+    });
     draw(&mut vcx);
     assert!(shown(&mut vcx, "payment-card-done"));
     assert!(

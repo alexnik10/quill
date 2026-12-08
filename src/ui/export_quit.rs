@@ -22,7 +22,7 @@ pub(crate) enum QuitGate {
         exit: ExitAfterStop,
         /// The alert's dialog id: the hold ending closes that dialog, not
         /// whatever box opened above it since.
-        alert: usize,
+        alert: gpui_kit::component::dialog::DialogId,
     },
 }
 
@@ -100,7 +100,7 @@ impl QuillApp {
             return true;
         }
         let app = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        let alert = window.open_alert_dialog(cx, move |alert, _, _| {
             let (stop, closed) = (app.clone(), app.clone());
             alert
                 .description(tr(keys::EXPORT_SURE_STOP))
@@ -124,9 +124,6 @@ impl QuillApp {
                         closed.update(cx, |this, _| this.main_window.quit_gate = QuitGate::Open);
                 })
         });
-        let Some(alert) = window.last_dialog_id(cx) else {
-            return false;
-        };
         window.set_shutdown_block_reason(Some(tr(keys::EXPORT_PROGRESS_TITLE)));
         self.main_window.quit_gate = QuitGate::Held {
             exit: Box::new(exit),

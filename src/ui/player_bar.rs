@@ -168,34 +168,58 @@ impl QuillApp {
     }
 
     /// The bar is about a new track (its chat and text are the track's own,
-    /// set with it); called when a track starts.
+    /// set with it); called when a track starts. Existing per-window sliders
+    /// keep their entities and update their max/value on next draw.
     pub(super) fn note_track_started(&mut self, cx: &mut Context<Self>) {
-        // Each window makes its slider for the new track when it draws.
-        self.playback.player.sliders.clear();
+        let open: Vec<ChatId> = self.windows.open_windows().map(|(chat, _)| chat).collect();
+        self.playback
+            .player
+            .sliders
+            .retain(|window, _| window.is_none_or(|chat| open.contains(&chat)));
         cx.notify();
     }
 
-    /// The bar's slider in the window whose state is in place, made at its
-    /// first draw for the track; the closed windows' go.
-    fn player_bar_slider(&mut self, cx: &mut Context<Self>) -> Entity<SliderState> {
+    /// The bar's slider in the window whose state is in place, created once
+    /// per window and updated in-place across tracks; closed windows' sliders go.
+    fn player_bar_slider(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<SliderState> {
         let scope = self.windows.scope;
-        if let Some(slider) = self.playback.player.sliders.get(&scope) {
-            return slider.clone();
+        let duration = self.playback.track_duration().map_or(0.1, |d| d.max(0.1));
+        let offset = self.active_position_secs().unwrap_or(0.0);
+        let max = duration as f32;
+        let clamped = offset.clamp(0.0, duration) as f32;
+        if let Some(slider) = self.playback.player.sliders.get(&scope).cloned() {
+            let max_changed = (slider.read(cx).max_value() - max).abs() > f32::EPSILON;
+            let value_changed = !self.playback.scrub().is_dragging()
+                && slider.read(cx).value()
+                    != gpui_kit::component::slider::SliderValue::Single(clamped);
+            if max_changed || value_changed {
+                slider.update(cx, |state, cx| {
+                    if max_changed {
+                        state.set_max(max, window, cx);
+                    }
+                    if value_changed {
+                        state.set_value(clamped, window, cx);
+                    }
+                });
+            }
+            return slider;
         }
         let open: Vec<ChatId> = self.windows.open_windows().map(|(chat, _)| chat).collect();
         self.playback
             .player
             .sliders
             .retain(|window, _| window.is_none_or(|chat| open.contains(&chat)));
-        let duration = self.playback.track_duration().map_or(0.1, |d| d.max(0.1));
-        let offset = self.active_position_secs().unwrap_or(0.0);
         let slider = cx.new(|_| {
             SliderState::new()
                 .label(tr(keys::Q_AV_PLAYBACK_POSITION))
                 .min(0.0)
-                .max(duration as f32)
+                .max(max)
                 .step(0.1)
-                .default_value(offset.clamp(0.0, duration) as f32)
+                .default_value(clamped)
         });
         cx.subscribe(&slider, |this, _entity, event: &SliderEvent, cx| {
             this.on_seek_event(event, cx);
@@ -490,11 +514,15 @@ impl QuillApp {
     }
 
     /// The bar, when a voice note or music file is active.
-    pub(super) fn player_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn player_bar(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         self.active_playback_id()?;
         self.playback.track_duration()?;
         self.active_position_secs()?;
-        self.player_bar_body(cx)
+        self.player_bar_body(window, cx)
     }
 
     /// `player_bar` past its cheap check. A debug build reserves this
@@ -502,7 +530,11 @@ impl QuillApp {
     /// it (docs/decisions/main-thread-stack.md).
     /// The outer function repeats this body's first check; keep the two in step.
     #[inline(never)]
-    fn player_bar_body(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn player_bar_body(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let id = self.active_playback_id()?;
         let duration = self.playback.track_duration()?;
         let position = self.active_position_secs()?;
@@ -526,7 +558,7 @@ impl QuillApp {
             },
         };
         let playing = self.is_playing();
-        let slider = self.player_bar_slider(cx);
+        let slider = self.player_bar_slider(window, cx);
         let elapsed = self.playback.scrub().preview().unwrap_or(position);
         let time = format!(
             "{} / {}",

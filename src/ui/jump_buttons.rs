@@ -222,6 +222,7 @@ fn corner_button(
                 }),
             )
         })
+        .occlude(true)
         .child(crate::ui::glass::glass_button(
             Button::new(id)
                 .secondary()

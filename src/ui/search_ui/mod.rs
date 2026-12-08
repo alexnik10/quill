@@ -207,18 +207,22 @@ fn chat_search_hit_row(
             )
         });
     // Telegram Desktop's "Go To Message" on a result.
-    div().w_full().child(row).context_menu(move |menu, _, _| {
-        let owner = owner.clone();
-        menu.item(
-            gpui_kit::component::menu::PopupMenuItem::new(tr(keys::Q_CHAT_GO_TO_MESSAGE))
-                .icon(gpui_kit::assets::IconName::MessageSquare)
-                .on_click(move |_, _, cx| {
-                    let _ = owner.update(cx, |this, cx| {
-                        this.jump_chat_search_message(message_id, cx);
-                    });
-                }),
-        )
-    })
+    div()
+        .w_full()
+        .child(row)
+        .context_menu(move |menu, _, _| {
+            let owner = owner.clone();
+            menu.item(
+                gpui_kit::component::menu::PopupMenuItem::new(tr(keys::Q_CHAT_GO_TO_MESSAGE))
+                    .icon(gpui_kit::assets::IconName::MessageSquare)
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |this, cx| {
+                            this.jump_chat_search_message(message_id, cx);
+                        });
+                    }),
+            )
+        })
+        .occlude(true)
 }
 
 /// Byte ranges in `text` matching `query` case-insensitively and whatever

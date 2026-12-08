@@ -82,7 +82,14 @@ impl QuillApp {
         }
         let owner = cx.entity();
         let task = cx.spawn(async move |this, cx| {
-            let handle = cx.update(|cx| open_window(owner, cx));
+            let opened = cx.update(|cx| open_window(owner, cx)).await;
+            let handle = match opened {
+                Ok(handle) => Some(handle.into()),
+                Err(error) => {
+                    eprintln!("quill: could not open the What's New window: {error}");
+                    None
+                }
+            };
             let _ = this.update(cx, |app, cx| {
                 app.preferences.whats_new.window =
                     handle.map_or(WhatsNewWindow::Closed, WhatsNewWindow::Open);
@@ -141,7 +148,10 @@ impl QuillApp {
     }
 }
 
-fn open_window(owner: Entity<QuillApp>, cx: &mut App) -> Option<AnyWindowHandle> {
+fn open_window(
+    owner: Entity<QuillApp>,
+    cx: &mut App,
+) -> Task<gpui_kit::Result<WindowHandle<Root>>> {
     let bounds = Bounds::centered(None, size(px(620.), px(760.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -158,7 +168,7 @@ fn open_window(owner: Entity<QuillApp>, cx: &mut App) -> Option<AnyWindowHandle>
         show: true,
         ..Default::default()
     };
-    let handle = cx.open_window(options, move |window, cx| {
+    cx.open_window(options, move |window, cx| {
         let weak = owner.downgrade();
         window.on_window_should_close(cx, move |_, cx| {
             let _ = weak.update(cx, |app, cx| app.whats_new_closed(cx));
@@ -172,14 +182,7 @@ fn open_window(owner: Entity<QuillApp>, cx: &mut App) -> Option<AnyWindowHandle>
         });
         window.focus(&view.focus_handle(cx), cx);
         cx.new(|cx| Root::new(view, window, cx))
-    });
-    match handle {
-        Ok(handle) => Some(handle.into()),
-        Err(error) => {
-            eprintln!("quill: could not open the What's New window: {error}");
-            None
-        }
-    }
+    })
 }
 
 pub(crate) struct WhatsNewView {

@@ -106,6 +106,7 @@ impl QuillApp {
                     slot.context_menu(move |menu, _, cx| {
                         ai_style_menu(menu, &owner, &menu_style, cx)
                     })
+                    .occlude(true)
                     .into_any_element()
                 } else {
                     slot.into_any_element()

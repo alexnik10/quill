@@ -600,7 +600,7 @@ impl QuillApp {
                     .child(
                         div()
                             .flex()
-                            .child(div().w(px(3.)).h_full().flex_none().bg(name_color))
+                            .child(div().w(px(3.)).self_stretch().flex_none().bg(name_color))
                             .child(
                                 div()
                                     .px_2()

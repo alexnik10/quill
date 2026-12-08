@@ -176,8 +176,9 @@ impl QuillApp {
     }
 
     /// The seek slider, in seconds over `0..=duration` (0.1 s steps): the
-    /// scrubber's `Change` previews, `Release` seeks. Made again when the
-    /// player learns a different length (`sync_viewer_seek_slider`).
+    /// scrubber's `Change` previews, `Release` seeks. Created once and updated
+    /// in-place via `SliderState::set_max` when the player learns a different
+    /// length (`sync_viewer_seek_slider`).
     pub(super) fn create_viewer_seek_slider(&mut self, duration: f64, cx: &mut Context<Self>) {
         let position = self
             .viewer_transport()

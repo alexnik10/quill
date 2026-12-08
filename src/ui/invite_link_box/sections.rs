@@ -174,7 +174,8 @@ fn invite_link_expire(form: &InviteLinkForm, cx: &mut Context<QuillApp>) -> Div 
         .position(|option| *option == ExpireOption::Value(form.expire));
     let radios: Vec<Radio> = options
         .iter()
-        .map(|option| Radio::new(0).label(expire_label(*option)))
+        .enumerate()
+        .map(|(ix, option)| Radio::new(ix).label(expire_label(*option)))
         .collect();
     div()
         .flex()
@@ -206,7 +207,8 @@ fn invite_link_usage(form: &InviteLinkForm, cx: &mut Context<QuillApp>) -> Div {
         .position(|option| *option == UsageOption::Value(form.usage));
     let radios: Vec<Radio> = options
         .iter()
-        .map(|option| Radio::new(0).label(usage_label(*option)))
+        .enumerate()
+        .map(|(ix, option)| Radio::new(ix).label(usage_label(*option)))
         .collect();
     div()
         .flex()

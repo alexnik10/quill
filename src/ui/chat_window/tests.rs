@@ -587,8 +587,8 @@ fn a_window_a_switch_closed_reports_nothing_afterwards(cx: &mut TestAppContext) 
         .app
         .read_with(cx, |app, _| {
             app.windows
-                .open
-                .first()
+                .iter_open()
+                .next()
                 .and_then(|open| open.view.upgrade())
         })
         .expect("the window's view");

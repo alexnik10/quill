@@ -1,6 +1,6 @@
 use crate::{
     ActiveTheme, ElementExt, Placement,
-    dialog::{ANIMATION_DURATION, Dialog, DialogMotion},
+    dialog::{ANIMATION_DURATION, Dialog, DialogId, DialogMotion},
     input::AnyInputState,
     native_menu::FallbackMenuOverlay,
     notification::{Notification, NotificationList},
@@ -12,8 +12,8 @@ use crate::{
 use gpui::{
     App, AppContext, Bounds, Context, DefiniteLength, DispatchPhase, ElementId, Entity,
     FocusHandle, GlobalElementId, InteractiveElement, IntoElement, MouseMoveEvent,
-    ParentElement as _, Pixels, Render, RenderOnce, Styled, WeakFocusHandle, Window, canvas,
-    deferred, div, prelude::FluentBuilder as _,
+    ParentElement as _, Pixels, Render, RenderOnce, Styled, Subscription, WeakFocusHandle, Window,
+    canvas, deferred, div, prelude::FluentBuilder as _,
 };
 use gpui_base::{TextSelection, TextSelectionScopeId, motion::Presence};
 use std::{any::TypeId, cell::Cell, rc::Rc};
@@ -40,6 +40,7 @@ pub(crate) struct WindowState {
     pending_focus_restore: Option<WeakFocusHandle>,
     /// Source of stable dialog identities, including their rendered subtrees.
     next_dialog_id: usize,
+    _focus_lost: Subscription,
 }
 
 #[derive(Clone)]
@@ -71,6 +72,13 @@ pub(crate) struct ActiveDialog {
     initial_focus_pending: Rc<Cell<bool>>,
     /// Retained after closing until its exit transition finishes.
     pub(crate) closing: bool,
+}
+
+#[cfg(test)]
+impl ActiveSheet {
+    pub(crate) fn focus_handle(&self) -> &FocusHandle {
+        &self.focus_handle
+    }
 }
 
 impl ActiveDialog {
@@ -121,7 +129,47 @@ impl WindowState {
             sheet_size: None,
             pending_focus_restore: None,
             next_dialog_id: 0,
+            _focus_lost: cx.on_focus_lost(window, Self::restore_modal_focus),
         }
+    }
+
+    /// Keeps focus inside the topmost open dialog, or the open sheet when no
+    /// dialog is open, when the focused element leaves the tree, such as a
+    /// control removed by a section switch or a list that rebuilds its rows.
+    ///
+    /// Focus goes to the closest ancestor of the lost element that is still
+    /// rendered inside that dialog or sheet, and otherwise to the dialog or
+    /// sheet itself, so its key bindings, Escape among them, keep reaching it.
+    ///
+    /// A dialog closing through its exit transition clears focus on purpose
+    /// and gives it back to its trigger when the transition ends, so focus is
+    /// left alone while that restoration is pending.
+    fn restore_modal_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pending_focus_restore.is_some() {
+            return;
+        }
+        let Some(container) = self.modal_focus_container() else {
+            return;
+        };
+        let target = window
+            .focus_lost_restore_target(cx)
+            .filter(|target| container.contains(target, window))
+            .unwrap_or_else(|| container.clone());
+        window.focus(&target, cx);
+        // GPUI does not redraw for focus moved by a focus-lost listener, so
+        // the new focus would not show until something else redraws.
+        window.defer(cx, |window, _| window.refresh());
+    }
+
+    /// The overlay that must hold focus: the topmost dialog that is not
+    /// closing, or the open sheet when no dialog is open.
+    fn modal_focus_container(&self) -> Option<&FocusHandle> {
+        self.active_dialogs
+            .iter()
+            .rev()
+            .find(|dialog| !dialog.closing)
+            .map(|dialog| &dialog.focus_handle)
+            .or_else(|| self.active_sheet.as_ref().map(|sheet| &sheet.focus_handle))
     }
 
     fn entity(window: &Window, cx: &App) -> Option<Entity<Self>> {
@@ -431,7 +479,8 @@ impl WindowState {
         build: F,
         window: &mut Window,
         cx: &mut Context<'_, WindowState>,
-    ) where
+    ) -> DialogId
+    where
         F: Fn(Dialog, &mut Window, &mut App) -> Dialog + 'static,
     {
         let mut previous_focused_handle = window.focused(cx).map(|h| h.downgrade());
@@ -459,6 +508,7 @@ impl WindowState {
         // selection so it cannot linger (or be copied) under the modal.
         gpui_base::TextSelection::clear(window, cx);
         cx.notify();
+        DialogId(id)
     }
 
     /// Closes the newest dialog that is not already closing.
@@ -467,6 +517,8 @@ impl WindowState {
     /// `closing`, until [`WindowState::dialog_layer`] unmounts it once the
     /// transition ends. Without one, it is removed as before.
     fn close_dialog_internal(&mut self, window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
+        self.focused_input = None;
+
         let ix = self
             .active_dialogs
             .iter()
@@ -474,13 +526,15 @@ impl WindowState {
         self.close_dialog_at(ix, window, cx)
     }
 
+    /// Starts closing the dialog at stack index `ix` (exit transition or immediate removal)
+    /// and returns the focus it was opened from, if still alive. Shared by the top-dialog
+    /// close and [`WindowState::close_dialog_by_id`]; neither touches focus itself.
     fn close_dialog_at(
         &mut self,
         ix: usize,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<FocusHandle> {
-        self.focused_input = None;
         let previous_focused_handle = self.active_dialogs[ix]
             .previous_focused_handle
             .clone()
@@ -506,57 +560,51 @@ impl WindowState {
         }
     }
 
-    /// The id of the newest dialog that is not closing.
-    pub fn last_dialog_id(&self) -> Option<usize> {
-        self.active_dialogs
-            .iter()
-            .rev()
-            .find(|dialog| !dialog.closing)
-            .map(|dialog| dialog.id)
-    }
-
-    /// Closes the dialog `id` named (`last_dialog_id` after it opened), and
-    /// no other. Returns whether it was still open.
-    pub fn close_dialog_by_id(
-        &mut self,
-        id: usize,
-        window: &mut Window,
-        cx: &mut Context<'_, WindowState>,
-    ) -> bool {
-        let Some(ix) = self
-            .active_dialogs
-            .iter()
-            .position(|dialog| dialog.id == id && !dialog.closing)
-        else {
-            return false;
-        };
-        // A dialog under another one has no focus to give back: the dialog
-        // above keeps it, and takes over the handle this one saved, so its
-        // own close restores what was focused before both.
-        let saved = self.active_dialogs[ix].previous_focused_handle.clone();
-        let above = self
-            .active_dialogs
-            .iter_mut()
-            .skip(ix + 1)
-            .find(|dialog| !dialog.closing);
-        let was_newest = above.is_none();
-        if let Some(above) = above {
-            above.previous_focused_handle = saved;
-        }
-        let restored = self.close_dialog_at(ix, window, cx);
-        if let Some(handle) = restored.filter(|_| was_newest) {
-            window.focus(&handle, cx);
-        }
-        gpui_base::TextSelection::clear(window, cx);
-        cx.notify();
-        true
-    }
-
     pub fn close_dialog(&mut self, window: &mut Window, cx: &mut Context<'_, WindowState>) {
         if let Some(handle) = self.close_dialog_internal(window, cx) {
             window.focus(&handle, cx);
         }
         gpui_base::TextSelection::clear(window, cx);
+        cx.notify();
+    }
+
+    /// Closes the dialog `id` returned by [`WindowState::open_dialog`]. Does nothing
+    /// when that dialog is already closed or closing.
+    ///
+    /// A top dialog closes exactly like [`WindowState::close_dialog`]. A buried one
+    /// leaves focus where it is (the user may be typing in a dialog above it), and
+    /// the dialog directly above inherits its `previous_focused_handle`, so the
+    /// focus chain stays valid when that dialog closes later.
+    pub fn close_dialog_by_id(
+        &mut self,
+        id: DialogId,
+        window: &mut Window,
+        cx: &mut Context<'_, WindowState>,
+    ) {
+        let Some(ix) = self
+            .active_dialogs
+            .iter()
+            .position(|dialog| !dialog.closing && dialog.id == id.0)
+        else {
+            return;
+        };
+        let top = self
+            .active_dialogs
+            .iter()
+            .rposition(|dialog| !dialog.closing);
+        if top == Some(ix) {
+            self.close_dialog(window, cx);
+            return;
+        }
+
+        let previous_focused_handle = self.active_dialogs[ix].previous_focused_handle.clone();
+        if let Some(above) = self.active_dialogs[ix + 1..]
+            .iter_mut()
+            .find(|dialog| !dialog.closing)
+        {
+            above.previous_focused_handle = previous_focused_handle;
+        }
+        self.close_dialog_at(ix, window, cx);
         cx.notify();
     }
 
@@ -589,7 +637,14 @@ impl WindowState {
                     // during the animation, and nothing else has taken the
                     // focus since the dialog blurred the window on close.
                     if current_open_dialogs == open_dialogs && window.focused(cx).is_none() {
-                        window.focus(&handle, cx);
+                        // Confirming can remove the control that opened the
+                        // dialog; focus the overlay below it instead.
+                        let target = Some(&handle)
+                            .filter(|handle| handle.is_rendered(window))
+                            .or_else(|| this.modal_focus_container())
+                            .unwrap_or(&handle)
+                            .clone();
+                        window.focus(&target, cx);
                     }
                     this.pending_focus_restore = None;
                 });
@@ -901,11 +956,14 @@ impl RenderOnce for WindowStateLayers {
 
 #[cfg(test)]
 mod tests {
+    use super::WindowState;
+    use crate::WindowExt as _;
     use gpui::{
-        AppContext as _, Bounds, Context, IntoElement, ParentElement as _, Pixels, Render,
-        Styled as _, TestAppContext, Window, canvas, div, px, size,
+        AppContext as _, Bounds, Context, FocusHandle, InteractiveElement as _, IntoElement,
+        ParentElement as _, Pixels, Render, Styled as _, TestAppContext, VisualTestContext, Window,
+        canvas, div, px, size,
     };
-    use std::{cell::Cell, rc::Rc};
+    use std::{cell::Cell, rc::Rc, time::Duration};
 
     struct BottomBarDemo {
         bar: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -950,6 +1008,134 @@ mod tests {
             viewport.height,
             "bar {bounds:?}, viewport {viewport:?}"
         );
+    }
+
+    struct FocusHost {
+        base: FocusHandle,
+    }
+
+    impl Render for FocusHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(div().track_focus(&self.base))
+        }
+    }
+
+    fn settle(cx: &mut VisualTestContext) {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    }
+
+    /// Two dialogs over a base element. Closing the buried one keeps focus on the top
+    /// one; closing the top one then returns focus to the base element, not to the
+    /// buried dialog's trigger (its `previous_focused_handle` was handed up).
+    #[gpui::test]
+    fn closing_a_buried_dialog_keeps_focus_above_it(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        cx.update(|cx| {
+            crate::Theme::update(cx, |theme| theme.motion.duration_normal = Duration::ZERO)
+        });
+        let (base, a, b) =
+            cx.update(|cx| (cx.focus_handle(), cx.focus_handle(), cx.focus_handle()));
+        let (_, cx) = cx.add_window_view({
+            let base = base.clone();
+            move |window, cx| {
+                let view = cx.new(|_| FocusHost { base });
+                crate::Root::new(view, window, cx)
+            }
+        });
+        cx.update(|window, cx| base.focus(window, cx));
+        settle(cx);
+
+        let mut ids = Vec::new();
+        for inner in [a, b.clone()] {
+            let content = inner.clone();
+            ids.push(cx.update(|window, cx| {
+                window.open_dialog(cx, move |dialog, _, _| {
+                    dialog.child(div().track_focus(&content))
+                })
+            }));
+            settle(cx);
+            cx.update(|window, cx| inner.focus(window, cx));
+            settle(cx);
+        }
+        let (id_a, id_b) = (ids[0], ids[1]);
+        cx.update(|window, cx| {
+            assert_eq!(WindowState::read(window, cx).active_dialogs.len(), 2);
+            assert!(b.is_focused(window));
+        });
+
+        // Buried dialog A closes; the top one keeps focus.
+        cx.update(|window, cx| window.close_dialog_by_id(id_a, cx));
+        settle(cx);
+        cx.update(|window, cx| {
+            let state = WindowState::read(window, cx);
+            assert_eq!(state.active_dialogs.len(), 1);
+            assert!(state.active_dialogs[0].focus_handle().contains(&b, window));
+            assert!(b.is_focused(window));
+        });
+
+        // Closing A again is a no-op.
+        cx.update(|window, cx| window.close_dialog_by_id(id_a, cx));
+        settle(cx);
+        cx.update(|window, cx| {
+            assert_eq!(WindowState::read(window, cx).active_dialogs.len(), 1);
+            assert!(b.is_focused(window));
+        });
+
+        // Top dialog closes; focus returns to the base element the chain now points at.
+        cx.update(|window, cx| window.close_dialog_by_id(id_b, cx));
+        settle(cx);
+        cx.update(|window, cx| {
+            assert!(WindowState::read(window, cx).active_dialogs.is_empty());
+            assert!(base.is_focused(window));
+        });
+    }
+
+    /// With the default exit transition, a buried dialog is marked closing and then
+    /// unmounted once the transition ends, while focus stays in the top dialog.
+    #[gpui::test]
+    fn a_buried_dialog_plays_its_exit_transition(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        cx.update(|cx| cx.set_reduce_motion(false));
+        let (base, a, b) =
+            cx.update(|cx| (cx.focus_handle(), cx.focus_handle(), cx.focus_handle()));
+        let (_, cx) = cx.add_window_view(move |window, cx| {
+            let view = cx.new(|_| FocusHost { base });
+            crate::Root::new(view, window, cx)
+        });
+        let mut ids = Vec::new();
+        for inner in [a, b.clone()] {
+            let content = inner.clone();
+            ids.push(cx.update(|window, cx| {
+                window.open_dialog(cx, move |dialog, _, _| {
+                    dialog.child(div().track_focus(&content))
+                })
+            }));
+            cx.executor().advance_clock(Duration::from_secs(1));
+            settle(cx);
+            cx.update(|window, cx| inner.focus(window, cx));
+            settle(cx);
+        }
+
+        cx.update(|window, cx| window.close_dialog_by_id(ids[0], cx));
+        settle(cx);
+        cx.update(|window, cx| {
+            let state = WindowState::read(window, cx);
+            assert_eq!(state.active_dialogs.len(), 2);
+            assert!(state.active_dialogs[0].closing);
+            assert!(!state.active_dialogs[1].closing);
+            assert!(b.is_focused(window));
+        });
+
+        cx.executor().advance_clock(Duration::from_secs(1));
+        settle(cx);
+        settle(cx);
+        cx.update(|window, cx| {
+            let state = WindowState::read(window, cx);
+            assert_eq!(state.active_dialogs.len(), 1);
+            assert!(state.active_dialogs[0].focus_handle().contains(&b, window));
+            assert!(b.is_focused(window));
+        });
     }
 
     struct PickTarget;

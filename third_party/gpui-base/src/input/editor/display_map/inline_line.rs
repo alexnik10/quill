@@ -14,6 +14,22 @@ pub(crate) struct InlineFragment {
     pub(crate) x: Pixels,
     pub(crate) width: Pixels,
     pub(crate) text: Option<ShapedLine>,
+    /// For an inlay, whose `range` is empty: whether the caret at its offset is drawn
+    /// before it rather than after.
+    pub(crate) caret_before: bool,
+}
+impl InlineFragment {
+    fn x_for_index(&self, ix: usize) -> Pixels {
+        self.x
+            + self.text.as_ref().map_or(
+                if ix <= self.range.start {
+                    px(0.)
+                } else {
+                    self.width
+                },
+                |line| line.x_for_index(ix.saturating_sub(self.range.start)),
+            )
+    }
 }
 
 pub(crate) struct InputLine {
@@ -47,7 +63,7 @@ fn shaped_heap_size(line: &ShapedLine) -> usize {
         + line
             .runs
             .iter()
-            .map(|run| run.glyphs.capacity() * size_of::<ShapedGlyph>())
+            .map(|run| run.glyphs.len() * size_of::<ShapedGlyph>())
             .sum::<usize>()
         + line.text.len()
 }
@@ -195,12 +211,8 @@ impl InputLine {
             Content::Text(line) => line.x_for_index(ix),
             Content::Inline(fragments) => {
                 for f in fragments {
-                    if ix < f.range.end {
-                        return f.x
-                            + f.text.as_ref().map_or(
-                                if ix <= f.range.start { px(0.) } else { f.width },
-                                |line| line.x_for_index(ix.saturating_sub(f.range.start)),
-                            );
+                    if ix < f.range.end || (ix == f.range.start && f.caret_before) {
+                        return f.x_for_index(ix);
                     }
                 }
                 self.width
@@ -214,7 +226,8 @@ impl InputLine {
             Content::Inline(fragments) => {
                 for f in fragments {
                     if x <= f.x + f.width {
-                        return f.text.as_ref().map_or(
+                        // A click on an inlay lands on its offset.
+                        return f.text.as_ref().filter(|_| !f.range.is_empty()).map_or(
                             if x - f.x < f.width / 2. {
                                 f.range.start
                             } else {
@@ -226,6 +239,23 @@ impl InputLine {
                 }
                 self.len
             }
+        }
+    }
+    /// The left and right edges of the characters in `range`, which lie in one fragment.
+    /// Unlike [`Self::x_for_index`], an inlay at either end is outside them.
+    pub(crate) fn x_range_for_chars(&self, range: Range<usize>) -> (Pixels, Pixels) {
+        match &self.content {
+            Content::Bidi { geo, .. } => (
+                px(geo.x_for_index(range.start)),
+                px(geo.x_for_index(range.end)),
+            ),
+            Content::Text(line) => (line.x_for_index(range.start), line.x_for_index(range.end)),
+            Content::Inline(fragments) => fragments
+                .iter()
+                .find(|f| f.range.start <= range.start && range.start < f.range.end)
+                .map_or((self.width, self.width), |f| {
+                    (f.x_for_index(range.start), f.x_for_index(range.end))
+                }),
         }
     }
     pub(crate) fn index_for_x(&self, x: Pixels) -> Option<usize> {

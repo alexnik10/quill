@@ -147,8 +147,8 @@ fn a_secret_chats_window_blocks_capture_of_itself(cx: &mut TestAppContext) {
     let view = app
         .read_with(cx, |app, _| {
             app.windows
-                .open
-                .first()
+                .iter_open()
+                .next()
                 .and_then(|open| open.view.upgrade())
         })
         .expect("the window view");

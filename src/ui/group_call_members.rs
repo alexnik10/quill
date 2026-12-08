@@ -372,6 +372,7 @@ impl QuillApp {
             menu
         };
         row.context_menu(build.clone())
+            .occlude(true)
             .child(
                 Button::new(SharedString::from(format!("{row_id}-more")))
                     .icon(IconName::EllipsisVertical)

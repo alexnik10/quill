@@ -37,6 +37,30 @@ fn page_icon(page: Page) -> IconName {
     }
 }
 
+/// Stable element ID of each settings sidebar item.
+fn page_id(page: Page) -> &'static str {
+    match page {
+        Page::Account => "settings-nav-account",
+        Page::Notifications => "settings-nav-notifications",
+        Page::Privacy => "settings-nav-privacy",
+        Page::Devices => "settings-nav-devices",
+        Page::AgentAccess => "settings-nav-agent-access",
+        Page::Chats => "settings-nav-chats",
+        Page::Appearance => "settings-nav-appearance",
+        Page::Folders => "settings-nav-folders",
+        Page::DataStorage => "settings-nav-data-storage",
+        Page::Connection => "settings-nav-connection",
+        Page::Calls => "settings-nav-calls",
+        Page::Power => "settings-nav-power",
+        Page::Language => "settings-nav-language",
+        Page::Shortcuts => "settings-nav-shortcuts",
+        Page::System => "settings-nav-system",
+        Page::Telegram => "settings-nav-telegram",
+        Page::About => "settings-nav-about",
+        Page::Advanced => "settings-nav-advanced",
+    }
+}
+
 impl QuillApp {
     pub(super) fn settings_sidebar(
         &self,
@@ -55,6 +79,7 @@ impl QuillApp {
             .map(|page| {
                 let owner = owner.clone();
                 SidebarMenuItem::new(tr(page.title()))
+                    .id(page_id(page))
                     .icon(page_icon(page))
                     .active(current == Some(page))
                     .on_click(move |_, _, cx| {
@@ -187,5 +212,19 @@ impl QuillApp {
                         .on_click(cx.listener(|this, _, _, cx| this.open_whats_new(cx))),
                 ),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_id;
+    use quill::settings_catalog::Page;
+    use std::collections::HashSet;
+
+    #[test]
+    fn page_ids_are_non_empty_and_unique() {
+        let ids: HashSet<&'static str> = Page::ALL.into_iter().map(page_id).collect();
+        assert_eq!(ids.len(), Page::ALL.len());
+        assert!(ids.iter().all(|id| !id.is_empty()));
     }
 }

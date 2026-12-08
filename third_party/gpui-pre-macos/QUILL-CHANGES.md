@@ -1,15 +1,23 @@
 # Changes made by the Quill project
 
-This directory is gpui-pre-macos 0.3.15 from crates.io (Apache-2.0,
+This directory is gpui-pre-macos 0.3.16 from crates.io (Apache-2.0,
 `LICENSE-APACHE`), GPUI's macOS platform, used through `[patch.crates-io]` in
-Quill's `Cargo.toml`. The commit "Vendor the unmodified gpui-pre 0.3.15 registry copy of gpui-pre-macos" added the unmodified registry copy
+Quill's `Cargo.toml`. The commit `ead40256c9d9faf4290187be1b6ef68fe315f0a0` ("Vendor the unmodified gpui-pre 0.3.16 registry copy of gpui-pre-macos") added the unmodified registry copy
 (without the registry's `.cargo-ok`, `.cargo_vcs_info.json`,
 `Cargo.toml.orig` and `Cargo.lock`), so
-`git diff <that commit> -- third_party/gpui-pre-macos` shows every change. (The
+`git diff ead40256c9d9faf4290187be1b6ef68fe315f0a0 -- third_party/gpui-pre-macos` shows every change. (The
 patch was first made on 0.3.7, carried to 0.3.8 in
 `docs/decisions/codex-gpui-kit-0.7.1.md`, where `step` kept 0.3.8's frame
-signal timestamps, and to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, and to 0.3.15 in
-`docs/decisions/gpui-kit-0-12-0.md`.)
+signal timestamps, and to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, to 0.3.15 in
+`docs/decisions/gpui-kit-0-12-0.md`, and to 0.3.16 in `docs/decisions/gpui-kit-0-13-0.md`.)
+
+0.3.16 note: upstream added Quick Look file previews (`src/quick_look.rs`
+and `PlatformWindow::{can_preview_files, preview_file}` in `src/window.rs`),
+and switched `keyboard.rs` and `system_notifications.rs` maps to `FxHashMap`;
+Quill keeps `quick_look::add_view_methods` alongside `isEditable` and uses
+`FxHashMap` with `CategoryKey` in `system_notifications.rs`, plus
+`WindowFrameSource::invalidate_link` resetting `self.link` before
+`start_display_link` on `window_did_change_occlusion_state`.
 
 0.3.15 note: upstream's window now drives frames from the view's
 `CADisplayLink` on macOS 14 and later (`DisplayLink`, `DisplayLinkFrames`,

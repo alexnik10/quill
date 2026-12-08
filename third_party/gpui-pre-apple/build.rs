@@ -1,4 +1,4 @@
-// Modified for gpui-pre (snapshot of zed@a36d485): the gpui sources it reads are vendored under `vendor/gpui`.
+// Modified for gpui-pre (snapshot of zed@344bcda): the gpui sources it reads are vendored under `vendor/gpui`.
 // QUILL: exports the backdrop glass types (third_party/gpui-pre-apple/QUILL-CHANGES.md).
 #![allow(clippy::disallowed_methods, reason = "build scripts are exempt")]
 

@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 /// Open the window on `open.player`. `None` when no window could be made
 /// (the player is dropped then).
-pub(crate) fn open_pip_window(open: PipOpen, cx: &mut App) -> Option<PipWindow> {
+pub(crate) fn open_pip_window(open: PipOpen, cx: &mut App) -> Task<Option<PipWindow>> {
     let PipOpen {
         player,
         dimensions,
@@ -25,9 +25,12 @@ pub(crate) fn open_pip_window(open: PipOpen, cx: &mut App) -> Option<PipWindow> 
         live,
     } = open;
     let displays = cx.displays();
-    let main = display
+    let Some(main) = display
         .and_then(|id| displays.iter().find(|d| d.id() == id).cloned())
-        .or_else(|| cx.primary_display())?;
+        .or_else(|| cx.primary_display())
+    else {
+        return Task::ready(None);
+    };
     let ratio = picture_ratio(&player, dimensions);
     let saved = load_position().and_then(|saved| {
         let screen = displays
@@ -44,73 +47,74 @@ pub(crate) fn open_pip_window(open: PipOpen, cx: &mut App) -> Option<PipWindow> 
     let placement = place_on_screen(&position, available, ratio);
     let slot = Rc::new(std::cell::Cell::new(None));
     let slot_in = slot.clone();
-    let window = cx
-        .open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(place::to_bounds(placement.geometry))),
-                // Borderless (`Qt::FramelessWindowHint`).
-                titlebar: None,
-                // tdesktop's panel never takes focus from the window the
-                // user works in (`Qt::WindowDoesNotAcceptFocus`).
-                focus: false,
-                show: true,
-                // An `NSPanel` at the floating level on macOS. Elsewhere a
-                // plain window: GPUI makes a floating one transient for
-                // the focused window, which tdesktop undoes
-                // (`ClearTransientParent`); it is kept on top and off the
-                // taskbar by `place::configure`.
-                kind: if cfg!(target_os = "macos") {
-                    WindowKind::Floating
-                } else {
-                    WindowKind::Normal
-                },
-                // Moves and resizes are the window's own (`PipPanel`).
-                is_movable: false,
-                // Wayland and X11 window-manager resizes go through the
-                // system, which needs it.
-                is_resizable: cfg!(target_os = "linux"),
-                is_minimizable: false,
-                display_id: Some(screen.id()),
-                // The smallest minimum of any aspect (120 on each side):
-                // GPUI can't change it later, and the aspect's own minimum
-                // is kept by `on_bounds_changed`.
-                window_min_size: Some(size(px(MINIMAL_SIZE as f32), px(MINIMAL_SIZE as f32))),
-                window_decorations: Some(WindowDecorations::Client),
-                // GPUI caps an unfocused window at 30 frames a second;
-                // this one is unfocused by design and plays at the
-                // clip's own rate, low power mode's cap aside.
-                inactive_frame_interval: None,
-                ..Default::default()
+    let window_task = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(place::to_bounds(placement.geometry))),
+            // Borderless (`Qt::FramelessWindowHint`).
+            titlebar: None,
+            // tdesktop's panel never takes focus from the window the
+            // user works in (`Qt::WindowDoesNotAcceptFocus`).
+            focus: false,
+            show: true,
+            // An `NSPanel` at the floating level on macOS. Elsewhere a
+            // plain window: GPUI makes a floating one transient for
+            // the focused window, which tdesktop undoes
+            // (`ClearTransientParent`); it is kept on top and off the
+            // taskbar by `place::configure`.
+            kind: if cfg!(target_os = "macos") {
+                WindowKind::Floating
+            } else {
+                WindowKind::Normal
             },
-            move |window, cx| {
-                place::configure(window);
-                let view = cx.new(|cx| {
-                    VideoPip::new(
-                        player,
-                        dimensions,
-                        hooks,
-                        last_volume,
-                        live,
-                        ratio,
-                        placement,
-                        window,
-                        cx,
-                    )
-                });
-                slot_in.set(Some(view.downgrade()));
-                let close_view = view.downgrade();
-                // The system's close (Alt+F4, the window menu) closes it
-                // like the button.
-                window.on_window_should_close(cx, move |_, cx| {
-                    let _ = close_view.update(cx, |pip, cx| pip.release_player(cx));
-                    true
-                });
-                cx.new(|cx| Root::new(view, window, cx))
-            },
-        )
-        .ok()?;
-    let view = slot.take()?;
-    Some(PipWindow { window, view })
+            // Moves and resizes are the window's own (`PipPanel`).
+            is_movable: false,
+            // Wayland and X11 window-manager resizes go through the
+            // system, which needs it.
+            is_resizable: cfg!(target_os = "linux"),
+            is_minimizable: false,
+            display_id: Some(screen.id()),
+            // The smallest minimum of any aspect (120 on each side):
+            // GPUI can't change it later, and the aspect's own minimum
+            // is kept by `on_bounds_changed`.
+            window_min_size: Some(size(px(MINIMAL_SIZE as f32), px(MINIMAL_SIZE as f32))),
+            window_decorations: Some(WindowDecorations::Client),
+            // GPUI caps an unfocused window at 30 frames a second;
+            // this one is unfocused by design and plays at the
+            // clip's own rate, low power mode's cap aside.
+            inactive_frame_interval: None,
+            ..Default::default()
+        },
+        move |window, cx| {
+            place::configure(window);
+            let view = cx.new(|cx| {
+                VideoPip::new(
+                    player,
+                    dimensions,
+                    hooks,
+                    last_volume,
+                    live,
+                    ratio,
+                    placement,
+                    window,
+                    cx,
+                )
+            });
+            slot_in.set(Some(view.downgrade()));
+            let close_view = view.downgrade();
+            // The system's close (Alt+F4, the window menu) closes it
+            // like the button.
+            window.on_window_should_close(cx, move |_, cx| {
+                let _ = close_view.update(cx, |pip, cx| pip.release_player(cx));
+                true
+            });
+            cx.new(|cx| Root::new(view, window, cx))
+        },
+    );
+    cx.spawn(async move |_: &mut AsyncApp| {
+        let window = window_task.await.ok()?;
+        let view = slot.take()?;
+        Some(PipWindow { window, view })
+    })
 }
 
 /// Whether `saved` was on `display`: the same uuid when both have one,

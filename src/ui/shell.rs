@@ -435,8 +435,8 @@ impl QuillShell {
             // Close the currently shown dialog (if any) before opening
             // the next one, so a transition (e.g. folder manager ->
             // editor) never stacks two kit dialogs.
-            if let Some(shown) = self.open_dialog.kind() {
-                window.close_dialog(cx);
+            if let Some((shown, id)) = self.open_dialog.kind_and_id() {
+                window.close_dialog_by_id(id, cx);
                 app.update(cx, |app, _| {
                     if !Self::flag_open(app, shown) {
                         app.windows.dialog_closed_in(shown, host);
@@ -444,13 +444,11 @@ impl QuillShell {
                     }
                 });
             }
-            self.open_dialog
-                .set(first_open.map_or(Shown::None, Shown::Open));
             if let Some(spec) = winner {
                 let build = spec.build;
                 let app_c = app.clone();
                 let shell_c = shell.clone();
-                window.open_dialog(cx, move |dialog, window, cx| {
+                let id = window.open_dialog(cx, move |dialog, window, cx| {
                     // The kit's dialog layer builds after the host's render
                     // restored the scope: the host's state goes in place
                     // again for the builder.
@@ -472,6 +470,9 @@ impl QuillShell {
                     app_c.update(cx, |app, _| app.set_window_scope(outer));
                     dialog
                 });
+                self.open_dialog.set(Shown::Open(spec.kind, id));
+            } else {
+                self.open_dialog.set(Shown::None);
             }
         }
     }
@@ -547,11 +548,13 @@ impl QuillApp {
         if self.refused_while_locked() {
             return;
         }
-        if !QuillShell::dialog_is_open(self, kind) {
-            window.close_dialog(cx);
-            self.main_window
+        if !QuillShell::dialog_is_open(self, kind)
+            && let Some(id) = self
+                .main_window
                 .shown_dialogs
-                .close(window.window_handle().window_id());
+                .take_kind(window.window_handle().window_id(), kind)
+        {
+            window.close_dialog_by_id(id, cx);
         }
     }
 

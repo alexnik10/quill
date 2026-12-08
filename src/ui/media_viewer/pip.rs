@@ -15,15 +15,17 @@
 use super::*;
 use crate::ui::status_note::StatusNote;
 use crate::ui::video_player::VideoPlayer;
-use crate::ui::video_player::controls::pip::{PipHooks, PipOpen, PipWindow, open_pip_window};
+use crate::ui::video_player::controls::pip::{
+    PipHooks, PipOpen, PipWindow, PipWindowStage, open_pip_window,
+};
 use quill::ids::{AccountKey, ChatId};
 use quill::lang::{keys, tr};
 use quill::media_viewer::pip::reopen::{ClipRef, reopen_index};
 use std::rc::Rc;
 
-/// An open Picture-in-Picture window.
+/// An open (or opening) Picture-in-Picture window.
 pub(in crate::ui) struct PipLink {
-    pub(in crate::ui) window: PipWindow,
+    pub(in crate::ui) window: PipWindowStage,
     /// The account it was opened in.
     account: Option<AccountKey>,
     /// The clip, and the viewer item it was opened from (the viewer
@@ -87,57 +89,68 @@ impl QuillApp {
         let hooks = pip_hooks(weak.clone(), scope);
         let screen = self.screen_epoch();
         // Window creation draws at once: let this update finish first.
-        cx.defer(move |cx| {
-            let return_to = cx.active_window();
-            let display = return_to.and_then(|handle| {
-                handle
-                    .update(cx, |_, window, cx| window.display(cx).map(|d| d.id()))
-                    .ok()
-                    .flatten()
-            });
-            let opened = open_pip_window(
-                PipOpen {
-                    player,
-                    dimensions,
-                    hooks,
-                    last_volume,
-                    display,
-                    live: None,
-                },
-                cx,
-            );
-            let _ = weak.update(cx, |app, cx| {
-                let mut link = opened.map(|window| PipLink {
-                    window,
-                    account,
-                    clip,
-                    item,
+        let task = cx.spawn(async move |this, cx| {
+            let (return_to, open_task) = cx.update(|cx| {
+                let return_to = cx.active_window();
+                let display = return_to.and_then(|handle| {
+                    handle
+                        .update(cx, |_, window, cx| window.display(cx).map(|d| d.id()))
+                        .ok()
+                        .flatten()
+                });
+                (
                     return_to,
-                });
-                let failed = link.is_none();
-                // Another account on screen by now: the window that opened is
-                // closed below, as when its own window has closed.
-                let placed = app.in_screen_scope(screen, cx, |app, cx| {
-                    if failed {
-                        app.set_note(StatusNote::error(tr(keys::Q_MEDIA_PIP_FAILED)));
-                        return None;
-                    }
-                    let mut link = link.take();
-                    app.in_window_scope(scope, cx, |app, _| app.viewer.pip = link.take());
-                    link
-                });
-                let orphan = placed.unwrap_or(link);
-                // The window that opened it closed meanwhile: so does the
-                // Picture-in-Picture window.
-                if let Some(link) = orphan {
-                    cx.defer(move |cx| {
-                        let view = link.window.view.clone();
-                        let _ = link.window.window.update(cx, |_, window, cx| {
-                            let _ = view.update(cx, |pip, cx| pip.close(window, cx));
-                        });
+                    open_pip_window(
+                        PipOpen {
+                            player,
+                            dimensions,
+                            hooks,
+                            last_volume,
+                            display,
+                            live: None,
+                        },
+                        cx,
+                    ),
+                )
+            });
+            let opened = open_task.await;
+            let _ = this.update(cx, |app, cx| {
+                let mut opened = opened;
+                app.in_screen_scope(screen, cx, |app, cx| {
+                    app.in_window_scope(scope, cx, |app, cx| {
+                        let Some(link) = app.viewer.pip.as_mut() else {
+                            return;
+                        };
+                        if !matches!(link.window, PipWindowStage::Opening { .. }) {
+                            return;
+                        }
+                        match opened.take() {
+                            Some(window) => {
+                                link.window = PipWindowStage::Open(window);
+                                link.return_to = return_to;
+                            }
+                            None => {
+                                app.viewer.pip = None;
+                                app.set_note(StatusNote::error(tr(keys::Q_MEDIA_PIP_FAILED)));
+                            }
+                        }
+                        cx.notify();
                     });
+                });
+                // The window that opened it closed (or the account switched)
+                // meanwhile: so does the Picture-in-Picture window.
+                if let Some(window) = opened {
+                    cx.defer(move |cx| close_pip_handle(window, cx));
                 }
-                cx.notify();
+            });
+        });
+        self.in_window_scope(scope, cx, |app, _| {
+            app.viewer.pip = Some(PipLink {
+                window: PipWindowStage::Opening { _open: task },
+                account,
+                clip,
+                item,
+                return_to: None,
             });
         });
         cx.notify();
@@ -198,11 +211,12 @@ impl QuillApp {
         // The live PiP's checks (`calls::live_pip`) run with the file's.
         self.check_live_pip(cx);
         // Closed: released, or let go of its player on the way out.
-        self.take_video_pips(cx, |_, link, cx| {
-            link.window
+        self.take_video_pips(cx, |_, link, cx| match &link.window {
+            PipWindowStage::Opening { .. } => false,
+            PipWindowStage::Open(window) => window
                 .view
                 .upgrade()
-                .is_none_or(|view| view.read(cx).player().is_none())
+                .is_none_or(|view| view.read(cx).player().is_none()),
         });
         let locked = self.account.passcode.is_locked();
         let ended =
@@ -245,11 +259,13 @@ impl QuillApp {
         if !link.clip.is(item) || link.item.chat_id != item.chat_id || account != link.account {
             return None;
         }
-        let view = link.window.view.upgrade()?;
+        let pip = link.window.window()?.clone();
+        let view = pip.view.upgrade()?;
         let player = view.read(cx).player().cloned()?;
         let link = self.viewer.pip.take()?;
+        let win = link.window.into_window()?;
         cx.defer(move |cx| {
-            let _ = link.window.window.update(cx, |_, window, cx| {
+            let _ = win.window.update(cx, |_, window, cx| {
                 view.update(cx, |pip, cx| pip.detach(window, cx));
             });
         });
@@ -293,8 +309,8 @@ impl QuillApp {
         }
         let Some(player) = link
             .window
-            .view
-            .upgrade()
+            .window()
+            .and_then(|win| win.view.upgrade())
             .and_then(|view| view.read(cx).player().cloned())
         else {
             return;
@@ -342,16 +358,22 @@ impl QuillApp {
     }
 }
 
+/// Close a Picture-in-Picture window handle immediately.
+fn close_pip_handle(win: PipWindow, cx: &mut App) {
+    let view = win.view.clone();
+    let _ = win.window.update(cx, |_, window, cx| {
+        let _ = view.update(cx, |pip, cx| pip.close(window, cx));
+    });
+}
+
 /// Close a Picture-in-Picture window whose link was taken.
 fn close_pip_window(link: PipLink, cx: &mut App) {
+    let Some(win) = link.window.into_window() else {
+        return;
+    };
     // Not from inside this update: the window's view may be the one
     // that asked.
-    cx.defer(move |cx| {
-        let view = link.window.view.clone();
-        let _ = link.window.window.update(cx, |_, window, cx| {
-            let _ = view.update(cx, |pip, cx| pip.close(window, cx));
-        });
-    });
+    cx.defer(move |cx| close_pip_handle(win, cx));
 }
 
 /// What the window tells the app (each deferred by the window). `scope`

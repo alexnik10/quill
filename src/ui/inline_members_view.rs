@@ -357,6 +357,7 @@ impl QuillApp {
         match self.member_menu_build(chat_id, &row.member, cx) {
             Some(build) => line
                 .context_menu(move |menu, window, cx| build(menu, window, cx))
+                .occlude(true)
                 .into_any_element(),
             None => line.into_any_element(),
         }

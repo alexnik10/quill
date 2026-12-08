@@ -85,7 +85,7 @@ pub fn wrapped_rows(layout: &LineLayout, boundaries: &[WrapBoundary]) -> Vec<Lin
                 _ => {
                     target.runs.push(ShapedRun {
                         font_id: run.font_id,
-                        glyphs: vec![glyph],
+                        glyphs: crate::ShapedGlyphs::from_vec(vec![glyph]),
                     });
                     *last = Some(run_ix);
                 }

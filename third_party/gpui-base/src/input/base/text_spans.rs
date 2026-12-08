@@ -822,7 +822,7 @@ mod state_tests {
         cx.update(crate::init);
         let mut input = None;
         let window = cx.update(|cx| {
-            cx.open_window(Default::default(), |window, cx| {
+            cx.open_window_sync(Default::default(), |window, cx| {
                 cx.set_global(crate::theme::Theme::default());
                 let state = cx.new(|cx| TextareaState::new(window, cx));
                 input = Some(state.clone());

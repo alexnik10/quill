@@ -406,6 +406,7 @@ impl QuillApp {
             Some(chat_id) => mute_menu(menu, &owner, chat_id, muted, sound_off),
             None => menu,
         })
+        .occlude(true)
         .into_any_element()
     }
 

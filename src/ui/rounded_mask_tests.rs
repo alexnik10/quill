@@ -268,12 +268,12 @@ fn shader_layouts_match_the_rust_structs() {
         ),
         (
             "shaders.hlsl",
-            include_str!("../../third_party/gpui-pre-windows/src/shaders.hlsl"),
+            include_str!("../../third_party/gpui-pre-d3d11/src/shaders.hlsl"),
             7,
         ),
         (
             "shaders_lens.hlsl",
-            include_str!("../../third_party/gpui-pre-windows/src/shaders_lens.hlsl"),
+            include_str!("../../third_party/gpui-pre-d3d11/src/shaders_lens.hlsl"),
             1,
         ),
     ];

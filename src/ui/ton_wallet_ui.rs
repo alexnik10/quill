@@ -173,7 +173,8 @@ impl QuillApp {
                         },
                     ),
                 )
-            });
+            })
+            .occlude(true);
         Some(
             div()
                 .flex()

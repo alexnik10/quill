@@ -322,6 +322,13 @@ impl TextWrapper {
     #[inline]
     pub(crate) fn set_default_text(&mut self, text: &Rope) {
         self.text = text.clone();
+        // Rows wrapped before the first layout (turning soft wrap on, say) were for the old text.
+        // Kept, they would outlive it: the first layout of a shorter text replaces only as many
+        // rows as the new text has, and its lines are then read past their end.
+        if !self._initialized {
+            self.lines = SumTree::new(&());
+            self.version = self.version.wrapping_add(1);
+        }
     }
 
     /// Get reference to the rope text.
@@ -456,6 +463,9 @@ impl TextWrapper {
             return false;
         }
         self._initialized = true;
+        // The first layout wraps `text` from scratch, whatever rows were made before it.
+        self.lines = SumTree::new(&());
+        self.text = text.clone();
         self.update_all(text, cx);
         true
     }
@@ -641,23 +651,7 @@ impl TextWrapper {
             }
         }
         self.inline_metrics = metrics;
-        let text = self.text.clone();
-        let mut rows: Vec<usize> = affected
-            .iter()
-            .map(|r| text.offset_to_point(r.start.min(text.len())).row)
-            .collect();
-        rows.sort_unstable();
-        rows.dedup();
-        for row in rows {
-            let start = text.line_start_offset(row);
-            let end = text.line_end_offset(row);
-            self.update(
-                &text,
-                &(start..end),
-                &Rope::from(text.slice(start..end).to_string()),
-                cx,
-            );
-        }
+        self.rewrap_rows_of(&affected, cx);
     }
 
     /// Move the font spans over an edit of `range` into `new_len` bytes, the way text
@@ -1196,8 +1190,8 @@ impl LineLayout {
             for (relative_offset, c) in wrapped_line.text.char_indices() {
                 if matches!(c, ' ' | '\t') {
                     let is_tab = c == '\t';
-                    let start_x = wrapped_line.x_for_index(relative_offset);
-                    let end_x = wrapped_line.x_for_index(relative_offset + c.len_utf8());
+                    let (start_x, end_x) = wrapped_line
+                        .x_range_for_chars(relative_offset..relative_offset + c.len_utf8());
                     // Center the indicator in the actual character's space
                     let x_position = if c == ' ' {
                         (start_x + end_x).half() - space_indicator_offset

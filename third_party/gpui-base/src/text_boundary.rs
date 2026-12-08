@@ -33,7 +33,16 @@ pub(crate) fn word_range_from_chars(
 }
 
 pub(crate) fn word_range_at(text: &str, offset: usize) -> Option<Range<usize>> {
-    let offset = clip_offset_left(text, offset);
+    let mut offset = clip_offset_left(text, offset);
+    if offset == text.len() {
+        // A click past the last character, as on a Latin word or number that
+        // ends a right-to-left paragraph, selects the word ending there.
+        let last = text
+            .chars()
+            .next_back()
+            .filter(|c| !matches!(c, '\n' | '\r'))?;
+        offset -= last.len_utf8();
+    }
     let character = text[offset..].chars().next()?;
     let end = offset + character.len_utf8();
     Some(word_range_from_chars(
@@ -82,8 +91,42 @@ pub(crate) fn is_detachable_point(c: char) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::word_range_at;
+
+    /// The text, where a double-click lands (at the start of the first match, or
+    /// at the end of the text for `None`), and the word it selects.
+    pub(crate) const RTL_WORD_CASES: &[(&str, Option<&str>, Option<&str>)] = &[
+        ("مرحبا بالعالم", Some("حبا"), Some("مرحبا")),
+        ("مرحبا بالعالم", Some("بالعالم"), Some("بالعالم")),
+        ("قَالَ مُحَمَّدٌ", Some("حَمَّدٌ"), Some("مُحَمَّدٌ")),
+        ("قَالَ مُحَمَّدٌ", Some("\u{064F}"), Some("مُحَمَّدٌ")),
+        ("שלום עולם", Some("לום"), Some("שלום")),
+        ("שָׁלוֹם עוֹלָם", Some("וֹלָם"), Some("עוֹלָם")),
+        ("مرحبا، كيف حالك؟", Some("حبا"), Some("مرحبا")),
+        ("مرحبا، كيف حالك؟", Some("،"), Some("،")),
+        ("مرحبا، كيف حالك؟", Some("حالك"), Some("حالك")),
+        ("العام ٢٠٢٦", Some("٢٠"), Some("٢٠٢٦")),
+        ("Hello مرحبا world", Some("مرحبا"), Some("مرحبا")),
+        ("Hello مرحبا world", Some("world"), Some("world")),
+        ("Hello שלום, world", Some("שלום"), Some("שלום")),
+        ("تجربة اللغة العربية 2026", None, Some("2026")),
+        ("مرحبا GPUI", None, Some("GPUI")),
+        ("שלום עולם", None, Some("עולם")),
+        ("hello ", None, Some(" ")),
+        ("", None, None),
+        ("مرحبا\n", None, None),
+        ("مرحبا\r\n", None, None),
+    ];
+
+    #[test]
+    fn test_word_range_at_rtl() {
+        for &(text, clicked, expected) in RTL_WORD_CASES {
+            let offset = clicked.map_or(text.len(), |clicked| text.find(clicked).unwrap());
+            let actual = word_range_at(text, offset).map(|range| &text[range]);
+            assert_eq!(actual, expected, "{text:?} at {offset}");
+        }
+    }
 
     fn word_at(text: &str, needle: &str) -> String {
         let offset = text.find(needle).unwrap_or_default() + needle.len() / 2;

@@ -125,7 +125,11 @@ impl QuillApp {
 
     /// The header slice: the header and the bars above the history, laid
     /// out from the top of their box, which takes their measured height.
-    pub(super) fn header_slice(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn header_slice(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         div()
             .size_full()
             .flex()
@@ -137,7 +141,7 @@ impl QuillApp {
                     .flex_none()
                     .flex()
                     .flex_col()
-                    .child(self.conversation(ConversationPart::Bars, false, cx))
+                    .child(self.conversation(ConversationPart::Bars, false, window, cx))
                     .into_any_element(),
             })
             .into_any_element()

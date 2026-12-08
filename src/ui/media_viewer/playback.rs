@@ -204,16 +204,18 @@ impl QuillApp {
         let Some(transport) = self.viewer_transport() else {
             return;
         };
-        // The length became known (or differs from the message's): the
-        // slider's range has no setter, so it is made again.
+        // Update the seek range in-place once the player reports its length.
         let total = transport.total();
-        let stale = self.viewer.controls.seek.as_ref().is_some_and(|slider| {
-            crate::ui::video_player::controls::seek_range_stale(slider.read(cx).max_value(), total)
-        });
-        if stale {
-            self.create_viewer_seek_slider(total, cx);
-        }
         if let Some(slider) = self.viewer.controls.seek.as_ref() {
+            let max = crate::ui::video_player::controls::seek_range(total) as f32;
+            if crate::ui::video_player::controls::seek_range_stale(
+                slider.read(cx).max_value(),
+                total,
+            ) {
+                slider.update(cx, |state, cx| {
+                    state.set_max(max, window, cx);
+                });
+            }
             let value = transport.position.clamp(0.0, total.max(0.0)) as f32;
             let changed = slider.read(cx).value() != SliderValue::Single(value);
             if changed {

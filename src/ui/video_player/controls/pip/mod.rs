@@ -115,6 +115,29 @@ pub(crate) struct PipWindow {
     pub(crate) view: WeakEntity<VideoPip>,
 }
 
+/// The PiP window's lifecycle stage: queued asynchronously (`Opening`) or
+/// live (`Open`). Dropping `Opening` cancels the pending open task.
+pub(crate) enum PipWindowStage {
+    Opening { _open: Task<()> },
+    Open(PipWindow),
+}
+
+impl PipWindowStage {
+    pub(crate) fn window(&self) -> Option<&PipWindow> {
+        match self {
+            Self::Opening { .. } => None,
+            Self::Open(window) => Some(window),
+        }
+    }
+
+    pub(crate) fn into_window(self) -> Option<PipWindow> {
+        match self {
+            Self::Opening { .. } => None,
+            Self::Open(window) => Some(window),
+        }
+    }
+}
+
 impl PipWindow {
     /// Play `player` in this window instead (a live picture's new feed),
     /// keeping the window, its place and size, the controls' state and

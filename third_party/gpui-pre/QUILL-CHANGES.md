@@ -1,14 +1,16 @@
 # Changes made by the Quill project
 
-This directory is gpui-pre 0.3.15 from crates.io (Apache-2.0,
+This directory is gpui-pre 0.3.16 from crates.io (Apache-2.0,
 `LICENSE-APACHE`), GPUI's core, used through `[patch.crates-io]` in Quill's
-`Cargo.toml`. The commit "Vendor the unmodified gpui-pre 0.3.15 registry copy of gpui-pre" added the registry copy without its
+`Cargo.toml`. The commit `26a8ff02883188f56b14a88bb57e300b92b6b546` ("Vendor the unmodified gpui-pre 0.3.16 registry copy of gpui-pre") added the registry copy without its
 `examples/` directory and their `[[example]]` tables (and without the
 registry's `.cargo-ok`, `.cargo_vcs_info.json`, `Cargo.toml.orig` and
-`Cargo.lock`), so `git diff <that commit> -- third_party/gpui-pre` shows every
+`Cargo.lock`), so `git diff 26a8ff02883188f56b14a88bb57e300b92b6b546 -- third_party/gpui-pre` shows every
 later change. (The patch was first made on 0.3.8, vendored in `f55b3086`,
-and carried to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, and to 0.3.15 in
-`docs/decisions/gpui-kit-0-12-0.md`.)
+and carried to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, to 0.3.15 in
+`docs/decisions/gpui-kit-0-12-0.md`, and to 0.3.16 in `docs/decisions/gpui-kit-0-13-0.md`.)
+
+0.3.16 note: upstream made `App::open_window` async and `App::open_window_sync` `pub(crate)` — Quill exposes `pub fn App::open_window_sync` for macOS `launch-window-first`. Upstream replaced `AtlasBackend::insert_image` with an `is_image: bool` parameter on `AtlasBackend::insert` and added `AtlasBackend::texture_bytes`, `PlatformAtlas::{remove_where, texture_bytes}`, and `WindowImageAtlasCache` / `reap_dropped_images`. Quill removes `insert_image`, updates `AtlasState::remove_where` to maintain `emoji_glyphs`/`text_glyphs`/`removals`, and moves `painted_images.clear()` out of `Frame::clear_all_but_scene` into `Frame::clear` and `Window::draw`'s `after_patch` branch so `patch_live_views` keeps both whole-frame and patched `painted_images` protected across `reap_dropped_images`. Upstream also rewrote `BoundsTree` as a concrete 3-tier SIMD-paged tree over `ScaledPixels`; Quill re-adds `insert_span` and `insert_band` on top of a shared `store_bounds` helper. Upstream added `PlatformWindow::{can_preview_files, preview_file}` and `Window::{can_preview_files, preview_file}`; Quill keeps a single `pub fn Window::display_id` alongside `Window::last_window_bounds`. In `elements/list.rs`, upstream removed `rendered_count`/`unrendered_count` and switched `ListState::new`/`reset` onto `unmeasured_items`/`reset_with_size_hint`; Quill retains `wheel_glider` across `reset_with_size_hint`.
 
 0.3.15 note: upstream caches taffy layouts between frames (keyed measured
 layouts, `request_keyed_measured_layout`, dropped on a scale change), hashes
@@ -96,11 +98,11 @@ running app and the simulated clock under `TestAppContext`.
 ## Images get atlas textures of their own
 
 Added in 2026 to give back memory after browsing
-(`docs/decisions/sweep-r3-browse-memory.md`). `src/platform.rs`:
-`AtlasBackend::insert_image`, which `AtlasState::get_or_insert_with` calls
-for `AtlasKey::Image` tiles (glyphs and SVGs still go through `insert`).
-Its default forwards to `insert`, so backends without the split (the
-headless atlas) behave as before. A texture is freed only once its last
+(`docs/decisions/sweep-r3-browse-memory.md`). Initially implemented via
+`AtlasBackend::insert_image` for `AtlasKey::Image` tiles; in `0.3.16`,
+upstream adopted `is_image: bool` on `AtlasBackend::insert`, which Quill
+uses directly while keeping separate dedicated image textures in each
+GPU backend. A texture is freed only once its last
 tile goes, and glyph and SVG tiles are never removed, so a colour emoji
 placed in the space a photo left in its texture kept that texture (4 MB
 and up) alive for good.

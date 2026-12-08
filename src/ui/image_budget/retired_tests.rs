@@ -248,7 +248,7 @@ fn a_window_that_stops_drawing_keeps_only_what_its_last_frame_may_show() {
 #[cfg(feature = "demo-capture")]
 mod windows {
     use super::super::super::WindowDraw;
-    use super::super::super::{BoundedImageCache, begin_frame, slice_rendered, slice_shown};
+    use super::super::super::{BoundedImageCache, slice_rendered, slice_shown};
     use super::super::{begin_main_frame, retire_all, start_sweeper, sweep};
     use super::picture;
     use gpui_kit::test::TestWindowExt;
@@ -509,12 +509,18 @@ mod windows {
             slice_renders: true,
         });
         let view = main.root(cx).expect("the main view");
-        let own = view.update(cx, |main, _| main.own.take().expect("shown"));
+        let own = view.update(cx, |main, _| {
+            main.slice_renders = true;
+            main.own.take().expect("shown")
+        });
         let (pixels, own_probe) = (Arc::downgrade(&own), probe(&own));
         assert!(in_atlas(cx, main.into(), &own_probe));
         retire_all([own]);
-        begin_frame();
-        begin_frame();
+        // GPUI 0.3.16 keeps an image in the atlas while the window's latest
+        // rendered frame still paints it; draw one frame without `own` (without
+        // running the background drop task yet) before sweeping.
+        cx.update_window(main.into(), |_, window, cx| window.render_frame(cx))
+            .expect("the main window is open");
 
         cx.update(|cx| sweep(None, cx));
         assert!(!in_atlas(cx, main.into(), &own_probe), "out of the atlas");

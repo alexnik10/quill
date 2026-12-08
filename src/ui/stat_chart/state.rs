@@ -130,11 +130,11 @@ impl ChartState {
             shown_points: PointsCache::default(),
             all_points: PointsCache::default(),
         };
-        state.reset_range(cx);
+        state.reset_range(None, cx);
         state
     }
 
-    fn reset_range(&mut self, cx: &mut Context<Self>) {
+    fn reset_range(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
         let len = self.chart.x.len();
         if self.chart.footer_hidden || len < 2 {
             self.range = None;
@@ -143,7 +143,17 @@ impl ChartState {
         let back = len - 1;
         let (first, last) = self.chart.default_zoom;
         let (first, last) = (first.min(back), last.min(back));
-        let slider = index_slider(0, back, (first.min(last), first.max(last)), cx);
+        let (lo, hi) = (first.min(last), first.max(last));
+        if let Some(range) = &self.range
+            && let Some(window) = window
+        {
+            range.slider.update(cx, |slider, cx| {
+                slider.set_max(back as f32, window, cx);
+                slider.set_value((lo as f32, hi as f32), window, cx);
+            });
+            return;
+        }
+        let slider = index_slider(0, back, (lo, hi), cx);
         let changes = cx.subscribe(&slider, |state, _, _: &SliderEvent, cx| {
             state.clear_key_point(cx);
             cx.notify();
@@ -155,8 +165,14 @@ impl ChartState {
     }
 
     /// Called on every render: a refreshed graph of different data
-    /// starts over.
-    pub(super) fn sync(&mut self, chart: &Rc<StatChart>, kind: ChartKind, cx: &mut Context<Self>) {
+    /// updates its range slider in-place when one already exists.
+    pub(super) fn sync(
+        &mut self,
+        chart: &Rc<StatChart>,
+        kind: ChartKind,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if Rc::ptr_eq(&self.chart, chart) && self.kind == kind {
             return;
         }
@@ -166,7 +182,7 @@ impl ChartState {
             self.kind = kind;
             self.enabled = chart.lines.iter().map(|l| !l.hidden_on_start).collect();
             self.picked = ChartFocus::Plot;
-            self.reset_range(cx);
+            self.reset_range(Some(window), cx);
         }
         self.shown_points = PointsCache::default();
         self.all_points = PointsCache::default();

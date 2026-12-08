@@ -124,6 +124,7 @@ impl QuillApp {
                                 }),
                             )
                         })
+                        .occlude(true)
                         .into_any_element()
                     } else {
                         row.into_any_element()

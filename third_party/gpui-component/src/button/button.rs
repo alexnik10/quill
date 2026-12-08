@@ -8,7 +8,7 @@ use crate::{
     h_flex,
     select::Caret,
     spinner::Spinner,
-    styled::{FocusLine, focus_style},
+    styled::{FocusLine, focus_style, is_focus_visible},
     tooltip::{ManagedTooltipExt as _, Tooltip},
 };
 use gpui::{
@@ -684,7 +684,7 @@ impl RenderOnce for Button {
                 .read(cx)
                 .clone()
         });
-        let is_focused = focus_handle.is_focused(window);
+        let focus_visible = is_focus_visible(&focus_handle, window);
 
         let rounding = match self.rounded {
             ButtonRounded::Small => cx.theme().radius * 0.5,
@@ -954,13 +954,9 @@ impl RenderOnce for Button {
                 this
             }
         })
-        // QUILL: the ring marks keyboard focus only. A dialog opened with
-        // the mouse puts focus on its first button (`Root`'s initial focus),
-        // which must not light it up until the user reaches for the keyboard.
-        .when(
-            is_focused && self.focus_ring_enabled && window.last_input_was_keyboard(),
-            |this| focus_style(this, focus_line, window, cx),
-        )
+        .when(focus_visible && self.focus_ring_enabled, |this| {
+            focus_style(this, focus_line, window, cx)
+        })
     }
 }
 

@@ -22,6 +22,7 @@ use windows::{
     core::PCWSTR,
 };
 
+use crate::graphics::GraphicsSession;
 use crate::*;
 use gpui::*;
 
@@ -112,7 +113,7 @@ impl WindowsWindowInner {
             WM_NCHITTEST => self.handle_hit_test_msg(handle, lparam),
             WM_PAINT => self.handle_paint_msg(handle),
             WM_CLOSE => self.handle_close_msg(),
-            WM_DESTROY => self.handle_destroy_msg(handle),
+            WM_DESTROY => self.handle_destroy_msg(),
             WM_MOUSEMOVE => self.handle_mouse_move_msg(handle, lparam, wparam),
             WM_MOUSELEAVE | WM_NCMOUSELEAVE => self.handle_mouse_leave_msg(),
             WM_NCMOUSEMOVE => self.handle_nc_mouse_move_msg(handle, lparam),
@@ -268,15 +269,12 @@ impl WindowsWindowInner {
         let new_logical_size = device_size.to_pixels(scale_factor);
 
         self.state.logical_size.set(new_logical_size);
-        if should_resize_renderer
-            && let Err(e) = self.state.renderer.borrow_mut().resize(device_size)
-        {
-            log::error!("Failed to resize renderer, invalidating devices: {}", e);
-            self.state
-                .invalidate_devices
-                .store(true, std::sync::atomic::Ordering::Release);
+        if should_resize_renderer {
+            self.state.renderer.borrow_mut().resize(device_size);
             // Quill: the vsync thread may be asleep with every window parked.
-            FRAME_GATE.wake();
+            if self.state.graphics.is_invalidated() {
+                FRAME_GATE.wake();
+            }
         }
         if let Some(mut callback) = self.state.callbacks.resize.take() {
             callback(new_logical_size, scale_factor);
@@ -329,14 +327,27 @@ impl WindowsWindowInner {
     }
 
     fn handle_close_msg(&self) -> Option<isize> {
-        let mut callback = self.state.callbacks.should_close.take()?;
-        let should_close = callback();
-        self.state.callbacks.should_close.set(Some(callback));
-        if should_close { None } else { Some(0) }
+        if let Some(mut callback) = self.state.callbacks.should_close.take() {
+            let should_close = callback();
+            self.state.callbacks.should_close.set(Some(callback));
+            if !should_close {
+                return Some(0);
+            }
+        }
+
+        // DefWindowProcW would destroy the HWND before GPUI processes the close.
+        // Leave native destruction to WindowsWindow::drop.
+        if let Some(callback) = self.state.callbacks.close.take() {
+            callback();
+        }
+        Some(0)
     }
 
-    fn handle_destroy_msg(&self, handle: HWND) -> Option<isize> {
+    fn handle_destroy_msg(&self) -> Option<isize> {
+        self.destroyed.set(true);
         self.state.destroyed.store(true, Ordering::Relaxed);
+        // Windows also destroys owned windows when their owner is destroyed.
+        self.unregister();
         let callback = { self.state.callbacks.close.take() };
         // Re-enable parent window if this was a modal dialog
         if let Some(parent_hwnd) = self.parent_hwnd {
@@ -348,12 +359,6 @@ impl WindowsWindowInner {
 
         if let Some(callback) = callback {
             callback();
-        }
-        unsafe {
-            self.validation_number
-                .message(WM_GPUI_CLOSE_ONE_WINDOW, handle.0 as isize)
-                .post(self.platform_window_handle)
-                .log_err();
         }
         Some(0)
     }
@@ -1363,20 +1368,19 @@ impl WindowsWindowInner {
         if lparam.0 == 0 {
             return None;
         }
-        let devices = lparam.0 as *const DirectXDevices;
-        // SAFETY: the vsync thread sends this message with `SendMessageW` and a pointer to its
-        // own `DirectXDevices`, which it keeps alive and unchanged until the call returns.
-        let devices = unsafe { &*devices };
+        let graphics = lparam.0 as *const GraphicsSession;
+        // The sender keeps the graphics handle alive for the synchronous message.
+        let graphics = unsafe { &*graphics };
         // Quill: retry with backoff, then close the window instead of panicking (upstream
         // panics here). Each renderer borrow ends within its statement.
-        let mut result = self.state.renderer.borrow_mut().handle_device_lost(devices);
+        let mut result = graphics.recover_renderer(&mut self.state.renderer.borrow_mut());
         for delay in RENDERER_RECOVERY_BACKOFF {
             let Err(err) = &result else {
                 break;
             };
             log::warn!("DirectX renderer recovery failed, retrying in {delay:?}: {err:#}");
             std::thread::sleep(delay);
-            result = self.state.renderer.borrow_mut().handle_device_lost(devices);
+            result = graphics.recover_renderer(&mut self.state.renderer.borrow_mut());
         }
         if let Err(err) = result {
             log::error!(

@@ -8,7 +8,8 @@ use gpui::{
     FocusHandle, Focusable, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
     InteractiveElement, IntoElement, KeyBinding, LayoutId, LongPressEvent, MouseButton,
     MouseDownEvent, ParentElement, Pixels, Point, Position, Style, StyleRefinement, Styled,
-    Subscription, TouchPhase, Window, actions, anchored, deferred, div, point, px,
+    Subscription, TouchPhase, Window, actions, anchored, deferred, div, point,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{input::AnyInputState, menu::PopupMenu, root::WindowState};
@@ -98,6 +99,7 @@ pub struct ContextMenu<E: ParentElement + Styled + Sized> {
     // This is not in use, just for style refinement forwarding.
     _ignore_style: StyleRefinement,
     anchor: Anchor,
+    occlude: bool,
     keyboard: KeyboardTrigger,
 }
 
@@ -109,6 +111,7 @@ impl<E: ParentElement + Styled> ContextMenu<E> {
             element: Some(element),
             menu: None,
             anchor: Anchor::TopLeft,
+            occlude: false,
             _ignore_style: StyleRefinement::default(),
             keyboard: KeyboardTrigger::default(),
         }
@@ -118,6 +121,14 @@ impl<E: ParentElement + Styled> ContextMenu<E> {
     /// menu from outside the element (a list's chosen row, say).
     pub(crate) fn keyboard_trigger(&self) -> KeyboardTrigger {
         self.keyboard.clone()
+    }
+
+    /// Whether the click outside the open menu only closes it, without reaching the
+    /// UI below. Off by default.
+    #[must_use]
+    pub fn occlude(mut self, occlude: bool) -> Self {
+        self.occlude = occlude;
+        self
     }
 
     /// Build the context menu using the given builder function.
@@ -221,30 +232,53 @@ struct DeferredMenu {
     menu_view: Entity<PopupMenu>,
     position: Point<Pixels>,
     anchor: Anchor,
+    occlude: bool,
     menu: Option<AnyElement>,
 }
 
 impl DeferredMenu {
+    #[cfg(not(feature = "gpui-fast"))]
     fn build_menu(&self, window: &mut Window) -> AnyElement {
-        deferred(
-            anchored().child(
-                div()
-                    .w(window.bounds().size.width)
-                    .h(window.bounds().size.height)
-                    .on_scroll(|_, _, cx| {
-                        cx.stop_propagation();
-                    })
-                    .child(
-                        anchored()
-                            .position(self.position)
-                            .snap_to_window_with_margin(px(8.))
-                            .anchor(self.anchor)
-                            .child(self.menu_view.clone()),
-                    ),
-            ),
-        )
-        .with_priority(gpui_base::POPUP_PRIORITY)
-        .into_any()
+        deferred(anchored().child(self.scroll_blocker(window).child(self.menu())))
+            .with_priority(gpui_base::POPUP_PRIORITY)
+            .into_any()
+    }
+
+    /// The menu is shown beyond the window, in a layer of its own; the scroll
+    /// blocker stays over the window in another.
+    #[cfg(feature = "gpui-fast")]
+    fn build_menu(&self, window: &mut Window) -> AnyElement {
+        div()
+            .child(
+                deferred(anchored().child(self.scroll_blocker(window)))
+                    .with_priority(gpui_base::POPUP_PRIORITY),
+            )
+            .child(
+                deferred(self.menu())
+                    .with_priority(gpui_base::POPUP_PRIORITY)
+                    .beyond_window(),
+            )
+            .into_any_element()
+    }
+
+    fn menu(&self) -> impl IntoElement + use<> {
+        anchored()
+            .position(self.position)
+            .snap_to_window_with_margin(px(8.))
+            .anchor(self.anchor)
+            .child(self.menu_view.clone())
+    }
+
+    /// Covers the window, so that what is behind the open menu does not
+    /// scroll, nor take the closing click when `occlude` is set.
+    fn scroll_blocker(&self, window: &Window) -> gpui::Div {
+        div()
+            .w(window.bounds().size.width)
+            .h(window.bounds().size.height)
+            .when(self.occlude, |this| this.occlude())
+            .on_scroll(|_, _, cx| {
+                cx.stop_propagation();
+            })
     }
 }
 
@@ -354,6 +388,7 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
                         menu_view,
                         position,
                         anchor,
+                        occlude: this.occlude,
                         menu: None,
                     });
 
@@ -490,6 +525,12 @@ thread_local! {
 /// menu of its own does). The press then falls through to the enclosing
 /// triggers under the pointer, innermost first.
 fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    // A managed tooltip on the trigger (a Kit `Button`'s, say) only hides on a
+    // left press; the menu opening over it must not leave it up.
+    if let Some(overlay) = WindowState::tooltip_overlay(window, cx) {
+        overlay.update(cx, |overlay, cx| overlay.hide(cx));
+    }
+
     let mut candidates = vec![trigger.clone()];
     let mut parent = trigger.parent.clone();
     while let Some(trigger) = parent {
@@ -1053,6 +1094,155 @@ mod tests {
         assert!(
             cx.debug_bounds("kbd:ctrl-c").is_some(),
             "the shortcut hint must be painted on the same frame as its item"
+        );
+    }
+
+    /// A button below an open menu, to see whether the click that closes the
+    /// menu also reaches it.
+    struct ClickBelowRoot {
+        occlude: bool,
+        clicked: Rc<Cell<bool>>,
+    }
+
+    impl Render for ClickBelowRoot {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let clicked = self.clicked.clone();
+            div()
+                .size_full()
+                .child(
+                    div()
+                        .id("trigger")
+                        .h(px(30.))
+                        .context_menu(|menu, _, _| menu.menu("Close", Box::new(RemoveTab)))
+                        .occlude(self.occlude),
+                )
+                .child(
+                    div()
+                        .id("below")
+                        .h(px(100.))
+                        .on_mouse_down(MouseButton::Left, move |_, _, _| clicked.set(true)),
+                )
+        }
+    }
+
+    /// Opens the menu with a right click, clicks the button below it, and
+    /// tells whether that click reached the button.
+    fn click_below_open_menu(occlude: bool, cx: &mut TestAppContext) -> bool {
+        cx.update(|cx| {
+            cx.set_global(Theme::default());
+            super::super::popup_menu::init(cx);
+        });
+        let clicked = Rc::new(Cell::new(false));
+        let (_, cx) = cx.add_window_view({
+            let clicked = clicked.clone();
+            move |_, _| ClickBelowRoot { occlude, clicked }
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
+
+        cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Right,
+            position: point(px(50.), px(15.)),
+            modifiers: Default::default(),
+            click_count: 1,
+            first_mouse: false,
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
+
+        cx.simulate_click(point(px(50.), px(100.)), Default::default());
+        cx.run_until_parked();
+        clicked.get()
+    }
+
+    #[gpui::test]
+    fn occlude_keeps_the_click_that_closes_the_menu_from_reaching_the_ui_below(
+        cx: &mut TestAppContext,
+    ) {
+        assert!(!click_below_open_menu(true, cx));
+    }
+
+    #[gpui::test]
+    fn without_occlude_the_click_that_closes_the_menu_reaches_the_ui_below(
+        cx: &mut TestAppContext,
+    ) {
+        assert!(click_below_open_menu(false, cx));
+    }
+
+    use gpui::AppContext as _;
+    const TOOLTIP_MARK: u32 = 0x7a135e;
+
+    /// A trigger with a managed tooltip (as a Kit `Button` has) that also opens a context menu.
+    struct ManagedTrigger;
+
+    impl Render for ManagedTrigger {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            use crate::tooltip::ManagedTooltipExt as _;
+            div().size_full().child(
+                div()
+                    .id("trigger")
+                    .w(px(200.))
+                    .h(px(40.))
+                    .managed_tooltip(|_, cx| {
+                        cx.new(|_| crate::tooltip::Tooltip::new("Tip").bg(gpui::rgb(TOOLTIP_MARK)))
+                            .into()
+                    })
+                    .context_menu(|menu, _, _| menu.label("Item")),
+            )
+        }
+    }
+
+    fn tooltip_painted(cx: &mut VisualTestContext) -> bool {
+        cx.update(|window, cx| {
+            _ = window.draw(cx);
+            let mark: gpui::Background = gpui::rgb(TOOLTIP_MARK).into();
+            window
+                .painted_quads()
+                .iter()
+                .any(|quad| quad.background == mark)
+        })
+    }
+
+    fn wait(cx: &mut VisualTestContext) {
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn opening_the_menu_hides_the_triggers_managed_tooltip(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::init(cx);
+            cx.set_reduce_motion(true);
+        });
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), move |window, cx| {
+                let view = cx.new(|_| ManagedTrigger);
+                cx.new(|cx| crate::Root::new(view, window, cx))
+            })
+        });
+        let window = cx.executor().block_test(window).unwrap();
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        _ = tooltip_painted(cx);
+
+        let at = point(px(50.), px(20.));
+        cx.simulate_mouse_move(at, None, Default::default());
+        _ = tooltip_painted(cx);
+        wait(cx);
+        assert!(tooltip_painted(cx), "the tooltip shows after its delay");
+
+        cx.simulate_mouse_down(at, MouseButton::Right, Default::default());
+        cx.simulate_mouse_up(at, MouseButton::Right, Default::default());
+        cx.run_until_parked();
+        assert!(!tooltip_painted(cx), "opening the menu hides the tooltip");
+        wait(cx);
+        assert!(
+            !tooltip_painted(cx),
+            "and it stays hidden while the menu is open"
         );
     }
 }

@@ -15,7 +15,7 @@ use gpui_kit::component::{Root, StyledExt, TitleBar};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::ids::ChatId;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 /// One chat window's view. `QuillApp` builds the body with this window's
@@ -524,10 +524,11 @@ impl Element for WindowScope {
 /// and its slot; the caller registers them before the window first draws.
 pub(super) fn open_chat_window(
     owner: Entity<QuillApp>,
+    screen: super::super::on_screen::ScreenEpoch,
     chat_id: ChatId,
     bounds: Bounds<Pixels>,
     cx: &mut App,
-) -> Result<(AnyWindowHandle, WeakEntity<ChatWindowView>, SharedSlot), String> {
+) -> Task<Result<AnyWindowHandle, String>> {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_min_size: Some(size(px(380.), px(400.))),
@@ -544,11 +545,17 @@ pub(super) fn open_chat_window(
         inactive_frame_interval: Some(super::super::window_frame::INACTIVE_FRAME_INTERVAL),
         ..Default::default()
     };
-    let built: Rc<Cell<Option<(WeakEntity<ChatWindowView>, SharedSlot)>>> = Rc::default();
-    let built_out = built.clone();
-    let handle = cx.open_window(options, move |window, cx| {
-        let view = cx.new(|cx| ChatWindowView::new(owner, chat_id, window, cx));
-        built_out.set(Some((view.downgrade(), view.read(cx).slot.clone())));
+    let task = cx.open_window(options, move |window, cx| {
+        let view = cx.new(|cx| ChatWindowView::new(owner.clone(), chat_id, window, cx));
+        let handle = window.window_handle();
+        let slot = view.read(cx).slot.clone();
+        // Attach the slot before open_window's initial draw/flush_effects runs.
+        owner.update(cx, |app, _| {
+            if app.screen_epoch() == screen {
+                app.windows
+                    .attach_opening_window(chat_id, handle, view.downgrade(), slot);
+            }
+        });
         let weak = view.downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             let _ = weak.update(cx, |this, cx| this.closing(true, Some(window), cx));
@@ -562,9 +569,8 @@ pub(super) fn open_chat_window(
         window.activate_window();
         cx.new(|cx| Root::new(view, window, cx))
     });
-    let handle = handle.map_err(|err| err.to_string())?;
-    let (view, slot) = built
-        .take()
-        .ok_or_else(|| "the window built no view".to_string())?;
-    Ok((handle.into(), view, slot))
+    cx.spawn(async move |_: &mut AsyncApp| {
+        let handle = task.await.map_err(|err| err.to_string())?;
+        Ok(handle.into())
+    })
 }

@@ -214,10 +214,10 @@ icu_locale_core = { version = "2", default-features = false }
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 # `sync`: plural rules live in the shared string snapshot (Send + Sync).
 icu_provider = { version = "2", default-features = false, features = ["sync"] }
-gpui_shared_string = { package = "gpui-pre-shared-string", version = "=0.3.15" }
+gpui_shared_string = { package = "gpui-pre-shared-string", version = "=0.3.16" }
 
 [dependencies.gpui-kit]
-version = "=0.12.0"
+version = "=0.13.0"
 optional = true
 default-features = false
 features = ["gpui-pre", "component", "assets", "syntect", "x11"]
@@ -225,7 +225,7 @@ features = ["gpui-pre", "component", "assets", "syntect", "x11"]
 # The input engine under gpui-kit (patched below), named directly for the
 # composer's formatting spans (docs/decisions/codex-composer-input.md).
 [dependencies.gpui-base]
-version = "=0.12.0"
+version = "=0.13.0"
 optional = true
 
 # The Linux and Windows in-app updater (src/update_install/bundle.rs, not built
@@ -250,7 +250,7 @@ zbus = { version = "5", optional = true }
 async-io = { version = "2", optional = true }
 futures-lite = { version = "2", optional = true }
 # Wayland xdg-activation-v1 token pass-through on relaunch and notification clicks.
-gpui_linux = { package = "gpui-pre-linux", version = "=0.3.15", optional = true, default-features = false }
+gpui_linux = { package = "gpui-pre-linux", version = "=0.3.16", optional = true, default-features = false }
 # System-wide push-to-talk (docs/decisions/codex-ptt-global.md): the X11 RECORD
 # extension. Same x11rb 0.13 GPUI already links; only the `record` feature is new.
 # The *BSDs share Linux's X11 client here (pure Rust, no D-Bus needed), so
@@ -264,7 +264,7 @@ x11rb = { version = "0.13", default-features = false, features = ["record", "com
 ashpd = { version = "0.14", optional = true, default-features = false, features = ["async-io", "screencast"] }
 # A GPU lost for good ends in the launch failure alert (src/ui/startup_failure.rs):
 # the renderer GPUI's Linux backend already links reports it.
-gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.15", optional = true, default-features = false }
+gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.16", optional = true, default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The libraries a bundled library links to (src/first_load.rs). Already in the
@@ -306,7 +306,7 @@ objc2-core-location = { version = "0.3.2", optional = true, default-features = f
 # GPUI's `SystemNotification` through the Quill patch in the vendored platform
 # crate (`notification_extras`, docs/decisions/codex-notify-native.md). Same
 # crate GPUI already links.
-gpui_macos = { package = "gpui-pre-macos", version = "=0.3.15", optional = true, default-features = false, features = ["font-kit"] }
+gpui_macos = { package = "gpui-pre-macos", version = "=0.3.16", optional = true, default-features = false, features = ["font-kit"] }
 # Lock-screen / media-key Now Playing (MPNowPlayingInfoCenter, MPRemoteCommandCenter).
 objc2-media-player = { version = "0.3.2", optional = true, default-features = false, features = ["std", "MPNowPlayingInfoCenter", "MPRemoteCommandCenter", "MPRemoteCommand", "MPMediaItem", "MPRemoteCommandEvent", "block2"] }
 
@@ -378,27 +378,30 @@ windows-future = "0.3"
 # GPUI's `SystemNotification` through the Quill patch in the vendored platform
 # crate (`notification_extras`, docs/decisions/codex-notify-native.md). Same
 # crate GPUI already links.
-gpui_windows = { package = "gpui-pre-windows", version = "=0.3.15", optional = true, default-features = false }
+gpui_windows = { package = "gpui-pre-windows", version = "=0.3.16", optional = true, default-features = false }
 
 # Right-to-left composer typing (docs/decisions/codex-rtl-composer.md): gpui-base
-# 0.12.0 with a bidi-aware input engine. Each patched crate's QUILL-CHANGES.md names
+# 0.13.0 with a bidi-aware input engine. Each patched crate's QUILL-CHANGES.md names
 # the commit holding its pristine registry copy; a diff against it isolates the patch.
 [patch.crates-io]
 gpui-base = { path = "third_party/gpui-base" }
-# gpui-component 0.12.0. Folder tabs: the TabBar indicator jumps instead of
+# gpui-component 0.13.0. Folder tabs: the TabBar indicator jumps instead of
 # springing when only the selected tab bounds change
 # (docs/decisions/folder-tabs-no-badge-spring.md).
 gpui-component = { path = "third_party/gpui-component" }
-# Idle CPU (docs/decisions/codex-idle-cpu.md): gpui-pre-macos 0.3.15 with a
+# Idle CPU (docs/decisions/codex-idle-cpu.md): gpui-pre-macos 0.3.16 with a
 # display link that stops while the window has nothing to draw.
 gpui-pre-macos = { path = "third_party/gpui-pre-macos" }
 # Idle frames on X11 and Windows (docs/decisions/codex-idle-frames-x11-windows.md):
-# gpui-pre-linux and gpui-pre-windows 0.3.15, whose per-frame wake pauses while
+# gpui-pre-linux and gpui-pre-windows 0.3.16, whose per-frame wake pauses while
 # the window has nothing to draw.
 gpui-pre-linux = { path = "third_party/gpui-pre-linux" }
 gpui-pre-windows = { path = "third_party/gpui-pre-windows" }
+# D3D11 backend (gpui-pre 0.3.16 extracted from gpui-pre-windows): backdrop
+# glass, rounded masks, snapshots, HDR/NV12 surfaces and device-loss recovery.
+gpui-pre-d3d11 = { path = "third_party/gpui-pre-d3d11" }
 # Colour emoji on Linux (docs/decisions/linux-titlebar-emoji.md): gpui-pre-wgpu
-# 0.3.15 shaping emoji graphemes with Noto Color Emoji, so flags and keycaps are
+# 0.3.16 shaping emoji graphemes with Noto Color Emoji, so flags and keycaps are
 # not drawn with FreeSans' boxed letters.
 gpui-pre-wgpu = { path = "third_party/gpui-pre-wgpu" }
 gpui-pre-apple = { path = "third_party/gpui-pre-apple" }

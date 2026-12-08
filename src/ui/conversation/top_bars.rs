@@ -25,7 +25,12 @@ impl QuillApp {
     /// chat's own). With no bars it is the header pill. It blocks clicks
     /// to the rows under it.
     #[inline(never)]
-    pub(super) fn floating_bars(&mut self, mode: PaneMode, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn floating_bars(
+        &mut self,
+        mode: PaneMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (header, bars) = match mode {
             PaneMode::Ready => {
                 let (header, bars) = self.history_bars(cx);
@@ -35,7 +40,7 @@ impl QuillApp {
         };
         let rows: Vec<AnyElement> = header
             .into_iter()
-            .chain(self.call_rows(cx))
+            .chain(self.call_rows(window, cx))
             .chain(bars)
             .collect();
         if rows.is_empty() {

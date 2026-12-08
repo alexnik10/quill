@@ -1,12 +1,25 @@
 # Changes made by the Quill project
 
-This directory is gpui-pre-wgpu 0.3.15 from crates.io (Apache-2.0,
+This directory is gpui-pre-wgpu 0.3.16 from crates.io (Apache-2.0,
 `LICENSE-APACHE`), GPUI's wgpu renderer and cosmic-text text system (Linux),
-used through `[patch.crates-io]` in Quill's `Cargo.toml`. The commit "Vendor the unmodified gpui-pre 0.3.15 registry copy of gpui-pre-wgpu" added
+used through `[patch.crates-io]` in Quill's `Cargo.toml`. The commit
+"Vendor the unmodified gpui-pre 0.3.16 registry copy of gpui-pre-wgpu"
+(`fc2ff63edbcb3c8d59de7753858f4ca019f9a170`) added
 the unmodified registry copy (without the registry's `.cargo-ok`,
 `.cargo_vcs_info.json`, `Cargo.toml.orig` and `Cargo.lock`), so
-`git diff <that commit> -- third_party/gpui-pre-wgpu` shows every change. The crate's
+`git diff fc2ff63edbcb3c8d59de7753858f4ca019f9a170 -- third_party/gpui-pre-wgpu`
+shows every change. The crate's
 own unit tests read fonts from the Zed source tree and do not build here.
+
+0.3.16 note: `wgpu_atlas.rs` adopts upstream's `AtlasBackend::insert(..., is_image, ...)`,
+`is_dedicated_size` (> 512 px -> dedicated exact-size textures), and
+`take_dropped_textures` / `schedule_reclaim_poll` reclaim polling, replacing
+`TileClass` with a `small_image` (`is_image && <= 128 px`) discriminator for 512²
+packed textures while keeping direct `queue.write_texture` uploads (dropping
+`PendingUpload` and its test) and spare oversized video textures.
+`wgpu_renderer.rs` updates `render_path` (`atlas_tex_info`), `build_subpixel_pipeline`
+(`alpha_mode`), and `record_frame` (`queries: None`), forwarding `None` from
+`snapshots.rs`.
 
 0.3.15 note: upstream draws subpixel sprites with the monochrome sprite
 layout and vertex shader (`vs_mono_sprite`, `MonoSpriteVarying`). Quill's

@@ -32,6 +32,9 @@ const DROPDOWN_ENTER_DURATION: Duration = Duration::from_millis(150);
 /// `2` is `0.5rem`, which is 8px at the default root size.
 const DROPDOWN_ENTER_OFFSET: Pixels = px(-8.);
 
+/// The gap between a dropdown and its trigger.
+pub(crate) const DROPDOWN_OFFSET: Pixels = px(6.);
+
 /// QUILL (Floating layout): Web K's menu entrance, `.btn-menu-transition`
 /// (tweb `scss/partials/_button.scss`): a scale from .8 and a fade over
 /// 200ms on its standard curve.
@@ -60,7 +63,7 @@ fn dropdown_positioner(bounds: Bounds<Pixels>) -> gpui_base::Positioner {
     gpui_base::Positioner::side(bounds)
         .placement(gpui_base::Placement::Bottom)
         .align(gpui_base::Align::Start)
-        .offset(px(6.))
+        .offset(DROPDOWN_OFFSET)
         .margin(px(8.))
 }
 

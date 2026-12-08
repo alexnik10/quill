@@ -22,16 +22,18 @@
 
 mod corner_preview;
 mod hold;
+mod popup;
 mod position;
 mod view;
 
 use super::app::QuillApp;
 use gpui_kit::*;
 use hold::{Clock, Hold};
+use popup::{Anim, Pending, Popup, PopupWindow, Shown, Stage};
 use quill::ids::{AccountKey, ChatId};
 use quill::notify::custom::{
     self, DELTA_Y, FAST_ANIM_MS, HIDE_ALL_HEIGHT, INPUT_CHECK_MS, MIN_HEIGHT, NativeService,
-    NotifyPlatform, NotifyQueue, Rect, SLOW_HIDE_MS, ScreenCorner, WAIT_LONG_HIDE_MS, WIDTH,
+    NotifyPlatform, NotifyQueue, Rect, ScreenCorner, WAIT_LONG_HIDE_MS, WIDTH,
 };
 use quill::notify::{NotificationAction, OsNotification};
 use std::path::PathBuf;
@@ -45,148 +47,6 @@ const FRAME: Duration = Duration::from_millis(16);
 /// The chat a notification belongs to: the account it was shown for and
 /// the chat.
 type Key = (AccountKey, ChatId);
-
-/// A value moving from `from` to `to` (tdesktop `anim::value`).
-#[derive(Debug, Clone, Copy)]
-struct Anim {
-    from: f32,
-    to: f32,
-    start: Instant,
-    ms: u64,
-    slow: bool,
-}
-
-impl Anim {
-    fn still(value: f32, now: Instant) -> Self {
-        Self {
-            from: value,
-            to: value,
-            start: now,
-            ms: 0,
-            slow: false,
-        }
-    }
-
-    fn progress(&self, now: Instant) -> f32 {
-        if self.ms == 0 {
-            return 1.0;
-        }
-        let elapsed = now.saturating_duration_since(self.start).as_millis() as f32;
-        (elapsed / self.ms as f32).clamp(0.0, 1.0)
-    }
-
-    fn value(&self, now: Instant) -> f32 {
-        let t = self.progress(now);
-        let eased = if self.slow {
-            custom::ease_in_circ(t)
-        } else {
-            t
-        };
-        self.from + (self.to - self.from) * eased
-    }
-
-    fn done(&self, now: Instant) -> bool {
-        self.progress(now) >= 1.0
-    }
-
-    /// Head for `to` from wherever the value is now.
-    fn retarget(&mut self, to: f32, ms: u64, slow: bool, now: Instant) {
-        self.from = self.value(now);
-        self.to = to;
-        self.start = now;
-        self.ms = ms;
-        self.slow = slow;
-    }
-}
-
-/// One open window and its motion.
-struct Popup {
-    handle: WindowHandle<gpui_kit::component::Root>,
-    view: Entity<NotifyView>,
-    height: f32,
-    shift: Anim,
-    opacity: Anim,
-    /// Where the window was last put, so a still frame moves nothing.
-    placed: Option<Point<Pixels>>,
-    drawn_opacity: f32,
-}
-
-impl Popup {
-    /// Fading out: the opacity heads for zero (`hide`), until `unhide`.
-    fn hiding(&self) -> bool {
-        self.opacity.to == 0.0
-    }
-
-    fn hide(&mut self, slow: bool, now: Instant) {
-        let ms = if slow { SLOW_HIDE_MS } else { FAST_ANIM_MS };
-        // Restart from fully shown, as tdesktop does (its #28811).
-        self.opacity = Anim::still(1.0, now);
-        self.opacity.retarget(0.0, ms, slow, now);
-    }
-
-    fn unhide(&mut self, now: Instant) {
-        if self.hiding() {
-            self.opacity.retarget(1.0, FAST_ANIM_MS, false, now);
-        }
-    }
-
-    fn close(&self, cx: &mut App) {
-        let _ = self
-            .handle
-            .update(cx, |_, window, _| window.remove_window());
-    }
-}
-
-/// Where a shown notification stands. Unlinking leaves `Replying`: a window
-/// that is fading out holds nothing.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Stage {
-    Live,
-    /// The user is typing a reply: nothing fades.
-    Replying,
-    /// Read, closed or replaced: fading out, no longer counted.
-    Unlinked,
-}
-
-struct Shown {
-    id: u64,
-    key: Key,
-    popup: Popup,
-    stage: Stage,
-    started: Instant,
-    hold: Hold,
-}
-
-impl Shown {
-    fn unlinked(&self) -> bool {
-        self.stage == Stage::Unlinked
-    }
-
-    fn replying(&self) -> bool {
-        self.stage == Stage::Replying
-    }
-
-    /// Read, closed or replaced: no longer counted, and its window fades
-    /// out (the stage and the fade change together, here only).
-    fn unlink(&mut self, now: Instant) {
-        self.stage = Stage::Unlinked;
-        self.popup.hide(false, now);
-    }
-
-    fn start_reply(&mut self) {
-        if self.stage == Stage::Live {
-            self.stage = Stage::Replying;
-        }
-    }
-}
-
-struct Pending {
-    notification: OsNotification,
-    icon: Option<PathBuf>,
-    preview: Option<PathBuf>,
-    locked: bool,
-    reply: bool,
-}
 
 /// The notification windows' state (`NotifyUi::windows`).
 pub(crate) struct NotifyWindows {
@@ -235,7 +95,7 @@ impl NotifyWindows {
         shown
             .chain(self.hide_all.iter())
             .chain(samples)
-            .map(|popup| popup.handle.window_id())
+            .filter_map(|popup| popup.handle().map(|handle| handle.window_id()))
             .collect()
     }
 
@@ -417,19 +277,8 @@ impl QuillApp {
         // connected (`custom_notify_displays_changed`; tdesktop keeps its
         // queue for `screenAdded`).
         if let Some((display_id, area)) = self.notify_display(cx) {
-            let mut batch = self.delivery.windows.queue.take(free).into_iter();
-            while let Some((key, pending)) = batch.next() {
-                if self.open_notification(&key, &pending, display_id, area, cx) {
-                    continue;
-                }
-                // No window opened: the notification waits at the head of
-                // the queue, with the rest, for the next change (a window
-                // closing, a display connecting, a setting).
-                let waiting: Vec<_> = std::iter::once((key, pending)).chain(batch).collect();
-                for (key, pending) in waiting.into_iter().rev() {
-                    self.delivery.windows.queue.push_front(key, pending);
-                }
-                break;
+            for (key, pending) in self.delivery.windows.queue.take(free) {
+                self.open_notification(&key, &pending, display_id, area, cx);
             }
         }
         self.notify_restack(cx);
@@ -454,8 +303,7 @@ impl QuillApp {
         self.notify_show_next(cx);
     }
 
-    /// Opens the window for `pending`; `false` when the platform would not
-    /// open one.
+    /// Queues opening the notification window for `pending`.
     fn open_notification(
         &mut self,
         key: &Key,
@@ -463,7 +311,7 @@ impl QuillApp {
         display_id: DisplayId,
         area: Rect,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         let windows = &mut self.delivery.windows;
         windows.next_id += 1;
         let id = windows.next_id;
@@ -477,12 +325,7 @@ impl QuillApp {
             reply_inline: self.delivery.windows.platform != NotifyPlatform::X11,
         };
         let corner = quill::notify_prefs::current().corner;
-        let Some(popup) =
-            self.open_popup(id, content, MIN_HEIGHT, 0.0, corner, display_id, area, cx)
-        else {
-            eprintln!("quill: could not open a notification window");
-            return false;
-        };
+        let popup = self.open_popup(id, content, MIN_HEIGHT, 0.0, corner, display_id, area, cx);
         let now = Instant::now();
         self.delivery.windows.shown.push(Shown {
             id,
@@ -492,7 +335,6 @@ impl QuillApp {
             started: now,
             hold: Hold::WaitingForInput { hide_at: None },
         });
-        true
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -506,54 +348,102 @@ impl QuillApp {
         display_id: DisplayId,
         area: Rect,
         cx: &mut Context<Self>,
-    ) -> Option<Popup> {
+    ) -> Popup {
         let (x, y) = custom::window_origin(area, corner, shift, height);
         let owner = cx.entity().downgrade();
         let view = cx.new(|_| NotifyView::new(id, content, owner));
         let root = view.clone();
         let opening = Instant::now();
-        let handle = cx
-            .open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(Bounds {
-                        origin: point(px(x), px(y)),
-                        size: size(px(WIDTH), px(height)),
-                    })),
-                    titlebar: None,
-                    focus: false,
-                    show: true,
-                    kind: WindowKind::PopUp,
-                    is_movable: false,
-                    is_resizable: false,
-                    is_minimizable: false,
-                    display_id: Some(display_id),
-                    window_background: WindowBackgroundAppearance::Transparent,
-                    ..Default::default()
-                },
-                // Every window gets the kit's Root, as the main window does:
-                // app-wide handlers (keystroke interceptors, kit dialogs and
-                // toasts) look up its per-window state in whichever window
-                // they run for. Transparent, so the content's fade shows.
-                move |window, cx| {
-                    cx.new(|cx| {
-                        gpui_kit::component::Root::new(root, window, cx).bg(transparent_black())
-                    })
-                },
-            )
-            .ok()?;
+        let open_task = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px(x), px(y)),
+                    size: size(px(WIDTH), px(height)),
+                })),
+                titlebar: None,
+                focus: false,
+                show: true,
+                kind: WindowKind::PopUp,
+                is_movable: false,
+                is_resizable: false,
+                is_minimizable: false,
+                display_id: Some(display_id),
+                window_background: WindowBackgroundAppearance::Transparent,
+                ..Default::default()
+            },
+            // Every window gets the kit's Root, as the main window does:
+            // app-wide handlers (keystroke interceptors, kit dialogs and
+            // toasts) look up its per-window state in whichever window
+            // they run for. Transparent, so the content's fade shows.
+            move |window, cx| {
+                cx.new(|cx| {
+                    gpui_kit::component::Root::new(root, window, cx).bg(transparent_black())
+                })
+            },
+        );
+        // screen-scope: notification popups belong to the app, not a single account.
+        let task = cx.spawn(async move |this, cx| {
+            let opened = open_task.await;
+            let _ = this.update(cx, |app, cx| {
+                app.finish_popup_open(id, opening, opened, cx);
+            });
+        });
         let now = Instant::now();
-        trace_open(now.saturating_duration_since(opening));
         let mut opacity = Anim::still(0.0, now);
         opacity.retarget(1.0, FAST_ANIM_MS, false, now);
-        Some(Popup {
-            handle,
+        Popup {
+            id,
+            window: PopupWindow::Opening { _open: task },
             view,
             height,
             shift: Anim::still(shift, now),
             opacity,
-            placed: Some(point(px(x), px(y))),
+            placed: None,
             drawn_opacity: 0.0,
-        })
+        }
+    }
+
+    fn finish_popup_open(
+        &mut self,
+        id: u64,
+        opening: Instant,
+        opened: gpui_kit::Result<WindowHandle<gpui_kit::component::Root>>,
+        cx: &mut Context<Self>,
+    ) {
+        match opened {
+            Ok(handle) => {
+                trace_open(Instant::now().saturating_duration_since(opening));
+                let height = if let Some(popup) = self.all_popups_mut().find(|popup| popup.id == id)
+                {
+                    popup.window = PopupWindow::Open(handle);
+                    popup.placed = None;
+                    Some(popup.height)
+                } else {
+                    None
+                };
+                if let Some(height) = height {
+                    let _ = handle.update(cx, |_, window, _| {
+                        window.resize(size(px(WIDTH), px(height)));
+                    });
+                    self.ensure_notify_clock(cx);
+                    cx.notify();
+                } else {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                }
+            }
+            Err(_) => {
+                eprintln!("quill: could not open a notification window");
+                let windows = &mut self.delivery.windows;
+                windows.shown.retain(|s| s.id != id);
+                if windows.hide_all.as_ref().is_some_and(|p| p.id == id) {
+                    windows.hide_all = None;
+                }
+                windows.samples.retain(|(_, p)| p.id != id);
+                self.notify_restack(cx);
+                self.ensure_notify_clock(cx);
+                cx.notify();
+            }
+        }
     }
 
     /// Give every live window its place in the stack and put the "Hide
@@ -587,7 +477,7 @@ impl QuillApp {
                 if let Some((display_id, area)) = self.notify_display(cx) {
                     self.delivery.windows.next_id += 1;
                     let id = self.delivery.windows.next_id;
-                    self.delivery.windows.hide_all = self.open_popup(
+                    self.delivery.windows.hide_all = Some(self.open_popup(
                         id,
                         Content::HideAll,
                         HIDE_ALL_HEIGHT,
@@ -596,7 +486,7 @@ impl QuillApp {
                         display_id,
                         area,
                         cx,
-                    );
+                    ));
                 }
             }
             if let Some(hide_all) = self.delivery.windows.hide_all.as_mut() {
@@ -702,9 +592,11 @@ impl QuillApp {
                 {
                     shown.popup.height = height;
                     shown.popup.placed = None;
-                    let _ = shown.popup.handle.update(cx, |_, window, _| {
-                        window.resize(size(px(WIDTH), px(height)));
-                    });
+                    if let Some(handle) = shown.popup.handle() {
+                        let _ = handle.update(cx, |_, window, _| {
+                            window.resize(size(px(WIDTH), px(height)));
+                        });
+                    }
                     self.notify_restack(cx);
                 }
             }
@@ -831,11 +723,11 @@ impl QuillApp {
                 let (x, y) =
                     custom::window_origin(area, corner, popup.shift.value(now), popup.height);
                 let origin = point(px(x.round()), px(y.round()));
-                if popup.placed != Some(origin) {
+                if popup.placed != Some(origin)
+                    && let Some(handle) = popup.handle()
+                {
                     popup.placed = Some(origin);
-                    let _ = popup
-                        .handle
-                        .update(cx, |_, window, _| position::set_origin(window, origin));
+                    let _ = handle.update(cx, |_, window, _| position::set_origin(window, origin));
                 }
             }
             let opacity = popup.opacity.value(now) * master;

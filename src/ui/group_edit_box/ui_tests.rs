@@ -10,7 +10,7 @@ use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::{DialogKind, QuillShell};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext, ElementId, Entity, TestAppContext, VisualTestContext, px, size};
+use gpui_kit::{AppContext, Entity, TestAppContext, VisualTestContext, px, size};
 use quill::ids::{ChatId, RequestId};
 
 fn frames(vcx: &mut VisualTestContext) {
@@ -304,7 +304,7 @@ fn the_history_box_hands_its_choice_to_save(cx: &mut TestAppContext) {
     vcx.update(|window, cx| {
         window
             .within("group-history-visibility")
-            .click(ElementId::Integer(0), cx)
+            .click("group-history-visible", cx)
     });
     vcx.update(|window, cx| window.click("group-history-save", cx));
     frames(vcx);

@@ -108,6 +108,7 @@ pub(super) fn tag_chip_menu(chip: Stateful<Div>, menu: TagChipMenu) -> AnyElemen
                     }),
             )
     })
+    .occlude(true)
     .into_any_element()
 }
 
@@ -593,6 +594,7 @@ impl QuillApp {
                         }),
                 )
             })
+            .occlude(true)
             .into_any_element()
     }
 
@@ -761,6 +763,7 @@ impl QuillApp {
                     }),
                 )
             })
+            .occlude(true)
             .into_any_element()
     }
 

@@ -1,14 +1,33 @@
 # Changes made by the Quill project
 
-This directory is gpui-pre-windows 0.3.15 from crates.io (Apache-2.0,
+This directory is gpui-pre-windows 0.3.16 from crates.io (Apache-2.0,
 `LICENSE-APACHE`), GPUI's Windows platform, used through `[patch.crates-io]`
-in Quill's `Cargo.toml`. The commit "Vendor the unmodified gpui-pre 0.3.15 registry copy of gpui-pre-windows" added the unmodified registry copy
+in Quill's `Cargo.toml`. The commit `434f54588ad36cd0f4d61b6486aa02bf5d5884bd` ("Vendor the unmodified gpui-pre 0.3.16 registry copy of gpui-pre-windows") added the unmodified registry copy
 (without the registry's `.cargo-ok`, `.cargo_vcs_info.json`,
 `Cargo.toml.orig` and `Cargo.lock`), so
-`git diff <that commit> -- third_party/gpui-pre-windows` shows every change.
+`git diff 434f54588ad36cd0f4d61b6486aa02bf5d5884bd -- third_party/gpui-pre-windows` shows every change.
 (The patch was first made on 0.3.7, carried to 0.3.8 in
-`docs/decisions/codex-gpui-kit-0.7.1.md` and to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, and to 0.3.15 in
-`docs/decisions/gpui-kit-0-12-0.md`.)
+`docs/decisions/codex-gpui-kit-0.7.1.md` and to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, to 0.3.15 in
+`docs/decisions/gpui-kit-0-12-0.md`, and to 0.3.16 in `docs/decisions/gpui-kit-0-13-0.md`.)
+
+0.3.16 note: upstream extracted the D3D11 renderer (`directx_atlas`,
+`directx_devices`, `directx_renderer`, `shaders.hlsl`, `build.rs`) into
+`gpui-pre-d3d11`. All of Quill's Windows renderer patches now live in
+`third_party/gpui-pre-d3d11/QUILL-CHANGES.md`; `src/gpui_windows.rs`
+re-exports `gpui_d3d11::hdr_output` under `#[cfg(feature = "d3d11")]`,
+`src/graphics.rs` adds `#[cfg(not(feature = "d3d11"))]` stubs for
+`D3D11Session` device-loss helpers and snapshot/`render_to_image` methods, and
+`src/platform.rs` / `src/events.rs` route device-loss recovery through
+`GraphicsSession` while keeping Quill's backoff retries, `VsyncGeneration`
+checks, and `unregister_window` (`FRAME_GATE.forget`). In `src/direct_write.rs`, upstream added `tab_intervals`, `is_line_separator`
+splitting, O(1) `StringIndexConverter`, `glyph_utf16_start_indices`,
+`ShapedGlyphs`, and `rtl_runs_are_laid_out_in_visual_order`. Quill keeps
+`layout_bidi_runs` (`visual_runs`), RTL `PlacedRun` normalization, U+2028/U+2029
+-> U+200B substitution without splitting (so a line keeps one UAX #9 base
+direction across separators for `crates/text-conformance`), and the Hebrew tab
+test cases, and adapts `rtl_runs_are_laid_out_in_visual_order` to Quill's UAX #9
+P2/P3 first-strong base direction (`"שלום abc"`) and per-run mixed-direction tab
+stops (`"a\tאב\tb"`).
 
 0.3.15 note: upstream reports a cloaked window (another virtual desktop, a
 hidden tab) as not presentable (`is_window_presentable`, a
@@ -274,55 +293,18 @@ did that on Windows (`docs/decisions/elastic-chat-list.md`). The final
 `Ended` at ready stays and is harmless. Not compiled or run on Windows by the
 author of the patch.
 
-## Images get atlas textures of their own
-
-Added in 2026 to give back memory after browsing
-(`docs/decisions/sweep-r3-browse-memory.md`):
-
-- `src/directx_atlas.rs`: implements `AtlasBackend::insert_image` (see
-  gpui-pre's `QUILL-CHANGES.md`). Each `DirectXAtlasTexture` records
-  whether it holds images, and `allocate` only places a tile in a texture
-  holding the same kind, so an image texture is freed once its images
-  leave. Same change as gpui-pre-apple's `metal_atlas.rs`. Test:
-  `test_glyphs_never_keep_an_image_texture_alive` (on WARP); not run on
-  Windows by the author.
-
 The Quill project also changed it in 2026 for Agent access's screenshots
 (`docs/decisions/agent-access.md`, phase 5 step 3):
 
-- `src/directx_renderer.rs`: `render_to_image` is built in every
-  configuration (it was test-only). It copies the render target into a
-  single-sample staging texture with `CopyResource`, which needs matching
-  sample counts: the render target is buffer 0 of the flip-model swap
-  chain, created with one sample (flip model allows no other; the 4x MSAA
-  texture is path rasterization's own). It checks the count and refuses
-  with an error rather than copy, so no `ResolveSubresource` is needed.
 - `src/window.rs`: `WindowsWindow::capture_image` renders the scene through
-  it, and answers with an error while the renderer is borrowed. Not run on
-  Windows by the author. An HDR swap chain format refuses readback with an
-  error.
+  `gpui-pre-d3d11`'s `render_to_image`, and answers with an error while the
+  renderer is borrowed. Not run on Windows by the author.
 
 Carried to 0.3.10, which validates GPUI's window messages with a per-process
 number (`handle_gpui_events`): `WM_GPUI_DESTROY_AFTER_DEVICE_LOST` goes through
 that check too and is posted with the validation number, and the dispatcher's
 `unreachable!()` for an unknown id returns `None` instead.
 - 0.3.10: `direct_manipulation.rs` inertia-start event uses `PlatformInput::Scroll` with `ScrollSource::Pointer` (the 0.3.10 rename).
-
-The Quill project also changed it in 2026 so color emoji glyphs can be swept
-(`docs/decisions/idle-wallpaper-and-emoji-trim.md`):
-
-- `src/directx_atlas.rs`: `DirectXAtlas` forwards `PlatformAtlas::next_use_mark`,
-  `emoji_glyph_count` and `remove_emoji_glyphs_unused_since` to its
-  `AtlasState` (see gpui-pre's `QUILL-CHANGES.md`).
-
-## Small pictures get small textures
-
-Added in 2026 (`docs/decisions/images-left-behind.md`):
-
-- `src/directx_atlas.rs`: tiles are sorted into `TileClass`es and small
-  images get 512² textures, the same change as gpui-pre-apple's
-  `metal_atlas.rs`. The tile-reuse test's keeper tile is 200². Not run on
-  Windows by the author.
 
 ## A bad DWM refresh report can't stop the vsync thread
 
@@ -601,105 +583,11 @@ and a one-direction line is as wide as DirectWrite's own layout of it. A
 cluster that lies past a run's glyphs logs a warning before the rest of the
 run is dropped.
 
-## Backdrop glass
+## Snapshots & Clipboard
 
-Changed by the Quill project in 2026 (`docs/decisions/backdrop-glass.md`).
-
-- Stage 1: `src/directx_renderer.rs` drew `PrimitiveBatch::Lenses` as each
-  lens's fallback quad (`BackdropLens::fallback_quad`): the quads are
-  uploaded after the scene's own quads and drawn by the quad pipeline.
-- Stage 3, real glass, as gpui-pre-apple's `metal_renderer/lens.rs` and
-  gpui-pre-wgpu's `wgpu_renderer/lens.rs` draw it:
-  - `src/backdrop_glass.rs` (new): a lens batch unbinds the back buffer,
-    copies each footprint out of it (`CopySubresourceRegion`; the flip-model
-    back buffer has one sample) into a pooled five-level atlas in the back
-    buffer's format (scRGB half floats too), packed by gpui-pre's
-    `LensPacking::pack`. Four dual-Kawase downsamples fill the levels (a
-    render target and a shader view per level), the back buffer and the
-    frame's viewport are bound again and the lenses draw from the whole
-    chain. The pipelines are built on the first frame with glass; when they
-    fail, glass draws flat (the fallback quads) for the rest of the
-    renderer's life, logged once. The atlas goes after the first frame
-    without glass; everything lives in `DirectXRenderPipelines`, so a device
-    loss drops it with the device. A multisampled back buffer, footprints
-    larger than an atlas (16384, or 8192 on feature level 10) and a draw
-    error fall back to the quads.
-  - `src/shaders_lens.hlsl` (new, includes `shaders.hlsl`): `lens_vertex` /
-    `lens_fragment`, a port of `fs_lens` in gpui-pre-wgpu's
-    `shaders_lens.wgsl`, and `lens_downsample_vertex` /
-    `lens_downsample_fragment`. In HDR the backdrop is read back from scRGB
-    to the sRGB-encoded colour the optics work in, and the result goes
-    through `to_output` like every other shader. It compiles from its own
-    file, so an error in it can't break the other shaders.
-  - `src/directx_renderer.rs`: the `Lenses` arm calls `draw_lenses` and
-    draws the fallback quads when it says so; `ShaderModule::Lens` and
-    `LensDownsample`, and `ShaderModule::file` (debug builds compile each
-    module from its own file); a WARP test that the glass shaders build.
-  - `build.rs`: compiles `lens` and `lens_downsample` from
-    `shaders_lens.hlsl` in release builds.
-- Stage 5: `src/backdrop_glass.rs` and `src/directx_renderer.rs` draw from
-  gpui-pre's frame plan: a lens batch copies and blurs only its fresh
-  slots, and the plan is kept only after a frame in which every batch drew
-  as planned (`GlassDrawn`). `src/shaders_lens.hlsl`: gooey shapes, frost
-  towards the rim and the magnifier's finer read, as in the WGSL; the HDR
-  read-back and `to_output` are unchanged. `src/directx_atlas.rs`:
-  `DirectXAtlas::removals`. Inked labels draw in their own colour here and
-  re-rendered backdrops copy the frame like any lens.
-- Glass cost (2026-11-27): `src/shaders_lens.hlsl`'s `lens_fragment` skips work
-  whose result cannot show, as the Metal shader does: the shadow's two
-  distance fields deeper than 4 units inside the rim (where `outside` is 0,
-  so the shadow is 0 either way), and the three sharp bent taps when the
-  frost is mixed in whole (`blur_mix == 1`, every slab), where
-  `mix(bent, frost, 1)` gives the frost to its rounding. Same pixels, less
-  work per pixel (`docs/decisions/backdrop-glass.md`, "Glass cost on
-  Windows and Linux").
-  `src/directx_renderer.rs`: a frame with glass writes the lenses'
-  fallback quads into the quad buffer after the scene's quads in the same
-  mapping (`StructuredBuffer::write_followed_by`), instead of copying every
-  quad into a new vector first.
-
-## Rounded content masks
-
-Changed by the Quill project in 2026
-(`docs/decisions/rounded-content-masks.md`). `src/shaders.hlsl`,
-`shaders_lens.hlsl`: `ContentMask` holds a `RoundedMask`; the pixel shaders
-multiply their coverage by it, and a quad, underline, polychrome sprite or
-path tile with a rounded mask leaves its fast return and the opaque
-pre-pass; the monochrome and subpixel sprites pass their instance index;
-`QUILL-LAYOUT` lines state each struct's size and mask offset.
-`src/hdr_surfaces.rs`, `src/yuv_surfaces.rs`: the surface instances carry
-the shape (80 and 112 bytes). `src/backdrop_glass.rs`: the lens size
-assert.
-`src/shaders.hlsl`: the monochrome (and subpixel) sprite vertex passes a
-flat `rounded` flag, and the fragments read the instance's mask only when
-it is set.
-
-## Snapshots
-
-Changed by the Quill project in 2026 (docs/decisions/snapshot-transitions.md).
-`src/snapshots.rs` (new): a `Texture2D` per live snapshot (gpui's
-`SnapshotPool`) in the SDR swap
-chain's format with a render-target and a shader-resource view, drawn from
-`Scene::snapshot_scenes` ahead of the frame and freed with
-`Scene::snapshot_releases`; snapshot quads draw through the polychrome
-pipeline, their sprites after the scene's own in its buffer.
-`src/directx_renderer.rs`: `render` builds the frame's `DrawTarget` and
-`record` draws a scene into any target (`FrameKind::Snapshot` plans no
-glass, writes SDR output and leaves the surfaces' frame alone);
-`pre_draw`, `set_viewport_depth_range` and `discard_depth_buffer` take the
-target; a lost device drops the pool with the pipelines and reports every
-snapshot lost. `src/window.rs` forwards `snapshot_max_side`,
-`draw_snapshot` and `take_snapshot_losses` through `try_borrow`.
-`src/backdrop_glass.rs`: `max_atlas_side` is shared with the snapshot pool. `src/shaders.hlsl`: bit 2 of the
-polychrome flags divides the sample by its alpha.
-
-- `src/directx_renderer.rs` `draw_paths`: binds the path curve and paint
-  buffers (slots 2 and 3) right before every path batch, and is the only
-  place that binds them (the upload no longer does). Any pass that uses
-  slots 2 and 3 (the glass pass `backdrop_glass`, the NV12 surfaces in
-  `yuv_surfaces`) leaves its own resources or nothing there, so a path
-  drawn after a lens or a video frame (a text field's selection, a drawn
-  shape) read no curves and painted nothing.
+- `src/window.rs`: forwards `snapshot_max_side`, `draw_snapshot` and
+  `take_snapshot_losses` to `gpui_d3d11::D3D11Renderer` through `try_borrow`
+  (see `third_party/gpui-pre-d3d11/QUILL-CHANGES.md` for renderer details).
 
 - `clipboard.rs`, `platform.rs`: an image write also promises a 24-bit
   `CF_DIB` (delayed rendering). The registered "PNG" format alone pastes

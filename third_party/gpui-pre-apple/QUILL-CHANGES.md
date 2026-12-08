@@ -1,16 +1,33 @@
 # Changes made by the Quill project
 
-This directory is gpui-pre-apple 0.3.15 from crates.io (Apache-2.0,
+This directory is gpui-pre-apple 0.3.16 from crates.io (Apache-2.0,
 `LICENSE-APACHE`), GPUI's Metal renderer and, since 0.3.9, its CoreText text
 system, used through `[patch.crates-io]` in Quill's `Cargo.toml`. The commit
-"Vendor the unmodified gpui-pre 0.3.15 registry copy of gpui-pre-apple" added the unmodified registry copy, including `vendor/gpui` (the
+`884247063a126a7cd63dcef30da9714192f9dff3` ("Vendor the unmodified gpui-pre 0.3.16 registry copy of gpui-pre-apple") added the unmodified registry copy, including `vendor/gpui` (the
 GPUI sources `build.rs` reads to generate the shader header; `.gitignore`
 keeps `third_party/*/vendor/`), without the registry's `.cargo-ok`,
 `.cargo_vcs_info.json`, `Cargo.toml.orig` and `Cargo.lock`, so
-`git diff <that commit> -- third_party/gpui-pre-apple` shows every change. Changed
+`git diff 884247063a126a7cd63dcef30da9714192f9dff3 -- third_party/gpui-pre-apple` shows every change. Changed
 code is marked `QUILL`. (The patch was first made on 0.3.8, vendored in
-`088b96c3`, and carried to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, and to 0.3.15 in
-`docs/decisions/gpui-kit-0-12-0.md`.)
+`088b96c3`, and carried to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, to 0.3.15 in
+`docs/decisions/gpui-kit-0-12-0.md`, and to 0.3.16 in `docs/decisions/gpui-kit-0-13-0.md`.)
+
+0.3.16 note: upstream `metal_atlas.rs` adopted `etagere::AtlasAllocator`,
+`is_image: bool` on `AtlasBackend::insert`, dedicated textures for tiles
+over 512 px, deferred tile deallocation guarded by `MetalAtlasFrameGuard`
+in `metal_renderer.rs`, and `remove_where`/`texture_bytes`; Quill drops its
+redundant `insert_image`/`TileClass` and retains 512² `small_image` (<= 128 px)
+packing plus `removals()` and the glyph sweep forwarders (adapting upstream's
+two in-flight packed-tile tests to a 160x160 keeper so it shares the 1024²
+slab with 500x500 tiles). In `text_system.rs`,
+upstream switched maps to `FxHashMap`, added `has_color_glyphs` and
+`tab_paragraph_styles`, and wrapped glyph storage in `ShapedGlyphs`; Quill
+retains `postscript_names_by_font_id` (populated alongside `has_color_glyphs`
+in `load_family` and `id_for_native_font`), `line_cache_names_by_font_id`,
+`glyph_cache`/`line_cache`, and LRU `SizedFonts` (with `len`/`snapshot`
+helpers for upstream's new tests), plus adapting upstream's new `text_system`
+tests to `gpui-pre/test_fonts` and system `Helvetica`/`Times` because
+crates.io tarballs omit Zed's `assets/fonts/lilex`.
 
 0.3.15 note: upstream replaced its `CAMetalDisplayLink` frame source with
 the view's `CADisplayLink` and draws a frame right after input
@@ -106,12 +123,11 @@ The Quill project also changed it in 2026 so color emoji glyphs can be swept
 The Quill project also changed it in 2026 so small pictures don't keep big
 textures (`docs/decisions/images-left-behind.md`):
 
-- `src/metal_atlas.rs`: tiles are sorted into `TileClass`es (glyphs and
-  SVGs, images up to 128 px a side, larger images), and a texture holds one
-  class. Small images get 512² (1 MB) textures; the rest keep 1024². An
-  avatar left on screen kept the 4 MB texture larger pictures had come and
-  gone in. Test: `test_small_pictures_get_small_textures`; the tile-reuse
-  test's keeper tile is 200² so it shares the large tiles' texture.
+- `src/metal_atlas.rs`: separates image tiles from glyphs/SVGs via
+  upstream's `is_image: bool`, and separates small images (<= 128 px) into
+  512² textures while 129..=512 px images use 1024² and > 512 px use exact
+  dedicated textures. Test: `test_small_pictures_get_small_textures`; the
+  tile-reuse test's keeper tile is 200² so it shares the 1024² image texture.
 
 The Quill project also changed it in 2026 so a failed Metal setup costs one
 window, not the app:

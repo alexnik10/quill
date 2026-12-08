@@ -861,10 +861,10 @@ impl QuillApp {
                 div()
                     .size_full()
                     .flex()
-                    .child(self.conversation(ConversationPart::Top, forum_on_screen, cx))
+                    .child(self.conversation(ConversationPart::Top, forum_on_screen, window, cx))
                     .into_any_element()
             }
-            SliceKind::Header => self.header_slice(cx),
+            SliceKind::Header => self.header_slice(window, cx),
             SliceKind::Composer => {
                 // Laid out at the bottom of its box: while the box still
                 // has last frame's height, a taller composer grows over
@@ -882,7 +882,7 @@ impl QuillApp {
                             .flex_none()
                             .flex()
                             .flex_col()
-                            .child(self.conversation(ConversationPart::Bottom, false, cx))
+                            .child(self.conversation(ConversationPart::Bottom, false, window, cx))
                             .into_any_element(),
                     })
                     .into_any_element()

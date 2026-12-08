@@ -1,14 +1,35 @@
 # Changes made by the Quill project
 
-This directory is gpui-component 0.12.0 from crates.io (Apache-2.0,
+This directory is gpui-component 0.13.0 from crates.io (Apache-2.0,
 `LICENSE-APACHE`), used through `[patch.crates-io]` in Quill's `Cargo.toml`.
-The commit "Vendor the unmodified gpui-component 0.12.0 registry copy" added the unmodified registry copy (without `.cargo-ok`,
-`.cargo_vcs_info.json`, `Cargo.lock` and `Cargo.toml.orig`), so
-`git diff <that commit> -- third_party/gpui-component` shows every change.
+The commit "Vendor the unmodified gpui-component 0.13.0 registry copy"
+(`b02a87c3ff409736650a68d92571e53fa1ec7d92`) added the unmodified registry
+copy (without `.cargo-ok`, `.cargo_vcs_info.json`, `Cargo.lock` and
+`Cargo.toml.orig`), so
+`git diff b02a87c3ff409736650a68d92571e53fa1ec7d92 -- third_party/gpui-component`
+shows every change.
 (First vendored at 0.7.3 in `255bf944`; carried to 0.8.0 in
-`docs/decisions/gpui-kit-0-8-0.md`, to 0.8.1 in `docs/decisions/gpui-kit-0-8-1.md`
+`docs/decisions/gpui-kit-0-8-0.md`, to 0.8.1 in `docs/decisions/gpui-kit-0-8-1.md`,
 to 0.10.0 in `docs/decisions/gpui-kit-0-10-0.md`, to 0.11.0 in
-`docs/decisions/gpui-kit-0-11-0.md`, where the patch applied unchanged, and to 0.12.0 in `docs/decisions/gpui-kit-0-12-0.md`.)
+`docs/decisions/gpui-kit-0-11-0.md`, where the patch applied unchanged, to
+0.12.0 in `docs/decisions/gpui-kit-0-12-0.md`, and to 0.13.0 in
+`docs/decisions/gpui-kit-0-13-0.md`.)
+
+0.13.0 note: drops Quill's `src/button/button.rs` keyboard-only focus ring patch
+(upstreamed in gpui-kit #4294 via `is_focus_visible`), drops `src/root.rs` and
+`src/window_ext.rs` custom `last_dialog_id` / `close_dialog_by_id` patches
+(upstreamed in gpui-kit #4297 via `DialogId` and `close_dialog_by_id`), and drops
+`src/theme/system_font.rs` and `src/theme/mono_font.rs`'s resolve-vs-enumerate
+patches (upstreamed in gpui-kit #4354), keeping only `pub fn installed_font_names`
+and `pub fn prefetch_installed_font_names` (and their re-exports in `theme/mod.rs`).
+`src/input/popovers/hover_popover.rs` adopts 0.13.0's `PopoverSurface` with
+Quill's `.popover_style(window, cx)`; `src/searchable_list/state.rs`,
+`src/input/list_popup.rs`, and `src/time/date_picker.rs` keep 0.13.0's
+`ItemsHeight` / `MenuSide` / `DatePickerState::dismiss` alongside Quill's
+window-aware `dropdown_popup` / `popover_style`; `src/menu/popup_menu.rs` keeps
+0.13.0's `side: Side` alongside `submenu_anchor` and `SubmenuAim`;
+`src/tab/tab_bar.rs` keeps Quill's sliding indicator jump counter, subpixel
+jitter threshold, and external indicator patches.
 
 0.12.0 note: upstream's destructive menu item (`PopupMenuItem::danger`) takes
 its danger colors through Quill's glass highlight

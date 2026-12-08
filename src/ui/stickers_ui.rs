@@ -656,7 +656,8 @@ impl QuillApp {
                         } else {
                             menu
                         }
-                    }),
+                    })
+                    .occlude(true),
             );
         }
         if panel.tab == StickerTab::Search

@@ -15,7 +15,7 @@ impl QuillApp {
         let owner = cx.entity();
         // screen-scope: the call window is the app's; its failure note goes to whichever account is on screen.
         let open = cx.spawn(async move |_, cx| {
-            cx.update(move |cx| {
+            let task = cx.update(move |cx| {
                 let weak = owner.downgrade();
                 let render_owner = owner.clone();
                 let panel_view = owner.read(cx).calls.panel_view.clone();
@@ -63,23 +63,25 @@ impl QuillApp {
                         cx.new(|cx| Root::new(view, window, cx))
                     },
                 );
-                owner.update(cx, |app, cx| {
-                    match result {
-                        Ok(handle) => app.calls.window = CallWindow::Open(handle.into()),
-                        Err(_) => {
-                            app.calls.window = CallWindow::Closed;
-                            // Kept shut for this call: the next sync does not
-                            // try (and note) it again, a second call ringing
-                            // included; the call bar reopens it.
-                            app.call_screen.wanted = WindowWanted::OpenFailed(call_id);
-                            app.set_note(StatusNote::error(tr(
-                                keys::Q_OPS_COULDNT_OPEN_THE_CALL_WINDOW,
-                            )));
-                        }
+                (owner, result)
+            });
+            let result = task.1.await;
+            task.0.update(cx, |app, cx| {
+                match result {
+                    Ok(handle) => app.calls.window = CallWindow::Open(handle.into()),
+                    Err(_) => {
+                        app.calls.window = CallWindow::Closed;
+                        // Kept shut for this call: the next sync does not
+                        // try (and note) it again, a second call ringing
+                        // included; the call bar reopens it.
+                        app.call_screen.wanted = WindowWanted::OpenFailed(call_id);
+                        app.set_note(StatusNote::error(tr(
+                            keys::Q_OPS_COULDNT_OPEN_THE_CALL_WINDOW,
+                        )));
                     }
-                    cx.notify();
-                });
-            })
+                }
+                cx.notify();
+            });
         });
         self.calls.window = CallWindow::Opening { _open: open };
     }

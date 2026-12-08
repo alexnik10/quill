@@ -297,12 +297,13 @@ fn ui_main(args: &[String]) {
         // macOS calls this before AppKit finishes launching, and the window
         // opened here is on screen while it does (launch-window-first.md).
         #[cfg(target_os = "macos")]
-        open_main_window(cx, launch)
+        open_main_window_sync(cx, launch)
             .unwrap_or_else(|error| ui::startup_failure::window_failed(&error));
         #[cfg(not(target_os = "macos"))]
         {
             let opening = cx.spawn(async move |cx| {
-                cx.update(|cx| open_main_window(cx, launch))
+                open_main_window_async(cx, launch)
+                    .await
                     .unwrap_or_else(|error| ui::startup_failure::window_failed(&error));
             });
             cx.set_global(OpeningMainWindow(opening));
@@ -334,40 +335,67 @@ fn main_window_options(cx: &mut gpui_kit::App, start_in_tray: bool) -> gpui_kit:
 /// The main window again after the GPU was lost, around the app it showed.
 #[cfg(all(any(windows, target_os = "linux"), feature = "ui"))]
 fn reopen_main_window(
-    cx: &mut gpui_kit::AsyncApp,
+    cx: gpui_kit::AsyncApp,
     kept: gpui_kit::KeptWindow,
-) -> gpui_kit::Result<()> {
-    let options = cx.update(|cx| main_window_options(cx, false));
-    ui::startup_failure::reopen_main_window(options, kept, cx)
+) -> gpui_kit::Task<gpui_kit::Result<()>> {
+    cx.spawn(async move |cx| {
+        let options = cx.update(|cx| main_window_options(cx, false));
+        ui::startup_failure::reopen_main_window(options, kept, cx).await
+    })
 }
 
 #[cfg(feature = "ui")]
-fn open_main_window(cx: &mut gpui_kit::App, launch: MainWindowLaunch) -> gpui_kit::Result<()> {
+fn build_main_window_shell(
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+    launch: MainWindowLaunch,
+) -> gpui_kit::Entity<ui::QuillShell> {
     use gpui_kit::*;
+    quill::startup_trace::mark("window_open");
+    ui::early_connect::open_if_ready();
+    ui::crash_notice::install(window, cx);
+    let view = cx.new(|cx| {
+        let mut app = ui::QuillApp::new(window, cx, launch.credentials);
+        app.pending_deep_link = launch.pending_deep_link.map(ui::QueuedLink::outside);
+        app
+    });
+    quill::startup_trace::mark("app_new");
+    #[cfg(target_os = "macos")]
+    install_app_menus(window, cx, launch.start_in_tray);
+    install_main_window_tray(window, cx, &view, launch.start_in_tray);
+    install_link_inbox(window, cx, &view);
+    if window.focused(cx).is_none() {
+        window.focus(&view.focus_handle(cx), cx);
+    }
+    view.update(cx, |app, cx| app.poll_before_first_frame(cx));
+    // The shell adds Quill's dialog hit-test barrier; Root
+    // hosts the kit dialog and notification layers.
+    cx.new(|_cx| ui::QuillShell::new(view))
+}
+
+#[cfg(all(feature = "ui", target_os = "macos"))]
+fn open_main_window_sync(cx: &mut gpui_kit::App, launch: MainWindowLaunch) -> gpui_kit::Result<()> {
+    use gpui_kit::AppContext as _;
     let options = main_window_options(cx, launch.start_in_tray);
-    cx.open_window(options, move |window, cx| {
-        quill::startup_trace::mark("window_open");
-        ui::early_connect::open_if_ready();
-        ui::crash_notice::install(window, cx);
-        let view = cx.new(|cx| {
-            let mut app = ui::QuillApp::new(window, cx, launch.credentials);
-            app.pending_deep_link = launch.pending_deep_link.map(ui::QueuedLink::outside);
-            app
-        });
-        quill::startup_trace::mark("app_new");
-        #[cfg(target_os = "macos")]
-        install_app_menus(window, cx, launch.start_in_tray);
-        install_main_window_tray(window, cx, &view, launch.start_in_tray);
-        install_link_inbox(window, cx, &view);
-        if window.focused(cx).is_none() {
-            window.focus(&view.focus_handle(cx), cx);
-        }
-        view.update(cx, |app, cx| app.poll_before_first_frame(cx));
-        // The shell adds Quill's dialog hit-test barrier; Root
-        // hosts the kit dialog and notification layers.
-        let shell = cx.new(|_cx| ui::QuillShell::new(view));
+    cx.open_window_sync(options, move |window, cx| {
+        let shell = build_main_window_shell(window, cx, launch);
         cx.new(|cx| gpui_kit::component::Root::new(shell, window, cx))
     })?;
+    Ok(())
+}
+
+#[cfg(all(feature = "ui", not(target_os = "macos")))]
+async fn open_main_window_async(
+    cx: &mut gpui_kit::AsyncApp,
+    launch: MainWindowLaunch,
+) -> gpui_kit::Result<()> {
+    use gpui_kit::AppContext as _;
+    let options = cx.update(|cx| main_window_options(cx, launch.start_in_tray));
+    cx.open_window(options, move |window, cx| {
+        let shell = build_main_window_shell(window, cx, launch);
+        cx.new(|cx| gpui_kit::component::Root::new(shell, window, cx))
+    })
+    .await?;
     Ok(())
 }
 
@@ -713,6 +741,7 @@ fn run_screenshot_demo(demo: (ui::ScreenshotDemo, std::path::PathBuf)) {
                             cx.new(|cx| gpui_kit::component::Root::new(shell, window, cx))
                         },
                     )
+                    .await
                     .unwrap_or_else(|error| ui::startup_failure::window_failed(&error));
 
                 // `QUILL_DEMO_BACKGROUND=1`: leave the window behind the
@@ -783,9 +812,9 @@ fn run_screenshot_demo(demo: (ui::ScreenshotDemo, std::path::PathBuf)) {
                 // `QUILL_DEMO_DEACTIVATE=1`: once ready, a second (blank)
                 // window takes key status, so the demo window goes from
                 // active to inactive, as when another app comes forward.
-                if std::env::var_os("QUILL_DEMO_DEACTIVATE").is_some() {
-                    cx.update(|cx| {
-                        if let Ok(other) = cx.open_window(
+                if std::env::var_os("QUILL_DEMO_DEACTIVATE").is_some()
+                    && let Ok(other) = cx
+                        .open_window(
                             WindowOptions {
                                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                                     origin: point(px(40.), px(40.)),
@@ -797,10 +826,10 @@ fn run_screenshot_demo(demo: (ui::ScreenshotDemo, std::path::PathBuf)) {
                                 let blank = cx.new(|_| EmptyView);
                                 cx.new(|cx| gpui_kit::component::Root::new(blank, window, cx))
                             },
-                        ) {
-                            let _ = other.update(cx, |_, window, _| window.activate_window());
-                        }
-                    });
+                        )
+                        .await
+                {
+                    let _ = other.update(cx, |_, window, _| window.activate_window());
                 }
                 // Performance fixture:
                 // `QUILL_DEMO_AUTOSCROLL=<x>,<y>[,<dy>[,<steps>[,<stop>]]]`

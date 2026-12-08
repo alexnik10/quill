@@ -137,12 +137,7 @@ impl QuillApp {
     /// keeps each window on its own account instead; Quill's windows have
     /// no session of their own.
     pub(in crate::ui) fn close_chat_windows_for_switch(&mut self, cx: &mut Context<Self>) {
-        let windows: Vec<_> = self
-            .windows
-            .open
-            .iter()
-            .map(|open| (open.chat_id, open.handle))
-            .collect();
+        let windows = self.windows.window_handles();
         // A change still waiting for its timer is saved now too: the timer
         // is the screen's and goes with it, so a window closed just before
         // the switch would otherwise come back next time.
@@ -153,12 +148,14 @@ impl QuillApp {
         for (chat_id, handle) in windows {
             self.in_window_scope(Some(chat_id), cx, |app, cx| app.flush_leaving_draft(cx));
             self.forget_chat_window(chat_id, cx);
-            // The switch may run inside this window's own update, which
-            // holds it: the removal waits until it is let go.
-            // screen-scope: the window is already forgotten; this only closes the OS window.
-            cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
-            });
+            if let Some(handle) = handle {
+                // The switch may run inside this window's own update, which
+                // holds it: the removal waits until it is let go.
+                // screen-scope: the window is already forgotten; this only closes the OS window.
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                });
+            }
         }
         self.windows.restore = Restore::Unlooked;
     }

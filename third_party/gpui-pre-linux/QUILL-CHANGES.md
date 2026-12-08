@@ -1,14 +1,17 @@
 # Changes made by the Quill project
 
-This directory is gpui-pre-linux 0.3.15 from crates.io (Apache-2.0,
+This directory is gpui-pre-linux 0.3.16 from crates.io (Apache-2.0,
 `LICENSE-APACHE`), GPUI's Linux platform (X11 and Wayland), used through
-`[patch.crates-io]` in Quill's `Cargo.toml`. The commit "Vendor the unmodified gpui-pre 0.3.15 registry copy of gpui-pre-linux" added the
+`[patch.crates-io]` in Quill's `Cargo.toml`. The commit `256dba4802a4619a331c0beb93882fa5327c6178` ("Vendor the unmodified gpui-pre 0.3.16 registry copy of gpui-pre-linux") added the
 unmodified registry copy (without the registry's `.cargo-ok`,
 `.cargo_vcs_info.json`, `Cargo.toml.orig` and `Cargo.lock`), so
-`git diff <that commit> -- third_party/gpui-pre-linux` shows every change. (The
+`git diff 256dba4802a4619a331c0beb93882fa5327c6178 -- third_party/gpui-pre-linux` shows every change. (The
 patch was first made on 0.3.7, carried to 0.3.8 in
-`docs/decisions/codex-gpui-kit-0.7.1.md` and to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, and to 0.3.15 in
-`docs/decisions/gpui-kit-0-12-0.md`.)
+`docs/decisions/codex-gpui-kit-0.7.1.md` and to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, to 0.3.15 in
+`docs/decisions/gpui-kit-0-12-0.md`, and to 0.3.16 in `docs/decisions/gpui-kit-0-13-0.md`.)
+
+0.3.16 note: the 3-way merge applied cleanly without conflicts (including
+Quill's Wayland activation token helper and FreeBSD platform support).
 
 0.3.15 note: the patch applied unchanged (upstream added the platform's
 text scale factor, a Wayland frame signal change and an XDND drop scale fix).

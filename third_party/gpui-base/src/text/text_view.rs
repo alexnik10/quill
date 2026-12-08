@@ -11,9 +11,11 @@ use gpui::{
 use crate::StyledExt;
 use crate::input::a11y_text::A11yTextRuns;
 use crate::text::TextViewFormat;
+use crate::text::hit_test::PaintedMarker;
 use crate::text::markdown_ext::{MarkdownExtensions, MarkdownNode, MarkdownPlugin};
 use crate::text::node::{CodeBlock, TableData};
 use crate::text::range_highlight::{PendingReveal, RevealProgress};
+use crate::text::selection_adapter::PaintedHitTest;
 use crate::text::state::{LineSpan, SelectionFormat, TextViewState};
 use crate::text::stream_fade::TextViewMotion;
 use crate::{GlobalState, TextSelection, text::TextViewStyle};
@@ -561,6 +563,10 @@ impl TextView {
     ///
     /// The handler receives the resolved URL and the original GPUI click event.
     /// Without a handler, links open through App::open_url.
+    ///
+    /// A primary click on a Markdown footnote reference, or on a `↩` link
+    /// back to one, scrolls the view to its target instead, and reaches
+    /// neither.
     pub fn on_link_click<F>(mut self, handler: F) -> Self
     where
         F: Fn(&SharedString, &ClickEvent, &mut Window, &mut App) + Send + Sync + 'static,
@@ -1121,8 +1127,28 @@ impl Element for TextView {
         cx: &mut App,
     ) {
         let state = &request_layout.state;
-        if self.selectable {
-            state.read(cx).selection_adapter.begin_frame();
+        let hit_test = state.read(cx).hit_testable.then(|| {
+            let painted = window
+                .use_keyed_state(
+                    ElementId::NamedInteger(
+                        "text-view-hit-test".into(),
+                        state.entity_id().as_u64(),
+                    ),
+                    cx,
+                    |_, _| PaintedMarker,
+                )
+                .downgrade();
+            let mut shown = bounds.intersect(&window.content_mask().bounds);
+            if let Some(clip_bottom) = prepaint.clip_bottom {
+                shown.size.height = shown
+                    .size
+                    .height
+                    .min((clip_bottom - shown.top()).max(Pixels::ZERO));
+            }
+            PaintedHitTest::new(painted, shown, state.read(cx).committed_revision())
+        });
+        if self.selectable || hit_test.is_some() {
+            state.read(cx).selection_adapter.begin_frame(hit_test);
         }
 
         GlobalState::global(cx).push_text_view_state(state.clone());
@@ -2286,6 +2312,79 @@ mod tests {
         }
     }
 
+    /// A cell shorter than its row is drawn in the middle of the row, as
+    /// browsers draw a table cell (`vertical-align: middle`).
+    #[gpui::test]
+    fn table_cell_content_is_vertically_centered_in_a_taller_row(cx: &mut TestAppContext) {
+        struct TallRowRoot {
+            text_view: Entity<TextViewState>,
+        }
+
+        impl Render for TallRowRoot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .w(px(260.))
+                    .underline()
+                    .child(TextView::new(&self.text_view))
+            }
+        }
+
+        cx.update(crate::init);
+        let (_root, cx) = cx.add_window_view(|_, cx| TallRowRoot {
+            text_view: cx.new(|cx| {
+                TextViewState::markdown(
+                    "| Name | Notes |\n| --- | --- |\n| x | one two three four five six seven eight nine ten eleven twelve |",
+                    cx,
+                )
+            }),
+        });
+        let cx: &mut VisualTestContext = cx;
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let underlines = cx.update(|window, _| {
+            let scale_factor = window.scale_factor();
+            window
+                .painted_underlines()
+                .into_iter()
+                .map(|underline| underline.bounds.map(|value| px(value.0 / scale_factor)))
+                .collect::<Vec<_>>()
+        });
+        let header_bottom = underlines
+            .iter()
+            .map(|underline| underline.bottom())
+            .min()
+            .expect("the header is underlined");
+        let body = underlines
+            .iter()
+            .filter(|underline| underline.top() > header_bottom + px(4.))
+            .collect::<Vec<_>>();
+        let short = body
+            .iter()
+            .min_by(|a, b| a.left().partial_cmp(&b.left()).expect("finite bounds"))
+            .expect("the short cell is underlined");
+        let notes = body
+            .iter()
+            .filter(|underline| underline.left() > short.right())
+            .collect::<Vec<_>>();
+        let first = notes
+            .iter()
+            .map(|u| u.top())
+            .min()
+            .expect("notes are drawn");
+        let last = notes
+            .iter()
+            .map(|u| u.top())
+            .max()
+            .expect("notes are drawn");
+        assert!(last > first + px(10.), "the notes must wrap: {notes:?}");
+        let middle = (first + last) / 2.;
+        assert!(
+            (short.top() - middle).abs() < px(2.),
+            "the short cell {short:?} must be in the middle of the row's lines {notes:?}"
+        );
+    }
+
     struct CellSelectionTestRoot {
         text_view: Entity<TextViewState>,
         scrollable: bool,
@@ -2433,11 +2532,10 @@ mod tests {
 
     impl InlineImageTextViewTestRoot {
         fn new(cx: &mut Context<Self>) -> Self {
+            // No alt text: the test client cannot fetch the image, and a
+            // broken image with alt text is as wide as that text.
             let text_view = cx.new(|cx| {
-                TextViewState::markdown(
-                    "Build Status ![inline image](https://example.com/image.svg) after",
-                    cx,
-                )
+                TextViewState::markdown("Build Status ![](https://example.com/image.svg) after", cx)
             });
             Self { text_view }
         }
@@ -3694,6 +3792,62 @@ mod tests {
         }
     }
 
+    /// `mc<sup>2</sup>` is a plain paragraph apart from the script mark. The
+    /// digit must paint smaller and higher than `mc`; the plain `Inline` path
+    /// draws both at the body size on the same baseline.
+    #[test]
+    fn superscript_digit_paints_smaller_and_higher_than_its_body() {
+        use crate::text::inline::test_fonts::WideMonoTextSystem;
+        use gpui::TestApp;
+
+        struct ScriptRoot {
+            text_view: Entity<TextViewState>,
+        }
+
+        impl Render for ScriptRoot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(600.)).child(TextView::new(&self.text_view))
+            }
+        }
+
+        let mut app = TestApp::with_text_system(Arc::new(WideMonoTextSystem));
+        app.update(crate::init);
+        let mut window = app.open_window(|_, cx| ScriptRoot {
+            text_view: cx.new(|cx| TextViewState::markdown("mc<sup>2</sup>", cx)),
+        });
+        window.draw();
+        app.run_until_parked();
+        window.draw();
+        let (body, digit) = window.update(|_, window, _| {
+            let painted = crate::test_support::texts(window);
+            let find = |label: &str| {
+                painted
+                    .iter()
+                    .find(|text| text.text() == label)
+                    .map(|text| text.bounds())
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "no painted run {label:?}; painted {:?}",
+                            painted.iter().map(|text| text.text()).collect::<Vec<_>>()
+                        )
+                    })
+            };
+            (find("mc"), find("2"))
+        });
+        assert!(
+            digit.size.height < body.size.height,
+            "painted 2 height {:?} must be smaller than mc {:?}",
+            digit.size,
+            body.size,
+        );
+        assert!(
+            digit.origin.y < body.origin.y,
+            "painted 2 top {:?} must sit above mc {:?}",
+            digit.origin,
+            body.origin,
+        );
+    }
+
     #[test]
     fn inline_code_fragment_does_not_paint_past_its_reserved_row() {
         use crate::text::inline::test_fonts::{MONO, WideMonoTextSystem};
@@ -3754,6 +3908,74 @@ mod tests {
             "an inline-code fragment wrapped a second time after InlineFlow reserved one row; \
              text background quads={painted:?}, reserved TextView bounds={view_bounds:?}"
         );
+    }
+
+    /// A paragraph with inline code is an `InlineFlow`, which lines its rows
+    /// up with the `align` of the HTML block around it as plain text does.
+    #[test]
+    fn inline_code_paragraph_follows_the_align_of_an_open_div() {
+        use crate::text::inline::test_fonts::{MONO, WideMonoTextSystem};
+        use gpui::TestApp;
+
+        const TEXT_BACKGROUND: u32 = 0x20f0b0;
+
+        struct MarkdownRoot {
+            text_view: Entity<TextViewState>,
+        }
+
+        impl Render for MarkdownRoot {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .w(px(640.))
+                    .text_bg(gpui::rgb(TEXT_BACKGROUND))
+                    .child(TextView::new(&self.text_view))
+            }
+        }
+
+        let mut app = TestApp::with_text_system(Arc::new(WideMonoTextSystem));
+        app.update(|cx| {
+            crate::init(cx);
+            crate::Theme::global_mut(cx).tokens.typography.mono = MONO.into();
+        });
+        for align in ["center", "right"] {
+            let source = format!(
+                "<div align=\"{align}\">\n\n**Markdown** inside an open `<div>` block\n\n</div>"
+            );
+            let mut window = app.open_window(|_, cx| MarkdownRoot {
+                text_view: cx.new(|cx| TextViewState::markdown(&source, cx)),
+            });
+            window.draw();
+            app.run_until_parked();
+            window.draw();
+
+            let (view_bounds, painted) = window.update(|root, window, cx| {
+                let view_bounds = root
+                    .text_view
+                    .read(cx)
+                    .bounds()
+                    .scale(window.scale_factor());
+                let text_background: gpui::Background = gpui::rgb(TEXT_BACKGROUND).into();
+                let painted = window
+                    .painted_quads()
+                    .into_iter()
+                    .filter(|quad| quad.background == text_background)
+                    .map(|quad| quad.bounds)
+                    .collect::<Vec<_>>();
+                (view_bounds, painted)
+            });
+
+            let left = painted.iter().map(|bounds| bounds.left()).min().unwrap();
+            let right = painted.iter().map(|bounds| bounds.right()).max().unwrap();
+            let (left_gap, right_gap) = (left - view_bounds.left(), view_bounds.right() - right);
+            let misalignment = match align {
+                "center" => left_gap - right_gap,
+                _ => right_gap,
+            };
+            assert!(
+                left_gap.0 > 100. && misalignment.0.abs() <= 1.,
+                "{align}: the text paints from {left:?} to {right:?} in {view_bounds:?}"
+            );
+        }
     }
 
     #[test]

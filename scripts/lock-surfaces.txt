@@ -52,7 +52,7 @@ src/ui/passcode/lock_gate.rs::intercept_keys_unlocked | refuses | the app's key 
 # Not the lock's.
 src/ui/chat_window/view.rs::open_chat_window | - | a chat window draws the lock screen itself (`render_locked`, with its own `LockField`), as tdesktop locks every window
 src/ui/startup_failure/device_loss.rs::reopen_main_window | - | the main window, which draws the lock screen
-src/main.rs::open_main_window | - | the main window, which draws the lock screen
+src/main.rs::open_main_window_async | - | the main window, which draws the lock screen
 src/main.rs::run_screenshot_demo | - | screenshot demo only
 src/ui/calls/open_window.rs::open_call_window | - | the call window shows the call, not the chats; tdesktop leaves its call panel up while locked (`closeAdditionalWindows` does not close it), so a call can be answered
 src/ui/group_call_window.rs::open_group_call_window | - | as the 1:1 call window: tdesktop leaves the group call panel up while locked

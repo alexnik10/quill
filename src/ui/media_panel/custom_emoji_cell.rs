@@ -112,6 +112,7 @@ impl QuillApp {
                 cell.context_menu(move |menu, _, _| {
                     super::with_status_item(menu, Some(action), owner.clone())
                 })
+                .occlude(true)
                 .into_any_element()
             }
             None => cell.into_any_element(),
@@ -250,6 +251,7 @@ impl QuillApp {
                     menu
                 }
             })
+            .occlude(true)
             .child(match source {
                 // GPUI advances an animated image's frames only for an
                 // element with an id (its frame state lives there).

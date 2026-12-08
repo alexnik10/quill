@@ -59,6 +59,7 @@ impl QuillApp {
                     cx,
                 )
             })
+            .occlude(true)
             .into_any_element()
     }
 

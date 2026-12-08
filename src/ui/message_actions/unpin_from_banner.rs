@@ -385,6 +385,7 @@ impl QuillApp {
                         }),
                 )
             })
+            .occlude(true)
             .into_any_element()
         });
         let noun = if count == 1 { "message" } else { "messages" };

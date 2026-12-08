@@ -68,5 +68,17 @@ mod tests {
             let actual = word_range_at(text, offset).map(|range| text[range].to_string());
             assert_eq!(actual.as_deref(), expected, "offset {offset}");
         }
+
+        let text = "قَالَ مُحَمَّدٌ، שָׁלוֹם GPUI";
+        for (clicked, expected) in [("قَالَ", "قَالَ"), ("حَمَّدٌ", "مُحَمَّدٌ"), ("،", "،"), ("לוֹם", "שָׁלוֹם")]
+        {
+            let offset = text.find(clicked).unwrap();
+            let actual = word_range_at(text, offset).map(|range| &text[range]);
+            assert_eq!(actual, Some(expected), "offset {offset}");
+        }
+        assert_eq!(
+            word_range_at(text, text.len()).map(|range| &text[range]),
+            Some("GPUI")
+        );
     }
 }

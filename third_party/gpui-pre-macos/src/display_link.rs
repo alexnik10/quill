@@ -130,6 +130,12 @@ impl WindowFrameSource {
         }
     }
 
+    /// Drops the view's `CADisplayLink` so the next [`Self::start`] creates a
+    /// fresh link bound to the live display after occlusion/sleep/reconnect.
+    pub(crate) fn invalidate_link(&mut self) {
+        self.link = None;
+    }
+
     /// Quill: whether the display is pacing this window's frames.
     pub fn is_running(&self) -> bool {
         self.link.as_ref().is_some_and(|link| !link.is_paused())

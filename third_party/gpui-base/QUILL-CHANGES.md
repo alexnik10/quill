@@ -1,13 +1,28 @@
 # Changes made by the Quill project
 
-This directory is gpui-base 0.12.0 from crates.io (Apache-2.0, `LICENSE-APACHE`),
-used through `[patch.crates-io]` in Quill's `Cargo.toml`. The commit "Vendor the unmodified gpui-base 0.12.0 registry copy"
-added the unmodified registry copy, so `git diff <that commit> -- third_party/gpui-base`
+This directory is gpui-base 0.13.0 from crates.io (Apache-2.0, `LICENSE-APACHE`),
+used through `[patch.crates-io]` in Quill's `Cargo.toml`. The commit
+"Vendor the unmodified gpui-base 0.13.0 registry copy"
+(`6efda01a5bca8e016f2f3126d7dd6618ab077568`)
+added the unmodified registry copy, so
+`git diff 6efda01a5bca8e016f2f3126d7dd6618ab077568 -- third_party/gpui-base`
 shows every change. (The patch was first made on 0.7.0, vendored in `eb465597`,
 carried to 0.7.1 in `docs/decisions/codex-gpui-kit-0.7.1.md`, to 0.7.3 in
 `docs/decisions/gpui-kit-0-7-3.md` and to 0.8.0 in
 `docs/decisions/gpui-kit-0-8-0.md`, to 0.8.1 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.11.0 in
-`docs/decisions/gpui-kit-0-11-0.md`, and to 0.12.0 in `docs/decisions/gpui-kit-0-12-0.md`.)
+`docs/decisions/gpui-kit-0-11-0.md`, to 0.12.0 in `docs/decisions/gpui-kit-0-12-0.md`, and to 0.13.0 in
+`docs/decisions/gpui-kit-0-13-0.md`.)
+
+0.13.0 note: drops Quill's macOS `ctrl-f`/`ctrl-b`/`ctrl-h`/`ctrl-k` patch in
+`src/input/base/state.rs` (upstreamed in gpui-kit #4355), keeping `ctrl-n`/`ctrl-p`/`ctrl-d`
+and FreeBSD bindings plus `0.13.0`'s `undo_group_interval`. `src/text_boundary.rs`
+keeps UAX #29 word segmentation (`צה"ל`, `ג'ירפה`, `don't`, ZWNJ), `is_detachable_point`,
+and `RTL_WORD_CASES`, adopting `0.13.0`'s end-of-text fallback in `word_range_at`;
+`src/text/selection.rs` continues delegating to `text_boundary::word_range_from_chars`.
+`src/input/base/element.rs` keeps `LineWindow` / `laid_out_paragraph` / `layout_bidi_row`
+/ `wrapped_indent` integrated with `0.13.0` inlay hints; `src/scroll_bounce.rs` and
+`src/virtual_list.rs` keep `0.13.0`'s `ScrollKey` / `paint_scroll_claim` scroll
+ownership alongside `WheelGlider`; `benches/` is removed with bench dev-deps.
 
 0.12.0 note: upstream places rows by walking down from the first visible
 row, with spacer rows between lines (`LastLayout::spacers`, `row_extents`,
@@ -311,8 +326,8 @@ Added in 2026 with gpui-pre's `WheelGlider` (`docs/decisions/smooth-wheel-scroll
   reset at once, and pixel input still bounces and stops a glide through
   `set_offset`. Tests that assumed the jump step the glide's frames:
   `ordinary_mouse_wheel_keeps_the_shared_viewport_undisplaced`,
-  `wheel_scrolling_interrupts_the_shared_return`, and the `wheel` helper of
-  the `scrollable_mask` tests.
+  `wheel_scrolling_interrupts_the_shared_return`, the `wheel` helper of
+  the `scrollable_mask` tests, and `virtual_list::tests::wheel_over_list`.
 
 ## FreeBSD support
 

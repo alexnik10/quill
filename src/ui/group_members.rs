@@ -817,6 +817,7 @@ impl QuillApp {
                         .dropdown_menu(move |menu, window, cx| for_button(menu, window, cx)),
                 )
                 .context_menu(move |menu, window, cx| build(menu, window, cx))
+                .occlude(true)
                 .into_any_element()
             }
             None => row.into_any_element(),

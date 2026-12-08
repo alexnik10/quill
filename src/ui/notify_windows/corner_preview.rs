@@ -57,7 +57,7 @@ impl QuillApp {
                     let shift = DELTA_Y + index as f32 * (MIN_HEIGHT + DELTA_Y);
                     self.delivery.windows.next_id += 1;
                     let id = self.delivery.windows.next_id;
-                    if let Some(popup) = self.open_popup(
+                    let popup = self.open_popup(
                         id,
                         Content::Sample,
                         MIN_HEIGHT,
@@ -66,9 +66,8 @@ impl QuillApp {
                         display_id,
                         area,
                         cx,
-                    ) {
-                        self.delivery.windows.samples.push((corner, popup));
-                    }
+                    );
+                    self.delivery.windows.samples.push((corner, popup));
                 }
             }
         }

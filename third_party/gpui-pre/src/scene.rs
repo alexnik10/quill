@@ -32,6 +32,7 @@ pub use snapshot_pool::{SNAPSHOT_MAX_SIDE, SnapshotLosses, SnapshotPool};
 pub(crate) use snapshot::{Capture, CaptureContent, CaptureFate, CaptureTarget, Redraw};
 pub(crate) use backdrop_sharp::{GlyphKey, GlyphSource, SlotSpace};
 
+use gpui_util::collections::FxHashMap;
 use smallvec::SmallVec;
 use std::{
     cmp::Ordering, collections::VecDeque, fmt::Debug, iter::Peekable, ops::Range, rc::Rc, slice,
@@ -76,7 +77,7 @@ struct Layer {
 #[expect(missing_docs)]
 pub struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
-    primitive_bounds: BoundsTree<ScaledPixels>,
+    primitive_bounds: BoundsTree,
     layer_stack: Vec<usize>,
     layers: VecDeque<Layer>,
     pub shadows: Vec<Shadow>,
@@ -114,7 +115,7 @@ pub struct Scene {
     capture_stack: Vec<usize>,
     /// QUILL (glass stage 5): how to rasterize sprites again, recorded while a
     /// window has re-rendered backdrops.
-    pub(crate) glyph_sources: collections::FxHashMap<GlyphKey, GlyphSource>,
+    pub(crate) glyph_sources: FxHashMap<GlyphKey, GlyphSource>,
     /// Quill: the sort keys of `finish`, kept so it allocates nothing once
     /// the scene has grown.
     sort_keys: Vec<(u64, u32)>,
@@ -691,7 +692,7 @@ impl Scene {
             .iter()
             .map(|lens| (lens.order, lens.glass_bounds()))
             .collect();
-        let mut entries: collections::FxHashMap<(usize, u32), usize> = Default::default();
+        let mut entries: FxHashMap<(usize, u32), usize> = Default::default();
         for sprite in &mut self.monochrome_sprites {
             let Some(request) = sprite.animation.ink_request_index() else {
                 continue;

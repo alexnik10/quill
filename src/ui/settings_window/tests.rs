@@ -515,3 +515,25 @@ fn a_session_box_whose_session_left_the_list_is_not_a_layer(cx: &mut TestAppCont
         "Esc is not spent on an invisible layer"
     );
 }
+
+#[gpui_kit::test]
+fn sidebar_items_use_stable_page_ids(cx: &mut TestAppContext) {
+    let (app, _, mut vcx) = new_app(cx, 1100.);
+    let vcx = &mut vcx;
+    app.update(vcx, |app, cx| {
+        app.open_settings(Some(Page::Account), cx);
+        cx.notify();
+    });
+    frames(vcx);
+    assert!(shown(vcx, "settings-sidebar"));
+    assert!(shown(vcx, "settings-page-account"));
+    app.update(vcx, |app, cx| {
+        app.show_settings_page(Page::Calls, cx);
+        cx.notify();
+    });
+    frames(vcx);
+    assert!(shown(vcx, "settings-page-calls"));
+    app.read_with(vcx, |app, _| {
+        assert_eq!(app.settings.page(), Some(Page::Calls));
+    });
+}

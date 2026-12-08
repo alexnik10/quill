@@ -310,3 +310,62 @@ fn kit_and_quill_menus_hand_over_on_a_right_press(cx: &mut TestAppContext) {
     pick(vcx, point(px(340.), px(27.)));
     assert_eq!(picked.get(), Some(1), "and the kit menu opened at once");
 }
+
+struct OccludeHost {
+    clicks: Rc<Cell<u32>>,
+}
+
+impl Render for OccludeHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::StatefulInteractiveElement as _;
+        let clicks = self.clicks.clone();
+        div()
+            .size_full()
+            .flex()
+            .flex_row()
+            .child(
+                div()
+                    .id("kit-occlude-trigger")
+                    .w(px(200.))
+                    .h(px(200.))
+                    .context_menu(move |menu: PopupMenu, _, _| {
+                        menu.item(PopupMenuItem::new("Item"))
+                    })
+                    .occlude(true),
+            )
+            .child(
+                div()
+                    .id("underlying-button")
+                    .w(px(200.))
+                    .h(px(200.))
+                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
+            )
+    }
+}
+
+#[gpui_kit::test]
+fn occluded_kit_context_menu_absorbs_outside_click(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let clicks = Rc::new(Cell::new(0));
+    let (_, vcx) = cx.add_window_view({
+        let clicks = clicks.clone();
+        move |_, _| OccludeHost { clicks }
+    });
+    vcx.simulate_resize(size(px(500.), px(300.)));
+    vcx.run_until_parked();
+
+    press(vcx, point(px(40.), px(40.)));
+    pick(vcx, point(px(300.), px(150.)));
+    assert_eq!(
+        clicks.get(),
+        0,
+        "dismissing click did not pass through occluded menu"
+    );
+
+    pick(vcx, point(px(300.), px(150.)));
+    assert_eq!(
+        clicks.get(),
+        1,
+        "once the menu is dismissed, clicking reaches the element underneath"
+    );
+}

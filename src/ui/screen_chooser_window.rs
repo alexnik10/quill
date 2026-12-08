@@ -18,40 +18,42 @@ impl QuillApp {
         self.spawn_screen(cx, async move |this, cx| {
             let weak = owner.downgrade();
             let render_owner = owner.clone();
-            let result = cx.update(|cx| {
-                let bounds = Bounds::centered(None, window_size(), cx);
-                cx.open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(bounds)),
-                        titlebar: Some(TitlebarOptions {
-                            title: None,
-                            appears_transparent: true,
-                            traffic_light_position: Some(point(px(10.), px(8.))),
-                        }),
-                        is_resizable: false,
-                        focus: true,
-                        show: true,
-                        ..Default::default()
-                    },
-                    move |window, cx| {
-                        window.activate_window();
-                        crate::ui::window_control::set_always_on_top(window, true);
-                        window.on_window_should_close(cx, move |_, cx| {
-                            let _ = weak.update(cx, |app, cx| {
-                                app.in_screen_scope(screen, cx, |app, cx| {
-                                    app.screen_chooser_closed(cx)
-                                })
+            let result = cx
+                .update(|cx| {
+                    let bounds = Bounds::centered(None, window_size(), cx);
+                    cx.open_window(
+                        WindowOptions {
+                            window_bounds: Some(WindowBounds::Windowed(bounds)),
+                            titlebar: Some(TitlebarOptions {
+                                title: None,
+                                appears_transparent: true,
+                                traffic_light_position: Some(point(px(10.), px(8.))),
+                            }),
+                            is_resizable: false,
+                            focus: true,
+                            show: true,
+                            ..Default::default()
+                        },
+                        move |window, cx| {
+                            window.activate_window();
+                            crate::ui::window_control::set_always_on_top(window, true);
+                            window.on_window_should_close(cx, move |_, cx| {
+                                let _ = weak.update(cx, |app, cx| {
+                                    app.in_screen_scope(screen, cx, |app, cx| {
+                                        app.screen_chooser_closed(cx)
+                                    })
+                                });
+                                true
                             });
-                            true
-                        });
-                        let view = cx.new(|cx| ScreenChooserView {
-                            owner: render_owner.downgrade(),
-                            _observe: follow_app(&render_owner, cx),
-                        });
-                        cx.new(|cx| Root::new(view, window, cx))
-                    },
-                )
-            });
+                            let view = cx.new(|cx| ScreenChooserView {
+                                owner: render_owner.downgrade(),
+                                _observe: follow_app(&render_owner, cx),
+                            });
+                            cx.new(|cx| Root::new(view, window, cx))
+                        },
+                    )
+                })
+                .await;
             let _ = this.update(cx, |app, cx| {
                 app.screen_chooser_window_made(result, cx);
                 cx.notify();

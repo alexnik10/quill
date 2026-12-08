@@ -145,7 +145,7 @@ pub(super) mod tests {
             layout.width = x;
             layout.runs = vec![gpui_kit::ShapedRun {
                 font_id: gpui_kit::FontId(0),
-                glyphs,
+                glyphs: gpui_kit::ShapedGlyphs::from_vec(glyphs),
             }];
             layout
         }
