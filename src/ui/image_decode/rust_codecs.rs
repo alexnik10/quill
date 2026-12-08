@@ -158,8 +158,16 @@ pub(super) fn decode_jxl(bytes: &[u8], size: DecodeSize) -> Result<image::RgbaIm
 /// loading anything the file points at.
 pub(super) fn decode_svg(bytes: &[u8], size: DecodeSize) -> Result<image::RgbaImage, DecodeError> {
     contained(|| {
-        let options = resvg::usvg::Options::default();
-        let tree = resvg::usvg::Tree::from_data(bytes, &options).map_err(failed)?;
+        // Cap nesting depth below `usvg`'s 1024 default so untrusted SVGs fail
+        // cleanly instead of overflowing small worker/debug thread stacks.
+        const MAX_SVG_DEPTH: u32 = 128;
+        let options = resvg::usvg::Options {
+            max_depth: MAX_SVG_DEPTH,
+            ..resvg::usvg::Options::default()
+        };
+        let mut resolvers = resvg::usvg::Resolvers::default();
+        resolvers.image_href.resolve_string = Box::new(|_, _, _| None);
+        let tree = resvg::usvg::Tree::from_data(bytes, &options, &resolvers).map_err(failed)?;
         let natural = tree.size();
         let natural = (
             natural.width().ceil().max(1.0) as u32,

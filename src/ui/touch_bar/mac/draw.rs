@@ -186,7 +186,14 @@ pub(super) fn draw_symbol(name: &str, rect: NSRect, side: f64, fg: &NSColor) {
 
 /// A kit icon (SVG) as a template image `side` points tall, drawn at 2x.
 pub(super) fn svg_template(data: &[u8], side: f64) -> Option<Retained<NSImage>> {
-    let tree = resvg::usvg::Tree::from_data(data, &resvg::usvg::Options::default()).ok()?;
+    const MAX_SVG_DEPTH: u32 = 128;
+    let options = resvg::usvg::Options {
+        max_depth: MAX_SVG_DEPTH,
+        ..resvg::usvg::Options::default()
+    };
+    let mut resolvers = resvg::usvg::Resolvers::default();
+    resolvers.image_href.resolve_string = Box::new(|_, _, _| None);
+    let tree = resvg::usvg::Tree::from_data(data, &options, &resolvers).ok()?;
     let pixels = (side * 2.).round().max(1.) as u32;
     let mut pixmap = resvg::tiny_skia::Pixmap::new(pixels, pixels)?;
     let size = tree.size();

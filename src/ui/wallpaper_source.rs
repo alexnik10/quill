@@ -62,7 +62,14 @@ impl Pattern {
             return Some(Self::Png(image::load_from_memory(&data).ok()?.to_rgba8()));
         }
         // `Tree::from_data` unzips TGV itself (resvg feature `svgz`).
-        let tree = resvg::usvg::Tree::from_data(&data, &resvg::usvg::Options::default()).ok()?;
+        const MAX_SVG_DEPTH: u32 = 128;
+        let options = resvg::usvg::Options {
+            max_depth: MAX_SVG_DEPTH,
+            ..resvg::usvg::Options::default()
+        };
+        let mut resolvers = resvg::usvg::Resolvers::default();
+        resolvers.image_href.resolve_string = Box::new(|_, _, _| None);
+        let tree = resvg::usvg::Tree::from_data(&data, &options, &resolvers).ok()?;
         let size = tree.size();
         (size.width() > 0.0 && size.height() > 0.0).then(|| Self::Svg(Box::new(tree)))
     }
@@ -312,6 +319,27 @@ mod tests {
         let tgv = Pattern::read(&scratch("p.tgv", &gz.finish().unwrap())).expect("tgv");
         assert_eq!(tgv.mask(8, 16), svg.mask(8, 16));
         assert!(Pattern::read(&scratch("bad.tgv", b"not a pattern")).is_none());
+    }
+
+    #[test]
+    fn svg_pattern_ignores_external_image_href() {
+        let target = scratch(
+            "external-pattern.svg",
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#000"/></svg>"##,
+        );
+        let escaped = target
+            .to_string_lossy()
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;");
+        let outer_svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><image href="file:///etc/passwd" width="10" height="10"/><image href="{escaped}" width="10" height="10"/></svg>"#
+        );
+        let outer =
+            Pattern::read(&scratch("outer-external.svg", outer_svg.as_bytes())).expect("svg");
+        let mask = outer.mask(8, 8).unwrap();
+        assert!(mask.alpha.iter().all(|&a| a == 0));
     }
 
     #[test]

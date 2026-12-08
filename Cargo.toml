@@ -142,7 +142,7 @@ nnnoiseless = { version = "0.5.2", default-features = false }
 rusty-opus = { version = "1", optional = true }
 # Wallpaper patterns: Telegram ships them as (gzipped) SVG. Already in the
 # lockfile through GPUI; no text or raster-image features are needed.
-resvg = { version = "0.50", default-features = false, features = ["svgz"], optional = true }
+resvg = { version = "0.51", default-features = false, features = ["svgz"], optional = true }
 # Message widgets (docs/decisions/message-widgets.md): one painter on every
 # OS. Both are in the lockfile already (cosmic-text through GPUI's Linux and
 # Windows renderer, with these features; tiny-skia through resvg).

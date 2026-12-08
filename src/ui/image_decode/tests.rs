@@ -241,6 +241,59 @@ fn svg_renders_at_its_own_size() {
 }
 
 #[test]
+fn svg_exceeding_max_depth_fails_cleanly() {
+    let default_depth = resvg::usvg::Options::default().max_depth;
+    assert_eq!(default_depth, 1024);
+    let depth = default_depth as usize + 5;
+    let mut svg =
+        String::from(r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">"##);
+    for _ in 0..depth {
+        svg.push_str("<g>");
+    }
+    svg.push_str(r##"<rect width="10" height="10" fill="#f00"/>"##);
+    for _ in 0..depth {
+        svg.push_str("</g>");
+    }
+    svg.push_str("</svg>");
+    let err = decode_image(svg.as_bytes(), None, DecodeSize::FULL).unwrap_err();
+    assert!(
+        matches!(err, DecodeError::Failed(_)),
+        "unexpected error: {err:?}"
+    );
+}
+
+#[test]
+fn svg_external_image_href_is_ignored() {
+    let dir = quill::scratch::process_dir("quill-image-decode");
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = dir.join("external-target.svg");
+    std::fs::write(
+        &target,
+        br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="#f00"/></svg>"##,
+    )
+    .unwrap();
+    let escaped = target
+        .to_string_lossy()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+
+    let remote_svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><image href="file:///etc/passwd" width="20" height="10"/><image href="https://example.invalid/remote.svg" width="20" height="10"/></svg>"#;
+    if let Ok(image) = decode_image(remote_svg, None, DecodeSize::FULL) {
+        assert_eq!(image.dimensions(), (20, 10));
+        assert!(image.pixels().all(|p| p.0[3] == 0));
+    }
+
+    let local_svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="20" height="10"><image href="{escaped}" width="20" height="10"/><image xlink:href="{escaped}" width="20" height="10"/></svg>"#
+    );
+    let image = decode_image(local_svg.as_bytes(), None, DecodeSize::FULL).unwrap();
+    assert_eq!(image.dimensions(), (20, 10));
+    assert!(image.pixels().all(|p| p.0[3] == 0));
+}
+
+#[test]
 fn unpremultiply_restores_straight_alpha() {
     let mut pixels = [64, 32, 0, 128, 10, 20, 30, 255, 0, 0, 0, 0];
     unpremultiply(&mut pixels);
