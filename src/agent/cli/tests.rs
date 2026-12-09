@@ -347,7 +347,8 @@ fn connect_prints_the_setup_with_this_executable() {
         line,
         vec![(
             "",
-            "claude mcp add quill -- /Applications/Quill.app/Contents/MacOS/quill mcp".to_string()
+            "claude mcp add --scope user quill -- /Applications/Quill.app/Contents/MacOS/quill mcp"
+                .to_string()
         )]
     );
     let global = Global::default();

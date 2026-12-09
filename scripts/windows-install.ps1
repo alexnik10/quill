@@ -184,6 +184,10 @@ if ("`$((Get-ItemProperty `$run).Quill)".Contains(`$exe)) { Remove-ItemProperty 
 `$tg = 'HKCU:\Software\Classes\tg\shell\open\command'
 if ("`$((Get-ItemProperty `$tg).'(default)')".Contains(`$exe)) { Remove-Item 'HKCU:\Software\Classes\tg' -Recurse -Force }
 Remove-Item 'HKCU:\Software\Classes\AppUserModelId\org.shinycake.quill' -Recurse -Force
+`$envKey = Get-Item 'HKCU:\Environment'
+`$raw = "`$(`$envKey.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))"
+`$kept = (`$raw -split ';' | Where-Object { `$_ -and `$_.TrimEnd('\') -ne `$dest.TrimEnd('\') }) -join ';'
+if (`$kept -ne `$raw) { Set-ItemProperty 'HKCU:\Environment' -Name Path -Value `$kept -Type ExpandString }
 Remove-Item '$uninstallKey' -Recurse -Force
 exit 0
 "@
@@ -209,6 +213,10 @@ exit 0
     }
 
     if ($version) { Say "Installed Quill $version to $dest" } else { Say "Installed Quill to $dest" }
+    # quill-cli on the user PATH, for agent access (`quill-cli agent --help`
+    # in a new terminal); the same as Settings > Agent access > Terminal command.
+    $cli = Join-Path $dest 'quill-cli.exe'
+    if (Test-Path -LiteralPath $cli) { & $cli agent install-command | Out-Null }
     if ($env:QUILL_NO_OPEN -ne '1') { Start-Process -FilePath $exe -WorkingDirectory $dest }
     $global:LASTEXITCODE = 0
 } catch {

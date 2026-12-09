@@ -1993,3 +1993,33 @@ and denies a request, a consent can't show), `agent_takeover_tests.rs`
 `agent_presence_tests.rs` (the strip hides and comes back), `access.rs`
 (off and on keep grants, log, token and switches) and `server_tests.rs`
 (the off error names the Advanced switch).
+
+## The `quill` command
+
+Quill's executable lives where shells don't look (inside `Quill.app` on
+macOS, `%LOCALAPPDATA%\Programs\Quill` on Windows), so a bare
+`quill agent --help` was "command not found" for anyone who installed with
+the DMG, the zip or the one-line installer. `src/agent/cli/command.rs`
+reads where the command stands (`CommandState`: installed, missing,
+a link to another Quill, another program in its place, or unavailable)
+and installs it. The Agent access page shows it right under the switch
+(Terminal command, with Install), and `quill agent install-command` does
+the same from a terminal.
+
+- macOS: a link at `/usr/local/bin/quill`, which `/etc/paths` puts on every
+  shell's PATH. The folder is root's, so the install goes through
+  `osascript … with administrator privileges` and macOS asks for the
+  password. The Homebrew cask's `/opt/homebrew/bin/quill` counts as
+  installed. `link::executable` resolves links on macOS, so Quill run as
+  `quill` still starts and names the app bundle.
+- Linux (experimental): a link at `~/.local/bin/quill`, no password. The
+  one-line installer and the AUR package already make one.
+- Windows (experimental): Quill's folder joins `HKCU\Environment\Path`
+  (kept `REG_EXPAND_SZ`, then `WM_SETTINGCHANGE`), so new terminals run
+  `quill-cli`. The setup.exe does it at install and undoes it at uninstall,
+  and the PowerShell installer calls `install-command`.
+- Only links Quill would have made are replaced; another program called
+  `quill` is left alone and the page says to use the full path.
+
+`quill_status` carries `command_line` (the full path, and where the
+command is installed) so an agent knows which form to use.

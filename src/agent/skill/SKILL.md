@@ -27,10 +27,15 @@ same running Quill:
     quill agent status
     quill agent --help
 
-`quill` is Quill's own executable. The installers put it here:
+`quill` is Quill's own executable. If `quill` is "command not found",
+the `quill` command isn't installed: run Quill by its full path, and offer
+the user `<full path> agent install-command` (or Settings > Agent access >
+Terminal command > Install), which puts `quill` on their PATH. The
+installers put the executable here:
 
 - macOS: `/Applications/Quill.app/Contents/MacOS/quill`
-- Windows: `%LOCALAPPDATA%\Programs\Quill\quill.exe`
+- Windows: `%LOCALAPPDATA%\Programs\Quill\quill.exe` (run `quill-cli.exe`
+  beside it)
 - Linux: `~/.local/bin/quill`
 
 On Windows, run the command line through `quill-cli.exe` in the same

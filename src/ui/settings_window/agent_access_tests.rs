@@ -90,7 +90,10 @@ fn the_agent_access_page_turns_access_on_and_offers_the_setup_command(cx: &mut T
     settle(vcx);
     let copied = vcx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
     let copied = copied.unwrap_or_default();
-    assert!(copied.starts_with("claude mcp add quill -- "), "{copied}");
+    assert!(
+        copied.starts_with("claude mcp add --scope user quill -- "),
+        "{copied}"
+    );
     assert!(copied.ends_with(" mcp"), "{copied}");
 
     // Back up to the switch.

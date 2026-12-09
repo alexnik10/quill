@@ -165,6 +165,103 @@ pub fn delete_tree(subkey: &str) -> io::Result<()> {
     check(code)
 }
 
+/// Read the `REG_SZ` or `REG_EXPAND_SZ` value `name` under `HKCU\<subkey>`
+/// as stored, without expanding `%VARIABLES%` (the user's `Path`);
+/// `Ok(None)` when the key or value does not exist.
+pub fn get_expand_string(subkey: &str, name: &str) -> io::Result<Option<String>> {
+    use windows_sys::Win32::System::Registry::{RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ};
+    let subkey = wide(subkey);
+    let name = wide(name);
+    let mut buf: Vec<u16> = vec![0; 1024];
+    loop {
+        let mut bytes = (buf.len() * 2) as u32;
+        // SAFETY: `buf` provides `bytes` writable bytes; the API updates
+        // `bytes` to the size it wrote (or needs).
+        let code = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        match code {
+            ERROR_SUCCESS => {
+                let units = (bytes as usize / 2).min(buf.len());
+                let head = buf.get(..units).unwrap_or_default();
+                let end = head.iter().position(|&c| c == 0).unwrap_or(units);
+                return Ok(Some(String::from_utf16_lossy(
+                    head.get(..end).unwrap_or_default(),
+                )));
+            }
+            ERROR_FILE_NOT_FOUND => return Ok(None),
+            ERROR_MORE_DATA => buf.resize((bytes as usize / 2) + 1, 0),
+            other => return Err(io::Error::from_raw_os_error(other as i32)),
+        }
+    }
+}
+
+/// Set `name` under `HKCU\<subkey>` as `REG_EXPAND_SZ`, so `%VARIABLES%`
+/// in it keep expanding (the user's `Path` is stored this way).
+pub fn set_expand_string(subkey: &str, name: &str, value: &str) -> io::Result<()> {
+    use windows_sys::Win32::System::Registry::REG_EXPAND_SZ;
+    let subkey = wide(subkey);
+    let name = wide(name);
+    let data = wide(value);
+    let mut key: HKEY = std::ptr::null_mut();
+    // SAFETY: as in `set_string`.
+    unsafe {
+        check(RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            0,
+            std::ptr::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            std::ptr::null(),
+            &mut key,
+            std::ptr::null_mut(),
+        ))?;
+        let result = check(RegSetValueExW(
+            key,
+            name.as_ptr(),
+            0,
+            REG_EXPAND_SZ,
+            data.as_ptr().cast(),
+            (data.len() * 2) as u32,
+        ));
+        RegCloseKey(key);
+        result
+    }
+}
+
+/// Tell running programs that the user's environment changed
+/// (`WM_SETTINGCHANGE` with "Environment"), so Explorer hands the new
+/// `Path` to terminals it opens from now on. Waits at most a second per
+/// window that doesn't answer.
+pub fn announce_environment_change() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
+    };
+    let what = wide("Environment");
+    let mut result = 0usize;
+    // SAFETY: `what` is a live NUL-terminated buffer for the call's length.
+    unsafe {
+        SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            0,
+            what.as_ptr() as isize,
+            SMTO_ABORTIFHUNG,
+            1000,
+            &mut result,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

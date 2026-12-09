@@ -229,7 +229,7 @@ pub fn shell_lines(
 /// The `claude mcp add` line for `exe`.
 pub fn claude_code_commands(exe: &str, windows: bool) -> Vec<(&'static str, String)> {
     shell_lines(exe, windows, |quoted| {
-        format!("claude mcp add quill -- {quoted} mcp")
+        format!("claude mcp add --scope user quill -- {quoted} mcp")
     })
 }
 
@@ -396,7 +396,7 @@ fn claude_code(global: &Global, exe: &str, print: bool) -> Output {
     }
     Output::Text(format!(
         "Run this in a terminal to add Quill to Claude Code:\n\n  {}\n\n\
-Add --scope user after `add` to use it in every project. Then turn on Agent access in Quill \
+--scope user makes Quill available in every project. Then turn on Agent access in Quill \
 ({SWITCH_PLACE}) and ask Claude to call quill_status.",
         shown.join("\n\n  ")
     ))

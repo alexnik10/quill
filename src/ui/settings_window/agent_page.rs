@@ -103,6 +103,11 @@ pub(in crate::ui) struct AgentPageUi {
     /// over with the filter, the account and each visit.
     pub(in crate::ui) activity_shown: usize,
     pub(in crate::ui) picker: Option<BuiltPicker>,
+    /// The `quill` command install in flight.
+    pub(in crate::ui) command: super::agent_command::CommandInstall,
+    /// Screenshot demos: the command row's state, in place of this
+    /// computer's.
+    pub(in crate::ui) demo_command: Option<quill::agent::cli::command::CommandState>,
 }
 
 impl AgentPageUi {
@@ -122,6 +127,8 @@ impl AgentPageUi {
             filter: ActivityFilter::default(),
             activity_shown: super::super::agent_state::ACTIVITY_PAGE,
             picker: None,
+            command: Default::default(),
+            demo_command: None,
         }
     }
 
@@ -564,6 +571,7 @@ crate::ui::screenshot_demo::register_demos![
     crate::ui::screenshot_demo::DemoSpec::chat_list("ready-settings-agent-access").setup(
         |app, _, cx| {
             demo_access_from_env();
+            app.agent_ui.page.demo_command = super::agent_command::demo_state();
             app.open_settings(Some(Page::AgentAccess), cx);
             demo_scroll_from_env(app);
         }

@@ -200,7 +200,12 @@ fn a_translocated_copy_is_refused() {
 #[test]
 fn paths_are_quoted_for_the_shell_they_are_pasted_into() {
     let posix = |exe: &str| connect::claude_code_commands(exe, false);
-    let line = |exe: &str| vec![("", format!("claude mcp add quill -- {exe} mcp"))];
+    let line = |exe: &str| {
+        vec![(
+            "",
+            format!("claude mcp add --scope user quill -- {exe} mcp"),
+        )]
+    };
     assert_eq!(posix("/usr/bin/quill"), line("/usr/bin/quill"));
     assert_eq!(posix("/home/a b/quill"), line("'/home/a b/quill'"));
     assert_eq!(posix("/home/it's/quill"), line(r"'/home/it'\''s/quill'"));
@@ -223,11 +228,13 @@ fn paths_are_quoted_for_the_shell_they_are_pasted_into() {
         vec![
             (
                 "PowerShell",
-                r"claude mcp add quill -- 'C:\Users\$ann\it''s `x`\quill.exe' mcp".to_string()
+                r"claude mcp add --scope user quill -- 'C:\Users\$ann\it''s `x`\quill.exe' mcp"
+                    .to_string()
             ),
             (
                 "Command Prompt",
-                r#"claude mcp add quill -- "C:\Users\$ann\it's `x`\quill.exe" mcp"#.to_string()
+                r#"claude mcp add --scope user quill -- "C:\Users\$ann\it's `x`\quill.exe" mcp"#
+                    .to_string()
             ),
         ]
     );
