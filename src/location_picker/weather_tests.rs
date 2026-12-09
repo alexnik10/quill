@@ -107,3 +107,15 @@ fn every_failure_answers_with_no_weather() {
     sharing.weather_answered(RequestId(3), Some(("", "?")), 0);
     assert_eq!(sharing.take_weather_answer(), Some((9, None)));
 }
+
+/// An ask left by an editor that closed does not hold back a new one.
+#[test]
+fn another_editor_can_ask_over_a_stale_ask() {
+    let mut sharing = LocationSharing::default();
+    sharing.ask_weather(7, ChatId(1), point(10., 20.), 0);
+    assert!(sharing.weather_pending_for(7));
+    assert!(!sharing.weather_pending_for(8));
+    sharing.ask_weather(8, ChatId(1), point(10., 20.), 0);
+    assert!(sharing.weather_pending_for(8));
+    assert!(!sharing.weather_pending_for(7));
+}

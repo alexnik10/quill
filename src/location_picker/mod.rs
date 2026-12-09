@@ -13,7 +13,7 @@ mod picker;
 pub mod venues;
 pub mod weather;
 
-pub use geo::{GeoOutcome, GeoPoint};
+pub use geo::{GeoAddress, GeoOutcome, GeoPoint};
 pub use map_view::{MapSize, MapView, TileKey};
 pub use picker::{AddressLine, HereState, LocationPicker, PickerUse};
 pub use venues::{Venue, VenueView};
@@ -429,6 +429,21 @@ impl LocationSharing {
             self.weather.ask,
             weather::WeatherAsk::ResolvingBot { .. } | weather::WeatherAsk::Querying { .. }
         )
+    }
+
+    /// A weather ask from editor `composer` is out. An ask left by an
+    /// editor that closed does not hold a new one back: asking again
+    /// replaces it.
+    pub fn weather_pending_for(&self, composer: u64) -> bool {
+        match &self.weather.ask {
+            weather::WeatherAsk::ResolvingBot {
+                composer: asked, ..
+            }
+            | weather::WeatherAsk::Querying {
+                composer: asked, ..
+            } => *asked == composer,
+            weather::WeatherAsk::Idle | weather::WeatherAsk::Answered { .. } => false,
+        }
     }
 
     /// The weather answer, once: the editor that asked, and the weather or

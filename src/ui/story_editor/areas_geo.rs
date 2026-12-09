@@ -48,9 +48,14 @@ impl QuillApp {
         purpose: PickerUse,
         point: GeoPoint,
         title: String,
-        address: String,
+        place: quill::location_picker::GeoAddress,
         cx: &mut Context<Self>,
     ) {
+        let quill::location_picker::GeoAddress {
+            name: address,
+            country_iso2,
+            city,
+        } = place;
         let PickerUse::Story { composer, editing } = purpose else {
             return;
         };
@@ -83,8 +88,8 @@ impl QuillApp {
             lon: point.longitude(),
             title,
             address,
-            country_iso2: String::new(),
-            city: String::new(),
+            country_iso2,
+            city,
             style,
         });
         match editing {
@@ -153,7 +158,8 @@ impl QuillApp {
             return;
         }
         let locating = matches!(editor.weather, WeatherFetch::Locating { .. });
-        if locating || self.story_weather_asked() {
+        let composer = editor.composer_id;
+        if locating || self.story_weather_asked(composer) {
             return;
         }
         let Some(editor) = self.stories.editor.as_deref_mut() else {
@@ -224,14 +230,14 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// The session's weather bot is being asked.
-    fn story_weather_asked(&self) -> bool {
+    /// The session's weather bot is being asked for this editor.
+    fn story_weather_asked(&self, composer: u64) -> bool {
         match self.live.as_ref() {
-            Some(live) => live.driver.session.location.weather_pending(),
+            Some(live) => live.driver.session.location.weather_pending_for(composer),
             None => self
                 .demo_session
                 .as_ref()
-                .is_some_and(|session| session.location.weather_pending()),
+                .is_some_and(|session| session.location.weather_pending_for(composer)),
         }
     }
 

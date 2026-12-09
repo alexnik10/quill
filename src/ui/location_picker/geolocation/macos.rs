@@ -239,7 +239,9 @@ fn stop(old: Running) {
 /// `CLGeocoder` is deprecated for MapKit's `MKReverseGeocodingRequest`,
 /// which needs macOS 26; Quill runs on 14.
 #[allow(deprecated)]
-pub(super) fn reverse_geocode(point: GeoPoint) -> Option<Receiver<Option<String>>> {
+pub(super) fn reverse_geocode(
+    point: GeoPoint,
+) -> Option<Receiver<Option<quill::location_picker::GeoAddress>>> {
     let (answer, receiver) = channel();
     // SAFETY: CLGeocoder's designated initializer.
     let geocoder = unsafe { CLGeocoder::init(CLGeocoder::alloc()) };
@@ -262,13 +264,22 @@ pub(super) fn reverse_geocode(point: GeoPoint) -> Option<Receiver<Option<String>
                         value.map(|value| value.to_string())
                     };
                     // SAFETY: plain property reads on a placemark.
-                    unsafe {
-                        join_address(&[
-                            text(place.thoroughfare()),
+                    let (name, country_iso2, city) = unsafe {
+                        (
+                            join_address(&[
+                                text(place.thoroughfare()),
+                                text(place.locality()),
+                                text(place.country()),
+                            ]),
+                            text(place.ISOcountryCode()),
                             text(place.locality()),
-                            text(place.country()),
-                        ])
-                    }
+                        )
+                    };
+                    name.map(|name| quill::location_picker::GeoAddress {
+                        name,
+                        country_iso2: country_iso2.unwrap_or_default().to_ascii_uppercase(),
+                        city: city.unwrap_or_default(),
+                    })
                 });
                 if let Some((answer, _geocoder)) = pending
                     .try_borrow_mut()

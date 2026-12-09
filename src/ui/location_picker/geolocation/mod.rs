@@ -86,7 +86,9 @@ mod platform {
 
     pub(super) fn cancel(_gate: &PromptGate) {}
 
-    pub(super) fn reverse_geocode(_point: GeoPoint) -> Option<Receiver<Option<String>>> {
+    pub(super) fn reverse_geocode(
+        _point: GeoPoint,
+    ) -> Option<Receiver<Option<quill::location_picker::GeoAddress>>> {
         None
     }
 
@@ -196,7 +198,9 @@ pub(in crate::ui) fn locate() -> Locating {
 /// The address of `point`, where the platform geocodes without a key
 /// (CoreLocation's `CLGeocoder`); `None` elsewhere, and the picker shows the
 /// coordinates, as tdesktop does without its Mapbox token.
-pub(in crate::ui) fn reverse_geocode(point: GeoPoint) -> Option<Receiver<Option<String>>> {
+pub(in crate::ui) fn reverse_geocode(
+    point: GeoPoint,
+) -> Option<Receiver<Option<quill::location_picker::GeoAddress>>> {
     platform::reverse_geocode(point)
 }
 

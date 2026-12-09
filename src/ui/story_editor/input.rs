@@ -141,6 +141,10 @@ impl StoryEditor {
             number == hit && pointer.now.saturating_duration_since(at) <= DOUBLE_CLICK
         });
         self.last_press = Some((pointer.now, hit));
+        if !double {
+            // Only the first click of this double click may be undone.
+            self.last_cycle = None;
+        }
         if double && self.start_editing(hit) {
             self.last_press = None;
             return PressOutcome::EditText;
@@ -159,6 +163,7 @@ impl StoryEditor {
             self.selection.retain(|number| *number != hit);
         } else if pointer.shift {
             self.selection.push(hit);
+            self.lock_video();
         } else if !self.selection.contains(&hit) {
             self.select(hit);
         }

@@ -168,7 +168,7 @@ impl QuillApp {
 
     /// Create / Save in the link box: a new pill, or the edited one with
     /// its new text. A URL without a scheme gets https://.
-    fn apply_story_link(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn apply_story_link(&mut self, cx: &mut Context<Self>) {
         let typed = self
             .stories
             .editor_link_url

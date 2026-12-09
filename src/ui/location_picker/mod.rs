@@ -495,9 +495,17 @@ impl QuillApp {
             let address = self
                 .location_sharing()
                 .and_then(|sharing| sharing.picker())
-                .and_then(|picker| match picker.address_line() {
-                    quill::location_picker::AddressLine::Text(text) => Some(text.to_string()),
-                    _ => None,
+                .map(|picker| {
+                    let name = match picker.address_line() {
+                        quill::location_picker::AddressLine::Text(text) => text.to_string(),
+                        _ => String::new(),
+                    };
+                    let (country_iso2, city) = picker.address_place();
+                    quill::location_picker::GeoAddress {
+                        name,
+                        country_iso2: country_iso2.to_owned(),
+                        city: city.to_owned(),
+                    }
                 })
                 .unwrap_or_default();
             self.close_location_picker(cx);
@@ -518,7 +526,8 @@ impl QuillApp {
     pub(in crate::ui) fn send_picked_venue(&mut self, venue: Venue, cx: &mut Context<Self>) {
         if let Some(purpose) = self.picker_for_story() {
             self.close_location_picker(cx);
-            self.story_location_picked(purpose, venue.point, venue.title, venue.address, cx);
+            let address = quill::location_picker::GeoAddress::from(venue.address.as_str());
+            self.story_location_picked(purpose, venue.point, venue.title, address, cx);
             return;
         }
         self.send_from_picker(cx, |live, chat_id, reply_to, options| {

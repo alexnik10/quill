@@ -240,6 +240,8 @@ pub(super) struct StoryEditor {
     pub(super) note: Option<String>,
     /// The clips on the canvas loop from here.
     opened_at: std::time::Instant,
+    /// A GIF picked before its file was here.
+    gif_wait: clips::GifWait,
 }
 
 impl StoryEditor {
@@ -278,6 +280,7 @@ impl StoryEditor {
             weather: areas_geo::WeatherFetch::Idle,
             note: None,
             opened_at: std::time::Instant::now(),
+            gif_wait: clips::GifWait::Idle,
         }
     }
 
@@ -368,6 +371,8 @@ impl StoryEditor {
     fn end_paint_state(&mut self) {
         self.gesture = Gesture::Idle;
         self.selection.clear();
+        // The video is unlocked only as the one selection, in Paint.
+        self.lock_video();
         self.guides.clear();
         if self.panel != Panel::Period {
             self.panel = Panel::None;
@@ -375,8 +380,11 @@ impl StoryEditor {
     }
 
     /// Select only `number`.
+    /// Select only `number`; the video locks again, as it does whenever
+    /// something else is picked.
     pub(super) fn select(&mut self, number: EntryNumber) {
         self.selection = vec![number];
+        self.lock_video();
     }
 
     /// The selected items that are still on the canvas.

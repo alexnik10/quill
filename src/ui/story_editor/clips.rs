@@ -17,10 +17,21 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The editor's frames: at most this many pixels on a side, this many a
-/// second, from this much of the clip.
-const FRAME_EDGE: u32 = 400;
-const FRAME_RATE: u32 = 15;
+/// second, from this much of the clip. The canvas shows a clip at about
+/// this size on a Retina screen; a square clip keeps about 25 MB of frames,
+/// one copy per file however often it is placed. The post loops the clip
+/// itself at full size.
+const FRAME_EDGE: u32 = 320;
+const FRAME_RATE: u32 = 12;
 const LOOP_MS: i64 = 5_000;
+
+/// A GIF picked in the panel before its file was downloaded: placed when
+/// the file lands, dropped by another pick or with the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum GifWait {
+    Idle,
+    Downloading(FileId),
+}
 
 /// A clip read for the canvas.
 pub(super) struct CutClip {
@@ -100,9 +111,42 @@ impl QuillApp {
         if !self.story_editor_panel_active() {
             return false;
         }
+        let Some(editor) = self.stories.editor.as_deref_mut() else {
+            return false;
+        };
+        // The panel is choosing a reaction: a GIF is not one.
+        if matches!(editor.panel, super::Panel::Reaction(_)) {
+            return true;
+        }
+        editor.panel = super::Panel::None;
+        self.close_media_panel(cx);
+        match self.downloaded_gif(file_id) {
+            Some(path) => {
+                self.set_gif_wait(GifWait::Idle);
+                self.place_story_clip(path, cx);
+            }
+            None => {
+                if let Some(live) = self.live.as_mut() {
+                    let _ = live.driver.download_file(file_id, 16);
+                }
+                self.set_gif_wait(GifWait::Downloading(file_id));
+                self.set_note(StatusNote::silent(tr(keys::Q_MISC_DOWNLOADING)));
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    fn set_gif_wait(&mut self, wait: GifWait) {
+        if let Some(editor) = self.stories.editor.as_deref_mut() {
+            editor.gif_wait = wait;
+        }
+    }
+
+    /// The GIF's file, when it is on disk.
+    fn downloaded_gif(&self, file_id: FileId) -> Option<PathBuf> {
         let roots = self.media_display_roots();
-        let path = self
-            .session()
+        self.session()
             .and_then(|session| {
                 session
                     .media
@@ -111,21 +155,20 @@ impl QuillApp {
                     .usable_path()
                     .map(str::to_string)
             })
-            .and_then(|path| quill::local_path::sandboxed_display_path(&path, &roots));
-        let Some(path) = path else {
-            if let Some(live) = self.live.as_mut() {
-                let _ = live.driver.download_file(file_id, 16);
-            }
-            self.set_note(StatusNote::silent(tr(keys::Q_MISC_DOWNLOADING)));
-            cx.notify();
-            return true;
+            .and_then(|path| quill::local_path::sandboxed_display_path(&path, &roots))
+    }
+
+    /// The GIF waited for landed: place it.
+    fn gif_wait_upkeep(&mut self, cx: &mut Context<Self>) {
+        let Some(GifWait::Downloading(file_id)) =
+            self.stories.editor.as_deref().map(|editor| editor.gif_wait)
+        else {
+            return;
         };
-        if let Some(editor) = self.stories.editor.as_deref_mut() {
-            editor.panel = super::Panel::None;
+        if let Some(path) = self.downloaded_gif(file_id) {
+            self.set_gif_wait(GifWait::Idle);
+            self.place_story_clip(path, cx);
         }
-        self.close_media_panel(cx);
-        self.place_story_clip(path, cx);
-        true
     }
 
     /// Cut `path` off the UI thread and place it on the editor that asked.
@@ -166,6 +209,7 @@ impl QuillApp {
         if !self.story_editor_in_front() {
             return;
         }
+        self.gif_wait_upkeep(cx);
         let Some(editor) = self.stories.editor.as_deref_mut() else {
             return;
         };

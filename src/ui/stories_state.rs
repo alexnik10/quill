@@ -551,6 +551,15 @@ impl StoryUi {
         };
         let story_editor_link_url = one_line(window, cx);
         let story_editor_link_name = one_line(window, cx);
+        // Enter in either link field creates the pill, as Create does.
+        for field in [&story_editor_link_url, &story_editor_link_name] {
+            cx.subscribe(field, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.apply_story_link(cx);
+                }
+            })
+            .detach();
+        }
         // Phase 9.5: the privacy editor's contact search.
         let story_more_search = cx.new(|cx| {
             // No placeholder: the viewer draws its own on the dark chrome

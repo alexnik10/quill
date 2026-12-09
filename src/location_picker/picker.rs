@@ -4,7 +4,7 @@
 //! is a method here; the UI draws from the readers and the driver sends
 //! what [`super::LocationSharing::next_requests`] asks for.
 
-use super::geo::{GeoOutcome, GeoPoint, same_place};
+use super::geo::{GeoAddress, GeoOutcome, GeoPoint, same_place};
 use super::map_view::{MapSize, MapView, START_ZOOM, TileKey};
 use super::venues::{Venue, VenueView, normalize_query};
 use crate::ids::{ChatId, FileId, RequestId};
@@ -58,6 +58,9 @@ enum AddressStage {
     Shown {
         point: GeoPoint,
         text: String,
+        /// The country (ISO alpha-2) and city, when the geocoder named them.
+        country_iso2: String,
+        city: String,
     },
 }
 
@@ -469,16 +472,35 @@ impl LocationPicker {
 
     /// The geocoder answered for `point`; without a name the coordinates
     /// stand in (tdesktop `resolveAddress`'s fallback).
-    pub fn address_resolved(&mut self, point: GeoPoint, name: Option<String>) {
+    pub fn address_resolved(&mut self, point: GeoPoint, address: Option<GeoAddress>) {
         if !same_place(self.address.point(), Some(point)) {
             return;
         }
-        let text = name
-            .map(|name| name.trim().to_string())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| point.coordinates_label());
+        let address = address.unwrap_or_default();
+        let name = address.name.trim();
+        let text = if name.is_empty() {
+            point.coordinates_label()
+        } else {
+            name.to_string()
+        };
         // An answer that lands while the pin is lifted is drawn on its return.
-        self.address = AddressStage::Shown { point, text };
+        self.address = AddressStage::Shown {
+            point,
+            text,
+            country_iso2: address.country_iso2,
+            city: address.city,
+        };
+    }
+
+    /// The country (ISO alpha-2) and city of the shown address, empty
+    /// where the geocoder named none.
+    pub fn address_place(&self) -> (&str, &str) {
+        match &self.address {
+            AddressStage::Shown {
+                country_iso2, city, ..
+            } => (country_iso2, city),
+            AddressStage::First(_) | AddressStage::Later(_) => ("", ""),
+        }
     }
 
     /// A new "where am I" lookup began: the picker is locating again until
