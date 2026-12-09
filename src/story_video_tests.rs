@@ -247,6 +247,7 @@ fn a_gif_loops_turned_and_mirrored_at_its_centre_between_the_pictures() {
 
 /// Where ffmpeg with an H.264 encoder is installed: a real compose comes
 /// out story-sized and as long as the kept range.
+#[cfg(feature = "ui")]
 #[test]
 fn ffmpeg_composes_a_story_from_a_generated_clip() {
     let dir = std::env::temp_dir().join(format!("quill-story-video-{}", std::process::id()));

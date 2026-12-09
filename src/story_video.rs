@@ -292,6 +292,7 @@ fn clip_filters(clip: &ClipLayer, k: f64) -> Vec<String> {
 /// Cut up to `max_ms` of `source` into frames at most `edge` pixels on a
 /// side, `fps` a second, for the editor to loop. Blocks; call it off the
 /// UI thread.
+#[cfg(feature = "ui")]
 pub fn loop_frames(
     source: &Path,
     edge: u32,
