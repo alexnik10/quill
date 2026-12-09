@@ -67,7 +67,7 @@ impl CanvasView {
         )
     }
 
-    fn at(&self, (x, y): (f64, f64)) -> Point<Pixels> {
+    pub(super) fn at(&self, (x, y): (f64, f64)) -> Point<Pixels> {
         let zoom = self.zoom() as f32;
         point(
             self.bounds.origin.x + px(x as f32 * zoom),

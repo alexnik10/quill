@@ -166,12 +166,19 @@ impl QuillApp {
         let panel = editor.panel;
         let note = editor.note.clone();
         let busy = matches!(editor.stage, Stage::Composing { .. } | Stage::Saving { .. });
-        let above = if paint {
+        let rounding = self.story_round_recording();
+        let above = if rounding {
+            div().into_any_element()
+        } else if paint {
             self.story_editor_paint_bar(editor, cx)
         } else {
             self.story_editor_caption_bar(cx)
         };
-        let main_bar = self.story_editor_main_bar(editor, cx);
+        let main_bar = if rounding {
+            self.story_round_bar(cx)
+        } else {
+            self.story_editor_main_bar(editor, cx)
+        };
         let canvas = canvas_element(frame, bounds_cell, cx.entity().downgrade());
         let viewport = window.viewport_size();
         let area = size(
@@ -179,6 +186,7 @@ impl QuillApp {
             (viewport.height - px(MARGIN + TITLE_ROOM + MARGIN_BOTTOM)).max(px(1.0)),
         );
         let (video_picture, video_lock) = self.story_video_layer(area, cx);
+        let round_preview = self.story_round_preview(area, cx);
         // Stickers come with the area buttons over them; a reaction's
         // emoji choice without.
         let media_panel = self.story_editor_panel_active().then(|| {
@@ -229,6 +237,7 @@ impl QuillApp {
                     .children(video_picture)
                     .child(div().absolute().inset_0().child(canvas))
                     .children(video_lock)
+                    .children(round_preview)
                     .when_some(enhance, |this, opacity| {
                         this.child(
                             div()

@@ -43,6 +43,7 @@ fn gif(loop_ms: i64) -> ClipLayer {
         rotation: 30.0,
         flipped: true,
         round: false,
+        volume: 0.0,
     }
 }
 
@@ -148,6 +149,32 @@ fn only_an_untouched_story_shaped_mp4_posts_as_is() {
         ..plain
     };
     assert!(!posts_as_is(&trimmed, fitted));
+}
+
+#[test]
+fn a_round_video_mixes_its_sound_with_the_video() {
+    let round = ClipLayer {
+        round: true,
+        volume: 1.0,
+        ..gif(5_000)
+    };
+    let args = StoryVideoJob {
+        layers: vec![Layer::Clip(round)],
+        ..job()
+    }
+    .args(Path::new("out.mp4"));
+    let graph = args
+        .iter()
+        .find(|arg| arg.contains("overlay"))
+        .expect("a filter graph");
+    assert!(graph.contains("geq="), "{graph}");
+    assert!(
+        graph.contains(
+            "[1:a]volume=0.500[a1];[2:a]volume=1.000[a2];[a1][a2]amix=inputs=2:normalize=0[a]"
+        ),
+        "{graph}"
+    );
+    assert!(args.iter().any(|arg| arg == "[a]"));
 }
 
 #[test]
@@ -272,6 +299,8 @@ fn ffmpeg_composes_a_story_from_a_generated_clip() {
         }),
         layers: vec![Layer::Clip(ClipLayer {
             source: gif_clip,
+            round: true,
+            volume: 0.5,
             ..gif(1_000)
         })],
     };

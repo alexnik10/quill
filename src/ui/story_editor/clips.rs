@@ -28,6 +28,12 @@ pub(super) struct CutClip {
     frames: Vec<RgbaImage>,
 }
 
+impl CutClip {
+    pub(super) fn info(&self) -> &VideoSource {
+        &self.info
+    }
+}
+
 /// Probe `path` and cut its frames. Blocks; call it off the UI thread.
 pub(super) fn cut_clip(path: &std::path::Path) -> Option<CutClip> {
     let info = quill::video_edit::probe_source(path)?;
@@ -54,7 +60,16 @@ impl StoryEditor {
             volume: 0.0,
         });
         self.place_picture(kind, &first);
-        self.assets.files.insert(file.clone(), Arc::new(first));
+        self.keep_clip(file, clip);
+    }
+
+    /// The clip's frames, for its items to loop.
+    pub(super) fn keep_clip(&mut self, file: SceneFile, clip: CutClip) {
+        if let Some(first) = clip.frames.first() {
+            self.assets
+                .files
+                .insert(file.clone(), Arc::new(first.clone()));
+        }
         self.assets.clips.insert(
             file,
             Arc::new(LoopFrames {
@@ -139,8 +154,15 @@ impl QuillApp {
     }
 
     /// Each frame while clips are on the canvas and the editor is in
-    /// front: move the loop clock and ask for the next frame.
+    /// front: move the loop clock and ask for the next frame. With no
+    /// editor left, a round recording for it is cancelled.
     pub(in crate::ui) fn story_clips_upkeep(&mut self, cx: &mut Context<Self>) {
+        if self.stories.editor.is_none() {
+            // The editor went (closed, posted, its screen gone): a round
+            // video recording for it stops with it.
+            self.end_story_round(cx);
+            return;
+        }
         if !self.story_editor_in_front() {
             return;
         }

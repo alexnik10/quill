@@ -66,3 +66,4 @@
 "lng_stories_location_add" = "Add This Location";
 "lng_photo_editor_video_lock" = "Lock Video";
 "lng_photo_editor_video_unlock" = "Unlock Video";
+"lng_story_round_failed" = "Could not record the video message.";

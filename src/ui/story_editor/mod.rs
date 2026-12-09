@@ -28,6 +28,7 @@ mod input;
 mod paint;
 mod picks;
 mod raster;
+mod round;
 mod text_draw;
 mod text_edit;
 mod video;

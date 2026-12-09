@@ -516,6 +516,21 @@ impl QuillApp {
     /// (tdesktop `CaptionBar`).
     pub(super) fn story_editor_caption_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let hours = period_hours(self.stories.composer.expiry);
+        let round = self
+            .stories
+            .editor
+            .as_deref()
+            .is_some_and(StoryEditor::takes_round)
+            .then(|| {
+                self.tool_button(
+                    "story-editor-round",
+                    IconName::Video,
+                    tr(keys::IN_DLG_VIDEO_MESSAGE),
+                    cx,
+                )
+                .disabled(self.recording_busy())
+                .on_click(cx.listener(|this, _, _, cx| this.start_story_round(cx)))
+            });
         div()
             .max_w(px(BAR_MAX_WIDTH))
             .w_full()
@@ -561,6 +576,7 @@ impl QuillApp {
                         });
                     })),
             )
+            .children(round)
             .into_any_element()
     }
 

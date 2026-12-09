@@ -3,7 +3,8 @@
 //! a framed text, a shape, a pen stroke and an emoji on the photo, enhanced
 //! a little; `text` is typing a new text; `shapes` has the shapes menu open;
 //! `video` opens a clip instead, in Paint, unlocked with its trim strip and
-//! a text over it; `gif` has two looping GIFs on the photo, one turned.
+//! a text over it; `gif` has two looping GIFs on the photo, one turned;
+//! `round` has a recorded round video at the top right.
 #![deny(clippy::indexing_slicing)]
 
 use super::input::Pointer;
@@ -53,6 +54,12 @@ impl QuillApp {
                 editor.type_text("Golden hour");
             }
             "gif" => demo_gifs(&mut editor),
+            "round" => {
+                let path = demo_media_allowlist().join("demo-video-note.mp4");
+                if let Some(clip) = super::clips::cut_clip(&path) {
+                    editor.place_round(path, clip);
+                }
+            }
             "shapes" => {
                 editor.enter_paint();
                 editor.panel = Panel::Shapes;

@@ -238,6 +238,7 @@ pub(super) fn content(item: &Item, assets: &Assets, scale: f32) -> Option<Pixmap
     match &item.kind {
         ItemKind::Text(text) => draw_text(text, scale * item.placement.scale as f32),
         ItemKind::Shape(shape) => draw_shape(shape, w, h, scale),
+        ItemKind::Video(video) if video.round => round_cut(&rgba_to_pixmap(assets.picture(item)?)?),
         ItemKind::Image(_) | ItemKind::Line(_) | ItemKind::Sticker(_) | ItemKind::Video(_) => {
             rgba_to_pixmap(assets.picture(item)?)
         }
@@ -247,6 +248,36 @@ pub(super) fn content(item: &Item, assets: &Assets, scale: f32) -> Option<Pixmap
         | ItemKind::Reaction(_)
         | ItemKind::Message(_) => super::areas_draw::draw(item, assets, scale),
     }
+}
+
+/// A round video's frame: the middle square cut to a circle.
+fn round_cut(frame: &Pixmap) -> Option<Pixmap> {
+    let side = frame.width().min(frame.height()).max(1);
+    let mut round = Pixmap::new(side, side)?;
+    let paint = tiny_skia::Paint {
+        shader: tiny_skia::Pattern::new(
+            frame.as_ref(),
+            tiny_skia::SpreadMode::Pad,
+            FilterQuality::Bilinear,
+            1.0,
+            Transform::from_translate(
+                -((frame.width() - side) as f32) / 2.0,
+                -((frame.height() - side) as f32) / 2.0,
+            ),
+        ),
+        anti_alias: true,
+        ..tiny_skia::Paint::default()
+    };
+    let r = side as f32 / 2.0;
+    let circle = PathBuilder::from_circle(r, r, r)?;
+    round.fill_path(
+        &circle,
+        &paint,
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
+    Some(round)
 }
 
 /// Draw `content` placed as `p` into `target`, where `to_target` maps

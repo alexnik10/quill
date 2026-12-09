@@ -48,6 +48,7 @@ fn clip_layer(item: &Item) -> Option<ClipLayer> {
         rotation: item.placement.rotation,
         flipped: item.placement.flipped,
         round: video.round,
+        volume: if video.has_audio { video.volume } else { 0.0 },
     })
 }
 

@@ -81,6 +81,8 @@ pub struct ClipLayer {
     pub flipped: bool,
     /// Cut to a circle (a round video).
     pub round: bool,
+    /// Its sound's volume (0..=1); 0 for a silent clip.
+    pub volume: f64,
 }
 
 /// One layer over the base, bottom first.
@@ -134,11 +136,25 @@ impl StoryVideoJob {
         }
     }
 
-    fn sound(&self) -> Option<f64> {
-        self.background
-            .as_ref()
-            .filter(|clip| clip.info.has_audio && clip.trim.volume > 0.0)
-            .map(|clip| clip.trim.volume)
+    /// The inputs whose sound plays, with their volumes: the video, then
+    /// the looping clips that have sound.
+    fn sounds(&self) -> Vec<(usize, f64)> {
+        let mut sounds = Vec::new();
+        if let Some(clip) = &self.background
+            && clip.info.has_audio
+            && clip.trim.volume > 0.0
+        {
+            sounds.push((1, clip.trim.volume));
+        }
+        let first_layer = 1 + usize::from(self.background.is_some());
+        for (index, layer) in self.layers.iter().enumerate() {
+            if let Layer::Clip(clip) = layer
+                && clip.volume > 0.0
+            {
+                sounds.push((first_layer + index, clip.volume.min(1.0)));
+            }
+        }
+        sounds
     }
 
     /// The ffmpeg arguments that write the story to `output`.
@@ -199,12 +215,21 @@ impl StoryVideoJob {
             stage += 1;
         }
         graph.push_str(&format!(";[s{stage}]format=yuv420p[v]"));
-        let sound = self.sound();
-        if let Some(volume) = sound {
-            graph.push_str(&format!(";[1:a]volume={volume:.3}[a]"));
+        let sounds = self.sounds();
+        let mut mix = String::new();
+        for (input, volume) in &sounds {
+            graph.push_str(&format!(";[{input}:a]volume={volume:.3}[a{input}]"));
+            mix.push_str(&format!("[a{input}]"));
+        }
+        let sound = !sounds.is_empty();
+        if sound {
+            graph.push_str(&format!(
+                ";{mix}amix=inputs={}:normalize=0[a]",
+                sounds.len()
+            ));
         }
         args.extend(["-filter_complex".into(), graph, "-map".into(), "[v]".into()]);
-        if sound.is_some() {
+        if sound {
             args.extend(["-map".into(), "[a]".into()]);
         } else {
             args.push("-an".into());
@@ -216,7 +241,7 @@ impl StoryVideoJob {
             ]
             .map(String::from),
         );
-        if sound.is_some() {
+        if sound {
             args.extend(["-c:a", "aac", "-b:a", "128k"].map(String::from));
         }
         args.extend(["-movflags".into(), "+faststart".into()]);
