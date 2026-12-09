@@ -668,6 +668,13 @@ A weekly `telegram-update-watch` scheduled job keeps this checklist current with
 - [x] Privacy selector: Everyone / Contacts / Close friends / Selected users (`storyPrivacySettings*`, td_api.tl:8928-8937) <!-- parity:stories-post-privacy -->
 - [x] Formatted caption with entities on post <!-- parity:stories-post-caption -->
 - [x] Add story areas (link + suggested-reaction stickers) on own post (`inputStoryAreas`, td_api.tl:6619; composer text inputs, DECISIONS.md 9.4) <!-- parity:stories-post-areas -->
+- [x] Visual story editor: Transform (crop, turn, flip, enhance), Paint with brushes, text, emoji, stickers and shapes, undo, Save to File <!-- parity:stories-editor-canvas -->
+- [x] Video stories in the editor: the video's lock button, a trim strip and MP4 output; GIFs and recorded round videos loop on the canvas and in the post <!-- parity:stories-editor-video -->
+- [x] Story areas placed on the canvas: link, location (with country and city where the system geocodes), weather and reaction <!-- parity:stories-editor-areas -->
+- [x] Repost a channel post to a story: "Repost to Story" in the share box, the post drawn as a bubble that opens it <!-- parity:stories-repost-post -->
+- [x] Music in the editor: Audio button, the track's disc with Remove Audio, mixed into the story <!-- parity:stories-editor-music -->
+- [ ] Trim and set the volume of a story's music on a timeline in the editor <!-- parity:stories-editor-music-timeline -->
+- [ ] Day/night switch for a reposted post's bubble <!-- parity:stories-repost-post-night -->
 - [ ] Story drafts: closing a changed story offers Save Draft (Keep Draft) or Discard (Delete Draft); a poster's drafts are offered before a new story; delete asks first; 50 drafts kept for 7 days, removed on log-out <!-- parity:stories-post-drafts -->
 - [ ] Story uploads in the strip: a turning progress ring, a hover cancel and "Stop uploading" (both ask first), Try Again and Remove for a failed post, and the arc folding into the poster's ring once live <!-- parity:stories-post-upload-ring -->
 - [ ] Own stories first in the strip ("My Story" place, "+" badge); Add Story beside the search field while the strip is empty, with Hide and "Return Story button" <!-- parity:stories-post-entry-points -->
