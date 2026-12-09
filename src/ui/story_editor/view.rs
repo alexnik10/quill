@@ -5,7 +5,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::bars::{BAR_HEIGHT, menu_card};
-use super::canvas::canvas_element;
+use super::canvas::{canvas_element, under_element};
 use super::{EnhanceLabel, Mode, Panel, Stage};
 use crate::ui::app::QuillApp;
 use gpui_kit::component::button::*;
@@ -141,7 +141,14 @@ impl QuillApp {
                     / quill::story_scene::CANVAS_HEIGHT as f32
             });
         let scale = ((zoom * window.scale_factor() * 16.0).ceil() / 16.0).max(1.0 / 16.0);
-        let frame = editor.prepare_frame(scale);
+        let mut frame = editor.prepare_frame(scale);
+        // A video plays between the backdrop and the items, so the
+        // backdrop is painted on its own under it.
+        let under = editor
+            .video
+            .as_ref()
+            .and_then(|video| video.playback.player())
+            .and_then(|_| frame.take_under());
         let now = Instant::now();
         let enhance = enhance_opacity(&editor.enhance_label, now);
         if enhance.is_none() {
@@ -159,19 +166,46 @@ impl QuillApp {
         let panel = editor.panel;
         let note = editor.note.clone();
         let busy = matches!(editor.stage, Stage::Composing { .. } | Stage::Saving { .. });
-        let above = if paint {
+        let rounding = self.story_round_recording();
+        let above = if rounding {
+            div().into_any_element()
+        } else if paint {
             self.story_editor_paint_bar(editor, cx)
         } else {
             self.story_editor_caption_bar(cx)
         };
-        let main_bar = self.story_editor_main_bar(editor, cx);
+        let main_bar = if rounding {
+            self.story_round_bar(cx)
+        } else {
+            self.story_editor_main_bar(editor, cx)
+        };
         let canvas = canvas_element(frame, bounds_cell, cx.entity().downgrade());
-        let media_panel = self
-            .story_editor_panel_active()
-            .then(|| crate::ui::anim_layer::occluder(self.media_panel(cx)));
+        let viewport = window.viewport_size();
+        let area = size(
+            (viewport.width - px(MARGIN * 2.0)).max(px(1.0)),
+            (viewport.height - px(MARGIN + TITLE_ROOM + MARGIN_BOTTOM)).max(px(1.0)),
+        );
+        let (video_picture, video_lock) = self.story_video_layer(area, cx);
+        let round_preview = self.story_round_preview(area, cx);
+        let music_disc = self.story_editor_music_disc(area, cx);
+        // Stickers come with the area buttons over them; a reaction's
+        // emoji choice without.
+        let media_panel = self.story_editor_panel_active().then(|| {
+            let buttons = (panel == Panel::Media).then(|| self.story_editor_area_buttons(cx));
+            crate::ui::anim_layer::occluder(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap_2()
+                    .children(buttons)
+                    .child(self.media_panel(cx)),
+            )
+        });
         let menu = match panel {
             Panel::Shapes if paint => Some(self.story_editor_shapes_menu(cx)),
             Panel::Period if !paint => Some(self.story_editor_period_menu(cx)),
+            Panel::Link(_) => Some(self.story_editor_link_box(cx)),
             _ => None,
         };
         let layer = div()
@@ -198,7 +232,14 @@ impl QuillApp {
                     .left(px(MARGIN))
                     .right(px(MARGIN))
                     .bottom(px(MARGIN_BOTTOM))
-                    .child(canvas)
+                    .children(
+                        under.map(|under| div().absolute().inset_0().child(under_element(under))),
+                    )
+                    .children(video_picture)
+                    .child(div().absolute().inset_0().child(canvas))
+                    .children(video_lock)
+                    .children(round_preview)
+                    .children(music_disc)
                     .when_some(enhance, |this, opacity| {
                         this.child(
                             div()
@@ -420,7 +461,7 @@ impl QuillApp {
             self.story_editor_end_text(false, window, cx);
             return;
         }
-        let media = editor.panel == Panel::Media;
+        let media = editor.panel.uses_media_panel();
         if editor.escape() {
             if media {
                 self.close_media_panel(cx);

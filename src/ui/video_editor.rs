@@ -183,7 +183,7 @@ fn is_editor_copy(path: &Path) -> bool {
 }
 
 /// A JPEG still as a GPUI picture, read off the UI thread.
-pub(super) fn load_still(path: &Path) -> Option<Arc<RenderImage>> {
+pub(in crate::ui) fn load_still(path: &Path) -> Option<Arc<RenderImage>> {
     let image = image::open(path).ok()?.to_rgba8();
     Some(super::photo_editor::preview_of(&image))
 }

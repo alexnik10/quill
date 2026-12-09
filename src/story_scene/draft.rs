@@ -251,6 +251,7 @@ fn item_json<'a>(item: &'a Item, files: &mut Files<'a>) -> Value {
                 "emoji": weather.emoji,
                 "celsius": weather.celsius,
                 "color": weather.color.to_hex_argb(),
+                "fahrenheit": weather.fahrenheit,
             },
             "p": p,
         }),
@@ -390,6 +391,10 @@ fn item_from(object: &Map<String, Value>, files: &[String]) -> Option<Item> {
                 emoji: str_of(weather, "emoji"),
                 celsius: f64_of(weather, "celsius", 0.0),
                 color: color_of(weather, "color", Rgba::BLACK),
+                fahrenheit: weather
+                    .get("fahrenheit")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             })
         }
         _ => return None,
@@ -423,6 +428,13 @@ impl StoryScene {
             && let Some(object) = edits_json.as_object_mut()
         {
             object.insert("enhance".into(), json!(edits.enhance));
+        }
+        if let Some(trim) = edits.video
+            && let Some(object) = edits_json.as_object_mut()
+        {
+            object.insert("from".into(), json!(trim.from_ms));
+            object.insert("till".into(), json!(trim.till_ms));
+            object.insert("vol".into(), json!(trim.volume));
         }
         let blob = json!({
             "v": VERSION,
@@ -462,6 +474,13 @@ impl StoryScene {
                     _ => None,
                 },
                 enhance: u8::try_from(i64_of(edits, "enhance").clamp(0, 100)).unwrap_or(0),
+                video: edits
+                    .contains_key("till")
+                    .then(|| crate::story_video::VideoTrim {
+                        from_ms: i64_of(edits, "from").max(0),
+                        till_ms: i64_of(edits, "till").max(0),
+                        volume: f64_of(edits, "vol", 1.0).clamp(0.0, 1.0),
+                    }),
             };
         }
         scene.background = Background {

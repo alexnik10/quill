@@ -355,6 +355,9 @@ pub(crate) struct StoryUi {
     pub(super) editor: Option<Box<super::story_editor::StoryEditor>>,
     pub(super) editor_focus: FocusHandle,
     pub(super) editor_text: Entity<TextareaState>,
+    /// The story editor's link box: the URL and the custom pill text.
+    pub(super) editor_link_url: Entity<TextareaState>,
+    pub(super) editor_link_name: Entity<TextareaState>,
     pub(super) privacy_user_search: Entity<TextareaState>,
     /// B14: the current video story's clip: waiting for it, its player
     /// (`Purpose::Story`, drawn by `video_frame` in the story frame), or
@@ -539,6 +542,24 @@ impl StoryUi {
             }
         })
         .detach();
+        let one_line = |window: &mut Window, cx: &mut Context<QuillApp>| {
+            cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(1, 1)
+                    .submit_on_enter(true)
+            })
+        };
+        let story_editor_link_url = one_line(window, cx);
+        let story_editor_link_name = one_line(window, cx);
+        // Enter in either link field creates the pill, as Create does.
+        for field in [&story_editor_link_url, &story_editor_link_name] {
+            cx.subscribe(field, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.apply_story_link(cx);
+                }
+            })
+            .detach();
+        }
         // Phase 9.5: the privacy editor's contact search.
         let story_more_search = cx.new(|cx| {
             // No placeholder: the viewer draws its own on the dark chrome
@@ -573,6 +594,8 @@ impl StoryUi {
             editor: None,
             editor_focus: cx.focus_handle(),
             editor_text: story_editor_text,
+            editor_link_url: story_editor_link_url,
+            editor_link_name: story_editor_link_name,
             privacy_user_search: story_privacy_user_search,
             video: Default::default(),
             muted: false,

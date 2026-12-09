@@ -52,7 +52,7 @@ impl Frames {
     /// The pictures to paint, `None` where a frame is not there yet. A
     /// failed frame shows the last cut one before it (the first after it,
     /// when none comes before).
-    pub(super) fn pictures(&self) -> Vec<Option<Arc<RenderImage>>> {
+    pub(in crate::ui) fn pictures(&self) -> Vec<Option<Arc<RenderImage>>> {
         let cut = |frame: &StripFrame| match frame {
             StripFrame::Cut(image) => Some((**image).clone()),
             StripFrame::Empty | StripFrame::Failed => None,
@@ -84,7 +84,7 @@ impl Frames {
     /// Frame `index` was cut (or failed); the last one ends the stage. The
     /// task is the one running this, so it is let go, not cancelled from
     /// inside itself.
-    pub(super) fn land(&mut self, index: usize, frame: StripFrame, last: bool) {
+    pub(in crate::ui) fn land(&mut self, index: usize, frame: StripFrame, last: bool) {
         let Self::Cutting { frames, .. } = self else {
             return;
         };

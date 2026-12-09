@@ -1,7 +1,10 @@
 //! Screenshot demo: `ready-story-editor` opens the story editor on a
 //! showcase photo. With `QUILL_DEMO_STORY_EDITOR=paint` it is in Paint with
 //! a framed text, a shape, a pen stroke and an emoji on the photo, enhanced
-//! a little; `text` is typing a new text; `shapes` has the shapes menu open.
+//! a little; `text` is typing a new text; `shapes` has the shapes menu open;
+//! `video` opens a clip instead, in Paint, unlocked with its trim strip and
+//! a text over it; `gif` has two looping GIFs on the photo, one turned;
+//! `round` has a recorded round video at the top right.
 #![deny(clippy::indexing_slicing)]
 
 use super::input::Pointer;
@@ -34,6 +37,10 @@ impl QuillApp {
     fn demo_story_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let variant = std::env::var("QUILL_DEMO_STORY_EDITOR").unwrap_or_default();
         self.open_story_composer(window, cx);
+        if variant == "video" {
+            self.demo_story_video(cx);
+            return;
+        }
         let photo = demo_media_allowlist().join("showcase").join("p3.jpg");
         let Some(pixels) = load_photo(&photo) else {
             return;
@@ -46,6 +53,25 @@ impl QuillApp {
                 editor.start_new_text();
                 editor.type_text("Golden hour");
             }
+            "gif" => demo_gifs(&mut editor),
+            "round" => {
+                let path = demo_media_allowlist().join("demo-video-note.mp4");
+                if let Some(clip) = super::clips::cut_clip(&path) {
+                    editor.place_round(path, clip);
+                }
+            }
+            "music" => {
+                editor.enter_paint();
+                editor.panel = Panel::Media;
+                self.stories.composer.music = quill::story_music::StoryMusicSlot::Picked(
+                    quill::story_music::StoryMusicPick {
+                        path: "night-drive.mp3".into(),
+                        title: "Night Drive".into(),
+                        performer: "The Midnight Owls".into(),
+                        duration_secs: 214.0,
+                    },
+                );
+            }
             "shapes" => {
                 editor.enter_paint();
                 editor.panel = Panel::Shapes;
@@ -54,6 +80,53 @@ impl QuillApp {
         }
         self.stories.editor = Some(Box::new(editor));
         cx.notify();
+    }
+}
+
+impl QuillApp {
+    fn demo_story_video(&mut self, cx: &mut Context<Self>) {
+        let clip = demo_media_allowlist().join("demo-clip-12s.mp4");
+        let Some(opened) = super::video::open_video(&clip) else {
+            return;
+        };
+        let mut editor = StoryEditor::new_video(self.stories.composer.id, opened, clip);
+        if let Some(trim) = editor.scene.edits.video.as_mut() {
+            trim.from_ms = 2_000;
+            trim.till_ms = 9_500;
+        }
+        editor.enter_paint();
+        editor.text_prefs.style = TextStyle::Framed;
+        editor.start_new_text();
+        editor.type_text("Weekend ride");
+        editor.finish_text(true);
+        nudge(&mut editor, 0.0, -620.0);
+        editor.toggle_video_lock();
+        self.stories.editor = Some(Box::new(editor));
+        self.start_story_video(cx);
+        self.story_strip_reload(cx);
+        cx.notify();
+    }
+}
+
+fn demo_gifs(editor: &mut StoryEditor) {
+    editor.enter_paint();
+    for (name, dx, dy, turn) in [
+        ("demo-gif-loop-wide.mp4", 0.0, -450.0, 0.0),
+        ("demo-gif-loop-square.mp4", 120.0, 420.0, -12.0),
+    ] {
+        let path = demo_media_allowlist().join(name);
+        if let Some(clip) = super::clips::cut_clip(&path) {
+            editor.place_clip(path, clip);
+            if let Some(number) = editor.scene.items().last().map(|(number, _)| *number)
+                && let Some(item) = editor.scene.item(number)
+            {
+                let mut placement = item.placement;
+                placement.x += dx;
+                placement.y += dy;
+                placement.rotation = turn;
+                editor.scene.set_placement(number, placement);
+            }
+        }
     }
 }
 

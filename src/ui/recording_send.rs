@@ -358,7 +358,7 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.story_reply_video_recording(window, cx) {
+        if self.story_reply_video_recording(window, cx) || self.finish_story_round(cx) {
             return;
         }
         let Some(target) = self.begin_recording_send("", cx) else {
@@ -526,6 +526,7 @@ impl QuillApp {
                         keys::Q_MISC_RECORDING_VIDEO_NOTE
                     }
                     CaptureFor::StoryReply => keys::Q_MEDIA_RECORDING_VIDEO_REPLY,
+                    CaptureFor::StoryEditor => keys::Q_MISC_RECORDING_VIDEO_NOTE,
                 };
                 self.set_note(StatusNote::silent(tr(note)));
             }
@@ -585,7 +586,9 @@ impl QuillApp {
                         self.sync_voice_action();
                         keys::Q_MISC_RECORDING_VOICE_NOTE
                     }
-                    CaptureFor::StoryReply => keys::Q_MEDIA_RECORDING_VOICE_REPLY,
+                    CaptureFor::StoryReply | CaptureFor::StoryEditor => {
+                        keys::Q_MEDIA_RECORDING_VOICE_REPLY
+                    }
                 };
                 self.set_note(StatusNote::silent(tr(note)));
             }

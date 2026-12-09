@@ -337,6 +337,7 @@ pub fn mix_story_music(
         media: StoryMedia {
             path: video,
             kind: StoryMediaKind::Video,
+            areas: media.areas.clone(),
         },
         music: StoryMusicInput {
             path: track,

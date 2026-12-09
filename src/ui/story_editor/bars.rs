@@ -302,10 +302,14 @@ impl QuillApp {
                     Some(quill::story_scene::ItemKind::Text(_))
                 )
             });
-        let middle = if text_look {
-            self.story_editor_text_controls(editor, cx)
-        } else {
-            self.story_editor_brush_controls(editor, cx)
+        // The unlocked video's trim strip takes the colour line's place
+        // (tdesktop shows the video timeline when a video is selected).
+        let strip = (!text_look).then(|| self.story_editor_strip(cx)).flatten();
+        let trimming = strip.is_some();
+        let middle = match strip {
+            Some(strip) => strip,
+            None if text_look => self.story_editor_text_controls(editor, cx),
+            None => self.story_editor_brush_controls(editor, cx),
         };
         bar()
             .max_w(px(BAR_MAX_WIDTH + 140.0))
@@ -328,7 +332,9 @@ impl QuillApp {
                     .justify_center()
                     .gap_1()
                     .child(middle)
-                    .child(self.story_editor_palette(editor, cx)),
+                    .when(!trimming, |row| {
+                        row.child(self.story_editor_palette(editor, cx))
+                    }),
             )
             .child(
                 self.tool_button(
@@ -510,6 +516,21 @@ impl QuillApp {
     /// (tdesktop `CaptionBar`).
     pub(super) fn story_editor_caption_bar(&self, cx: &mut Context<Self>) -> AnyElement {
         let hours = period_hours(self.stories.composer.expiry);
+        let round = self
+            .stories
+            .editor
+            .as_deref()
+            .is_some_and(StoryEditor::takes_round)
+            .then(|| {
+                self.tool_button(
+                    "story-editor-round",
+                    IconName::Video,
+                    tr(keys::IN_DLG_VIDEO_MESSAGE),
+                    cx,
+                )
+                .disabled(self.recording_busy())
+                .on_click(cx.listener(|this, _, _, cx| this.start_story_round(cx)))
+            });
         div()
             .max_w(px(BAR_MAX_WIDTH))
             .w_full()
@@ -555,6 +576,7 @@ impl QuillApp {
                         });
                     })),
             )
+            .children(round)
             .into_any_element()
     }
 

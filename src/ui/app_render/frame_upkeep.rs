@@ -77,6 +77,11 @@ impl QuillApp {
         // Posts on their way: lost requests, finished drafts, the strip's
         // rings (`story_upload_strip.rs`).
         self.settle_story_uploads(cx);
+        // The story editor's weather pill arrives with the bot's answer.
+        self.story_weather_upkeep(cx);
+        // The story editor's video loop stays inside its kept range.
+        self.story_video_upkeep(cx);
+        self.story_clips_upkeep(cx);
         // The viewer's frame: it moves the story on and asks for the next
         // frame while something moves; a redraw that finds a held story due
         // again (the window active, a panel closed) starts the clock.

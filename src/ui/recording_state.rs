@@ -67,6 +67,8 @@ pub(crate) enum CaptureFor {
     Message,
     /// A reply to the story open in the viewer.
     StoryReply,
+    /// A round video for the story being edited.
+    StoryEditor,
 }
 
 /// A recording in progress. Its window and purpose travel with it: taking

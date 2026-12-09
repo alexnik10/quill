@@ -22,16 +22,40 @@ use tiny_skia::{
     Stroke, Transform,
 };
 
+/// A GIF's or round video's frames, cut small for the editor to loop
+/// (the post uses the clip itself).
+pub(super) struct LoopFrames {
+    pub(super) frames: Vec<Arc<RgbaImage>>,
+    pub(super) frame_ms: i64,
+}
+
 /// Pixels the scene's items draw from: pictures and strokes by file,
-/// stickers by document. Strokes and emoji made in this editor are kept
-/// here until a draft or the post writes them out.
-#[derive(Default)]
+/// stickers by document, clips by file with the loop clock. Strokes and
+/// emoji made in this editor are kept here until a draft or the post
+/// writes them out.
+#[derive(Default, Clone)]
 pub(super) struct Assets {
     pub(super) files: HashMap<SceneFile, Arc<RgbaImage>>,
     pub(super) stickers: HashMap<i64, Arc<RgbaImage>>,
+    pub(super) clips: HashMap<SceneFile, Arc<LoopFrames>>,
+    /// Reposted posts' cards, by chat and message.
+    pub(super) posts: HashMap<(i64, i64), Arc<RgbaImage>>,
+    /// Where the loops are, in ms since the editor opened.
+    pub(super) clock_ms: i64,
 }
 
 impl Assets {
+    /// The frame a clip item shows now, by index.
+    pub(super) fn clip_frame(&self, item: &Item) -> Option<(usize, &RgbaImage)> {
+        let ItemKind::Video(video) = &item.kind else {
+            return None;
+        };
+        let clip = self.clips.get(&video.file)?;
+        let count = clip.frames.len().max(1) as i64;
+        let index = (self.clock_ms / clip.frame_ms.max(1)).rem_euclid(count) as usize;
+        clip.frames.get(index).map(|frame| (index, &**frame))
+    }
+
     fn picture(&self, item: &Item) -> Option<&RgbaImage> {
         match &item.kind {
             ItemKind::Image(image) => self.files.get(&image.file).map(|image| &**image),
@@ -40,7 +64,14 @@ impl Assets {
                 .stickers
                 .get(&sticker.document_id)
                 .map(|image| &**image),
-            ItemKind::Video(video) => self.files.get(&video.file).map(|image| &**image),
+            ItemKind::Video(video) => self
+                .clip_frame(item)
+                .map(|(_, frame)| frame)
+                .or_else(|| self.files.get(&video.file).map(|image| &**image)),
+            ItemKind::Message(message) => self
+                .posts
+                .get(&(message.chat_id, message.message_id))
+                .map(|image| &**image),
             _ => None,
         }
     }
@@ -213,15 +244,47 @@ pub(super) fn content(item: &Item, assets: &Assets, scale: f32) -> Option<Pixmap
     match &item.kind {
         ItemKind::Text(text) => draw_text(text, scale * item.placement.scale as f32),
         ItemKind::Shape(shape) => draw_shape(shape, w, h, scale),
-        ItemKind::Image(_) | ItemKind::Line(_) | ItemKind::Sticker(_) | ItemKind::Video(_) => {
-            rgba_to_pixmap(assets.picture(item)?)
-        }
+        ItemKind::Video(video) if video.round => round_cut(&rgba_to_pixmap(assets.picture(item)?)?),
+        ItemKind::Image(_)
+        | ItemKind::Line(_)
+        | ItemKind::Sticker(_)
+        | ItemKind::Video(_)
+        | ItemKind::Message(_) => rgba_to_pixmap(assets.picture(item)?),
         ItemKind::Link(_)
         | ItemKind::Location(_)
         | ItemKind::Weather(_)
-        | ItemKind::Reaction(_)
-        | ItemKind::Message(_) => super::areas_draw::draw(item, scale),
+        | ItemKind::Reaction(_) => super::areas_draw::draw(item, assets, scale),
     }
+}
+
+/// A round video's frame: the middle square cut to a circle.
+fn round_cut(frame: &Pixmap) -> Option<Pixmap> {
+    let side = frame.width().min(frame.height()).max(1);
+    let mut round = Pixmap::new(side, side)?;
+    let paint = tiny_skia::Paint {
+        shader: tiny_skia::Pattern::new(
+            frame.as_ref(),
+            tiny_skia::SpreadMode::Pad,
+            FilterQuality::Bilinear,
+            1.0,
+            Transform::from_translate(
+                -((frame.width() - side) as f32) / 2.0,
+                -((frame.height() - side) as f32) / 2.0,
+            ),
+        ),
+        anti_alias: true,
+        ..tiny_skia::Paint::default()
+    };
+    let r = side as f32 / 2.0;
+    let circle = PathBuilder::from_circle(r, r, r)?;
+    round.fill_path(
+        &circle,
+        &paint,
+        FillRule::Winding,
+        Transform::identity(),
+        None,
+    );
+    Some(round)
 }
 
 /// Draw `content` placed as `p` into `target`, where `to_target` maps
@@ -285,17 +348,21 @@ fn display_image(item: &Item, assets: &Assets, scale: f32) -> Option<Display> {
 struct Look {
     item: Item,
     scale_bits: u32,
+    /// A clip's frame.
+    frame: usize,
 }
 
 impl Look {
-    fn of(item: &Item, scale: f32) -> Self {
+    fn of(item: &Item, scale: f32, assets: &Assets) -> Self {
         let mut item = item.clone();
         item.placement.x = 0.0;
         item.placement.y = 0.0;
         item.placement.z = 0.0;
+        let frame = assets.clip_frame(&item).map_or(0, |(index, _)| index);
         Self {
             item,
             scale_bits: scale.to_bits(),
+            frame,
         }
     }
 }
@@ -316,7 +383,7 @@ impl DisplayCache {
         assets: &Assets,
         scale: f32,
     ) -> Option<Display> {
-        let look = Look::of(item, scale);
+        let look = Look::of(item, scale, assets);
         if let Some((cached, image, (dx, dy, w, h))) = self.entries.get(&number)
             && *cached == look
         {

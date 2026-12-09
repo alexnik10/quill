@@ -197,6 +197,10 @@ pub struct StoryMedia {
     /// UTF-8 so it can ride in `inputFileLocal`.
     pub path: String,
     pub kind: StoryMediaKind,
+    /// `inputStoryAreas` placed on this media in the story editor; `None`
+    /// for a file picked straight into the composer, whose areas come
+    /// from the link and reaction inputs.
+    pub areas: Option<Value>,
 }
 
 /// What the composer waits on after Post or Save. Each stage names the
@@ -441,15 +445,40 @@ impl StoryComposer {
         self.media = Some(StoryMedia {
             path: path.to_string(),
             kind,
+            areas: None,
         });
         self.clear_error();
         true
+    }
+
+    /// Take the story the editor drew, with the areas placed on it.
+    pub fn pick_edited(&mut self, path: &std::path::Path, areas: Value) -> bool {
+        if !self.pick_media(path) {
+            return false;
+        }
+        if let Some(media) = self.media.as_mut() {
+            media.areas = Some(areas);
+        }
+        true
+    }
+
+    /// The areas come from the editor's canvas, not the form inputs.
+    pub fn areas_from_editor(&self) -> bool {
+        self.media
+            .as_ref()
+            .is_some_and(|media| media.areas.is_some())
     }
 
     /// Music goes only with a new story of your own media (tdesktop adds
     /// it in the editor of a new story; edits and reposts keep theirs).
     pub fn takes_music(&self) -> bool {
         matches!(self.mode, ComposerMode::New { .. }) && self.media.is_some()
+    }
+
+    /// Music can be picked in the editor of a new story, before its media
+    /// is drawn (a reposted post has none of its own).
+    pub fn is_new_story(&self) -> bool {
+        matches!(self.mode, ComposerMode::New { .. })
     }
 
     /// `true` when the privacy selector needs at least one picked user.

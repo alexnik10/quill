@@ -66,22 +66,33 @@ fn area(item: &Item) -> Option<Value> {
             "@type": "inputStoryAreaTypeLink",
             "url": link.url,
         }),
-        ItemKind::Location(location) => json!({
-            "@type": "inputStoryAreaTypeLocation",
-            "location": {
-                "@type": "location",
-                "latitude": location.lat,
-                "longitude": location.lon,
-                "horizontal_accuracy": 0.0,
-            },
-            "address": {
-                "@type": "locationAddress",
-                "country_code": location.country_iso2,
-                "state": "",
-                "city": location.city,
-                "street": "",
-            },
-        }),
+        ItemKind::Location(location) => {
+            let mut area = json!({
+                "@type": "inputStoryAreaTypeLocation",
+                "location": {
+                    "@type": "location",
+                    "latitude": location.lat,
+                    "longitude": location.lon,
+                    "horizontal_accuracy": 0.0,
+                },
+            });
+            // The address is optional; TDLib wants a country code in one.
+            if !location.country_iso2.is_empty()
+                && let Some(fields) = area.as_object_mut()
+            {
+                fields.insert(
+                    "address".to_owned(),
+                    json!({
+                        "@type": "locationAddress",
+                        "country_code": location.country_iso2,
+                        "state": "",
+                        "city": location.city,
+                        "street": "",
+                    }),
+                );
+            }
+            area
+        }
         ItemKind::Weather(weather) => json!({
             "@type": "inputStoryAreaTypeWeather",
             "temperature": (weather.celsius * 1000.0).round() / 1000.0,

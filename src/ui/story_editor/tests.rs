@@ -184,3 +184,47 @@ fn the_story_renders_at_the_posted_size() {
     let image = job.draw(720);
     assert_eq!(image.map(|image| image.dimensions()), Some((720, 1280)));
 }
+
+#[test]
+fn a_later_double_click_keeps_a_style_picked_earlier() {
+    let mut editor = editor();
+    editor.enter_paint();
+    let Some(number) = editor.add_area(ItemKind::Link(quill::story_scene::LinkItem {
+        url: "https://example.com".into(),
+        name: String::new(),
+        style: quill::story_scene::PillStyle::Framed,
+    })) else {
+        panic!("the pill is placed");
+    };
+    let placement = editor.scene.item(number).map(|item| item.placement);
+    let Some(placement) = placement else {
+        panic!("the pill is on the canvas");
+    };
+    let start = Instant::now();
+    let click = |editor: &mut StoryEditor, x: f64, y: f64, ms: u64| {
+        let pointer = Pointer {
+            at: (x, y),
+            zoom: 0.5,
+            shift: false,
+            now: start + std::time::Duration::from_millis(ms),
+        };
+        let outcome = editor.press(pointer);
+        editor.release(pointer);
+        outcome
+    };
+    let style = |editor: &StoryEditor| match editor.scene.item(number).map(|item| &item.kind) {
+        Some(ItemKind::Link(link)) => Some(link.style),
+        _ => None,
+    };
+    let (x, y) = (placement.x, placement.y);
+    // Selected, then a second click turns the style.
+    click(&mut editor, x, y, 0);
+    click(&mut editor, x, y, 1_000);
+    let picked = style(&editor);
+    assert_ne!(picked, Some(quill::story_scene::PillStyle::Framed));
+    // Away, then a double click to edit it: the picked style stays.
+    click(&mut editor, 5.0, 5.0, 2_000);
+    click(&mut editor, x, y, 3_000);
+    click(&mut editor, x, y, 3_100);
+    assert_eq!(style(&editor), picked);
+}

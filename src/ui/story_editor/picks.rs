@@ -12,7 +12,7 @@ use gpui_kit::*;
 use image::RgbaImage;
 use quill::lang::{keys, tr};
 use quill::story_scene::geometry::media_item_width;
-use quill::story_scene::{ImageItem, ItemKind, StickerItem as SceneSticker};
+use quill::story_scene::{ImageItem, ItemKind, ReactionId, StickerItem as SceneSticker};
 use quill::telegram::envelope::StickerItem;
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ const EMOJI_EDGE: f64 = 256.0;
 
 impl StoryEditor {
     /// A picture placed as a new item, half the canvas wide at most.
-    fn place_picture(&mut self, kind: ItemKind, pixels: &RgbaImage) {
+    pub(super) fn place_picture(&mut self, kind: ItemKind, pixels: &RgbaImage) {
         let (w, h) = pixels.dimensions();
         let aspect = f64::from(h.max(1)) / f64::from(w.max(1));
         let width =
@@ -48,7 +48,7 @@ impl StoryEditor {
 
 /// An emoji as a picture: the system's colour emoji where it can draw
 /// them, the editor's own text drawing elsewhere.
-fn emoji_pixels(emoji: &str) -> Option<RgbaImage> {
+pub(super) fn emoji_pixels(emoji: &str) -> Option<RgbaImage> {
     crate::ui::editor_art::rasterize_emoji(emoji, EMOJI_EDGE).or_else(|| {
         let text = quill::story_scene::TextItem {
             text: emoji.to_owned(),
@@ -70,7 +70,7 @@ impl QuillApp {
                 .stories
                 .editor
                 .as_ref()
-                .is_some_and(|editor| editor.panel == Panel::Media)
+                .is_some_and(|editor| editor.panel.uses_media_panel())
             && self.pickers.media_panel.is_open()
             && self.pickers.media_panel.reaction().is_none()
             && self.pickers.media_panel.status().is_none()
@@ -115,6 +115,15 @@ impl QuillApp {
                 input.replace(emoji, window, cx);
                 input.focus(window, cx);
             });
+            return true;
+        }
+        if let Some(editor) = self.stories.editor.as_deref_mut()
+            && let Panel::Reaction(number) = editor.panel
+        {
+            editor.set_reaction(number, ReactionId::Emoji(emoji.to_owned()));
+            editor.panel = Panel::None;
+            self.close_media_panel(cx);
+            cx.notify();
             return true;
         }
         match emoji_pixels(emoji) {
@@ -170,6 +179,15 @@ impl QuillApp {
         };
         let format = item.format;
         let asked = self.stories.composer.id;
+        // Choosing a reaction, a custom emoji becomes it; a sticker is not
+        // a reaction.
+        let reaction = match self.stories.editor.as_deref().map(|editor| editor.panel) {
+            Some(Panel::Reaction(number)) => match item.custom_emoji_id {
+                Some(id) => Some((number, id)),
+                None => return true,
+            },
+            _ => None,
+        };
         if let Some(editor) = self.stories.editor.as_deref_mut() {
             editor.panel = Panel::None;
         }
@@ -183,7 +201,13 @@ impl QuillApp {
                     .as_deref_mut()
                     .filter(|editor| editor.composer_id == asked);
                 match (editor, pixels) {
-                    (Some(editor), Some(pixels)) => editor.place_sticker(sticker, pixels),
+                    (Some(editor), Some(pixels)) => match reaction {
+                        Some((number, id)) => {
+                            editor.assets.stickers.insert(id, Arc::new(pixels));
+                            editor.set_reaction(number, ReactionId::Custom(id));
+                        }
+                        None => editor.place_sticker(sticker, pixels),
+                    },
                     (Some(_), None) => {
                         this.set_note(StatusNote::error(tr(keys::Q_MISC_COULDNT_USE_THAT_STICKER)))
                     }

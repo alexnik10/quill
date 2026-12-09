@@ -109,6 +109,11 @@ fn closing_asks_only_after_a_change(cx: &mut TestAppContext) {
 
         app.open_story_composer(window, cx);
         app.take_story_media(&[video(&dir)], cx);
+    });
+    // A video opens the editor off the UI thread; one it can't read goes
+    // to the send box as it is.
+    vcx.run_until_parked();
+    app.update_in(&mut vcx, |app, _, cx| {
         app.close_story_composer(cx);
         let id = app.stories.composer.id;
         assert_eq!(
@@ -182,6 +187,9 @@ fn a_drop_opens_the_composer_with_it(cx: &mut TestAppContext) {
         assert!(!app.has_story_drafts(None));
         let me = me(app);
         app.start_new_story(me, Some(vec![video(&dir)]), window, cx);
+    });
+    vcx.run_until_parked();
+    app.update(&mut vcx, |app, _| {
         assert!(app.stories.composer.is_open());
         assert!(app.stories.composer.media.is_some());
         assert_eq!(app.stories.posting.boxed, PostingBox::Closed);

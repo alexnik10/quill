@@ -180,6 +180,12 @@ pub(super) fn pump(app: &mut QuillApp) {
                 }
                 PickerRequest::MapTile { .. } => sharing.file_answered(sent, Some(FileId(file))),
                 PickerRequest::VenueIcon { .. } => sharing.file_answered(sent, None),
+                PickerRequest::ResolveWeatherBot { .. } => {
+                    sharing.weather_bot_resolved(sent, Some(DEMO_BOT))
+                }
+                PickerRequest::Weather { .. } => {
+                    sharing.weather_answered(sent, Some(("☀️", "24")), 0)
+                }
             }
         }
     }

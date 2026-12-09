@@ -6,9 +6,12 @@ impl LocationPickerPurpose {
     /// What this request is. Exhaustive: a new variant must be classified here.
     pub(crate) fn kind(&self) -> RequestKind {
         match self {
-            Self::ResolveVenueBot | Self::SearchVenues { .. } | Self::MapTile | Self::VenueIcon => {
-                RequestKind::Lookup
-            }
+            Self::ResolveVenueBot
+            | Self::SearchVenues { .. }
+            | Self::MapTile
+            | Self::VenueIcon
+            | Self::ResolveWeatherBot
+            | Self::Weather => RequestKind::Lookup,
         }
     }
 }

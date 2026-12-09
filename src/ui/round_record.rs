@@ -18,6 +18,8 @@ const CIRCLE: f32 = 300.;
 /// Room around the circle for the progress ring and the shadow.
 const EXTENT: f32 = 16.;
 const RING: f32 = 3.;
+/// The circle with its ring and shadow room, on a side.
+pub(super) const EXTENT_SIDE: f32 = CIRCLE + 2. * EXTENT;
 
 /// The newest preview image of one recording. It belongs to the recording
 /// (`Capture`): the images it replaces, and this one when the recording

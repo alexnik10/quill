@@ -47,7 +47,7 @@ impl QuillApp {
         path: std::path::PathBuf,
         cx: &mut Context<Self>,
     ) {
-        if self.stories.composer.id != asked || !self.stories.composer.takes_music() {
+        if self.stories.composer.id != asked || !self.stories.composer.is_new_story() {
             return;
         }
         let probe = cx.background_executor().spawn({
@@ -173,7 +173,10 @@ impl QuillApp {
         let user_ids = composer.selected_user_ids.clone();
         // Phase 9.4: areas are read from the inputs as typed, so what lands
         // in the `postStory` JSON is what the UI shows.
-        let areas = StoryComposer::areas_json(&link_url, &reactions);
+        let areas = media
+            .areas
+            .clone()
+            .unwrap_or_else(|| StoryComposer::areas_json(&link_url, &reactions));
         let active_period = composer.expiry.seconds();
         let is_posted_to_chat_page = composer.post_to_chat_page;
         let protect_content = composer.protect_content;

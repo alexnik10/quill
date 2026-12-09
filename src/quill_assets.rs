@@ -33,6 +33,8 @@ gpui_kit::assets::icon_assets!(
         Phone,
         AudioLines,
         Lock,
+        // The story editor's unlocked background video.
+        LockOpen,
         UserPlus,
         UserX,
         Image,

@@ -336,6 +336,8 @@ pub struct WeatherItem {
     pub emoji: String,
     pub celsius: f64,
     pub color: Rgba,
+    /// Shown in Fahrenheit (the area always carries Celsius).
+    pub fahrenheit: bool,
 }
 
 impl WeatherItem {

@@ -42,6 +42,7 @@ mod shared_media_search;
 mod signin;
 mod status_toasts;
 mod stories;
+mod story_repost;
 mod tdlib_1_8_71;
 mod topic_states;
 pub(in crate::ui) mod video_avatar;

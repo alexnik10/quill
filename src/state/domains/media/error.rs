@@ -39,6 +39,9 @@ impl Session {
                 LocationPickerPurpose::MapTile | LocationPickerPurpose::VenueIcon => {
                     self.location.file_answered(pending.id, None)
                 }
+                LocationPickerPurpose::ResolveWeatherBot | LocationPickerPurpose::Weather => {
+                    self.location.weather_answered(pending.id, None, 0)
+                }
             }
         }
         // Slice media-shared-gallery: failed gallery-tab fetch — the

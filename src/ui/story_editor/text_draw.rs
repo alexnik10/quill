@@ -155,6 +155,67 @@ fn lay_out(text: &TextItem, scale: f32) -> Laid {
     })
 }
 
+/// A plain paragraph for a drawn card (a reposted post): one weight and
+/// colour, wrapped at a width, cut after some lines.
+pub(super) struct Paragraph {
+    laid: Laid,
+}
+
+impl Paragraph {
+    pub(super) fn lay_out(
+        text: &str,
+        size: f32,
+        bold: bool,
+        max_width: f32,
+        max_lines: usize,
+    ) -> Self {
+        let attrs = Attrs::new().family(Family::SansSerif).weight(if bold {
+            Weight::SEMIBOLD
+        } else {
+            Weight::NORMAL
+        });
+        fonts::with_font_system(|system, _| {
+            let mut buffer = Buffer::new(system, Metrics::new(size, size * LINE_HEIGHT_FACTOR));
+            buffer.set_wrap(Wrap::WordOrGlyph);
+            buffer.set_size(Some(max_width.max(1.0)), None);
+            buffer.set_text(text, &attrs, Shaping::Advanced, None);
+            buffer.shape_until_scroll(system, false);
+            let lines: Vec<Line> = buffer
+                .layout_runs()
+                .take(max_lines)
+                .map(|run| Line {
+                    left: 0.0,
+                    width: run.line_w,
+                    top: run.line_top,
+                    height: run.line_height,
+                })
+                .collect();
+            let width = lines
+                .iter()
+                .map(|line| line.width)
+                .fold(0.0, f32::max)
+                .ceil();
+            let height = lines.last().map_or(0.0, |line| line.top + line.height);
+            Self {
+                laid: Laid {
+                    buffer,
+                    lines,
+                    width,
+                    height,
+                },
+            }
+        })
+    }
+
+    pub(super) fn size(&self) -> (f32, f32) {
+        (self.laid.width, self.laid.height)
+    }
+
+    pub(super) fn draw(&self, pixmap: &mut Pixmap, origin: (f32, f32), color: Rgba) {
+        draw_glyphs(pixmap, &self.laid, origin, color);
+    }
+}
+
 /// The item's size on the canvas for its text, font and style: the text
 /// block plus its padding.
 pub(super) fn text_size(text: &TextItem) -> (f64, f64) {

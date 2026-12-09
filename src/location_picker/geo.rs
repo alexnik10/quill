@@ -76,6 +76,25 @@ fn wrap_longitude(longitude: f64) -> f64 {
     if wrapped >= 180. { -180. } else { wrapped }
 }
 
+/// What a geocoder said about a place (tdesktop `Core::GeoAddress`): its
+/// name line, and its country and city where the platform names them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GeoAddress {
+    pub name: String,
+    /// ISO 3166 alpha-2, upper case; empty when unknown.
+    pub country_iso2: String,
+    pub city: String,
+}
+
+impl From<&str> for GeoAddress {
+    fn from(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            ..Self::default()
+        }
+    }
+}
+
 /// Where the platform's location services put the user, or why they did
 /// not (tdesktop `ResolveCurrentExactLocation`; its failure carries no
 /// reason, Quill keeps one so the picker can say what happened).

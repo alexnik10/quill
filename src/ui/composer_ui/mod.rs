@@ -167,7 +167,9 @@ impl QuillApp {
         height: i32,
         cx: &mut Context<Self>,
     ) {
-        if self.route_story_reply_gif(file_id, duration, (width, height), cx) {
+        if self.route_story_reply_gif(file_id, duration, (width, height), cx)
+            || self.route_story_editor_gif(file_id, cx)
+        {
             return;
         }
         let chat_id = self.session().and_then(|session| session.open_chat_id());

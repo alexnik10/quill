@@ -239,8 +239,18 @@ fn a_pick_for_a_closed_composer_is_not_taken_by_the_next(cx: &mut TestAppContext
         let picked = [std::path::PathBuf::from("/tmp/late.mp4")];
         app.take_story_media_asked_by(asked, &picked, cx);
         assert!(app.stories.composer.media.is_none(), "not the asker's");
+    });
+    vcx.run_until_parked();
+    app.update_in(&mut vcx, |app, _, cx| {
+        assert!(app.stories.composer.media.is_none(), "not the asker's");
         let current = app.stories.composer.id;
+        let picked = [std::path::PathBuf::from("/tmp/late.mp4")];
+        // A video opens the editor off the UI thread; one it can't read
+        // goes to the send box as it is.
         app.take_story_media_asked_by(current, &picked, cx);
+    });
+    vcx.run_until_parked();
+    app.update(&mut vcx, |app, _| {
         assert!(app.stories.composer.media.is_some(), "the asker's own");
     });
 }

@@ -150,6 +150,15 @@ impl QuillApp {
 
     /// "Send This Location" (tdesktop `MakeChooseLocationButton`).
     fn location_send_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        // In the story editor the place becomes a pill: "Add This Location".
+        let send_label = match self
+            .session()
+            .and_then(|session| session.location.picker())
+            .map(|picker| picker.purpose())
+        {
+            Some(quill::location_picker::PickerUse::Story { .. }) => tr(keys::STORIES_LOCATION_ADD),
+            _ => tr(keys::MAPS_POINT_SEND),
+        };
         let address = self
             .session()
             .and_then(|session| session.location.picker())
@@ -164,7 +173,7 @@ impl QuillApp {
             .id("location-send")
             .debug_selector(|| "location-send".to_string())
             .role(Role::Button)
-            .aria_label(tr(keys::MAPS_POINT_SEND))
+            .aria_label(send_label)
             .tab_index(0)
             .h(px(ROW_HEIGHT))
             .px(px(18.))
@@ -188,13 +197,7 @@ impl QuillApp {
             .child(
                 v_flex()
                     .min_w_0()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .truncate()
-                            .child(tr(keys::MAPS_POINT_SEND)),
-                    )
+                    .child(div().text_sm().font_semibold().truncate().child(send_label))
                     .children(address.map(|address| {
                         div()
                             .id("location-address")

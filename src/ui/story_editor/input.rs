@@ -46,6 +46,8 @@ pub(super) enum PressOutcome {
     Nothing,
     /// A double click opened a text for typing: the text field takes focus.
     EditText,
+    /// A double click on an area item: its box or picker opens.
+    EditArea(EntryNumber),
 }
 
 /// A key the editor hands back to the app.
@@ -77,7 +79,7 @@ impl StoryEditor {
 
     pub(super) fn press(&mut self, pointer: Pointer) -> PressOutcome {
         let (x, y) = pointer.at;
-        if self.panel != Panel::None && self.panel != Panel::Media {
+        if self.panel != Panel::None && !self.panel.uses_media_panel() {
             self.panel = Panel::None;
         }
         let tool = match &self.mode {
@@ -94,6 +96,19 @@ impl StoryEditor {
             // A click outside the text keeps it (tdesktop `finishEditing`).
             self.finish_text(true);
             return PressOutcome::Nothing;
+        }
+        // The unlocked video: a press on it (and on no item) moves it; a
+        // press anywhere else locks it again.
+        if self.video_unlocked() {
+            let on_item = self.item_at(x, y, pointer.canvas(HANDLE_RADIUS / 2.0));
+            if on_item.is_none() && contains_rect(self.media_rect(), x, y) {
+                self.gesture = Gesture::PanMedia {
+                    from: pointer.at,
+                    start: self.media_rect(),
+                };
+                return PressOutcome::Nothing;
+            }
+            self.lock_video();
         }
         if let PaintTool::Shape { kind, fill } = tool {
             self.selection.clear();
@@ -126,14 +141,29 @@ impl StoryEditor {
             number == hit && pointer.now.saturating_duration_since(at) <= DOUBLE_CLICK
         });
         self.last_press = Some((pointer.now, hit));
+        if !double {
+            // Only the first click of this double click may be undone.
+            self.last_cycle = None;
+        }
         if double && self.start_editing(hit) {
             self.last_press = None;
             return PressOutcome::EditText;
         }
+        if double && self.is_area(hit) {
+            // The first click of the two may have turned its style; the
+            // double click means "edit" instead (tdesktop
+            // `mouseDoubleClickEvent` undoes the cycle).
+            self.undo_area_cycle(hit);
+            self.last_press = None;
+            self.gesture = Gesture::Idle;
+            return PressOutcome::EditArea(hit);
+        }
+        let tapped_selected = !pointer.shift && self.selection.as_slice() == [hit];
         if pointer.shift && self.selection.contains(&hit) {
             self.selection.retain(|number| *number != hit);
         } else if pointer.shift {
             self.selection.push(hit);
+            self.lock_video();
         } else if !self.selection.contains(&hit) {
             self.select(hit);
         }
@@ -148,6 +178,7 @@ impl StoryEditor {
             from: pointer.at,
             before,
             moved: false,
+            tapped_selected: tapped_selected.then_some(hit),
         };
         PressOutcome::Nothing
     }
@@ -166,6 +197,7 @@ impl StoryEditor {
                 from,
                 before,
                 moved,
+                ..
             } => {
                 let (dx, dy) = (x - from.0, y - from.1);
                 *moved = *moved || dx.abs() > f64::EPSILON || dy.abs() > f64::EPSILON;
@@ -225,9 +257,17 @@ impl StoryEditor {
         match std::mem::replace(&mut self.gesture, Gesture::Idle) {
             Gesture::Idle | Gesture::PanMedia { .. } => {}
             Gesture::Stroke(stroke) => self.finish_stroke(&stroke),
-            Gesture::Move { before, moved, .. } => {
+            Gesture::Move {
+                before,
+                moved,
+                tapped_selected,
+                ..
+            } => {
                 if moved {
                     self.scene.commit_placements(&before);
+                } else if let Some(number) = tapped_selected {
+                    // A click on the one selected pill turns its style.
+                    self.cycle_area_style(number);
                 }
             }
             Gesture::Handle { item, before, .. } => {
@@ -383,7 +423,7 @@ impl StoryEditor {
     /// The wheel over the canvas in Transform: Ctrl (Cmd) zooms the photo
     /// around the pointer, a plain wheel changes Enhance.
     pub(super) fn wheel(&mut self, at: (f64, f64), delta: f64, zoom_key: bool, now: Instant) {
-        if self.mode.is_paint() {
+        if self.mode.is_paint() && !self.video_unlocked() {
             return;
         }
         if zoom_key {
@@ -395,6 +435,10 @@ impl StoryEditor {
                 at.1,
             );
             self.scene.edits.canvas_rect = Some(rect);
+            return;
+        }
+        // Enhance is for photos (tdesktop `EditorData.story` with a photo).
+        if self.video.is_some() || self.mode.is_paint() {
             return;
         }
         let step = (delta / 120.0 * ENHANCE_STEP).round();
@@ -470,4 +514,9 @@ impl StoryEditor {
             _ => KeyOutcome::Ignored,
         }
     }
+}
+
+/// Whether `(x, y)` is inside `rect`.
+fn contains_rect(rect: quill::story_scene::Rect, x: f64, y: f64) -> bool {
+    x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
 }

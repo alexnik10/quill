@@ -12,19 +12,30 @@
 #![deny(clippy::indexing_slicing)]
 
 mod areas_draw;
+mod areas_edit;
+mod areas_geo;
+mod areas_ui;
 mod bars;
 mod canvas;
+mod clips;
 mod compose;
+mod compose_video;
 #[cfg(feature = "demo-capture")]
 mod demo;
 pub(super) mod enhance;
 mod flow;
 mod input;
+mod music;
 mod paint;
 mod picks;
+mod post_card;
 mod raster;
+mod repost;
+mod round;
 mod text_draw;
 mod text_edit;
+mod video;
+mod video_strip;
 mod view;
 
 #[cfg(test)]
@@ -103,6 +114,9 @@ enum Gesture {
         from: (f64, f64),
         before: Vec<(EntryNumber, Placement)>,
         moved: bool,
+        /// The press was on the item that was already the only selection:
+        /// a click without a move turns a pill's style.
+        tapped_selected: Option<EntryNumber>,
     },
     /// Paint: a handle of `item`.
     Handle {
@@ -164,6 +178,17 @@ pub(super) enum Panel {
     Period,
     /// "Discard changes?" on Cancel.
     Discard,
+    /// The emoji panel choosing the reaction a reaction item suggests.
+    Reaction(EntryNumber),
+    /// The link box: a new link pill, or the one it edits.
+    Link(Option<EntryNumber>),
+}
+
+impl Panel {
+    /// The shared emoji / sticker panel is open for the editor.
+    pub(super) fn uses_media_panel(self) -> bool {
+        matches!(self, Panel::Media | Panel::Reaction(_))
+    }
 }
 
 /// When Enhance last changed, for its label's fade (600 ms shown, 350 ms
@@ -177,7 +202,10 @@ pub(super) struct StoryEditor {
     /// The composer opening this editor belongs to: a render that lands
     /// after another composer opened is dropped.
     pub(super) composer_id: u64,
+    /// The picture under everything: the photo, or a video's still frame.
     pub(super) photo: Photo,
+    /// A video story: the clip, its loop and its trim strip.
+    video: Option<video::StoryVideo>,
     pub(super) scene: StoryScene,
     /// The scene's draft blob when the editor opened: "changed" compares
     /// against it.
@@ -203,8 +231,17 @@ pub(super) struct StoryEditor {
         std::rc::Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     /// The last press, for double-click.
     pub(super) last_press: Option<(std::time::Instant, EntryNumber)>,
+    /// The pill whose style the last click turned, and its look before,
+    /// so a double click can put it back.
+    pub(super) last_cycle: Option<(EntryNumber, ItemKind)>,
+    /// The Weather button's lookup.
+    weather: areas_geo::WeatherFetch,
     /// A line under the canvas: a failed render or save.
     pub(super) note: Option<String>,
+    /// The clips on the canvas loop from here.
+    opened_at: std::time::Instant,
+    /// A GIF picked before its file was here.
+    gif_wait: clips::GifWait,
 }
 
 impl StoryEditor {
@@ -220,6 +257,7 @@ impl StoryEditor {
                 preview,
                 shown: None,
             },
+            video: None,
             scene,
             opened_as,
             assets: Assets::default(),
@@ -238,8 +276,24 @@ impl StoryEditor {
             work_dir: quill::scratch::temp_work_dir("quill-story-editor"),
             canvas_bounds: std::rc::Rc::new(std::cell::Cell::new(None)),
             last_press: None,
+            last_cycle: None,
+            weather: areas_geo::WeatherFetch::Idle,
             note: None,
+            opened_at: std::time::Instant::now(),
+            gif_wait: clips::GifWait::Idle,
         }
+    }
+
+    /// A video story: the clip's still is the picture, the first minute is
+    /// kept.
+    fn new_video(composer_id: u64, opened: video::OpenedVideo, path: PathBuf) -> Self {
+        let mut editor = Self::new(composer_id, opened.still);
+        editor.scene.edits.video = Some(quill::story_video::VideoTrim::opening(
+            opened.info.duration_ms,
+        ));
+        editor.opened_as = editor.scene.to_draft().0;
+        editor.video = Some(video::StoryVideo::new(path, opened.info));
+        editor
     }
 
     /// The photo's size after the quarter turns.
@@ -277,11 +331,13 @@ impl StoryEditor {
         self.scene.edits.rotate();
         self.scene.edits.canvas_rect = None;
         self.photo.shown = None;
+        self.orient_video();
     }
 
     pub(super) fn flip(&mut self) {
         self.scene.edits.flipped = !self.scene.edits.flipped;
         self.photo.shown = None;
+        self.orient_video();
     }
 
     /// Enter Paint mode, keeping the scene to go back to.
@@ -315,6 +371,8 @@ impl StoryEditor {
     fn end_paint_state(&mut self) {
         self.gesture = Gesture::Idle;
         self.selection.clear();
+        // The video is unlocked only as the one selection, in Paint.
+        self.lock_video();
         self.guides.clear();
         if self.panel != Panel::Period {
             self.panel = Panel::None;
@@ -322,8 +380,11 @@ impl StoryEditor {
     }
 
     /// Select only `number`.
+    /// Select only `number`; the video locks again, as it does whenever
+    /// something else is picked.
     pub(super) fn select(&mut self, number: EntryNumber) {
         self.selection = vec![number];
+        self.lock_video();
     }
 
     /// The selected items that are still on the canvas.

@@ -48,45 +48,71 @@ impl ComposeJob {
         let edited = apply_edits(&self.photo, &self.edits);
         let pixmap = draw_scene(
             scale,
-            &edited,
-            self.rect,
-            self.background,
+            Some(self.background),
+            Some((&edited, self.rect)),
             &self.items,
             &self.assets,
         )?;
         pixmap_to_rgba(&pixmap)
     }
+
+    /// The backdrop, with the picture for a photo story, at `width`
+    /// pixels wide (the base of a video story).
+    pub(super) fn draw_base(&self, width: u32, with_photo: bool) -> Option<RgbaImage> {
+        let scale = width as f32 / CANVAS_WIDTH as f32;
+        let edited = with_photo.then(|| apply_edits(&self.photo, &self.edits));
+        pixmap_to_rgba(&draw_scene(
+            scale,
+            Some(self.background),
+            edited.as_ref().map(|edited| (edited, self.rect)),
+            &[],
+            &self.assets,
+        )?)
+    }
+
+    /// `items` alone on a clear picture (a run between clips); `None` when
+    /// none of them bakes.
+    pub(super) fn draw_run(&self, width: u32, items: &[Item]) -> Option<RgbaImage> {
+        if !items.iter().any(|item| item.kind.bakes()) {
+            return None;
+        }
+        let scale = width as f32 / CANVAS_WIDTH as f32;
+        pixmap_to_rgba(&draw_scene(scale, None, None, items, &self.assets)?)
+    }
+
+    pub(super) fn items(&self) -> &[Item] {
+        &self.items
+    }
+
+    pub(super) fn media_rect(&self) -> Rect {
+        self.rect
+    }
 }
 
-/// The canvas drawn at `scale` output pixels per canvas pixel.
+/// What "Next" and Save to File write.
+pub(super) enum StoryOutput {
+    Photo(ComposeJob),
+    Video(super::compose_video::VideoComposeJob),
+}
+
+/// The canvas drawn at `scale` output pixels per canvas pixel: the
+/// backdrop and the picture when given, then the items that bake.
 fn draw_scene(
     scale: f32,
-    photo: &RgbaImage,
-    rect: Rect,
-    background: Background,
+    backdrop: Option<Background>,
+    photo: Option<(&RgbaImage, Rect)>,
     items: &[Item],
     assets: &Assets,
 ) -> Option<Pixmap> {
     let width = (CANVAS_WIDTH as f32 * scale).round().max(1.0) as u32;
     let height = (CANVAS_HEIGHT as f32 * scale).round().max(1.0) as u32;
     let mut target = Pixmap::new(width, height)?;
-    let mut fill = Paint::default();
-    if let Some(shader) = LinearGradient::new(
-        Point::from_xy(0.0, 0.0),
-        Point::from_xy(0.0, height as f32),
-        vec![
-            GradientStop::new(0.0, skia(background.top)),
-            GradientStop::new(1.0, skia(background.bottom)),
-        ],
-        SpreadMode::Pad,
-        Transform::identity(),
-    ) {
-        fill.shader = shader;
+    if let Some(background) = backdrop {
+        fill_backdrop(&mut target, background);
     }
-    if let Some(all) = tiny_skia::Rect::from_xywh(0.0, 0.0, width as f32, height as f32) {
-        target.fill_rect(all, &fill, Transform::identity(), None);
-    }
-    if let Some(picture) = rgba_to_pixmap(photo) {
+    if let Some((photo, rect)) = photo
+        && let Some(picture) = rgba_to_pixmap(photo)
+    {
         let (pw, ph) = (picture.width() as f32, picture.height() as f32);
         let transform = Transform::from_scale(scale, scale)
             .pre_translate(rect.x as f32, rect.y as f32)
@@ -112,8 +138,28 @@ fn draw_scene(
     Some(target)
 }
 
+fn fill_backdrop(target: &mut Pixmap, background: Background) {
+    let (width, height) = (target.width(), target.height());
+    let mut fill = Paint::default();
+    if let Some(shader) = LinearGradient::new(
+        Point::from_xy(0.0, 0.0),
+        Point::from_xy(0.0, height as f32),
+        vec![
+            GradientStop::new(0.0, skia(background.top)),
+            GradientStop::new(1.0, skia(background.bottom)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        fill.shader = shader;
+    }
+    if let Some(all) = tiny_skia::Rect::from_xywh(0.0, 0.0, width as f32, height as f32) {
+        target.fill_rect(all, &fill, Transform::identity(), None);
+    }
+}
+
 impl StoryEditor {
-    /// What "Next" and Save to File draw.
+    /// The photo story's picture.
     pub(super) fn compose_job(&self) -> ComposeJob {
         ComposeJob {
             photo: self.photo.pixels.clone(),
@@ -126,10 +172,7 @@ impl StoryEditor {
                 .into_iter()
                 .map(|(_, item)| item.clone())
                 .collect(),
-            assets: Assets {
-                files: self.assets.files.clone(),
-                stickers: self.assets.stickers.clone(),
-            },
+            assets: self.assets.clone(),
         }
     }
 
@@ -145,9 +188,8 @@ impl StoryEditor {
             .collect();
         draw_scene(
             scale,
-            &edited,
-            self.media_rect(),
-            self.scene.background,
+            Some(self.scene.background),
+            Some((&edited, self.media_rect())),
             &items,
             &self.assets,
         )

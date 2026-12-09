@@ -311,6 +311,11 @@ fn draft_round_trips_in_tdesktop_shape() {
     let mut scene = StoryScene::new();
     scene.edits.rotate();
     scene.edits.enhance = 35;
+    scene.edits.video = Some(crate::story_video::VideoTrim {
+        from_ms: 1_500,
+        till_ms: 9_000,
+        volume: 0.25,
+    });
     scene.background = Background {
         top: Rgba::rgb(10, 20, 30),
         bottom: Rgba::rgb(40, 50, 60),
@@ -324,6 +329,7 @@ fn draft_round_trips_in_tdesktop_shape() {
             emoji: "☀️".into(),
             celsius: 24.5,
             color: Rgba::BLACK.with_alpha(76),
+            fahrenheit: true,
         }),
     });
     let (blob, files) = scene.to_draft();
@@ -341,6 +347,7 @@ fn draft_round_trips_in_tdesktop_shape() {
     assert_eq!(blob["scene"][2]["file"], "0");
     assert_eq!(blob["edits"]["angle"], 90);
     assert_eq!(blob["edits"]["enhance"], 35);
+    assert_eq!(blob["edits"]["till"], 9_000);
 
     let moved = vec!["/copies/a.png".to_owned()];
     let back = StoryScene::from_draft(&blob, &moved).unwrap_or_default();

@@ -107,7 +107,9 @@ pub(super) fn locate(
     receiver
 }
 
-pub(super) fn reverse_geocode(_point: GeoPoint) -> Option<Receiver<Option<String>>> {
+pub(super) fn reverse_geocode(
+    _point: GeoPoint,
+) -> Option<Receiver<Option<quill::location_picker::GeoAddress>>> {
     None
 }
 

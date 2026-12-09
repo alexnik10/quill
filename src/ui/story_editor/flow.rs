@@ -1,8 +1,9 @@
-//! The story editor in the app: opening it on a picked photo, the pointer
+//! The story editor in the app: opening it on a picked photo or video, the pointer
 //! and keys, the text field behind the text tool, "Next" to the send box
 //! and back, Save to File, and Cancel with its discard prompt.
 #![deny(clippy::indexing_slicing)]
 
+use super::compose::StoryOutput;
 use super::input::{KeyOutcome, Pointer, PressOutcome};
 use super::{Panel, Stage, StoryEditor, TextEdit};
 use crate::ui::app::QuillApp;
@@ -30,36 +31,60 @@ impl QuillApp {
         self.stories.editor.as_deref_mut()
     }
 
-    /// A photo picked for a new story opens the editor on it. `false` when
-    /// it is not a photo this editor can open (a video keeps the send box
-    /// flow).
+    /// A photo or video picked for a new story opens the editor on it.
+    /// `false` when it is neither. A video this build can't read (no
+    /// ffmpeg) goes to the send box as it is.
     pub(in crate::ui) fn open_story_editor(
         &mut self,
         path: PathBuf,
         cx: &mut Context<Self>,
     ) -> bool {
-        if quill::story_composer::StoryMediaKind::detect(&path.to_string_lossy())
-            != quill::story_composer::StoryMediaKind::Photo
-        {
-            return false;
-        }
+        use quill::story_composer::StoryMediaKind;
         let asked = self.stories.composer.id;
-        self.run_off_ui_scoped_then(
-            move || super::load_photo(&path),
-            move |this, pixels, cx| {
-                if this.stories.composer.id != asked || !this.stories.composer.is_open() {
-                    return;
-                }
-                match pixels {
-                    Some(pixels) => {
-                        this.stories.editor = Some(Box::new(StoryEditor::new(asked, pixels)));
+        match StoryMediaKind::detect(&path.to_string_lossy()) {
+            StoryMediaKind::Photo => self.run_off_ui_scoped_then(
+                move || super::load_photo(&path),
+                move |this, pixels, cx| {
+                    if this.stories.composer.id != asked || !this.stories.composer.is_open() {
+                        return;
                     }
-                    None => this.set_note(StatusNote::error(tr(keys::Q_STORY_EDITOR_PHOTO_FAILED))),
-                }
-                cx.notify();
-            },
-            cx,
-        );
+                    match pixels {
+                        Some(pixels) => {
+                            this.stories.editor = Some(Box::new(StoryEditor::new(asked, pixels)));
+                        }
+                        None => {
+                            this.set_note(StatusNote::error(tr(keys::Q_STORY_EDITOR_PHOTO_FAILED)))
+                        }
+                    }
+                    cx.notify();
+                },
+                cx,
+            ),
+            StoryMediaKind::Video => {
+                let reading = path.clone();
+                self.run_off_ui_scoped_then(
+                    move || super::video::open_video(&reading),
+                    move |this, opened, cx| {
+                        if this.stories.composer.id != asked || !this.stories.composer.is_open() {
+                            return;
+                        }
+                        match opened {
+                            Some(opened) => {
+                                this.stories.editor =
+                                    Some(Box::new(StoryEditor::new_video(asked, opened, path)));
+                                this.start_story_video(cx);
+                            }
+                            None => {
+                                this.stories.composer.pick_media(&path);
+                            }
+                        }
+                        cx.notify();
+                    },
+                    cx,
+                );
+            }
+            StoryMediaKind::Unknown => return false,
+        }
         true
     }
 
@@ -107,6 +132,7 @@ impl QuillApp {
         let outcome = editor.press(pointer);
         match outcome {
             PressOutcome::EditText => self.focus_story_text(window, cx),
+            PressOutcome::EditArea(number) => self.edit_story_area(number, window, cx),
             PressOutcome::Nothing => {
                 if typing {
                     self.focus_story_editor(window, cx);
@@ -291,21 +317,27 @@ impl QuillApp {
         if !matches!(editor.stage, Stage::Editing) {
             return;
         }
-        let job = editor.compose_job();
+        let output = editor.output(self.story_music_ms());
         let dir = editor.work_dir.clone();
         let asked = editor.composer_id;
         let task = self.run_off_ui_scoped_task(
             move || {
-                let (width, _) = job.output_size();
-                let written = job
-                    .draw(width)
-                    .and_then(|image| super::compose::encode_jpeg(&image))
-                    .and_then(|bytes| {
-                        std::fs::create_dir_all(&dir).ok()?;
-                        let path = dir.join(format!("story-{}.jpg", next_render_number()));
-                        std::fs::write(&path, bytes).ok()?;
-                        Some(path)
-                    });
+                let written = match output {
+                    StoryOutput::Photo(job) => {
+                        let (width, _) = job.output_size();
+                        job.draw(width)
+                            .and_then(|image| super::compose::encode_jpeg(&image))
+                            .and_then(|bytes| {
+                                std::fs::create_dir_all(&dir).ok()?;
+                                let path = dir.join(format!("story-{}.jpg", next_render_number()));
+                                std::fs::write(&path, bytes).ok()?;
+                                Some(path)
+                            })
+                    }
+                    StoryOutput::Video(job) => {
+                        job.write(&dir, &format!("story-{}.mp4", next_render_number()))
+                    }
+                };
                 match written {
                     Some(path) => Rendered::Written(path),
                     None => Rendered::Failed,
@@ -337,7 +369,8 @@ impl QuillApp {
             Rendered::Written(path) => {
                 editor.stage = Stage::Sending;
                 editor.note = None;
-                self.stories.composer.pick_media(&path);
+                let areas = quill::story_scene::areas::collect(&editor.scene);
+                self.stories.composer.pick_edited(&path, areas);
             }
             Rendered::Failed => {
                 editor.stage = Stage::Editing;
@@ -366,9 +399,14 @@ impl QuillApp {
         if !matches!(editor.stage, Stage::Editing) {
             return;
         }
-        let job = editor.compose_job();
+        let output = editor.output(self.story_music_ms());
+        let work = editor.work_dir.clone();
         let dir = quill::media_viewer::downloads_dir().unwrap_or_else(|| PathBuf::from("."));
-        let picker = cx.prompt_for_new_path(&dir, Some("story.jpg"));
+        let name = match output {
+            StoryOutput::Photo(_) => "story.jpg",
+            StoryOutput::Video(_) => "story.mp4",
+        };
+        let picker = cx.prompt_for_new_path(&dir, Some(name));
         let task = self.spawn_scoped(cx, async move |this, cx| {
             let Ok(Ok(Some(dest))) = picker.await else {
                 let _ = this.update(cx, |this, cx| this.story_editor_saved(None, cx));
@@ -377,6 +415,18 @@ impl QuillApp {
             let saved = cx
                 .background_executor()
                 .spawn(async move {
+                    let job = match output {
+                        StoryOutput::Photo(job) => job,
+                        StoryOutput::Video(job) => {
+                            let name = format!("save-{}.mp4", next_render_number());
+                            let written = job.write(&work, &name)?;
+                            std::fs::copy(&written, &dest).ok()?;
+                            if written.starts_with(&work) {
+                                let _ = std::fs::remove_file(written);
+                            }
+                            return Some(());
+                        }
+                    };
                     let (width, _) = job.output_size();
                     let image = job.draw(width)?;
                     let png = dest
