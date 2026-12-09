@@ -75,7 +75,7 @@ impl CanvasView {
         )
     }
 
-    fn rect(&self, rect: Rect) -> Bounds<Pixels> {
+    pub(super) fn rect(&self, rect: Rect) -> Bounds<Pixels> {
         Bounds::from_corners(
             self.at((rect.x, rect.y)),
             self.at((rect.x + rect.w, rect.y + rect.h)),
@@ -112,11 +112,17 @@ struct StrokeLook {
     color: Hsla,
 }
 
-/// Everything one paint of the canvas needs, ready.
-pub(super) struct Frame {
+/// The backdrop and the picture: under the video when there is one.
+pub(super) struct Under {
     top: Hsla,
     bottom: Hsla,
     photo: Option<(Arc<RenderImage>, Rect)>,
+}
+
+/// Everything one paint of the canvas needs, ready.
+pub(super) struct Frame {
+    /// `None` once taken to be painted under a video.
+    under: Option<Under>,
     items: Vec<(Arc<RenderImage>, Rect)>,
     stroke: Option<StrokeLook>,
     outlines: Vec<Outline>,
@@ -218,6 +224,18 @@ impl StoryEditor {
                 ));
             }
         }
+        if self.video_unlocked() {
+            let rect = self.media_rect();
+            outlines.push(Outline {
+                corners: [
+                    (rect.x, rect.y),
+                    (rect.x + rect.w, rect.y),
+                    (rect.x + rect.w, rect.y + rect.h),
+                    (rect.x, rect.y + rect.h),
+                ],
+                handles: Vec::new(),
+            });
+        }
         let selected = self.selected();
         let single = selected.len() == 1;
         for number in &selected {
@@ -262,9 +280,11 @@ impl StoryEditor {
             },
         };
         Frame {
-            top: hsla(self.scene.background.top),
-            bottom: hsla(self.scene.background.bottom),
-            photo,
+            under: Some(Under {
+                top: hsla(self.scene.background.top),
+                bottom: hsla(self.scene.background.bottom),
+                photo,
+            }),
             items,
             stroke,
             outlines,
@@ -315,6 +335,42 @@ fn polyline(
     builder.build().ok()
 }
 
+impl Frame {
+    /// Take the backdrop and picture out, to paint them under a video.
+    pub(super) fn take_under(&mut self) -> Option<Under> {
+        self.under.take()
+    }
+}
+
+fn paint_under(under: &Under, view: CanvasView, window: &mut Window) {
+    window.paint_quad(PaintQuad {
+        corner_radii: Corners::all(px(CORNER_RADIUS)),
+        ..fill(
+            view.bounds,
+            linear_gradient(
+                180.0,
+                linear_color_stop(under.top, 0.0),
+                linear_color_stop(under.bottom, 1.0),
+            ),
+        )
+    });
+    if let Some((image, rect)) = &under.photo {
+        window.with_content_mask(Some(ContentMask::rect(view.bounds)), |window| {
+            let at = view.rect(*rect);
+            let _ = window.paint_image(at, at, Corners::default(), image.clone(), 0, false);
+        });
+    }
+}
+
+/// The backdrop and picture alone, fitted like the canvas.
+pub(super) fn under_element(under: Under) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |area, (), window, _| paint_under(&under, CanvasView::fit(area), window),
+    )
+    .size_full()
+}
+
 /// The canvas element. `on_pointer` receives window positions.
 pub(super) fn canvas_element(
     frame: Frame,
@@ -326,23 +382,10 @@ pub(super) fn canvas_element(
         move |area, hitbox, window, _| {
             let view = CanvasView::fit(area);
             bounds_cell.set(Some(view.bounds));
-            let corners = Corners::all(px(CORNER_RADIUS));
-            window.paint_quad(PaintQuad {
-                corner_radii: corners,
-                ..fill(
-                    view.bounds,
-                    linear_gradient(
-                        180.0,
-                        linear_color_stop(frame.top, 0.0),
-                        linear_color_stop(frame.bottom, 1.0),
-                    ),
-                )
-            });
+            if let Some(under) = &frame.under {
+                paint_under(under, view, window);
+            }
             window.with_content_mask(Some(ContentMask::rect(view.bounds)), |window| {
-                if let Some((image, rect)) = &frame.photo {
-                    let at = view.rect(*rect);
-                    let _ = window.paint_image(at, at, Corners::default(), image.clone(), 0, false);
-                }
                 for (image, rect) in &frame.items {
                     let at = view.rect(*rect);
                     let _ = window.paint_image(at, at, Corners::default(), image.clone(), 0, false);

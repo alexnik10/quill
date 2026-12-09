@@ -28,6 +28,8 @@ mod picks;
 mod raster;
 mod text_draw;
 mod text_edit;
+mod video;
+mod video_strip;
 mod view;
 
 #[cfg(test)]
@@ -194,7 +196,10 @@ pub(super) struct StoryEditor {
     /// The composer opening this editor belongs to: a render that lands
     /// after another composer opened is dropped.
     pub(super) composer_id: u64,
+    /// The picture under everything: the photo, or a video's still frame.
     pub(super) photo: Photo,
+    /// A video story: the clip, its loop and its trim strip.
+    video: Option<video::StoryVideo>,
     pub(super) scene: StoryScene,
     /// The scene's draft blob when the editor opened: "changed" compares
     /// against it.
@@ -242,6 +247,7 @@ impl StoryEditor {
                 preview,
                 shown: None,
             },
+            video: None,
             scene,
             opened_as,
             assets: Assets::default(),
@@ -264,6 +270,18 @@ impl StoryEditor {
             weather: areas_geo::WeatherFetch::Idle,
             note: None,
         }
+    }
+
+    /// A video story: the clip's still is the picture, the first minute is
+    /// kept.
+    fn new_video(composer_id: u64, opened: video::OpenedVideo, path: PathBuf) -> Self {
+        let mut editor = Self::new(composer_id, opened.still);
+        editor.scene.edits.video = Some(quill::story_video::VideoTrim::opening(
+            opened.info.duration_ms,
+        ));
+        editor.opened_as = editor.scene.to_draft().0;
+        editor.video = Some(video::StoryVideo::new(path, opened.info));
+        editor
     }
 
     /// The photo's size after the quarter turns.
@@ -301,11 +319,13 @@ impl StoryEditor {
         self.scene.edits.rotate();
         self.scene.edits.canvas_rect = None;
         self.photo.shown = None;
+        self.orient_video();
     }
 
     pub(super) fn flip(&mut self) {
         self.scene.edits.flipped = !self.scene.edits.flipped;
         self.photo.shown = None;
+        self.orient_video();
     }
 
     /// Enter Paint mode, keeping the scene to go back to.

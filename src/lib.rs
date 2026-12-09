@@ -288,6 +288,7 @@ pub mod story_sibling_layout;
 pub mod story_stealth;
 pub mod story_tray_walk;
 pub mod story_upload_ring;
+pub mod story_video;
 pub mod story_viewer;
 pub mod subsection_tabs;
 pub mod suggest;

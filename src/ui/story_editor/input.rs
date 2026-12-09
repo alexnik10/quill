@@ -97,6 +97,19 @@ impl StoryEditor {
             self.finish_text(true);
             return PressOutcome::Nothing;
         }
+        // The unlocked video: a press on it (and on no item) moves it; a
+        // press anywhere else locks it again.
+        if self.video_unlocked() {
+            let on_item = self.item_at(x, y, pointer.canvas(HANDLE_RADIUS / 2.0));
+            if on_item.is_none() && contains_rect(self.media_rect(), x, y) {
+                self.gesture = Gesture::PanMedia {
+                    from: pointer.at,
+                    start: self.media_rect(),
+                };
+                return PressOutcome::Nothing;
+            }
+            self.lock_video();
+        }
         if let PaintTool::Shape { kind, fill } = tool {
             self.selection.clear();
             self.gesture = Gesture::Shape {
@@ -405,7 +418,7 @@ impl StoryEditor {
     /// The wheel over the canvas in Transform: Ctrl (Cmd) zooms the photo
     /// around the pointer, a plain wheel changes Enhance.
     pub(super) fn wheel(&mut self, at: (f64, f64), delta: f64, zoom_key: bool, now: Instant) {
-        if self.mode.is_paint() {
+        if self.mode.is_paint() && !self.video_unlocked() {
             return;
         }
         if zoom_key {
@@ -417,6 +430,10 @@ impl StoryEditor {
                 at.1,
             );
             self.scene.edits.canvas_rect = Some(rect);
+            return;
+        }
+        // Enhance is for photos (tdesktop `EditorData.story` with a photo).
+        if self.video.is_some() || self.mode.is_paint() {
             return;
         }
         let step = (delta / 120.0 * ENHANCE_STEP).round();
@@ -492,4 +509,9 @@ impl StoryEditor {
             _ => KeyOutcome::Ignored,
         }
     }
+}
+
+/// Whether `(x, y)` is inside `rect`.
+fn contains_rect(rect: quill::story_scene::Rect, x: f64, y: f64) -> bool {
+    x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h
 }

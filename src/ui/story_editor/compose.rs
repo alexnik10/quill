@@ -9,6 +9,9 @@ use super::enhance::apply_edits;
 use super::raster::{Assets, content, draw_placed, pixmap_to_rgba, rgba_to_pixmap, skia};
 use image::RgbaImage;
 use quill::story_scene::{Background, CANVAS_HEIGHT, CANVAS_WIDTH, Item, MediaEdits, Rect};
+use quill::story_video::{OUTPUT_WIDTH, StoryVideoJob, VideoTrim, posts_as_is};
+use quill::video_edit::VideoSource;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tiny_skia::{
     FilterQuality, GradientStop, LinearGradient, Paint, Pixmap, PixmapPaint, Point, SpreadMode,
@@ -48,45 +51,114 @@ impl ComposeJob {
         let edited = apply_edits(&self.photo, &self.edits);
         let pixmap = draw_scene(
             scale,
-            &edited,
-            self.rect,
-            self.background,
+            Some(self.background),
+            Some((&edited, self.rect)),
             &self.items,
             &self.assets,
         )?;
         pixmap_to_rgba(&pixmap)
     }
+
+    /// The backdrop alone, at `width` pixels wide (under a video).
+    fn draw_backdrop(&self, width: u32) -> Option<RgbaImage> {
+        let scale = width as f32 / CANVAS_WIDTH as f32;
+        pixmap_to_rgba(&draw_scene(
+            scale,
+            Some(self.background),
+            None,
+            &[],
+            &self.assets,
+        )?)
+    }
+
+    /// The baked items alone on a clear picture (over a video); `None`
+    /// when nothing bakes.
+    fn draw_items(&self, width: u32) -> Option<RgbaImage> {
+        if !self.items.iter().any(|item| item.kind.bakes()) {
+            return None;
+        }
+        let scale = width as f32 / CANVAS_WIDTH as f32;
+        pixmap_to_rgba(&draw_scene(scale, None, None, &self.items, &self.assets)?)
+    }
 }
 
-/// The canvas drawn at `scale` output pixels per canvas pixel.
+/// A video story to write: the clip and the pictures under and over it.
+pub(super) struct VideoComposeJob {
+    pictures: ComposeJob,
+    source: PathBuf,
+    info: VideoSource,
+    trim: VideoTrim,
+    turns: u8,
+    flipped: bool,
+    fitted: Rect,
+}
+
+impl VideoComposeJob {
+    /// Write the story as `name` in `dir` (the picked clip itself when it
+    /// can go out as it is). Blocks; call it off the UI thread.
+    pub(super) fn write(&self, dir: &Path, name: &str) -> Option<PathBuf> {
+        std::fs::create_dir_all(dir).ok()?;
+        let stem = name.trim_end_matches(".mp4");
+        let under = dir.join(format!("{stem}-under.png"));
+        let backdrop = self.pictures.draw_backdrop(OUTPUT_WIDTH)?;
+        std::fs::write(&under, encode_png(&backdrop)?).ok()?;
+        let over = match self.pictures.draw_items(OUTPUT_WIDTH) {
+            Some(items) => {
+                let over = dir.join(format!("{stem}-over.png"));
+                std::fs::write(&over, encode_png(&items)?).ok()?;
+                Some(over)
+            }
+            None => None,
+        };
+        let job = StoryVideoJob {
+            source: self.source.clone(),
+            info: self.info,
+            trim: self.trim,
+            turns: self.turns,
+            flipped: self.flipped,
+            rect: self.pictures.rect,
+            under: under.clone(),
+            over: over.clone(),
+        };
+        let written = if posts_as_is(&job, self.fitted, &self.source) {
+            Some(self.source.clone())
+        } else {
+            job.compose(dir, name)
+                .map_err(|error| eprintln!("quill: story video: {error}"))
+                .ok()
+        };
+        let _ = std::fs::remove_file(under);
+        if let Some(over) = over {
+            let _ = std::fs::remove_file(over);
+        }
+        written
+    }
+}
+
+/// What "Next" and Save to File write.
+pub(super) enum StoryOutput {
+    Photo(ComposeJob),
+    Video(VideoComposeJob),
+}
+
+/// The canvas drawn at `scale` output pixels per canvas pixel: the
+/// backdrop and the picture when given, then the items that bake.
 fn draw_scene(
     scale: f32,
-    photo: &RgbaImage,
-    rect: Rect,
-    background: Background,
+    backdrop: Option<Background>,
+    photo: Option<(&RgbaImage, Rect)>,
     items: &[Item],
     assets: &Assets,
 ) -> Option<Pixmap> {
     let width = (CANVAS_WIDTH as f32 * scale).round().max(1.0) as u32;
     let height = (CANVAS_HEIGHT as f32 * scale).round().max(1.0) as u32;
     let mut target = Pixmap::new(width, height)?;
-    let mut fill = Paint::default();
-    if let Some(shader) = LinearGradient::new(
-        Point::from_xy(0.0, 0.0),
-        Point::from_xy(0.0, height as f32),
-        vec![
-            GradientStop::new(0.0, skia(background.top)),
-            GradientStop::new(1.0, skia(background.bottom)),
-        ],
-        SpreadMode::Pad,
-        Transform::identity(),
-    ) {
-        fill.shader = shader;
+    if let Some(background) = backdrop {
+        fill_backdrop(&mut target, background);
     }
-    if let Some(all) = tiny_skia::Rect::from_xywh(0.0, 0.0, width as f32, height as f32) {
-        target.fill_rect(all, &fill, Transform::identity(), None);
-    }
-    if let Some(picture) = rgba_to_pixmap(photo) {
+    if let Some((photo, rect)) = photo
+        && let Some(picture) = rgba_to_pixmap(photo)
+    {
         let (pw, ph) = (picture.width() as f32, picture.height() as f32);
         let transform = Transform::from_scale(scale, scale)
             .pre_translate(rect.x as f32, rect.y as f32)
@@ -112,8 +184,48 @@ fn draw_scene(
     Some(target)
 }
 
+fn fill_backdrop(target: &mut Pixmap, background: Background) {
+    let (width, height) = (target.width(), target.height());
+    let mut fill = Paint::default();
+    if let Some(shader) = LinearGradient::new(
+        Point::from_xy(0.0, 0.0),
+        Point::from_xy(0.0, height as f32),
+        vec![
+            GradientStop::new(0.0, skia(background.top)),
+            GradientStop::new(1.0, skia(background.bottom)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        fill.shader = shader;
+    }
+    if let Some(all) = tiny_skia::Rect::from_xywh(0.0, 0.0, width as f32, height as f32) {
+        target.fill_rect(all, &fill, Transform::identity(), None);
+    }
+}
+
 impl StoryEditor {
-    /// What "Next" and Save to File draw.
+    /// What "Next" and Save to File write.
+    pub(super) fn output(&self) -> StoryOutput {
+        let pictures = self.compose_job();
+        match (&self.video, self.scene.edits.video) {
+            (Some(video), Some(trim)) => {
+                let (turns, flipped) = self.video_orientation();
+                StoryOutput::Video(VideoComposeJob {
+                    pictures,
+                    source: video.path.clone(),
+                    info: video.info,
+                    trim: trim.clamped(video.info.duration_ms),
+                    turns,
+                    flipped,
+                    fitted: self.fitted_rect(),
+                })
+            }
+            _ => StoryOutput::Photo(pictures),
+        }
+    }
+
+    /// The photo story's picture.
     pub(super) fn compose_job(&self) -> ComposeJob {
         ComposeJob {
             photo: self.photo.pixels.clone(),
@@ -145,9 +257,8 @@ impl StoryEditor {
             .collect();
         draw_scene(
             scale,
-            &edited,
-            self.media_rect(),
-            self.scene.background,
+            Some(self.scene.background),
+            Some((&edited, self.media_rect())),
             &items,
             &self.assets,
         )

@@ -5,7 +5,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::bars::{BAR_HEIGHT, menu_card};
-use super::canvas::canvas_element;
+use super::canvas::{canvas_element, under_element};
 use super::{EnhanceLabel, Mode, Panel, Stage};
 use crate::ui::app::QuillApp;
 use gpui_kit::component::button::*;
@@ -141,7 +141,14 @@ impl QuillApp {
                     / quill::story_scene::CANVAS_HEIGHT as f32
             });
         let scale = ((zoom * window.scale_factor() * 16.0).ceil() / 16.0).max(1.0 / 16.0);
-        let frame = editor.prepare_frame(scale);
+        let mut frame = editor.prepare_frame(scale);
+        // A video plays between the backdrop and the items, so the
+        // backdrop is painted on its own under it.
+        let under = editor
+            .video
+            .as_ref()
+            .and_then(|video| video.playback.player())
+            .and_then(|_| frame.take_under());
         let now = Instant::now();
         let enhance = enhance_opacity(&editor.enhance_label, now);
         if enhance.is_none() {
@@ -166,6 +173,12 @@ impl QuillApp {
         };
         let main_bar = self.story_editor_main_bar(editor, cx);
         let canvas = canvas_element(frame, bounds_cell, cx.entity().downgrade());
+        let viewport = window.viewport_size();
+        let area = size(
+            (viewport.width - px(MARGIN * 2.0)).max(px(1.0)),
+            (viewport.height - px(MARGIN + TITLE_ROOM + MARGIN_BOTTOM)).max(px(1.0)),
+        );
+        let (video_picture, video_lock) = self.story_video_layer(area, cx);
         // Stickers come with the area buttons over them; a reaction's
         // emoji choice without.
         let media_panel = self.story_editor_panel_active().then(|| {
@@ -210,7 +223,12 @@ impl QuillApp {
                     .left(px(MARGIN))
                     .right(px(MARGIN))
                     .bottom(px(MARGIN_BOTTOM))
-                    .child(canvas)
+                    .children(
+                        under.map(|under| div().absolute().inset_0().child(under_element(under))),
+                    )
+                    .children(video_picture)
+                    .child(div().absolute().inset_0().child(canvas))
+                    .children(video_lock)
                     .when_some(enhance, |this, opacity| {
                         this.child(
                             div()

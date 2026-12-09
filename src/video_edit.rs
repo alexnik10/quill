@@ -464,7 +464,7 @@ fn run_ffmpeg(args: &[String]) -> Result<(), String> {
 /// encoder (`pixels` is the output's area, for the bitrate).
 /// The encode may take as long as [`crate::child_timeout::transcode_limit`]
 /// allows for `media_ms` of output.
-fn run_h264(args: &[String], pixels: u32, media_ms: i64) -> Result<(), String> {
+pub(crate) fn run_h264(args: &[String], pixels: u32, media_ms: i64) -> Result<(), String> {
     let job = crate::video_encoder::h264_job("Video edits", args, pixels)?;
     run_program(
         crate::video_encoder::quiet_command_for(&job.program),

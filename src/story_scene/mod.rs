@@ -103,6 +103,9 @@ pub struct MediaEdits {
     pub canvas_rect: Option<Rect>,
     /// 0..=100.
     pub enhance: u8,
+    /// A video story: the kept range and the volume (tdesktop's draft
+    /// `from`, `till` and `vol`).
+    pub video: Option<crate::story_video::VideoTrim>,
 }
 
 impl MediaEdits {

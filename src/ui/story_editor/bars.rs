@@ -302,10 +302,14 @@ impl QuillApp {
                     Some(quill::story_scene::ItemKind::Text(_))
                 )
             });
-        let middle = if text_look {
-            self.story_editor_text_controls(editor, cx)
-        } else {
-            self.story_editor_brush_controls(editor, cx)
+        // The unlocked video's trim strip takes the colour line's place
+        // (tdesktop shows the video timeline when a video is selected).
+        let strip = (!text_look).then(|| self.story_editor_strip(cx)).flatten();
+        let trimming = strip.is_some();
+        let middle = match strip {
+            Some(strip) => strip,
+            None if text_look => self.story_editor_text_controls(editor, cx),
+            None => self.story_editor_brush_controls(editor, cx),
         };
         bar()
             .max_w(px(BAR_MAX_WIDTH + 140.0))
@@ -328,7 +332,9 @@ impl QuillApp {
                     .justify_center()
                     .gap_1()
                     .child(middle)
-                    .child(self.story_editor_palette(editor, cx)),
+                    .when(!trimming, |row| {
+                        row.child(self.story_editor_palette(editor, cx))
+                    }),
             )
             .child(
                 self.tool_button(

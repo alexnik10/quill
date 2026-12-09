@@ -64,3 +64,5 @@
 "lng_photo_editor_link_customize" = "Customize Link Text";
 "lng_story_weather_failed" = "Could not load weather.";
 "lng_stories_location_add" = "Add This Location";
+"lng_photo_editor_video_lock" = "Lock Video";
+"lng_photo_editor_video_unlock" = "Unlock Video";
