@@ -1,7 +1,7 @@
 use super::*;
 
-fn job() -> StoryVideoJob {
-    StoryVideoJob {
+fn clip() -> BackgroundClip {
+    BackgroundClip {
         source: PathBuf::from("in.mp4"),
         info: VideoSource {
             duration_ms: 90_000,
@@ -23,8 +23,26 @@ fn job() -> StoryVideoJob {
             w: 1080.0,
             h: 1920.0,
         },
+    }
+}
+
+fn job() -> StoryVideoJob {
+    StoryVideoJob {
         under: PathBuf::from("under.png"),
-        over: Some(PathBuf::from("over.png")),
+        background: Some(clip()),
+        layers: vec![Layer::Picture(PathBuf::from("over.png"))],
+    }
+}
+
+fn gif(loop_ms: i64) -> ClipLayer {
+    ClipLayer {
+        source: PathBuf::from("gif.mp4"),
+        loop_ms,
+        center: (540.0, 960.0),
+        size: (540.0, 300.0),
+        rotation: 30.0,
+        flipped: true,
+        round: false,
     }
 }
 
@@ -57,7 +75,7 @@ fn the_clip_is_trimmed_turned_and_placed_on_the_backdrop() {
         .expect("a filter graph");
     assert!(graph.contains("transpose=1,scale=720:1280"), "{graph}");
     assert!(graph.contains("overlay=-7:200"), "{graph}");
-    assert!(graph.contains("[2:v]overlay=0:0"), "{graph}");
+    assert!(graph.contains("[s1][2:v]overlay=0:0"), "{graph}");
     assert!(graph.contains("volume=0.500"), "{graph}");
     assert_eq!(args.last().map(String::as_str), Some("out.mp4"));
 }
@@ -65,11 +83,14 @@ fn the_clip_is_trimmed_turned_and_placed_on_the_backdrop() {
 #[test]
 fn a_silent_or_muted_clip_has_no_sound() {
     let muted = StoryVideoJob {
-        trim: VideoTrim {
-            volume: 0.0,
-            ..job().trim
-        },
-        over: None,
+        background: Some(BackgroundClip {
+            trim: VideoTrim {
+                volume: 0.0,
+                ..clip().trim
+            },
+            ..clip()
+        }),
+        layers: Vec::new(),
         ..job()
     };
     let args = muted.args(Path::new("out.mp4"));
@@ -85,7 +106,7 @@ fn only_an_untouched_story_shaped_mp4_posts_as_is() {
         w: 1080.0,
         h: 1920.0,
     };
-    let plain = StoryVideoJob {
+    let plain_clip = BackgroundClip {
         info: VideoSource {
             duration_ms: 20_000,
             width: 720,
@@ -95,24 +116,92 @@ fn only_an_untouched_story_shaped_mp4_posts_as_is() {
         trim: VideoTrim::opening(20_000),
         turns: 0,
         rect: fitted,
-        over: None,
+        ..clip()
+    };
+    let plain = StoryVideoJob {
+        background: Some(plain_clip.clone()),
+        layers: Vec::new(),
         ..job()
     };
-    assert!(posts_as_is(&plain, fitted, Path::new("a.mp4")));
-    assert!(!posts_as_is(&plain, fitted, Path::new("a.mov")));
-    let drawn = StoryVideoJob {
-        over: Some(PathBuf::from("over.png")),
+    assert!(posts_as_is(&plain, fitted));
+    let mov = StoryVideoJob {
+        background: Some(BackgroundClip {
+            source: PathBuf::from("a.mov"),
+            ..plain_clip.clone()
+        }),
         ..plain.clone()
     };
-    assert!(!posts_as_is(&drawn, fitted, Path::new("a.mp4")));
+    assert!(!posts_as_is(&mov, fitted));
+    let drawn = StoryVideoJob {
+        layers: vec![Layer::Picture(PathBuf::from("over.png"))],
+        ..plain.clone()
+    };
+    assert!(!posts_as_is(&drawn, fitted));
     let trimmed = StoryVideoJob {
-        trim: VideoTrim {
-            from_ms: 1_000,
-            ..plain.trim
-        },
+        background: Some(BackgroundClip {
+            trim: VideoTrim {
+                from_ms: 1_000,
+                ..plain_clip.trim
+            },
+            ..plain_clip
+        }),
         ..plain
     };
-    assert!(!posts_as_is(&trimmed, fitted, Path::new("a.mp4")));
+    assert!(!posts_as_is(&trimmed, fitted));
+}
+
+#[test]
+fn a_photo_story_with_gifs_lasts_its_longest_loop() {
+    let still = |layers| StoryVideoJob {
+        under: PathBuf::from("under.png"),
+        background: None,
+        layers,
+    };
+    assert_eq!(
+        still(vec![Layer::Clip(gif(2_500)), Layer::Clip(gif(4_000))]).length_ms(),
+        4_000
+    );
+    assert_eq!(still(vec![Layer::Clip(gif(300))]).length_ms(), 1_000);
+    assert_eq!(still(vec![Layer::Clip(gif(90_000))]).length_ms(), 60_000);
+}
+
+#[test]
+fn a_gif_loops_turned_and_mirrored_at_its_centre_between_the_pictures() {
+    let job = StoryVideoJob {
+        under: PathBuf::from("under.png"),
+        background: None,
+        layers: vec![
+            Layer::Picture(PathBuf::from("below.png")),
+            Layer::Clip(gif(3_000)),
+            Layer::Picture(PathBuf::from("above.png")),
+        ],
+    };
+    let args = job.args(Path::new("out.mp4"));
+    let looped = args
+        .iter()
+        .position(|arg| arg == "-stream_loop")
+        .expect("loops");
+    assert_eq!(args.get(looped + 3).map(String::as_str), Some("gif.mp4"));
+    assert!(args.iter().any(|arg| arg == "-an"));
+    let graph = args
+        .iter()
+        .find(|arg| arg.contains("overlay"))
+        .expect("a filter graph");
+    assert!(graph.contains("[s0][1:v]overlay=0:0[s1]"), "{graph}");
+    assert!(
+        graph.contains("[2:v]scale=360:200,setsar=1,hflip,format=rgba,rotate=0.523599"),
+        "{graph}"
+    );
+    assert!(
+        graph.contains("[s1][c2]overlay=x=360-overlay_w/2:y=640-overlay_h/2[s2]"),
+        "{graph}"
+    );
+    assert!(
+        graph.contains("[s2][3:v]overlay=0:0[s3];[s3]format=yuv420p[v]"),
+        "{graph}"
+    );
+    let length = args.iter().rposition(|arg| arg == "-t").expect("a length");
+    assert_eq!(args.get(length + 1).map(String::as_str), Some("3.000"));
 }
 
 /// Where ffmpeg with an H.264 encoder is installed: a real compose comes
@@ -154,24 +243,37 @@ fn ffmpeg_composes_a_story_from_a_generated_clip() {
     image::RgbaImage::from_pixel(720, 1280, image::Rgba([20, 30, 40, 255]))
         .save(&under)
         .expect("backdrop");
+    let frames = loop_frames(&clip, 64, 5, 1_000).expect("the clip cuts into frames");
+    assert!((4..=6).contains(&frames.len()), "{}", frames.len());
+    assert!(
+        frames
+            .iter()
+            .all(|frame| frame.width() == 64 && frame.height() == 48)
+    );
+    let gif_clip = clip.clone();
     let job = StoryVideoJob {
-        source: clip,
-        info,
-        trim: VideoTrim {
-            from_ms: 500,
-            till_ms: 2_000,
-            volume: 0.8,
-        },
-        turns: 0,
-        flipped: true,
-        rect: Rect {
-            x: 0.0,
-            y: 555.0,
-            w: 1080.0,
-            h: 810.0,
-        },
         under,
-        over: None,
+        background: Some(BackgroundClip {
+            source: clip,
+            info,
+            trim: VideoTrim {
+                from_ms: 500,
+                till_ms: 2_000,
+                volume: 0.8,
+            },
+            turns: 0,
+            flipped: true,
+            rect: Rect {
+                x: 0.0,
+                y: 555.0,
+                w: 1080.0,
+                h: 810.0,
+            },
+        }),
+        layers: vec![Layer::Clip(ClipLayer {
+            source: gif_clip,
+            ..gif(1_000)
+        })],
     };
     let output = job.compose(&dir, "story.mp4").expect("the story composes");
     let story = crate::video_edit::probe_source(&output).expect("the story reads");

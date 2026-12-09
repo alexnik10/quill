@@ -22,16 +22,38 @@ use tiny_skia::{
     Stroke, Transform,
 };
 
+/// A GIF's or round video's frames, cut small for the editor to loop
+/// (the post uses the clip itself).
+pub(super) struct LoopFrames {
+    pub(super) frames: Vec<Arc<RgbaImage>>,
+    pub(super) frame_ms: i64,
+}
+
 /// Pixels the scene's items draw from: pictures and strokes by file,
-/// stickers by document. Strokes and emoji made in this editor are kept
-/// here until a draft or the post writes them out.
-#[derive(Default)]
+/// stickers by document, clips by file with the loop clock. Strokes and
+/// emoji made in this editor are kept here until a draft or the post
+/// writes them out.
+#[derive(Default, Clone)]
 pub(super) struct Assets {
     pub(super) files: HashMap<SceneFile, Arc<RgbaImage>>,
     pub(super) stickers: HashMap<i64, Arc<RgbaImage>>,
+    pub(super) clips: HashMap<SceneFile, Arc<LoopFrames>>,
+    /// Where the loops are, in ms since the editor opened.
+    pub(super) clock_ms: i64,
 }
 
 impl Assets {
+    /// The frame a clip item shows now, by index.
+    pub(super) fn clip_frame(&self, item: &Item) -> Option<(usize, &RgbaImage)> {
+        let ItemKind::Video(video) = &item.kind else {
+            return None;
+        };
+        let clip = self.clips.get(&video.file)?;
+        let count = clip.frames.len().max(1) as i64;
+        let index = (self.clock_ms / clip.frame_ms.max(1)).rem_euclid(count) as usize;
+        clip.frames.get(index).map(|frame| (index, &**frame))
+    }
+
     fn picture(&self, item: &Item) -> Option<&RgbaImage> {
         match &item.kind {
             ItemKind::Image(image) => self.files.get(&image.file).map(|image| &**image),
@@ -40,7 +62,10 @@ impl Assets {
                 .stickers
                 .get(&sticker.document_id)
                 .map(|image| &**image),
-            ItemKind::Video(video) => self.files.get(&video.file).map(|image| &**image),
+            ItemKind::Video(video) => self
+                .clip_frame(item)
+                .map(|(_, frame)| frame)
+                .or_else(|| self.files.get(&video.file).map(|image| &**image)),
             _ => None,
         }
     }
@@ -285,17 +310,21 @@ fn display_image(item: &Item, assets: &Assets, scale: f32) -> Option<Display> {
 struct Look {
     item: Item,
     scale_bits: u32,
+    /// A clip's frame.
+    frame: usize,
 }
 
 impl Look {
-    fn of(item: &Item, scale: f32) -> Self {
+    fn of(item: &Item, scale: f32, assets: &Assets) -> Self {
         let mut item = item.clone();
         item.placement.x = 0.0;
         item.placement.y = 0.0;
         item.placement.z = 0.0;
+        let frame = assets.clip_frame(&item).map_or(0, |(index, _)| index);
         Self {
             item,
             scale_bits: scale.to_bits(),
+            frame,
         }
     }
 }
@@ -316,7 +345,7 @@ impl DisplayCache {
         assets: &Assets,
         scale: f32,
     ) -> Option<Display> {
-        let look = Look::of(item, scale);
+        let look = Look::of(item, scale, assets);
         if let Some((cached, image, (dx, dy, w, h))) = self.entries.get(&number)
             && *cached == look
         {

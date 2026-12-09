@@ -439,11 +439,11 @@ pub fn frame_args(input: &str, at_ms: i64, output: &str, turns: u8, flipped: boo
     args
 }
 
-fn work_dir() -> PathBuf {
+pub(crate) fn work_dir() -> PathBuf {
     crate::scratch::temp_work_dir("quill-video-edits")
 }
 
-fn stamp() -> u128 {
+pub(crate) fn stamp() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos())
@@ -452,7 +452,7 @@ fn stamp() -> u128 {
 /// A single frame: reading far into a big file is the slow part.
 const FRAME_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 
-fn run_ffmpeg(args: &[String]) -> Result<(), String> {
+pub(crate) fn run_ffmpeg(args: &[String]) -> Result<(), String> {
     run_program(
         crate::media_tools::quiet_command("ffmpeg"),
         args,

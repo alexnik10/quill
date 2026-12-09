@@ -81,6 +81,7 @@ impl QuillApp {
         self.story_weather_upkeep(cx);
         // The story editor's video loop stays inside its kept range.
         self.story_video_upkeep(cx);
+        self.story_clips_upkeep(cx);
         // The viewer's frame: it moves the story on and asks for the next
         // frame while something moves; a redraw that finds a held story due
         // again (the window active, a panel closed) starts the clock.

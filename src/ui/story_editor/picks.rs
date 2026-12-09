@@ -21,7 +21,7 @@ const EMOJI_EDGE: f64 = 256.0;
 
 impl StoryEditor {
     /// A picture placed as a new item, half the canvas wide at most.
-    fn place_picture(&mut self, kind: ItemKind, pixels: &RgbaImage) {
+    pub(super) fn place_picture(&mut self, kind: ItemKind, pixels: &RgbaImage) {
         let (w, h) = pixels.dimensions();
         let aspect = f64::from(h.max(1)) / f64::from(w.max(1));
         let width =

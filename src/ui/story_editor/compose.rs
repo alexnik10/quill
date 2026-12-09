@@ -9,9 +9,6 @@ use super::enhance::apply_edits;
 use super::raster::{Assets, content, draw_placed, pixmap_to_rgba, rgba_to_pixmap, skia};
 use image::RgbaImage;
 use quill::story_scene::{Background, CANVAS_HEIGHT, CANVAS_WIDTH, Item, MediaEdits, Rect};
-use quill::story_video::{OUTPUT_WIDTH, StoryVideoJob, VideoTrim, posts_as_is};
-use quill::video_edit::VideoSource;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tiny_skia::{
     FilterQuality, GradientStop, LinearGradient, Paint, Pixmap, PixmapPaint, Point, SpreadMode,
@@ -59,86 +56,43 @@ impl ComposeJob {
         pixmap_to_rgba(&pixmap)
     }
 
-    /// The backdrop alone, at `width` pixels wide (under a video).
-    fn draw_backdrop(&self, width: u32) -> Option<RgbaImage> {
+    /// The backdrop, with the picture for a photo story, at `width`
+    /// pixels wide (the base of a video story).
+    pub(super) fn draw_base(&self, width: u32, with_photo: bool) -> Option<RgbaImage> {
         let scale = width as f32 / CANVAS_WIDTH as f32;
+        let edited = with_photo.then(|| apply_edits(&self.photo, &self.edits));
         pixmap_to_rgba(&draw_scene(
             scale,
             Some(self.background),
-            None,
+            edited.as_ref().map(|edited| (edited, self.rect)),
             &[],
             &self.assets,
         )?)
     }
 
-    /// The baked items alone on a clear picture (over a video); `None`
-    /// when nothing bakes.
-    fn draw_items(&self, width: u32) -> Option<RgbaImage> {
-        if !self.items.iter().any(|item| item.kind.bakes()) {
+    /// `items` alone on a clear picture (a run between clips); `None` when
+    /// none of them bakes.
+    pub(super) fn draw_run(&self, width: u32, items: &[Item]) -> Option<RgbaImage> {
+        if !items.iter().any(|item| item.kind.bakes()) {
             return None;
         }
         let scale = width as f32 / CANVAS_WIDTH as f32;
-        pixmap_to_rgba(&draw_scene(scale, None, None, &self.items, &self.assets)?)
+        pixmap_to_rgba(&draw_scene(scale, None, None, items, &self.assets)?)
     }
-}
 
-/// A video story to write: the clip and the pictures under and over it.
-pub(super) struct VideoComposeJob {
-    pictures: ComposeJob,
-    source: PathBuf,
-    info: VideoSource,
-    trim: VideoTrim,
-    turns: u8,
-    flipped: bool,
-    fitted: Rect,
-}
+    pub(super) fn items(&self) -> &[Item] {
+        &self.items
+    }
 
-impl VideoComposeJob {
-    /// Write the story as `name` in `dir` (the picked clip itself when it
-    /// can go out as it is). Blocks; call it off the UI thread.
-    pub(super) fn write(&self, dir: &Path, name: &str) -> Option<PathBuf> {
-        std::fs::create_dir_all(dir).ok()?;
-        let stem = name.trim_end_matches(".mp4");
-        let under = dir.join(format!("{stem}-under.png"));
-        let backdrop = self.pictures.draw_backdrop(OUTPUT_WIDTH)?;
-        std::fs::write(&under, encode_png(&backdrop)?).ok()?;
-        let over = match self.pictures.draw_items(OUTPUT_WIDTH) {
-            Some(items) => {
-                let over = dir.join(format!("{stem}-over.png"));
-                std::fs::write(&over, encode_png(&items)?).ok()?;
-                Some(over)
-            }
-            None => None,
-        };
-        let job = StoryVideoJob {
-            source: self.source.clone(),
-            info: self.info,
-            trim: self.trim,
-            turns: self.turns,
-            flipped: self.flipped,
-            rect: self.pictures.rect,
-            under: under.clone(),
-            over: over.clone(),
-        };
-        let written = if posts_as_is(&job, self.fitted, &self.source) {
-            Some(self.source.clone())
-        } else {
-            job.compose(dir, name)
-                .map_err(|error| eprintln!("quill: story video: {error}"))
-                .ok()
-        };
-        let _ = std::fs::remove_file(under);
-        if let Some(over) = over {
-            let _ = std::fs::remove_file(over);
-        }
-        written
+    pub(super) fn media_rect(&self) -> Rect {
+        self.rect
     }
 }
 
 /// What "Next" and Save to File write.
 pub(super) enum StoryOutput {
     Photo(ComposeJob),
-    Video(VideoComposeJob),
+    Video(super::compose_video::VideoComposeJob),
 }
 
 /// The canvas drawn at `scale` output pixels per canvas pixel: the
@@ -205,26 +159,6 @@ fn fill_backdrop(target: &mut Pixmap, background: Background) {
 }
 
 impl StoryEditor {
-    /// What "Next" and Save to File write.
-    pub(super) fn output(&self) -> StoryOutput {
-        let pictures = self.compose_job();
-        match (&self.video, self.scene.edits.video) {
-            (Some(video), Some(trim)) => {
-                let (turns, flipped) = self.video_orientation();
-                StoryOutput::Video(VideoComposeJob {
-                    pictures,
-                    source: video.path.clone(),
-                    info: video.info,
-                    trim: trim.clamped(video.info.duration_ms),
-                    turns,
-                    flipped,
-                    fitted: self.fitted_rect(),
-                })
-            }
-            _ => StoryOutput::Photo(pictures),
-        }
-    }
-
     /// The photo story's picture.
     pub(super) fn compose_job(&self) -> ComposeJob {
         ComposeJob {
@@ -238,10 +172,7 @@ impl StoryEditor {
                 .into_iter()
                 .map(|(_, item)| item.clone())
                 .collect(),
-            assets: Assets {
-                files: self.assets.files.clone(),
-                stickers: self.assets.stickers.clone(),
-            },
+            assets: self.assets.clone(),
         }
     }
 

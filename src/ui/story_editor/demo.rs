@@ -3,7 +3,7 @@
 //! a framed text, a shape, a pen stroke and an emoji on the photo, enhanced
 //! a little; `text` is typing a new text; `shapes` has the shapes menu open;
 //! `video` opens a clip instead, in Paint, unlocked with its trim strip and
-//! a text over it.
+//! a text over it; `gif` has two looping GIFs on the photo, one turned.
 #![deny(clippy::indexing_slicing)]
 
 use super::input::Pointer;
@@ -52,6 +52,7 @@ impl QuillApp {
                 editor.start_new_text();
                 editor.type_text("Golden hour");
             }
+            "gif" => demo_gifs(&mut editor),
             "shapes" => {
                 editor.enter_paint();
                 editor.panel = Panel::Shapes;
@@ -85,6 +86,28 @@ impl QuillApp {
         self.start_story_video(cx);
         self.story_strip_reload(cx);
         cx.notify();
+    }
+}
+
+fn demo_gifs(editor: &mut StoryEditor) {
+    editor.enter_paint();
+    for (name, dx, dy, turn) in [
+        ("demo-gif-loop-wide.mp4", 0.0, -450.0, 0.0),
+        ("demo-gif-loop-square.mp4", 120.0, 420.0, -12.0),
+    ] {
+        let path = demo_media_allowlist().join(name);
+        if let Some(clip) = super::clips::cut_clip(&path) {
+            editor.place_clip(path, clip);
+            if let Some(number) = editor.scene.items().last().map(|(number, _)| *number)
+                && let Some(item) = editor.scene.item(number)
+            {
+                let mut placement = item.placement;
+                placement.x += dx;
+                placement.y += dy;
+                placement.rotation = turn;
+                editor.scene.set_placement(number, placement);
+            }
+        }
     }
 }
 
