@@ -67,6 +67,10 @@ impl QuillApp {
                     .on_click(cx.listener(|this, _, _, cx| this.pick_story_photo(cx))),
             )
             .child(
+                chip("story-area-audio", tr(keys::Q_AV_AUDIO).to_string(), cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.choose_story_music(cx))),
+            )
+            .child(
                 chip("story-area-reaction", DEFAULT_REACTION.to_owned(), cx)
                     .on_click(cx.listener(|this, _, _, cx| this.add_story_reaction(cx))),
             )

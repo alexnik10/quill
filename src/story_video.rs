@@ -103,6 +103,9 @@ pub struct StoryVideoJob {
     pub under: PathBuf,
     pub background: Option<BackgroundClip>,
     pub layers: Vec<Layer>,
+    /// A story without a video lasts at least this long: the music's
+    /// length (tdesktop counts the audio track among the loops).
+    pub min_length_ms: i64,
 }
 
 /// A story made of a photo and clips lasts as long as its longest loop,
@@ -132,6 +135,7 @@ impl StoryVideoJob {
                 })
                 .max()
                 .unwrap_or(0)
+                .max(self.min_length_ms)
                 .clamp(MIN_LENGTH_MS, MAX_LENGTH_MS),
         }
     }

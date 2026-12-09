@@ -25,6 +25,7 @@ mod demo;
 pub(super) mod enhance;
 mod flow;
 mod input;
+mod music;
 mod paint;
 mod picks;
 mod post_card;

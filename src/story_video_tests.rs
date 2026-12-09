@@ -31,6 +31,7 @@ fn job() -> StoryVideoJob {
         under: PathBuf::from("under.png"),
         background: Some(clip()),
         layers: vec![Layer::Picture(PathBuf::from("over.png"))],
+        min_length_ms: 0,
     }
 }
 
@@ -183,6 +184,7 @@ fn a_photo_story_with_gifs_lasts_its_longest_loop() {
         under: PathBuf::from("under.png"),
         background: None,
         layers,
+        min_length_ms: 0,
     };
     assert_eq!(
         still(vec![Layer::Clip(gif(2_500)), Layer::Clip(gif(4_000))]).length_ms(),
@@ -190,6 +192,17 @@ fn a_photo_story_with_gifs_lasts_its_longest_loop() {
     );
     assert_eq!(still(vec![Layer::Clip(gif(300))]).length_ms(), 1_000);
     assert_eq!(still(vec![Layer::Clip(gif(90_000))]).length_ms(), 60_000);
+}
+
+#[test]
+fn music_makes_a_photo_story_last_as_long_as_the_track() {
+    let job = StoryVideoJob {
+        under: PathBuf::from("under.png"),
+        background: None,
+        layers: vec![Layer::Clip(gif(3_000))],
+        min_length_ms: 25_000,
+    };
+    assert_eq!(job.length_ms(), 25_000);
 }
 
 #[test]
@@ -202,6 +215,7 @@ fn a_gif_loops_turned_and_mirrored_at_its_centre_between_the_pictures() {
             Layer::Clip(gif(3_000)),
             Layer::Picture(PathBuf::from("above.png")),
         ],
+        min_length_ms: 0,
     };
     let args = job.args(Path::new("out.mp4"));
     let looped = args
@@ -303,6 +317,7 @@ fn ffmpeg_composes_a_story_from_a_generated_clip() {
             volume: 0.5,
             ..gif(1_000)
         })],
+        min_length_ms: 0,
     };
     let output = job.compose(&dir, "story.mp4").expect("the story composes");
     let story = crate::video_edit::probe_source(&output).expect("the story reads");

@@ -187,6 +187,7 @@ impl QuillApp {
         );
         let (video_picture, video_lock) = self.story_video_layer(area, cx);
         let round_preview = self.story_round_preview(area, cx);
+        let music_disc = self.story_editor_music_disc(area, cx);
         // Stickers come with the area buttons over them; a reaction's
         // emoji choice without.
         let media_panel = self.story_editor_panel_active().then(|| {
@@ -238,6 +239,7 @@ impl QuillApp {
                     .child(div().absolute().inset_0().child(canvas))
                     .children(video_lock)
                     .children(round_preview)
+                    .children(music_disc)
                     .when_some(enhance, |this, opacity| {
                         this.child(
                             div()

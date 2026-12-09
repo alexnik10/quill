@@ -47,7 +47,7 @@ impl QuillApp {
         path: std::path::PathBuf,
         cx: &mut Context<Self>,
     ) {
-        if self.stories.composer.id != asked || !self.stories.composer.takes_music() {
+        if self.stories.composer.id != asked || !self.stories.composer.is_new_story() {
             return;
         }
         let probe = cx.background_executor().spawn({

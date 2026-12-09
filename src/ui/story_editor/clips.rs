@@ -203,10 +203,10 @@ mod tests {
             1,
             RgbaImage::from_pixel(64, 128, image::Rgba([40, 80, 120, 255])),
         );
-        assert!(matches!(editor.output(), StoryOutput::Photo(_)));
+        assert!(matches!(editor.output(0), StoryOutput::Photo(_)));
         editor.place_clip(PathBuf::from("gif.mp4"), gif());
         assert!(editor.has_clips());
-        assert!(matches!(editor.output(), StoryOutput::Video(_)));
+        assert!(matches!(editor.output(0), StoryOutput::Video(_)));
         let (_, item) = editor.scene.items().into_iter().last().expect("the GIF");
         let item = item.clone();
         let shade = |editor: &StoryEditor| {

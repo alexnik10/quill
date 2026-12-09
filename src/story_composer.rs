@@ -475,6 +475,12 @@ impl StoryComposer {
         matches!(self.mode, ComposerMode::New { .. }) && self.media.is_some()
     }
 
+    /// Music can be picked in the editor of a new story, before its media
+    /// is drawn (a reposted post has none of its own).
+    pub fn is_new_story(&self) -> bool {
+        matches!(self.mode, ComposerMode::New { .. })
+    }
+
     /// `true` when the privacy selector needs at least one picked user.
     pub fn needs_users(&self) -> bool {
         matches!(self.privacy, StoryPrivacy::SelectedUsers) && self.selected_user_ids.is_empty()

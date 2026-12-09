@@ -60,6 +60,18 @@ impl QuillApp {
                     editor.place_round(path, clip);
                 }
             }
+            "music" => {
+                editor.enter_paint();
+                editor.panel = Panel::Media;
+                self.stories.composer.music = quill::story_music::StoryMusicSlot::Picked(
+                    quill::story_music::StoryMusicPick {
+                        path: "night-drive.mp3".into(),
+                        title: "Night Drive".into(),
+                        performer: "The Midnight Owls".into(),
+                        duration_secs: 214.0,
+                    },
+                );
+            }
             "shapes" => {
                 editor.enter_paint();
                 editor.panel = Panel::Shapes;

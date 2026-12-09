@@ -317,7 +317,7 @@ impl QuillApp {
         if !matches!(editor.stage, Stage::Editing) {
             return;
         }
-        let output = editor.output();
+        let output = editor.output(self.story_music_ms());
         let dir = editor.work_dir.clone();
         let asked = editor.composer_id;
         let task = self.run_off_ui_scoped_task(
@@ -399,7 +399,7 @@ impl QuillApp {
         if !matches!(editor.stage, Stage::Editing) {
             return;
         }
-        let output = editor.output();
+        let output = editor.output(self.story_music_ms());
         let work = editor.work_dir.clone();
         let dir = quill::media_viewer::downloads_dir().unwrap_or_else(|| PathBuf::from("."));
         let name = match output {

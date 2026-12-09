@@ -28,6 +28,7 @@ pub(super) struct VideoComposeJob {
     pictures: ComposeJob,
     background: Option<BackgroundSource>,
     fitted: Rect,
+    min_length_ms: i64,
 }
 
 /// The looping clip of a GIF or round video item.
@@ -98,6 +99,7 @@ impl VideoComposeJob {
                 rect: self.pictures.media_rect(),
             }),
             layers,
+            min_length_ms: self.min_length_ms,
         };
         let written = match &job.background {
             Some(clip) if posts_as_is(&job, self.fitted) => Some(clip.source.clone()),
@@ -116,7 +118,9 @@ impl VideoComposeJob {
 impl StoryEditor {
     /// What "Next" and Save to File write: a video when the story has a
     /// video or a clip on it, else the picture.
-    pub(super) fn output(&self) -> StoryOutput {
+    /// What Next writes; `music_ms` is the picked track's length, which
+    /// a story of clips lasts at least.
+    pub(super) fn output(&self, music_ms: i64) -> StoryOutput {
         let pictures = self.compose_job();
         let background = match (&self.video, self.scene.edits.video) {
             (Some(video), Some(trim)) => {
@@ -138,6 +142,7 @@ impl StoryEditor {
             pictures,
             background,
             fitted: self.fitted_rect(),
+            min_length_ms: music_ms,
         })
     }
 }
