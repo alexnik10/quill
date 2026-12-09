@@ -324,6 +324,7 @@ fn draft_round_trips_in_tdesktop_shape() {
             emoji: "☀️".into(),
             celsius: 24.5,
             color: Rgba::BLACK.with_alpha(76),
+            fahrenheit: true,
         }),
     });
     let (blob, files) = scene.to_draft();

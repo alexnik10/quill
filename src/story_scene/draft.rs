@@ -251,6 +251,7 @@ fn item_json<'a>(item: &'a Item, files: &mut Files<'a>) -> Value {
                 "emoji": weather.emoji,
                 "celsius": weather.celsius,
                 "color": weather.color.to_hex_argb(),
+                "fahrenheit": weather.fahrenheit,
             },
             "p": p,
         }),
@@ -390,6 +391,10 @@ fn item_from(object: &Map<String, Value>, files: &[String]) -> Option<Item> {
                 emoji: str_of(weather, "emoji"),
                 celsius: f64_of(weather, "celsius", 0.0),
                 color: color_of(weather, "color", Rgba::BLACK),
+                fahrenheit: weather
+                    .get("fahrenheit")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
             })
         }
         _ => return None,

@@ -220,7 +220,7 @@ pub(super) fn content(item: &Item, assets: &Assets, scale: f32) -> Option<Pixmap
         | ItemKind::Location(_)
         | ItemKind::Weather(_)
         | ItemKind::Reaction(_)
-        | ItemKind::Message(_) => super::areas_draw::draw(item, scale),
+        | ItemKind::Message(_) => super::areas_draw::draw(item, assets, scale),
     }
 }
 

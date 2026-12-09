@@ -46,6 +46,8 @@ pub(super) enum PressOutcome {
     Nothing,
     /// A double click opened a text for typing: the text field takes focus.
     EditText,
+    /// A double click on an area item: its box or picker opens.
+    EditArea(EntryNumber),
 }
 
 /// A key the editor hands back to the app.
@@ -77,7 +79,7 @@ impl StoryEditor {
 
     pub(super) fn press(&mut self, pointer: Pointer) -> PressOutcome {
         let (x, y) = pointer.at;
-        if self.panel != Panel::None && self.panel != Panel::Media {
+        if self.panel != Panel::None && !self.panel.uses_media_panel() {
             self.panel = Panel::None;
         }
         let tool = match &self.mode {
@@ -130,6 +132,16 @@ impl StoryEditor {
             self.last_press = None;
             return PressOutcome::EditText;
         }
+        if double && self.is_area(hit) {
+            // The first click of the two may have turned its style; the
+            // double click means "edit" instead (tdesktop
+            // `mouseDoubleClickEvent` undoes the cycle).
+            self.undo_area_cycle(hit);
+            self.last_press = None;
+            self.gesture = Gesture::Idle;
+            return PressOutcome::EditArea(hit);
+        }
+        let tapped_selected = !pointer.shift && self.selection.as_slice() == [hit];
         if pointer.shift && self.selection.contains(&hit) {
             self.selection.retain(|number| *number != hit);
         } else if pointer.shift {
@@ -148,6 +160,7 @@ impl StoryEditor {
             from: pointer.at,
             before,
             moved: false,
+            tapped_selected: tapped_selected.then_some(hit),
         };
         PressOutcome::Nothing
     }
@@ -166,6 +179,7 @@ impl StoryEditor {
                 from,
                 before,
                 moved,
+                ..
             } => {
                 let (dx, dy) = (x - from.0, y - from.1);
                 *moved = *moved || dx.abs() > f64::EPSILON || dy.abs() > f64::EPSILON;
@@ -225,9 +239,17 @@ impl StoryEditor {
         match std::mem::replace(&mut self.gesture, Gesture::Idle) {
             Gesture::Idle | Gesture::PanMedia { .. } => {}
             Gesture::Stroke(stroke) => self.finish_stroke(&stroke),
-            Gesture::Move { before, moved, .. } => {
+            Gesture::Move {
+                before,
+                moved,
+                tapped_selected,
+                ..
+            } => {
                 if moved {
                     self.scene.commit_placements(&before);
+                } else if let Some(number) = tapped_selected {
+                    // A click on the one selected pill turns its style.
+                    self.cycle_area_style(number);
                 }
             }
             Gesture::Handle { item, before, .. } => {

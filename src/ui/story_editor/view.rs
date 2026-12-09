@@ -166,12 +166,24 @@ impl QuillApp {
         };
         let main_bar = self.story_editor_main_bar(editor, cx);
         let canvas = canvas_element(frame, bounds_cell, cx.entity().downgrade());
-        let media_panel = self
-            .story_editor_panel_active()
-            .then(|| crate::ui::anim_layer::occluder(self.media_panel(cx)));
+        // Stickers come with the area buttons over them; a reaction's
+        // emoji choice without.
+        let media_panel = self.story_editor_panel_active().then(|| {
+            let buttons = (panel == Panel::Media).then(|| self.story_editor_area_buttons(cx));
+            crate::ui::anim_layer::occluder(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap_2()
+                    .children(buttons)
+                    .child(self.media_panel(cx)),
+            )
+        });
         let menu = match panel {
             Panel::Shapes if paint => Some(self.story_editor_shapes_menu(cx)),
             Panel::Period if !paint => Some(self.story_editor_period_menu(cx)),
+            Panel::Link(_) => Some(self.story_editor_link_box(cx)),
             _ => None,
         };
         let layer = div()
@@ -420,7 +432,7 @@ impl QuillApp {
             self.story_editor_end_text(false, window, cx);
             return;
         }
-        let media = editor.panel == Panel::Media;
+        let media = editor.panel.uses_media_panel();
         if editor.escape() {
             if media {
                 self.close_media_panel(cx);

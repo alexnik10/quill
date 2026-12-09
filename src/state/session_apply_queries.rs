@@ -19,6 +19,22 @@ impl Session {
             self.location.venues_answered(pending.id, page.venues);
             return;
         }
+        if let Some(pending) = pending
+            && pending.purpose
+                == RequestPurpose::Media(MediaPurpose::LocationPicker(
+                    crate::location_picker::LocationPickerPurpose::Weather,
+                ))
+        {
+            let first = page
+                .results
+                .first()
+                .map(|result| (result.title.as_str(), result.description.as_str()));
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs() as i64);
+            self.location.weather_answered(pending.id, first, now);
+            return;
+        }
         if let Some(RequestPurpose::Bots(BotsPurpose::GetInlineQueryResults {
             first_page, ..
         })) = pending.map(|p| p.purpose)

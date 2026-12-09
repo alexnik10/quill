@@ -241,8 +241,12 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// The link area URL and the suggested-reaction emoji as typed.
+    /// The link area URL and the suggested-reaction emoji as typed; none
+    /// when the editor placed the areas.
     pub(super) fn story_area_text(&self, cx: &App) -> (String, String) {
+        if self.stories.composer.areas_from_editor() {
+            return (String::new(), String::new());
+        }
         (
             self.stories
                 .composer_link
@@ -286,9 +290,12 @@ impl QuillApp {
         // Areas can't be edited unless the content changes — keep them
         // untouched when the media is kept.
         let (link_url, reactions) = self.story_area_text(cx);
-        let areas = content
-            .as_ref()
-            .map(|_| StoryComposer::areas_json(&link_url, &reactions));
+        let areas = media.map(|media| {
+            media
+                .areas
+                .clone()
+                .unwrap_or_else(|| StoryComposer::areas_json(&link_url, &reactions))
+        });
         let Some(live) = self.live.as_mut() else {
             self.stories
                 .composer
@@ -453,7 +460,8 @@ impl QuillApp {
         let is_edit = self.stories.composer.is_edit();
         let is_repost = self.stories.composer.repost_source().is_some();
         let show_privacy = !is_edit && self.stories.composer.post_as().is_none();
-        let areas_editable = !is_edit || media.is_some();
+        let areas_editable =
+            (!is_edit || media.is_some()) && !self.stories.composer.areas_from_editor();
         let title = if is_edit {
             tr(keys::Q_MEDIA_EDIT_STORY)
         } else if is_repost {

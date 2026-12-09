@@ -107,6 +107,7 @@ impl QuillApp {
         let outcome = editor.press(pointer);
         match outcome {
             PressOutcome::EditText => self.focus_story_text(window, cx),
+            PressOutcome::EditArea(number) => self.edit_story_area(number, window, cx),
             PressOutcome::Nothing => {
                 if typing {
                     self.focus_story_editor(window, cx);
@@ -337,7 +338,8 @@ impl QuillApp {
             Rendered::Written(path) => {
                 editor.stage = Stage::Sending;
                 editor.note = None;
-                self.stories.composer.pick_media(&path);
+                let areas = quill::story_scene::areas::collect(&editor.scene);
+                self.stories.composer.pick_edited(&path, areas);
             }
             Rendered::Failed => {
                 editor.stage = Stage::Editing;

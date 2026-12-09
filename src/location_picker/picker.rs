@@ -213,9 +213,24 @@ enum Pin {
     RestedAway,
 }
 
+/// What the picked place is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PickerUse {
+    /// Sent to the chat as a location or venue.
+    #[default]
+    Share,
+    /// A location pill in the story editor opened by `composer`: a new one,
+    /// or the one it changes (tdesktop "Change Location").
+    Story {
+        composer: u64,
+        editing: Option<crate::story_scene::EntryNumber>,
+    },
+}
+
 #[derive(Debug)]
 pub struct LocationPicker {
     chat_id: ChatId,
+    purpose: PickerUse,
     view: MapView,
     pin: Pin,
     map_size: Option<MapSize>,
@@ -236,6 +251,7 @@ impl LocationPicker {
         };
         let mut picker = Self {
             chat_id,
+            purpose: PickerUse::Share,
             view,
             pin: Pin::Resting,
             map_size: None,
@@ -260,6 +276,14 @@ impl LocationPicker {
 
     pub fn chat_id(&self) -> ChatId {
         self.chat_id
+    }
+
+    pub fn purpose(&self) -> PickerUse {
+        self.purpose
+    }
+
+    pub fn set_purpose(&mut self, purpose: PickerUse) {
+        self.purpose = purpose;
     }
 
     pub fn view(&self) -> MapView {

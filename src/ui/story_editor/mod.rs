@@ -12,6 +12,9 @@
 #![deny(clippy::indexing_slicing)]
 
 mod areas_draw;
+mod areas_edit;
+mod areas_geo;
+mod areas_ui;
 mod bars;
 mod canvas;
 mod compose;
@@ -103,6 +106,9 @@ enum Gesture {
         from: (f64, f64),
         before: Vec<(EntryNumber, Placement)>,
         moved: bool,
+        /// The press was on the item that was already the only selection:
+        /// a click without a move turns a pill's style.
+        tapped_selected: Option<EntryNumber>,
     },
     /// Paint: a handle of `item`.
     Handle {
@@ -164,6 +170,17 @@ pub(super) enum Panel {
     Period,
     /// "Discard changes?" on Cancel.
     Discard,
+    /// The emoji panel choosing the reaction a reaction item suggests.
+    Reaction(EntryNumber),
+    /// The link box: a new link pill, or the one it edits.
+    Link(Option<EntryNumber>),
+}
+
+impl Panel {
+    /// The shared emoji / sticker panel is open for the editor.
+    pub(super) fn uses_media_panel(self) -> bool {
+        matches!(self, Panel::Media | Panel::Reaction(_))
+    }
 }
 
 /// When Enhance last changed, for its label's fade (600 ms shown, 350 ms
@@ -203,6 +220,11 @@ pub(super) struct StoryEditor {
         std::rc::Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     /// The last press, for double-click.
     pub(super) last_press: Option<(std::time::Instant, EntryNumber)>,
+    /// The pill whose style the last click turned, and its look before,
+    /// so a double click can put it back.
+    pub(super) last_cycle: Option<(EntryNumber, ItemKind)>,
+    /// The Weather button's lookup.
+    weather: areas_geo::WeatherFetch,
     /// A line under the canvas: a failed render or save.
     pub(super) note: Option<String>,
 }
@@ -238,6 +260,8 @@ impl StoryEditor {
             work_dir: quill::scratch::temp_work_dir("quill-story-editor"),
             canvas_bounds: std::rc::Rc::new(std::cell::Cell::new(None)),
             last_press: None,
+            last_cycle: None,
+            weather: areas_geo::WeatherFetch::Idle,
             note: None,
         }
     }

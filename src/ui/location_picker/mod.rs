@@ -107,6 +107,16 @@ async fn locate_outcome(mut locating: geolocation::Locating, cx: &mut AsyncApp) 
         .unwrap_or(GeoOutcome::Unavailable)
 }
 
+/// The system's country (ISO 3166 alpha-2), when the OS says.
+pub(in crate::ui) fn system_country() -> Option<String> {
+    geolocation::system_country()
+}
+
+/// The demo answers the picker's (and the weather's) requests.
+pub(in crate::ui) fn pump_demo(app: &mut QuillApp) {
+    demo::pump(app);
+}
+
 impl QuillApp {
     fn location_sharing(&self) -> Option<&LocationSharing> {
         self.session().map(|session| &session.location)
@@ -122,6 +132,32 @@ impl QuillApp {
         }
     }
 
+    /// The open picker places a story location pill: what for.
+    fn picker_for_story(&self) -> Option<quill::location_picker::PickerUse> {
+        self.location_sharing()
+            .and_then(|sharing| sharing.picker())
+            .map(|picker| picker.purpose())
+            .filter(|purpose| matches!(purpose, quill::location_picker::PickerUse::Story { .. }))
+    }
+
+    /// Open the picker for a story location pill. Venue searches go out
+    /// in the context of Saved Messages, as there is no chat.
+    pub(in crate::ui) fn open_location_picker_for(
+        &mut self,
+        chat_id: ChatId,
+        purpose: quill::location_picker::PickerUse,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_location_picker_in(chat_id, cx);
+        if let Some(picker) = self
+            .location_sharing_mut()
+            .and_then(|sharing| sharing.picker_mut())
+        {
+            picker.set_purpose(purpose);
+        }
+        cx.notify();
+    }
+
     pub(in crate::ui) fn location_picker_open(&self) -> bool {
         self.location_sharing()
             .is_some_and(|sharing| sharing.picker().is_some())
@@ -135,6 +171,10 @@ impl QuillApp {
             cx.notify();
             return;
         };
+        self.open_location_picker_in(chat_id, cx);
+    }
+
+    fn open_location_picker_in(&mut self, chat_id: ChatId, cx: &mut Context<Self>) {
         let country = geolocation::system_country()
             .or_else(|| {
                 self.session().and_then(|session| {
@@ -451,6 +491,19 @@ impl QuillApp {
         else {
             return;
         };
+        if let Some(purpose) = self.picker_for_story() {
+            let address = self
+                .location_sharing()
+                .and_then(|sharing| sharing.picker())
+                .and_then(|picker| match picker.address_line() {
+                    quill::location_picker::AddressLine::Text(text) => Some(text.to_string()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            self.close_location_picker(cx);
+            self.story_location_picked(purpose, point, String::new(), address, cx);
+            return;
+        }
         self.send_from_picker(cx, |live, chat_id, reply_to, options| {
             live.driver.share_location_to_chat(
                 chat_id,
@@ -463,6 +516,11 @@ impl QuillApp {
     }
 
     pub(in crate::ui) fn send_picked_venue(&mut self, venue: Venue, cx: &mut Context<Self>) {
+        if let Some(purpose) = self.picker_for_story() {
+            self.close_location_picker(cx);
+            self.story_location_picked(purpose, venue.point, venue.title, venue.address, cx);
+            return;
+        }
         self.send_from_picker(cx, |live, chat_id, reply_to, options| {
             live.driver
                 .share_venue_to_chat(chat_id, &venue, reply_to, options)

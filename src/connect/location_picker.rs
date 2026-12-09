@@ -40,7 +40,9 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// downloads of the files it shows. Runs after every ingest and after
     /// the UI changes the picker.
     pub fn pump_location_picker(&mut self) -> Result<(), ConnectSendError> {
-        if self.session.location.picker().is_none() || !self.chats_path_active() {
+        let idle =
+            self.session.location.picker().is_none() && !self.session.location.weather_pending();
+        if idle || !self.chats_path_active() {
             return Ok(());
         }
         // A request a reconnect dropped fails here, after the answers that
@@ -50,9 +52,9 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.session.location.forget_dropped(&pending);
         for request in self.session.location.next_requests() {
             let chat_id = match &request {
-                PickerRequest::Venues { chat_id, .. } | PickerRequest::MapTile { chat_id, .. } => {
-                    Some(*chat_id)
-                }
+                PickerRequest::Venues { chat_id, .. }
+                | PickerRequest::MapTile { chat_id, .. }
+                | PickerRequest::Weather { chat_id, .. } => Some(*chat_id),
                 _ => None,
             };
             let extra = self.session.request(
@@ -78,7 +80,13 @@ impl<S: JsonSender> ConnectDriver<S> {
 
 fn picker_request_json(extra: RequestId, request: &PickerRequest) -> String {
     match request {
-        PickerRequest::ResolveVenueBot { username } => search_public_chat(extra, username),
+        PickerRequest::ResolveVenueBot { username }
+        | PickerRequest::ResolveWeatherBot { username } => search_public_chat(extra, username),
+        PickerRequest::Weather {
+            bot_user_id,
+            chat_id,
+            point,
+        } => get_venue_results(extra, *bot_user_id, *chat_id, *point, ""),
         PickerRequest::Venues {
             bot_user_id,
             chat_id,

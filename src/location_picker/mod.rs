@@ -11,10 +11,11 @@ pub mod geo;
 pub mod map_view;
 mod picker;
 pub mod venues;
+pub mod weather;
 
 pub use geo::{GeoOutcome, GeoPoint};
 pub use map_view::{MapSize, MapView, TileKey};
-pub use picker::{AddressLine, HereState, LocationPicker};
+pub use picker::{AddressLine, HereState, LocationPicker, PickerUse};
 pub use venues::{Venue, VenueView};
 
 use crate::ids::{ChatId, FileId, RequestId};
@@ -33,6 +34,10 @@ pub enum LocationPickerPurpose {
     MapTile,
     /// `getRemoteFile` for a venue category icon. Response is `file`.
     VenueIcon,
+    /// `searchPublicChat` for the weather bot (story editor).
+    ResolveWeatherBot,
+    /// `getInlineQueryResults` to the weather bot for a place.
+    Weather,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +59,14 @@ pub enum PickerRequest {
         venue_type: String,
         url: String,
     },
+    ResolveWeatherBot {
+        username: String,
+    },
+    Weather {
+        bot_user_id: i64,
+        chat_id: ChatId,
+        point: GeoPoint,
+    },
 }
 
 impl PickerRequest {
@@ -63,6 +76,8 @@ impl PickerRequest {
             Self::Venues { .. } => LocationPickerPurpose::SearchVenues,
             Self::MapTile { .. } => LocationPickerPurpose::MapTile,
             Self::VenueIcon { .. } => LocationPickerPurpose::VenueIcon,
+            Self::ResolveWeatherBot { .. } => LocationPickerPurpose::ResolveWeatherBot,
+            Self::Weather { .. } => LocationPickerPurpose::Weather,
         }
     }
 }
@@ -100,6 +115,7 @@ pub struct LocationSharing {
     last_exact: Option<GeoPoint>,
     picker: Option<LocationPicker>,
     icons: HashMap<String, IconState>,
+    weather: weather::Weather,
 }
 
 const ICON_CAP: usize = 256;
@@ -170,6 +186,24 @@ impl LocationSharing {
     /// that failed with [`Self::request_unsent`].
     pub fn next_requests(&mut self) -> Vec<PickerRequest> {
         let mut out = Vec::new();
+        match self.weather.ask {
+            weather::WeatherAsk::ResolvingBot { request: None, .. } => {
+                out.push(PickerRequest::ResolveWeatherBot {
+                    username: weather::WEATHER_BOT.to_owned(),
+                });
+            }
+            weather::WeatherAsk::Querying {
+                request: None,
+                bot_user_id,
+                point,
+                ..
+            } => out.push(PickerRequest::Weather {
+                bot_user_id,
+                chat_id: self.weather.chat_id,
+                point,
+            }),
+            _ => {}
+        }
         let Some(picker) = self.picker.as_mut() else {
             return out;
         };
@@ -233,6 +267,13 @@ impl LocationSharing {
                     picker.venue_query_requested(sent);
                 }
             }
+            PickerRequest::ResolveWeatherBot { .. } | PickerRequest::Weather { .. } => {
+                if let weather::WeatherAsk::ResolvingBot { request, .. }
+                | weather::WeatherAsk::Querying { request, .. } = &mut self.weather.ask
+                {
+                    *request = Some(sent);
+                }
+            }
         }
     }
 
@@ -254,6 +295,16 @@ impl LocationSharing {
             }
             PickerRequest::VenueIcon { venue_type, .. } => {
                 self.icons.insert(venue_type.clone(), IconState::Failed);
+            }
+            PickerRequest::ResolveWeatherBot { .. } | PickerRequest::Weather { .. } => {
+                if let weather::WeatherAsk::ResolvingBot { composer, .. }
+                | weather::WeatherAsk::Querying { composer, .. } = self.weather.ask
+                {
+                    self.weather.ask = weather::WeatherAsk::Answered {
+                        composer,
+                        weather: None,
+                    };
+                }
             }
         }
     }
@@ -346,6 +397,11 @@ impl LocationSharing {
     /// failed try and an icon is asked again by the next picker. Run after
     /// each ingest, once the answers that did arrive were applied.
     pub fn forget_dropped(&mut self, pending: &HashSet<RequestId>) {
+        if let Some(request) = self.weather.waiting_on()
+            && !pending.contains(&request)
+        {
+            self.weather.answered(request, None, 0);
+        }
         if let VenueBot::Resolving { request } = self.venue_bot
             && !pending.contains(&request)
         {
@@ -359,6 +415,44 @@ impl LocationSharing {
             IconState::Requested(request) => pending.contains(request),
             IconState::Ready(_) | IconState::Failed => true,
         });
+    }
+
+    /// Ask the weather bot about `point` for the story editor `composer`,
+    /// in the context of `chat_id`. `now_unix` keys the hourly cache.
+    pub fn ask_weather(&mut self, composer: u64, chat_id: ChatId, point: GeoPoint, now_unix: i64) {
+        self.weather.ask(composer, chat_id, point, now_unix);
+    }
+
+    /// A weather ask is out.
+    pub fn weather_pending(&self) -> bool {
+        matches!(
+            self.weather.ask,
+            weather::WeatherAsk::ResolvingBot { .. } | weather::WeatherAsk::Querying { .. }
+        )
+    }
+
+    /// The weather answer, once: the editor that asked, and the weather or
+    /// `None` when it could not be found.
+    pub fn take_weather_answer(&mut self) -> Option<(u64, Option<weather::WeatherInfo>)> {
+        self.weather.take_answer()
+    }
+
+    /// `searchPublicChat` answered the weather bot lookup `request`.
+    pub fn weather_bot_resolved(&mut self, request: RequestId, bot_user_id: Option<i64>) {
+        self.weather.bot_resolved(request, bot_user_id);
+    }
+
+    /// The weather query (or bot lookup) `request` answered: the first
+    /// result's title and description, or an error (`None`).
+    pub fn weather_answered(
+        &mut self,
+        request: RequestId,
+        first: Option<(&str, &str)>,
+        now_unix: i64,
+    ) {
+        let info =
+            first.and_then(|(title, description)| weather::parse_weather(title, description));
+        self.weather.answered(request, info, now_unix);
     }
 
     /// The icon file of a venue category, once TDLib registered it.

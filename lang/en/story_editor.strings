@@ -60,3 +60,7 @@
 "lng_story_period_premium#one" = "Subscribe to {link} to make your stories disappear after {count} hour.";
 "lng_story_period_premium#other" = "Subscribe to {link} to make your stories disappear after {count} hours.";
 "lng_story_period_premium_link" = "Telegram Premium";
+"lng_story_link_premium" = "Links in stories are available with {link}.";
+"lng_photo_editor_link_customize" = "Customize Link Text";
+"lng_story_weather_failed" = "Could not load weather.";
+"lng_stories_location_add" = "Add This Location";
