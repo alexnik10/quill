@@ -36,7 +36,11 @@ const POST: i64 = 260;
 const TEXT: &str = "The riverside park reopens on Saturday after eight months of work. The old playground is gone, and in its place there is a larger one with shade sails, a splash pad and a fenced corner for toddlers.\n\nCycling gets its own lane along the water for the first time. Walkers keep the inner path, and the two only meet at the two new crossings near the boathouse.\n\nThe café by the north gate stays closed until spring while the kitchen is rebuilt. Until then a coffee cart will park by the fountain on weekends from nine to four.\n\nParking is still tight on opening day, so the city asks everyone who can to come by bus or bike. Extra buses run on line 14 all weekend.";
 
 impl QuillApp {
-    fn demo_post_summary(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn demo_post_summary(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(session) = self.demo_session.as_mut() else {
             return;
         };

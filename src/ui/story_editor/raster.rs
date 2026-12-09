@@ -38,6 +38,8 @@ pub(super) struct Assets {
     pub(super) files: HashMap<SceneFile, Arc<RgbaImage>>,
     pub(super) stickers: HashMap<i64, Arc<RgbaImage>>,
     pub(super) clips: HashMap<SceneFile, Arc<LoopFrames>>,
+    /// Reposted posts' cards, by chat and message.
+    pub(super) posts: HashMap<(i64, i64), Arc<RgbaImage>>,
     /// Where the loops are, in ms since the editor opened.
     pub(super) clock_ms: i64,
 }
@@ -66,6 +68,10 @@ impl Assets {
                 .clip_frame(item)
                 .map(|(_, frame)| frame)
                 .or_else(|| self.files.get(&video.file).map(|image| &**image)),
+            ItemKind::Message(message) => self
+                .posts
+                .get(&(message.chat_id, message.message_id))
+                .map(|image| &**image),
             _ => None,
         }
     }
@@ -239,14 +245,15 @@ pub(super) fn content(item: &Item, assets: &Assets, scale: f32) -> Option<Pixmap
         ItemKind::Text(text) => draw_text(text, scale * item.placement.scale as f32),
         ItemKind::Shape(shape) => draw_shape(shape, w, h, scale),
         ItemKind::Video(video) if video.round => round_cut(&rgba_to_pixmap(assets.picture(item)?)?),
-        ItemKind::Image(_) | ItemKind::Line(_) | ItemKind::Sticker(_) | ItemKind::Video(_) => {
-            rgba_to_pixmap(assets.picture(item)?)
-        }
+        ItemKind::Image(_)
+        | ItemKind::Line(_)
+        | ItemKind::Sticker(_)
+        | ItemKind::Video(_)
+        | ItemKind::Message(_) => rgba_to_pixmap(assets.picture(item)?),
         ItemKind::Link(_)
         | ItemKind::Location(_)
         | ItemKind::Weather(_)
-        | ItemKind::Reaction(_)
-        | ItemKind::Message(_) => super::areas_draw::draw(item, assets, scale),
+        | ItemKind::Reaction(_) => super::areas_draw::draw(item, assets, scale),
     }
 }
 

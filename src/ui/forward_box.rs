@@ -306,6 +306,7 @@ impl QuillApp {
             .flex_col()
             .gap_3()
             .children(self.forward_box_preview(cx))
+            .children(self.story_repost_row(cx))
             .child(search)
             .child(list)
             .when(self.share.tick_count() > 0, |this| {
