@@ -216,7 +216,15 @@ exit 0
     # quill-cli on the user PATH, for agent access (`quill-cli agent --help`
     # in a new terminal); the same as Settings > Agent access > Terminal command.
     $cli = Join-Path $dest 'quill-cli.exe'
-    if (Test-Path -LiteralPath $cli) { & $cli agent install-command | Out-Null }
+    # An older build has no install-command: say where the button is.
+    $onPath = $false
+    if (Test-Path -LiteralPath $cli) {
+        try {
+            & $cli agent install-command 2>$null | Out-Null
+            $onPath = $LASTEXITCODE -eq 0
+        } catch { }
+    }
+    if (-not $onPath) { Say "To use quill-cli in a terminal: in Quill, Settings > Agent access > Terminal command > Install" }
     if ($env:QUILL_NO_OPEN -ne '1') { Start-Process -FilePath $exe -WorkingDirectory $dest }
     $global:LASTEXITCODE = 0
 } catch {

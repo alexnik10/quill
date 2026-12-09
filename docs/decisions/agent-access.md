@@ -737,7 +737,12 @@ agent path with the draft kept, a read-only chat is refused, and
 the search tabs and the reply chooser leak no ungranted chat
 (`agent_driver_redact_tests.rs`); a link resolved after the step opens a
 granted chat only; the focused message box carries `region=chat` and a
-blurred window carries nothing. Unit tests cover the redaction zones,
+blurred window carries nothing; with a read-only chat open the chat
+list still takes clicks while the chat refuses them
+(`agent_driver_read_only_tests.rs`). A read-only chat used to refuse
+all input, so an agent could not even leave it through the chat list;
+now only points and focus inside `region=chat`/`region=forum` are
+refused. Unit tests cover the redaction zones,
 the list rule and point rules (`ui_driver::redact`), money by parameters
 (`guard::money_is_read_from_the_parameters_not_the_prefix`), the paste
 chords (`keys::paste_chords_are_forbidden`), the plain-send check

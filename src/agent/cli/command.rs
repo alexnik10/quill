@@ -495,7 +495,7 @@ fn found(link: &Path) -> Found {
 
 /// Whether this user can make files in `folder` (it exists and the
 /// permission bits allow it).
-#[cfg(unix)]
+#[cfg(target_os = "macos")]
 fn writable(folder: &Path) -> bool {
     let Ok(c_path) = std::ffi::CString::new(folder.as_os_str().as_encoded_bytes()) else {
         return false;

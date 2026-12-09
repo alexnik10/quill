@@ -593,28 +593,23 @@ fn perform_step_injecting(
         policy::window_closed()
     }
     let Step::Pointer { target, pointer } = step else {
-        let focus_allowed = app
-            .update_in(cx, |app, window, _| app.agent_focus_allowed(window))
+        let focus = app
+            .update_in(cx, |app, window, _| app.agent_focus(window))
             .map_err(closed)?;
         return cx
-            .update(|window, cx| {
-                input::perform_key_step(step, send_key_mode, focus_allowed, window, cx)
-            })
+            .update(|window, cx| input::perform_key_step(step, send_key_mode, focus, window, cx))
             .map_err(closed)?;
     };
     let position = cx
         .update(|window, cx| input::point_at(target, pointer, tree, window, cx))
         .map_err(closed)??;
-    let allowed = app
+    let refusal = app
         .update_in(cx, |app, window, _| {
-            app.agent_pointer_allowed(window, pointer)
+            app.agent_pointer_refusal(window, pointer, position)
         })
         .map_err(closed)?;
-    if !allowed {
-        return Err(policy::point_outside_region(
-            position.x.as_f32(),
-            position.y.as_f32(),
-        ));
+    if let Some(refusal) = refusal {
+        return Err(refusal);
     }
     cx.update(|window, cx| input::press_at(position, pointer, window, cx))
         .map_err(closed)
@@ -716,3 +711,8 @@ mod hard_tests;
 #[cfg(feature = "demo-capture")]
 #[path = "agent_driver_switch_tests.rs"]
 mod switch_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "agent_driver_read_only_tests.rs"]
+mod read_only_tests;

@@ -362,7 +362,10 @@ fn a_key_that_opens_an_ungranted_chat_stops_the_sequence(cx: &mut TestAppContext
             .any(|tag| tag.as_ref() == quill::agent::ui_driver::redact::REGION_CHAT),
         "{focus_tags:?}"
     );
-    assert!(vcx.update(|window, cx| app.read(cx).agent_focus_allowed(window)));
+    assert_eq!(
+        vcx.update(|window, cx| app.read(cx).agent_focus(window)),
+        crate::ui::agent_driver_input::Focus::Allowed
+    );
 
     // "Next chat" from chat 11 lands on chat 12, which is not granted: the
     // handler refuses to open it, the second chord is not pressed, and the
@@ -392,7 +395,10 @@ fn a_key_that_opens_an_ungranted_chat_stops_the_sequence(cx: &mut TestAppContext
         vcx.update(|window, _| window.focused_a11y_tags())
             .is_empty()
     );
-    assert!(!vcx.update(|window, cx| app.read(cx).agent_focus_allowed(window)));
+    assert_ne!(
+        vcx.update(|window, cx| app.read(cx).agent_focus(window)),
+        crate::ui::agent_driver_input::Focus::Allowed
+    );
     let chords = parse_sequence("space").unwrap_or_default();
     let reply = drive(&app, vcx, UiCommand::PressKeys { chords });
     assert!(refused(&reply, "click_element"), "{reply:?}");

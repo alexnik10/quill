@@ -216,6 +216,13 @@ pub fn on_window_chrome(tags: &[String]) -> bool {
     chrome.is_some_and(|chrome| content.is_none_or(|content| content > chrome))
 }
 
+/// Whether the tags are inside the open chat (its history, composer,
+/// header or forum topic list).
+pub fn in_open_chat(tags: &[String]) -> bool {
+    tags.iter()
+        .any(|tag| tag == REGION_CHAT || tag == REGION_FORUM)
+}
+
 /// Whether a pointer over the elements tagged `tags` (topmost first, as
 /// GPUI hit-tests them) may act: with the granted scope it must be over an
 /// allowed region, inside a list over a granted chat's row or a control,
