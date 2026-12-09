@@ -82,6 +82,9 @@ impl QuillApp {
         );
         let mut rows = vec![self.setting_spot(&["agent_access.allow"], allow, cx)];
         if on {
+            // Right under the switch: without it `quill agent` is "command
+            // not found" in a terminal.
+            rows.push(self.agent_terminal_command_row(cx));
             let reset = action_row(
                 tr(keys::Q_AGENT_PAGE_RESET),
                 Some(tr(keys::Q_AGENT_PAGE_RESET_HINT).into()),

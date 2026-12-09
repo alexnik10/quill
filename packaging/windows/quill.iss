@@ -46,6 +46,8 @@ UninstallDisplayIcon={app}\quill.exe
 UninstallDisplayName=Quill
 ; Quill updates itself in place file by file, which leaves unins000.exe alone.
 CloseApplications=force
+; The user PATH gains {app}, so new terminals find quill-cli (agent access).
+ChangesEnvironment=yes
 RestartApplications=no
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -66,6 +68,10 @@ Name: "{userdesktop}\Quill"; Filename: "{app}\quill.exe"; WorkingDir: "{app}"; A
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\Quill"; ValueType: none; Flags: deletekey
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\org.shinycake.quill"; ValueType: none; Flags: uninsdeletekey
+; quill-cli on PATH, the same change as Settings > Agent access > Terminal
+; command (src/agent/cli/command.rs). Kept REG_EXPAND_SZ so entries like
+; %USERPROFILE%\bin keep expanding.
+Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsPathEntry
 
 [Run]
 Filename: "{app}\quill.exe"; Description: "{cm:LaunchProgram,Quill}"; Flags: nowait postinstall skipifsilent
@@ -78,6 +84,51 @@ Filename: "{app}\quill.exe"; Parameters: "--quit"; Flags: runhidden waituntilter
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+// Whether the user PATH lacks {app} (compared without case or a trailing \).
+function PathHasApp(const Path: String): Boolean;
+var
+  Needle: String;
+begin
+  Needle := ';' + Lowercase(RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) + ';';
+  Result := Pos(Needle, ';' + Lowercase(Path) + ';') > 0;
+  if not Result then
+    Result := Pos(';' + Lowercase(ExpandConstant('{app}')) + '\;', ';' + Lowercase(Path) + ';') > 0;
+end;
+
+function NeedsPathEntry(): Boolean;
+var
+  Path: String;
+begin
+  if not RegQueryStringValue(HKCU, 'Environment', 'Path', Path) then
+    Path := '';
+  Result := not PathHasApp(Path);
+end;
+
+// Take {app} back out of the user PATH, leaving every other entry as it was.
+procedure RemovePathEntry();
+var
+  Path, Entry, Kept: String;
+  At: Integer;
+begin
+  if not RegQueryStringValue(HKCU, 'Environment', 'Path', Path) then
+    exit;
+  Kept := '';
+  Path := Path + ';';
+  while Length(Path) > 0 do
+  begin
+    At := Pos(';', Path);
+    Entry := Copy(Path, 1, At - 1);
+    Delete(Path, 1, At);
+    if (Entry <> '') and not PathHasApp(Entry) then
+    begin
+      if Kept <> '' then
+        Kept := Kept + ';';
+      Kept := Kept + Entry;
+    end;
+  end;
+  RegWriteExpandStringValue(HKCU, 'Environment', 'Path', Kept);
+end;
+
 // Quill writes the tg: link handler and the start-at-login entry itself
 // (Settings); remove them only when they still point at this install.
 procedure RemoveIfOurs(const Key, Name: String);
@@ -100,5 +151,6 @@ begin
   begin
     RemoveIfOurs('Software\Classes\tg\shell\open\command', '');
     RemoveIfOurs('Software\Microsoft\Windows\CurrentVersion\Run', 'Quill');
+    RemovePathEntry();
   end;
 end;

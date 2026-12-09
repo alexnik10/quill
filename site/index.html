@@ -270,7 +270,7 @@
 
     <section class="built agents wrap" id="agents" aria-labelledby="agents-title">
       <h2 class="section-title" id="agents-title">Use Quill with an AI agent</h2>
-      <p class="section-lede">Agent access lets an AI agent on your computer, such as Claude Code, Codex, Claude Desktop or Cursor, read and send your Telegram messages through the Quill you already have open. It's off until you turn it on in Settings → Advanced → Agent access. That page shows the MCP setup lines with Quill's real path, and a setup prompt you can paste into any agent so it connects itself.</p>
+      <p class="section-lede">Agent access lets an AI agent on your computer, such as Claude Code, Codex, Claude Desktop or Cursor, read and send your Telegram messages through the Quill you already have open. It's off until you turn it on in Settings → Advanced → Agent access. That page then shows every setup line with Quill's real path, a setup prompt you can paste into any agent so it connects itself, and a button that installs the <code>quill</code> command.</p>
       <div class="agent-setup">
         <div class="os-tabs" role="tablist" aria-label="Agent setup by system" hidden>
           <button type="button" role="tab" id="agents-tab-mac" data-os="mac" aria-controls="agents-mac">macOS</button>
@@ -279,6 +279,14 @@
         </div>
         <div class="os-panel agent-panel" id="agents-mac" aria-labelledby="agents-tab-mac">
           <h4 class="os-name">On a Mac</h4>
+          <div class="agent-step agent-first">
+            <h5>First: install the <code>quill</code> command</h5>
+            <p>Quill lives inside its app bundle, so a terminal can't find <code>quill</code> until you install the command. Click Install in Quill under Settings → Agent access → Terminal command, or run the line below. Both add a link at <code>/usr/local/bin/quill</code>, and macOS asks for your password. Homebrew installs already have it. Then open a new terminal and type <code>quill agent --help</code>.</p>
+            <div class="cmd">
+              <code id="agent-mac-command">/Applications/Quill.app/Contents/MacOS/quill agent install-command</code>
+              <button type="button" class="copy" aria-describedby="agent-mac-command">Copy</button>
+            </div>
+          </div>
           <div class="agent-step">
             <h5>Claude Code</h5>
             <p><code>--scope user</code> makes Quill available in every project.</p>
@@ -314,7 +322,15 @@
           <p class="method">These lines assume Quill is in /Applications, where the installer puts it. If you can't write there, the installer uses ~/Applications instead, so start the path with ~ in that case. <code>/Applications/Quill.app/Contents/MacOS/quill agent install-skill</code> adds the Quill skill to Claude Code.</p>
         </div>
         <div class="os-panel agent-panel" id="agents-win" aria-labelledby="agents-tab-win">
-          <h4 class="os-name">On Windows (PowerShell)</h4>
+          <h4 class="os-name">On Windows (PowerShell, experimental)</h4>
+          <div class="agent-step agent-first">
+            <h5>First: put <code>quill-cli</code> on your PATH</h5>
+            <p>On Windows the command is <code>quill-cli</code>, the console helper next to <code>quill.exe</code> that waits for the answer and passes the exit code on. It ships with Quill, so there's nothing extra to download. The setup installer adds Quill's folder to your PATH. Otherwise click Install in Quill under Settings → Agent access → Terminal command, or run the line below. Then open a new terminal and type <code>quill-cli agent --help</code>. Windows support for agents is experimental: it hasn't been tested on a real PC yet.</p>
+            <div class="cmd">
+              <code id="agent-win-command">&amp; "$env:LOCALAPPDATA\Programs\Quill\quill-cli.exe" agent install-command</code>
+              <button type="button" class="copy" aria-describedby="agent-win-command">Copy</button>
+            </div>
+          </div>
           <div class="agent-step">
             <h5>Claude Code</h5>
             <p><code>--scope user</code> makes Quill available in every project.</p>
@@ -350,7 +366,15 @@
           <p class="method">These lines assume Quill is in <code>%LOCALAPPDATA%\Programs\Quill</code>, where the installer puts it. Run commands with <code>quill-cli.exe</code>, which waits for the answer and passes the exit code on. <code>quill.exe</code> is a windowed program, so a terminal doesn't wait for it. <code>&amp; "$env:LOCALAPPDATA\Programs\Quill\quill-cli.exe" agent install-skill</code> adds the Quill skill to Claude Code.</p>
         </div>
         <div class="os-panel agent-panel" id="agents-linux" aria-labelledby="agents-tab-linux">
-          <h4 class="os-name">On Linux</h4>
+          <h4 class="os-name">On Linux (experimental)</h4>
+          <div class="agent-step agent-first">
+            <h5>First: check the <code>quill</code> command</h5>
+            <p>The one-line installer and the AUR package already put <code>quill</code> on your PATH (<code>~/.local/bin/quill</code> or <code>/usr/bin/quill</code>). From an unpacked tarball or an AppImage, click Install in Quill under Settings → Agent access → Terminal command, or run <code>./quill agent install-command</code> in its folder; it links <code>~/.local/bin/quill</code>. Flatpak's command is <code>io.github.shinycake.Quill</code>. Then type <code>quill agent --help</code>. Linux support for agents is experimental: it hasn't been tested on a real Linux desktop yet.</p>
+            <div class="cmd">
+              <code id="agent-linux-command">quill agent --help</code>
+              <button type="button" class="copy" aria-describedby="agent-linux-command">Copy</button>
+            </div>
+          </div>
           <div class="agent-step">
             <h5>Claude Code</h5>
             <p><code>--scope user</code> makes Quill available in every project.</p>
@@ -400,7 +424,7 @@
           <p>Quill never sends your data to an AI service itself, and it opens no network port. Agents reach it through a local socket with a token that changes every launch. Read receipts, online status and typing are never hidden, and there's no bulk export. Telegram's terms don't allow training AI models on your chats.</p>
         </div>
       </div>
-      <p class="method">The <a href="https://github.com/shinycake/quill/blob/main/src/agent/guide.md">agent guide</a> lists every tool, with recipes and errors. <code>quill agent --help</code> lists every command and exit code.</p>
+      <p class="method">The <a href="https://github.com/shinycake/quill/blob/main/src/agent/guide.md">agent guide</a> lists every tool, with recipes and errors. Once the command is installed, <code>quill agent --help</code> (<code>quill-cli agent --help</code> on Windows) lists every command and exit code.</p>
     </section>
 
     <section class="built wrap" aria-labelledby="built-title">

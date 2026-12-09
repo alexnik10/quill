@@ -50,8 +50,15 @@ impl Refused {
 
 /// The executable to start or to name in a setup command. An AppImage runs
 /// from a mount that goes away with its process, so it is the AppImage file.
+///
+/// On macOS `current_exe` keeps the path it was started by, so through the
+/// `quill` command (`/usr/local/bin/quill`, Homebrew's link) it names the
+/// link; resolved, it names the app bundle, which is what Quill must be
+/// started from and what configs should name.
 pub fn executable() -> Option<PathBuf> {
     let current = std::env::current_exe().ok();
+    #[cfg(target_os = "macos")]
+    let current = current.map(|exe| std::fs::canonicalize(&exe).unwrap_or(exe));
     let appimage = cfg!(target_os = "linux")
         .then(|| {
             appimage_file(

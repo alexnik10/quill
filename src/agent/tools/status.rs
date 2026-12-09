@@ -84,11 +84,17 @@ Screenshots: one a second and 20 a minute, cut to your grants like the tree.\n"
             state.as_str()
         )),
     }
+    let (command_line, command_data) = crate::agent::cli::command::status();
+    text.push_str(&command_line);
+    text.push('\n');
     text.push_str("Next: list_unread to catch up, or list_chats to find a chat.");
     Ok(ToolOutput {
         text,
         data: json!({
             "quill_version": crate::version::APP,
+            // How to run Quill from a terminal: its full path, and the
+            // short command once the user installed it.
+            "command_line": command_data,
             "account": {
                 "key": ctx.account.0,
                 "name": name,

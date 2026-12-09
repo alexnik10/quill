@@ -20,6 +20,7 @@ use quill::agent::ui_driver::guard;
 use quill::agent::ui_driver::keys::{self, KeyChord};
 use quill::agent::ui_driver::policy;
 use quill::agent::ui_driver::redact;
+use quill::agent::ui_driver::surface;
 use quill::agent::ui_driver::takeover::{self, Aim};
 use quill::agent::ui_driver::tree::UiTree;
 use quill::composer::SendKeyMode;
@@ -269,7 +270,7 @@ pub(super) fn point_at(
 }
 
 /// A pointer step's second half, once the spot under the pointer passed
-/// (`QuillApp::agent_pointer_allowed`).
+/// (`QuillApp::agent_pointer_refusal`).
 pub(super) fn press_at(
     position: Point<Pixels>,
     pointer: &Pointer,
@@ -298,20 +299,24 @@ pub(super) fn press_at(
 }
 
 /// A typed character, a line break or a chord: only into a focused text
-/// box that is inside a part agents may use (`focus_allowed`, from the
-/// tags above the focused element), or a chord that activates nothing.
+/// box that is inside a part agents may use (`focus`, from the tags above
+/// the focused element), or a chord that activates nothing. Nothing goes
+/// into an open chat granted for reading only.
 pub(super) fn perform_key_step(
     step: &Step,
     send_key_mode: SendKeyMode,
-    focus_allowed: bool,
+    focus: Focus,
     window: &mut Window,
     cx: &mut App,
 ) -> Result<(), String> {
+    if let Focus::ReadOnlyChat(chat_id) = focus {
+        return Err(surface::read_only_chat(chat_id));
+    }
     let in_text = window.focused_text_input();
     let text_focus = || {
         if !in_text {
             Err(policy::no_text_focus())
-        } else if !focus_allowed {
+        } else if focus != Focus::Allowed {
             Err(policy::focus_outside_region())
         } else {
             Ok(())
@@ -375,33 +380,67 @@ pub(super) fn aim_step(step: &Step, tree: &UiTree, window: &mut Window, cx: &mut
     aim != Aim::Type
 }
 
+/// Where the keyboard focus is, as the driver judges keys sent to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Focus {
+    /// Inside a part agents may use.
+    Allowed,
+    /// Nowhere agents may type: no focus, or a part they may not use.
+    Outside,
+    /// Inside the open chat, which is granted for reading only: no key
+    /// goes there.
+    ReadOnlyChat(i64),
+}
+
 impl QuillApp {
-    /// Whether the focused element, with the elements it was drawn inside,
-    /// is one the driver may send keys to: the same rule as a pointer,
-    /// from the tags GPUI recorded above the focus in the last frame.
-    pub(super) fn agent_focus_allowed(&self, window: &Window) -> bool {
+    /// Where the focused element is, with the elements it was drawn
+    /// inside: the same rule as a pointer, from the tags GPUI recorded
+    /// above the focus in the last frame.
+    pub(super) fn agent_focus(&self, window: &Window) -> Focus {
         let tags: Vec<String> = window
             .focused_a11y_tags()
             .into_iter()
             .map(|tag| tag.to_string())
             .collect();
-        !redact::on_window_chrome(&tags)
+        if let Some(chat_id) = self.driver_surface().read_only_chat()
+            && redact::in_open_chat(&tags)
+        {
+            return Focus::ReadOnlyChat(chat_id);
+        }
+        let allowed = !redact::on_window_chrome(&tags)
             && redact::point_allowed(&tags, self.driver_scope(), &|chat_id| {
                 self.driver_may_open_chat(chat_id)
-            })
+            });
+        if allowed {
+            Focus::Allowed
+        } else {
+            Focus::Outside
+        }
     }
 
-    /// Whether the elements GPUI reports under the pointer now (clipped and
-    /// layered as drawn) are ones the driver may act on. Over the drawn
-    /// title bar only a single left click, a hover or a scroll goes through,
-    /// even on the app's own buttons there: the bar takes a double click
-    /// (maximise) and a right click (the window menu) from anywhere on it.
-    pub(super) fn agent_pointer_allowed(&self, window: &Window, pointer: &Pointer) -> bool {
+    /// Why the elements GPUI reports under the pointer now (clipped and
+    /// layered as drawn) are ones the driver may not act on, or `None`
+    /// when it may. Over the drawn title bar only a single left click, a
+    /// hover or a scroll goes through, even on the app's own buttons
+    /// there: the bar takes a double click (maximise) and a right click
+    /// (the window menu) from anywhere on it. Inside an open chat granted
+    /// for reading only nothing goes through.
+    pub(super) fn agent_pointer_refusal(
+        &self,
+        window: &Window,
+        pointer: &Pointer,
+        position: Point<Pixels>,
+    ) -> Option<String> {
         let tags: Vec<String> = window
             .hovered_a11y_tags()
             .into_iter()
             .map(|tag| tag.to_string())
             .collect();
+        if let Some(chat_id) = self.driver_surface().read_only_chat()
+            && redact::in_open_chat(&tags)
+        {
+            return Some(surface::read_only_chat(chat_id));
+        }
         let plain = matches!(
             pointer,
             Pointer::Click {
@@ -410,14 +449,12 @@ impl QuillApp {
             } | Pointer::Hover
                 | Pointer::Scroll { .. }
         );
-        if redact::on_window_chrome(&tags)
-            || (!plain && tags.iter().any(|tag| tag == redact::WINDOW_CHROME))
-        {
-            return false;
-        }
-        redact::point_allowed(&tags, self.driver_scope(), &|chat_id| {
-            self.driver_may_open_chat(chat_id)
-        })
+        let allowed = !(redact::on_window_chrome(&tags)
+            || (!plain && tags.iter().any(|tag| tag == redact::WINDOW_CHROME)))
+            && redact::point_allowed(&tags, self.driver_scope(), &|chat_id| {
+                self.driver_may_open_chat(chat_id)
+            });
+        (!allowed).then(|| policy::point_outside_region(position.x.as_f32(), position.y.as_f32()))
     }
 }
 

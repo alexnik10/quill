@@ -144,7 +144,7 @@ impl Command {
         if !call {
             match word {
                 "install-skill" => return Self::Builtin(&["dir"]),
-                "connect" | "describe" | "guide" | "help" | "setup-prompt" => {
+                "connect" | "describe" | "guide" | "help" | "install-command" | "setup-prompt" => {
                     return Self::Builtin(&[]);
                 }
                 _ => {}
@@ -604,6 +604,8 @@ Commands:
         "  call <tool>   Call any tool: quill agent call <tool> --json '{…}'
   describe      Every tool, resource and exit code as JSON
   guide         The guide for agents (also the quill://guide resource)
+  install-command
+                Put the quill command on your PATH (quill-cli on Windows)
   install-skill Install the Quill skill for Claude Code
   setup-prompt  A prompt that tells an AI agent how to connect to Quill
   connect       Set up Claude Code, Claude Desktop or Cursor
@@ -670,6 +672,23 @@ guide. The commands in it use this Quill's real path.
 Prints, as JSON, every tool (name, title, description, input schema,
 example, output), the resources, and the exit codes. It comes from the
 same registry Quill serves, and works when Quill is not running.
+"
+        }
+        "install-command" => {
+            "quill agent install-command [--print]
+
+Puts the quill command on your PATH, so any terminal (and any agent) can
+type `quill agent …` and `quill mcp` without Quill's full path. Running it
+again is safe; it reports where the command already is.
+  macOS    a link at /usr/local/bin/quill to this Quill. That folder needs
+           an administrator, so macOS asks for your password. The Homebrew
+           cask's /opt/homebrew/bin/quill counts as installed.
+  Linux    a link at ~/.local/bin/quill (experimental).
+  Windows  adds Quill's folder to your user PATH, so new terminals can run
+           quill-cli agent … (experimental).
+An existing quill that is not a link to Quill is left alone. --print prints
+the command that does the same, to run yourself. The same button is in
+Quill: Settings > Agent access > Terminal command.
 "
         }
         "install-skill" => {

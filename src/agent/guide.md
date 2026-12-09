@@ -39,13 +39,21 @@ The exit code says what went wrong: 1 a tool error, 3 Quill not running
 (`--start` starts it), 4 Agent access off, 5 no usable token, 6 window
 control off. `quill agent --help` lists them all.
 
+`quill` here is Quill's executable. A terminal finds it by that name
+only once the user installed the `quill` command (`quill agent
+install-command`, or Settings > Agent access > Terminal command >
+Install). Until then, "command not found" means: run it by its full path,
+which `quill_status` and the user's setup prompt give (macOS:
+`/Applications/Quill.app/Contents/MacOS/quill`).
+
 On Windows, use `quill-cli` (`quill-cli.exe`, next to `quill.exe`) for
 these commands: `quill-cli agent status`. `quill.exe` is a windowed
 program, so a terminal doesn't wait for it and doesn't get its exit code.
 `quill-cli.exe` waits, prints the output in order and exits with the same
 code.
 
-`quill agent install-skill` installs a Claude Code skill for Quill in
+`quill agent install-command` puts the `quill` command on the user's PATH
+(`quill-cli` on Windows). `quill agent install-skill` installs a Claude Code skill for Quill in
 `~/.claude/skills/quill`, with this guide. `quill agent connect
 claude-code`, `claude-desktop` or `cursor` sets up an MCP app with
 Quill's real path.

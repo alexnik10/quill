@@ -7,6 +7,7 @@
 //! Exit codes are [`Exit`]; `quill agent --help` and the guide list them.
 
 mod client;
+pub mod command;
 mod connect;
 mod describe;
 mod files;
@@ -232,6 +233,7 @@ fn dispatch(global: &Global, rest: &[String]) -> Result<Output, Failure> {
         "describe" => Ok(Output::Json(describe::describe())),
         "guide" => Ok(Output::Text(crate::agent::guide::GUIDE.to_string())),
         "install-skill" => skill::run(global, tail),
+        "install-command" => command::run(global, tail),
         "setup-prompt" => Ok(Output::Text(setup_prompt())),
         "connect" => connect::run(global, tail),
         "call" => {

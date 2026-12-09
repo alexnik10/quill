@@ -110,6 +110,14 @@ xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
 
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || echo unknown)"
 say "Installed Quill $version to $app"
+# The quill command (agent access, `quill agent --help`). Without a password
+# only where /usr/local/bin is already writable; otherwise say how.
+if [ -w /usr/local/bin ]; then
+  "$app/Contents/MacOS/quill" agent install-command || true
+else
+  say "To use quill in a terminal: in Quill, Settings > Agent access > Terminal command > Install,"
+  say "or run: \"$app/Contents/MacOS/quill\" agent install-command"
+fi
 if [ "${QUILL_NO_OPEN:-}" != 1 ]; then
   open "$app"
 fi

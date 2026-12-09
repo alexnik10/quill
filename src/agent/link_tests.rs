@@ -53,6 +53,10 @@ fn appimage_needs_both_variables() {
 fn outside_an_appimage_it_is_this_executable() {
     let exe = std::env::current_exe().ok();
     assert!(exe.is_some());
+    // macOS names the resolved file, so a run through a link (the `quill`
+    // command) still starts and names the app bundle.
+    #[cfg(target_os = "macos")]
+    let exe = exe.and_then(|exe| std::fs::canonicalize(exe).ok());
     // No AppImage in a test run, so executable() is current_exe().
     if std::env::var_os("APPIMAGE").is_none() {
         assert_eq!(super::executable(), exe);

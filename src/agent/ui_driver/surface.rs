@@ -38,16 +38,23 @@ impl Surface {
         }
     }
 
-    /// Whether the surface takes input at all: a blocked surface never, a
-    /// chat only at `read_write`.
+    /// Whether the surface takes input at all: a blocked surface never.
+    /// A chat granted for reading only still lets the chat list take
+    /// input; the chat itself refuses it point by point
+    /// ([`Surface::read_only_chat`]).
     pub fn input_refusal(&self) -> Option<String> {
         match self {
-            Surface::ChatList => None,
-            Surface::Chat { scope, .. } if scope.allows(Scope::ReadWrite) => None,
-            Surface::Chat { chat_id, .. } => Some(format!(
-                "The chat open in Quill's window ({chat_id}) is granted for reading only, so no clicks or keys go to it. Call request_access {{\"chat\": {chat_id}, \"scope\": \"read_write\", \"reason\": ...}}, or ask the user to open another chat."
-            )),
+            Surface::ChatList | Surface::Chat { .. } => None,
             Surface::Blocked(what) => Some(blocked_note(what)),
+        }
+    }
+
+    /// The open chat when it is granted for reading only: no clicks or
+    /// keys go inside it.
+    pub fn read_only_chat(&self) -> Option<i64> {
+        match self {
+            Surface::Chat { chat_id, scope } if !scope.allows(Scope::ReadWrite) => Some(*chat_id),
+            _ => None,
         }
     }
 
@@ -94,6 +101,13 @@ pub fn changed_refusal(expected: &Surface, now: &Surface) -> String {
     )
 }
 
+/// A click or key aimed inside a chat granted for reading only.
+pub fn read_only_chat(chat_id: i64) -> String {
+    format!(
+        "The chat open in Quill's window ({chat_id}) is granted for reading only, so no clicks or keys go into it; the chat list still takes them. Call request_access {{\"chat\": {chat_id}, \"scope\": \"read_write\", \"reason\": ...}}, or open another chat from the list."
+    )
+}
+
 /// An ungranted chat was about to open through the window.
 pub fn ungranted_chat(chat_id: i64) -> String {
     format!(
@@ -120,15 +134,14 @@ mod tests {
             scope: Scope::Read,
         };
         assert!(read.read_refusal().is_none());
-        assert!(
-            read.input_refusal()
-                .is_some_and(|r| r.contains("reading only"))
-        );
+        assert_eq!(read.input_refusal(), None);
+        assert_eq!(read.read_only_chat(), Some(7));
         let write = Surface::Chat {
             chat_id: 7,
             scope: Scope::ReadWrite,
         };
         assert_eq!(write.input_refusal(), None);
+        assert_eq!(write.read_only_chat(), None);
         assert_eq!(write.open_chat(), Some(7));
         let blocked = Surface::Blocked("Settings".into());
         assert_eq!(blocked.read_refusal(), Some(blocked_note("Settings")));

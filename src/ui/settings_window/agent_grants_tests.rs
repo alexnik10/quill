@@ -138,8 +138,16 @@ fn all_other_chats_ask_first(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn contacts_and_added_chats_are_editable(cx: &mut TestAppContext) {
     let _guard = quill::locks::lock_or_recover(&TEST_LOCK);
-    let (_app, _shell, mut vcx) = open_page(cx);
+    let (app, _shell, mut vcx) = open_page(cx);
     let vcx = &mut vcx;
+    // The contacts row sits below the window's first screen.
+    app.update(vcx, |app, cx| {
+        let scroll = &app.agent_ui.page.scroll;
+        let offset = scroll.offset();
+        scroll.set_offset(gpui_kit::point(offset.x, offset.y - px(240.)));
+        cx.notify();
+    });
+    settle(vcx);
 
     vcx.update(|window, cx| window.click("agent-contacts-switch", cx));
     settle(vcx);

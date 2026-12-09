@@ -62,7 +62,37 @@ enum Waiting {
     Dead,
 }
 
-type Pending = Arc<Mutex<Waiting>>;
+/// The requests waiting for Quill's answer, and a signal for each change,
+/// so the bridge can wait for the last answers when stdin closes.
+struct Pending {
+    waiting: Mutex<Waiting>,
+    changed: std::sync::Condvar,
+}
+
+impl Pending {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            waiting: Mutex::new(Waiting::Open(HashMap::new())),
+            changed: std::sync::Condvar::new(),
+        })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Waiting> {
+        crate::locks::lock_or_recover(&self.waiting)
+    }
+
+    /// Wait until every forwarded request has its answer on stdout, or the
+    /// link closed and failed the rest.
+    fn wait_answered(&self) {
+        let mut waiting = self.lock();
+        while matches!(&*waiting, Waiting::Open(map) if !map.is_empty()) {
+            waiting = self
+                .changed
+                .wait(waiting)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+}
 
 impl Waiting {
     /// File a request; false when the link already ended.
@@ -93,15 +123,12 @@ impl Waiting {
 
 struct Link {
     send: SharedStream,
-    pending: Pending,
+    pending: Arc<Pending>,
 }
 
 impl Link {
     fn alive(&self) -> bool {
-        matches!(
-            *crate::locks::lock_or_recover(&self.pending),
-            Waiting::Open(_)
-        )
+        matches!(*self.pending.lock(), Waiting::Open(_))
     }
 }
 
@@ -218,6 +245,11 @@ pub fn run() -> i32 {
             None => emit(&out, &error(&id, code::INVALID, "Missing method.")),
         }
     }
+    // stdin closed (a script piped its requests in): answer what was
+    // forwarded before exiting, instead of dropping it.
+    if let Some(live) = &link {
+        live.pending.wait_answered();
+    }
     0
 }
 
@@ -290,7 +322,7 @@ fn forward(
     let Some(live) = link.as_mut() else {
         return;
     };
-    if !crate::locks::lock_or_recover(&live.pending).file(id, is_tool) {
+    if !live.pending.lock().file(id, is_tool) {
         emit(out, &failure(id, is_tool, LINK_CLOSED));
         return;
     }
@@ -300,8 +332,8 @@ fn forward(
         .and_then(|()| live.send.write_all(b"\n"))
         .and_then(|()| live.send.flush());
     if sent.is_err() {
-        let waiting = crate::locks::lock_or_recover(&live.pending).end();
-        for (waiting_id, waiting_tool) in waiting {
+        let mut pending = live.pending.lock();
+        for (waiting_id, waiting_tool) in pending.end() {
             emit(
                 out,
                 &failure(
@@ -311,6 +343,8 @@ fn forward(
                 ),
             );
         }
+        drop(pending);
+        live.pending.changed.notify_all();
     } else {
         note_subscription(subscribed, method, params);
     }
@@ -329,7 +363,7 @@ fn open_link(out: &Out) -> Result<Link, String> {
     .map_err(|refused| refused.message())?;
     let send = SharedStream::new(Connection::new(stream));
     let recv = send.clone();
-    let pending: Pending = Arc::new(Mutex::new(Waiting::Open(HashMap::new())));
+    let pending = Pending::new();
     let reader = {
         let out = out.clone();
         let pending = pending.clone();
@@ -343,6 +377,8 @@ fn open_link(out: &Out) -> Result<Link, String> {
 /// Copy Quill's answers to stdout; when Quill goes away, fail what is still
 /// waiting so the agent is never left hanging.
 fn relay(recv: SharedStream, out: &Out, pending: &Pending) {
+    // An answer is on stdout before its request stops counting as waiting,
+    // so `wait_answered` never lets the bridge exit ahead of it.
     let reader = BufReader::new(recv);
     for line in reader.lines() {
         let Ok(line) = line else {
@@ -354,14 +390,21 @@ fn relay(recv: SharedStream, out: &Out, pending: &Pending) {
             if id.as_str().is_some_and(|s| s.starts_with(RESUBSCRIBE_ID)) {
                 continue;
             }
-            crate::locks::lock_or_recover(pending).answered(id);
+            let mut waiting = pending.lock();
+            emit_raw(out, &line);
+            waiting.answered(id);
+            drop(waiting);
+            pending.changed.notify_all();
+            continue;
         }
         emit_raw(out, &line);
     }
-    let waiting = crate::locks::lock_or_recover(pending).end();
-    for (id, is_tool) in waiting {
+    let mut waiting = pending.lock();
+    for (id, is_tool) in waiting.end() {
         emit(out, &failure(&id, is_tool, LINK_CLOSED));
     }
+    drop(waiting);
+    pending.changed.notify_all();
 }
 
 #[cfg(test)]

@@ -174,7 +174,7 @@ mod tests {
     fn every_command_in_the_prompt_runs() {
         let exe = "/Applications/Quill.app/Contents/MacOS/quill";
         let prompt = compose(&lines_for(exe, exe, false), exe, false);
-        assert!(prompt.contains(&format!("claude mcp add quill -- {exe} mcp")));
+        assert!(prompt.contains(&format!("claude mcp add --scope user quill -- {exe} mcp")));
         let commands = commands(&prompt, exe);
         let named = commands
             .iter()

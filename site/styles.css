@@ -355,6 +355,8 @@ html { scrollbar-color: color-mix(in srgb, var(--accent) 35%, var(--surface)) va
 .agent-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 16px; padding: 24px 26px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
 .agent-panel .os-name { margin-bottom: -4px; }
 .agent-step h5 { margin: 0; font-size: 15px; }
+.agent-step.agent-first { padding: 16px 18px; border-radius: 12px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.agent-step h5 code { font-family: var(--mono); font-size: .95em; }
 .agent-step p { margin: 4px 0 0; color: var(--muted); font-size: 14.5px; }
 .agent-step p code, .agent-panel .method code { font-family: var(--mono); font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
 .agent-panel .method { margin: 0; }
