@@ -66,6 +66,9 @@ jobs:
         run: python3 scripts/check-refcell-borrows.py
       - name: shape guard tests
         run: python3 -m unittest discover -s scripts -p 'test_shape_guard.py'
+      # The release guard, AUR and Chocolatey trust releases through this script.
+      - name: release verify tests
+        run: python3 -m unittest discover -s scripts -p 'test_release_verify.py'
       # src/ui/dismiss_layer.rs: click-to-dismiss layers never pass clicks through.
       - name: click through
         run: python3 scripts/check-click-through.py

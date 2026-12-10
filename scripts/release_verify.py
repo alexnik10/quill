@@ -36,6 +36,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -90,10 +92,29 @@ def gh_json(path: str):
     return pages[0] if len(pages) == 1 else pages
 
 
-def fetch(url: str) -> bytes:
+# GitHub's download servers sometimes answer one request with a 5xx or drop
+# it. A file that cannot be read cannot be verified, so a lasting failure
+# still counts as a problem, but one bad answer must not raise a tamper alert
+# (issue 1575) or make `pick` pass over the newest release.
+FETCH_WAITS = (2, 8, 30)
+
+
+def transient(e: OSError) -> bool:
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code >= 500 or e.code == 429
+    return True
+
+
+def fetch(url: str, open_url=urllib.request.urlopen, wait=time.sleep) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "quill-release-verify"})
-    with urllib.request.urlopen(req, timeout=60) as res:
-        return res.read(4096)
+    for pause in (*FETCH_WAITS, None):
+        try:
+            with open_url(req, timeout=60) as res:
+                return res.read(4096)
+        except OSError as e:
+            if pause is None or not transient(e):
+                raise
+            wait(pause)
 
 
 def version_key(tag: str):
