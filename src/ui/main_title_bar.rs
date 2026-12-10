@@ -34,8 +34,12 @@ pub(super) fn main_title_bar(
     // The caption + action buttons ride as its children.
     FrameTitleBar::new()
         .strip(strip)
+        // The same close as the window manager's and Close Window: "When
+        // the window is closed" decides (issue #1576).
         .on_close_window(cx.listener(|this, _, window, cx| {
-            this.exit_after_exports(super::export_quit::quit_app, window, cx);
+            if this.close_main_window(window, cx) {
+                window.remove_window();
+            }
         }))
         .caption(super::chrome::frames::app_caption(
             div()

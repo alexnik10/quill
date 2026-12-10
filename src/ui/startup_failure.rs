@@ -123,11 +123,18 @@ pub(super) fn quit_asked() -> bool {
 
 /// Keep why the GPU stopped working for [`report_gpu_gone`]. Whether this
 /// is the first report.
-#[cfg(any(test, target_os = "linux", target_os = "windows"))]
 fn remember_gpu_gone(detail: &str) -> bool {
     let earlier = GPU_GONE.take();
     GPU_GONE.set(Some(detail.to_owned()));
     earlier.is_none()
+}
+
+/// A main window closed to the background (`link_inbox`'s parking) could not
+/// open again: quit the normal way and say why, as for a lost GPU.
+pub(crate) fn could_not_reopen(error: &dyn std::fmt::Display, cx: &mut gpui_kit::App) {
+    log::error!("could not open the main window again: {error:#}");
+    let _ = remember_gpu_gone(&format!("{error:#}"));
+    cx.quit();
 }
 
 /// Called by the renderer inside a window's draw, so the quit is queued

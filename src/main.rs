@@ -541,9 +541,14 @@ fn install_main_window_tray(
                             });
                         }
                     });
-                    // No window while it recovers from a lost GPU: the
-                    // action runs once there is one again.
-                    if done.is_err() {
+                    // No window while it recovers from a lost GPU or is
+                    // parked in the background: the action runs once there
+                    // is one again, unless it needs none.
+                    if done.is_err()
+                        && !cx.update(|cx| {
+                            ui::link_inbox::tray_action_without_window(&tray_view, action, cx)
+                        })
+                    {
                         tray_waiting.push(action);
                     }
                 }

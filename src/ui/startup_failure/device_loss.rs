@@ -13,10 +13,16 @@
 //! and leaves the others (a PiP) open. Linux has no headless step: a GPU that
 //! is gone there quits from the renderer ([`super::watch_gpu_loss`]).
 //!
+//! The same watcher parks the main window that "Run in the background"
+//! closed where it cannot hide (Wayland): the app stays, with no main
+//! window, until a raise opens a new one around it
+//! (`link_inbox::unpark_main_window`).
+//!
 //! GPUI's own quit on the last window closing would end the process before
 //! any of this, so Quill quits explicitly instead, and does so itself when
 //! the last window closes for any other reason.
 
+use crate::ui::link_inbox::{ParkStage, Reopen, main_window_id, main_window_parked, park_stage};
 use crate::ui::{QuillApp, QuillShell};
 use gpui_kit::component::Root;
 use gpui_kit::{
@@ -123,13 +129,36 @@ impl Watch {
     }
 }
 
+/// Which window closed, and why, as far as the main window goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Closing {
+    /// Another window while the main one is open, or any window once
+    /// Quill asked to quit.
+    Other,
+    /// The main window, without Quill asking (its renderer gave up).
+    MainLost,
+    /// The main window, closed to run in the background.
+    MainParked,
+    /// Another window while the main one is parked: the app runs on.
+    WhileParked,
+}
+
+fn closing(is_main: bool, park: ParkStage, quit_asked: bool) -> Closing {
+    match (quit_asked, is_main, park) {
+        (true, _, _) => Closing::Other,
+        (false, true, ParkStage::Parking) => Closing::MainParked,
+        (false, true, ParkStage::Present | ParkStage::Away) => Closing::MainLost,
+        (false, false, ParkStage::Parking | ParkStage::Away) => Closing::WhileParked,
+        (false, false, ParkStage::Present) => Closing::Other,
+    }
+}
+
 /// A window has closed.
 #[derive(Debug, Clone, Copy)]
 struct Closed {
     windows_left: usize,
     gpu_gone: bool,
-    /// It was the main window, and Quill had not asked to quit.
-    main_lost: bool,
+    closing: Closing,
     recovered_before: Recovery,
 }
 
@@ -146,6 +175,8 @@ enum Step {
     Recover,
     /// The device works: open the main window again.
     Reopen,
+    /// Keep what the main window showed until it is asked for.
+    Park,
     GiveUp,
 }
 
@@ -153,17 +184,20 @@ fn after_window_closed(closed: Closed) -> Step {
     let Closed {
         windows_left,
         gpu_gone,
-        main_lost,
+        closing,
         recovered_before,
     } = closed;
+    use Closing::{MainLost, MainParked, Other, WhileParked};
     use Recovery::{Healthy, Recovered};
-    match (gpu_gone, windows_left, main_lost, recovered_before) {
+    match (gpu_gone, windows_left, closing, recovered_before) {
         (true, 1.., _, _) => Step::CloseTheRest,
         (true, 0, _, Healthy) => Step::Recover,
-        (false, _, true, Healthy) => Step::Reopen,
-        (_, _, true, Recovered) | (true, 0, false, Recovered) => Step::GiveUp,
-        (false, 0, false, _) => Step::Quit,
-        (false, 1.., false, _) => Step::Nothing,
+        (true, 0, _, Recovered) => Step::GiveUp,
+        (false, _, MainLost, Healthy) => Step::Reopen,
+        (false, _, MainLost, Recovered) => Step::GiveUp,
+        (false, _, MainParked, _) => Step::Park,
+        (false, _, WhileParked, _) | (false, 1.., Other, _) => Step::Nothing,
+        (false, 0, Other, _) => Step::Quit,
     }
 }
 
@@ -222,7 +256,7 @@ fn watch_closed_windows(
     cx: &mut App,
 ) {
     cx.set_quit_mode(QuitMode::Explicit);
-    let reopen = Rc::new(reopen);
+    let reopen: Reopen = Rc::new(reopen);
     let mut watch = Watch::Healthy { kept: None };
     cx.on_window_closed(move |cx, window_id| {
         // Taken even when it will not be used: until dropped it holds the
@@ -233,16 +267,23 @@ fn watch_closed_windows(
         let closed = Closed {
             windows_left: cx.windows().len(),
             gpu_gone: gpu_gone(cx),
-            main_lost: crate::ui::link_inbox::main_window_id(cx) == Some(window_id)
-                && !super::quit_asked(),
+            closing: closing(
+                main_window_id(cx) == Some(window_id),
+                park_stage(cx),
+                super::quit_asked(),
+            ),
             recovered_before: watch.recovery(),
         };
         let step = after_window_closed(closed);
+        if step == Step::Park {
+            main_window_parked(watch.kept_mut().take(), reopen.clone(), cx);
+            return;
+        }
         if !matches!(step, Step::CloseTheRest | Step::Recover | Step::Reopen) {
             watch.kept_mut().take();
         }
         match step {
-            Step::Nothing => {}
+            Step::Nothing | Step::Park => {}
             Step::Quit => cx.quit(),
             // A close nested in this callback never reaches the watcher, so
             // the last one would never act.
@@ -266,12 +307,7 @@ fn watch_closed_windows(
 
 /// Attach a new device when `attach`, then open the main window again
 /// around `left`; give up when either fails.
-fn reopen_task(
-    attach: bool,
-    left: KeptWindow,
-    reopen: Rc<impl Fn(AsyncApp, KeptWindow) -> gpui_kit::Task<gpui_kit::Result<()>> + 'static>,
-    cx: &mut App,
-) -> gpui_kit::Task<()> {
+fn reopen_task(attach: bool, left: KeptWindow, reopen: Reopen, cx: &mut App) -> gpui_kit::Task<()> {
     cx.spawn(async move |cx| {
         let attached = if attach {
             let request = cx.update(|cx| {
@@ -306,19 +342,28 @@ mod reset_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{Closed, Recovery, Step, after_window_closed};
+    use super::{Closed, Closing, ParkStage, Recovery, Step, after_window_closed, closing};
 
-    fn step(windows_left: usize, gpu_gone: bool, main_lost: bool, recovered_before: bool) -> Step {
+    fn step_for(windows_left: usize, gpu_gone: bool, closing: Closing, recovered: bool) -> Step {
         after_window_closed(Closed {
             windows_left,
             gpu_gone,
-            main_lost,
-            recovered_before: if recovered_before {
+            closing,
+            recovered_before: if recovered {
                 Recovery::Recovered
             } else {
                 Recovery::Healthy
             },
         })
+    }
+
+    fn step(windows_left: usize, gpu_gone: bool, main_lost: bool, recovered_before: bool) -> Step {
+        let closing = if main_lost {
+            Closing::MainLost
+        } else {
+            Closing::Other
+        };
+        step_for(windows_left, gpu_gone, closing, recovered_before)
     }
 
     #[test]
@@ -341,5 +386,34 @@ mod tests {
         assert_eq!(step(1, false, true, false), Step::Reopen);
         assert_eq!(step(0, false, true, false), Step::Reopen);
         assert_eq!(step(1, false, true, true), Step::GiveUp);
+    }
+
+    /// Issue #1576: closing to the background parks the main window, and
+    /// the app outlives every other window while it is parked.
+    #[test]
+    fn a_parked_main_window_keeps_the_app_running_with_no_window() {
+        assert_eq!(step_for(0, false, Closing::MainParked, false), Step::Park);
+        assert_eq!(step_for(1, false, Closing::MainParked, true), Step::Park);
+        assert_eq!(
+            step_for(0, false, Closing::WhileParked, false),
+            Step::Nothing
+        );
+        assert_eq!(
+            step_for(2, false, Closing::WhileParked, true),
+            Step::Nothing
+        );
+    }
+
+    #[test]
+    fn which_close_it_is_follows_the_main_window_stage() {
+        use ParkStage::{Away, Parking, Present};
+        assert_eq!(closing(true, Parking, false), Closing::MainParked);
+        assert_eq!(closing(true, Present, false), Closing::MainLost);
+        assert_eq!(closing(false, Away, false), Closing::WhileParked);
+        assert_eq!(closing(false, Parking, false), Closing::WhileParked);
+        assert_eq!(closing(false, Present, false), Closing::Other);
+        // A quit closes every window as part of the quit.
+        assert_eq!(closing(true, Parking, true), Closing::Other);
+        assert_eq!(closing(false, Away, true), Closing::Other);
     }
 }

@@ -1,6 +1,8 @@
 //! Links, activation and quit requests from outside the window.
 #![deny(clippy::indexing_slicing)]
 
+use gpui_kit::KeptWindow;
+
 /// Drains links that arrived from the OS or a second launch: raises the
 /// window and hands the next link to the deep-link pump (one flow at a time).
 pub fn install_link_inbox(
@@ -46,8 +48,10 @@ pub fn install_link_inbox(
                         })
                         .is_err()
                     {
-                        // The main window is being recovered: it pokes the wake.
+                        // The main window is parked in the background or being
+                        // recovered: the new window pokes the wake.
                         quill::deep_link_inbox::keep_activation_ask(ask);
+                        cx.update(unpark_main_window);
                     }
                 }
                 alive
@@ -104,7 +108,7 @@ pub fn raise_main_window_with_token(
     cx: &mut gpui_kit::App,
 ) {
     if cx.has_global::<MainWindow>() {
-        cx.global_mut::<MainWindow>().state = MainWindowState::Open;
+        cx.global_mut::<MainWindow>().state.raised();
     }
     // Hidden to the tray (Windows, X11) or minimized (everywhere): show it
     // again, then bring it to the front.
@@ -142,11 +146,165 @@ enum MainWindowState {
     },
     /// Closed (hidden or minimized by the close button).
     Closed,
+    /// Closed to run in the background where the window cannot hide
+    /// (Wayland): the OS window is closing, and the app it showed stays.
+    /// The close reaching the window watcher
+    /// (`startup_failure::device_loss`) parks it.
+    Parking,
+    /// The OS window is gone and `kept` holds what it showed. A raise (the
+    /// tray's "Open Quill", a second launch, a link) opens a new window
+    /// around it ([`unpark_main_window`]).
+    Parked {
+        kept: KeptWindow,
+        reopen: Reopen,
+    },
+    /// A new OS window is opening around what was kept. The task ends the
+    /// stage either way: the window is open, or Quill quits saying why.
+    Unparking {
+        _open: gpui_kit::Task<()>,
+    },
 }
 
 impl MainWindowState {
     fn leaving_full_screen(&self) -> bool {
         matches!(self, MainWindowState::LeavingFullScreen { .. })
+    }
+
+    /// The window was brought forward. A window still opening keeps its
+    /// stage: its task ends it.
+    fn raised(&mut self) {
+        if !matches!(self, MainWindowState::Unparking { .. }) {
+            *self = MainWindowState::Open;
+        }
+    }
+}
+
+/// Opens a new main window around what a closed one kept
+/// (`main.rs`'s `reopen_main_window`).
+pub(crate) type Reopen =
+    std::rc::Rc<dyn Fn(gpui_kit::AsyncApp, KeptWindow) -> gpui_kit::Task<gpui_kit::Result<()>>>;
+
+/// Where the main window is, for the window watcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParkStage {
+    /// On screen, hidden or minimized: the OS window is there.
+    Present,
+    /// Its OS window is closing to park.
+    Parking,
+    /// Parked, or a new OS window is opening for it.
+    Away,
+}
+
+pub(crate) fn park_stage(cx: &gpui_kit::App) -> ParkStage {
+    match cx.try_global::<MainWindow>().map(|main| &main.state) {
+        Some(MainWindowState::Parking) => ParkStage::Parking,
+        Some(MainWindowState::Parked { .. } | MainWindowState::Unparking { .. }) => ParkStage::Away,
+        Some(
+            MainWindowState::Open
+            | MainWindowState::LeavingFullScreen { .. }
+            | MainWindowState::Closed,
+        )
+        | None => ParkStage::Present,
+    }
+}
+
+/// The main window is about to close to the background where it cannot
+/// hide: the window watcher parks what it keeps once its OS window has
+/// closed (`attach_main_window` marks it kept).
+pub(crate) fn begin_parking(cx: &mut gpui_kit::App) {
+    if cx.has_global::<MainWindow>() {
+        cx.global_mut::<MainWindow>().state = MainWindowState::Parking;
+    }
+}
+
+/// The main window's OS window closed to park: hold what it kept until a
+/// raise. A window that kept nothing cannot come back, so Quill quits
+/// rather than run on with no window and no way to show one.
+pub(crate) fn main_window_parked(kept: Option<KeptWindow>, reopen: Reopen, cx: &mut gpui_kit::App) {
+    let Some(kept) = kept else {
+        log::error!("the main window closed to the background kept nothing to reopen");
+        cx.quit();
+        return;
+    };
+    if cx.has_global::<MainWindow>() {
+        cx.global_mut::<MainWindow>().state = MainWindowState::Parked { kept, reopen };
+    }
+    // A tray click or a launch that came while the window was closing
+    // waits for the window: it can ask for it now.
+    quill::wake::CHROME.poke();
+    quill::wake::LINKS.poke();
+}
+
+/// Bring a parked main window back: open a new OS window around what the
+/// old one kept. Does nothing unless the window is parked.
+pub(crate) fn unpark_main_window(cx: &mut gpui_kit::App) {
+    // Only a parked window: one already opening is on its way, and its
+    // stage holds the task that opens it.
+    let parked = cx
+        .try_global::<MainWindow>()
+        .is_some_and(|main| matches!(main.state, MainWindowState::Parked { .. }));
+    if !parked {
+        return;
+    }
+    let main = cx.global_mut::<MainWindow>();
+    let MainWindowState::Parked { kept, reopen } =
+        std::mem::replace(&mut main.state, MainWindowState::Closed)
+    else {
+        return;
+    };
+    let open = cx.spawn(async move |cx| {
+        let opened = reopen(cx.clone(), kept).await;
+        cx.update(|cx| main_window_unparked(opened, cx));
+    });
+    cx.global_mut::<MainWindow>().state = MainWindowState::Unparking { _open: open };
+}
+
+/// The unparking window is open, or could not open.
+fn main_window_unparked(opened: gpui_kit::Result<()>, cx: &mut gpui_kit::App) {
+    if let Err(error) = opened {
+        super::startup_failure::could_not_reopen(&error, cx);
+    }
+    if cx.has_global::<MainWindow>() {
+        // The task that called this is the stage's own: it ends right after.
+        cx.global_mut::<MainWindow>().state = MainWindowState::Open;
+    }
+}
+
+/// A tray action that found no main window to run in. A parked window
+/// comes back for "Open Quill" and "Lock"; the switches need no window, and
+/// "Quit" quits unless an export would ask first, in the window. Returns
+/// whether the action is done; one that is not waits for the window.
+pub(crate) fn tray_action_without_window(
+    view: &gpui_kit::WeakEntity<super::QuillApp>,
+    action: quill::tray::TrayAction,
+    cx: &mut gpui_kit::App,
+) -> bool {
+    use quill::tray::TrayAction;
+    if park_stage(cx) == ParkStage::Present {
+        // Recovering from a lost GPU: the new window runs it.
+        return false;
+    }
+    match action {
+        TrayAction::ToggleNotifications => {
+            let _ = view.update(cx, |this, cx| this.toggle_notifications_from_tray(cx));
+            true
+        }
+        TrayAction::ToggleSounds => {
+            let _ = view.update(cx, |this, cx| this.toggle_sounds_from_tray(cx));
+            true
+        }
+        TrayAction::Quit
+            if view
+                .read_with(cx, |this, _| !this.exporting_anywhere())
+                .unwrap_or(false) =>
+        {
+            cx.quit();
+            true
+        }
+        TrayAction::Open | TrayAction::Lock | TrayAction::Quit => {
+            unpark_main_window(cx);
+            false
+        }
     }
 }
 
@@ -192,10 +350,18 @@ pub fn attach_main_window(
 
 /// Note the main window for [`reopen_main_window`].
 pub fn note_main_window(window: &gpui_kit::Window, cx: &mut gpui_kit::App) {
-    cx.set_global(MainWindow {
-        handle: window.window_handle(),
-        state: MainWindowState::Open,
-    });
+    let handle = window.window_handle();
+    if cx.has_global::<MainWindow>() {
+        let main = cx.global_mut::<MainWindow>();
+        main.handle = handle;
+        // A window opening to unpark ends that stage from its own task.
+        main.state.raised();
+    } else {
+        cx.set_global(MainWindow {
+            handle,
+            state: MainWindowState::Open,
+        });
+    }
 }
 
 /// The main window's id, once it opened.
@@ -252,7 +418,13 @@ fn main_window_on_activation(
     };
     let handle = main.handle;
     let closed = match &main.state {
-        MainWindowState::Open => false,
+        MainWindowState::Open | MainWindowState::Parking | MainWindowState::Unparking { .. } => {
+            false
+        }
+        MainWindowState::Parked { .. } => {
+            unpark_main_window(cx);
+            return;
+        }
         MainWindowState::LeavingFullScreen { .. } => true,
         MainWindowState::Closed => handle
             .update(cx, |_, window, _| hidden(window))
@@ -340,12 +512,12 @@ impl super::QuillApp {
         window: &mut gpui_kit::Window,
         cx: &mut gpui_kit::Context<Self>,
     ) -> bool {
-        use quill::tray::{CloseOutcome, close_outcome};
+        use quill::tray::{CloseOutcome, WindowAway, close_outcome};
         match close_outcome(
             self.minimize_to_tray(),
             quill::tray::tray_available(),
             cfg!(target_os = "macos"),
-            super::window_control::hide_supported(window),
+            super::window_control::away(window),
             self.signed_in(),
         ) {
             CloseOutcome::Quit => {
@@ -357,12 +529,17 @@ impl super::QuillApp {
                 cx.quit();
                 true
             }
-            CloseOutcome::Hide => {
+            CloseOutcome::Away(WindowAway::Hide) => {
                 hide_main_window(window, cx);
                 self.main_window_media_left();
                 false
             }
-            CloseOutcome::Minimize => {
+            CloseOutcome::Away(WindowAway::Park) => {
+                begin_parking(cx);
+                self.main_window_media_left();
+                true
+            }
+            CloseOutcome::Away(WindowAway::Minimize) => {
                 window.minimize_window();
                 self.main_window_media_left();
                 false
