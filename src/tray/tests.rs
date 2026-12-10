@@ -375,21 +375,35 @@ fn tray_switches_hide_without_a_tray() {
 #[test]
 fn closing_runs_in_the_background_only_with_a_tray() {
     use CloseOutcome::*;
-    assert_eq!(close_outcome(false, true, false, true, true), Quit);
-    assert_eq!(close_outcome(true, false, false, true, true), Quit);
-    assert_eq!(close_outcome(true, true, false, true, false), Hide);
-    assert_eq!(close_outcome(true, true, true, true, false), Hide);
-    assert_eq!(close_outcome(true, true, false, false, true), Minimize);
+    use WindowAway::{Hide as H, Minimize as M};
+    assert_eq!(close_outcome(false, true, false, H, true), Quit);
+    assert_eq!(close_outcome(true, false, false, H, true), Quit);
+    assert_eq!(close_outcome(true, true, false, H, false), Away(H));
+    assert_eq!(close_outcome(true, true, true, H, false), Away(H));
+    assert_eq!(close_outcome(true, true, false, M, true), Away(M));
+}
+
+/// Wayland (issue #1576): a window that cannot hide is parked, never left
+/// to a minimize the compositor may ignore, and "quit" still quits.
+#[test]
+fn closing_in_the_background_on_wayland_parks_the_window() {
+    use CloseOutcome::*;
+    use WindowAway::Park;
+    assert_eq!(close_outcome(true, true, false, Park, true), Away(Park));
+    assert_eq!(close_outcome(true, true, false, Park, false), Away(Park));
+    assert_eq!(close_outcome(false, true, false, Park, true), Quit);
+    assert_eq!(close_outcome(true, false, false, Park, true), Quit);
 }
 
 #[test]
 fn a_mac_hides_while_an_account_is_signed_in_and_quits_without_one() {
     use CloseOutcome::*;
+    use WindowAway::Hide as H;
     // Default settings: "Run in the background" off.
-    assert_eq!(close_outcome(false, true, true, true, true), Hide);
-    assert_eq!(close_outcome(false, false, true, true, true), Hide);
-    assert_eq!(close_outcome(false, true, true, true, false), Quit);
-    assert_eq!(close_outcome(true, false, true, true, false), Quit);
+    assert_eq!(close_outcome(false, true, true, H, true), Away(H));
+    assert_eq!(close_outcome(false, false, true, H, true), Away(H));
+    assert_eq!(close_outcome(false, true, true, H, false), Quit);
+    assert_eq!(close_outcome(true, false, true, H, false), Quit);
 }
 
 #[test]

@@ -380,3 +380,95 @@ fn a_windowing_request_that_answers_in_time_attaches(cx: &mut TestAppContext) {
     let outcome = cx.foreground_executor().block_test(attached);
     assert!(outcome.is_ok());
 }
+
+/// Install the watcher with a reopen like `main.rs`'s, then close the main
+/// window to the background the way "Run in the background" does on
+/// Wayland (issue #1576).
+fn park(opened: &Opened, cx: &mut TestAppContext) {
+    use crate::ui::link_inbox::{ParkStage, begin_parking, park_stage};
+    cx.update(|cx| {
+        watch_closed_windows(
+            |_| false,
+            |cx, kept| {
+                cx.spawn(async move |cx| {
+                    reopen_main_window(WindowOptions::default(), kept, cx).await
+                })
+            },
+            cx,
+        )
+    });
+    VisualTestContext::from_window(opened.window, cx).run_until_parked();
+    cx.update(begin_parking);
+    let _ = cx.update_window(opened.window, |_, window, _| window.remove_window());
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| park_stage(cx)), ParkStage::Away);
+}
+
+#[gpui_kit::test]
+fn a_parked_main_window_is_gone_and_comes_back_from_the_tray(cx: &mut TestAppContext) {
+    use crate::ui::link_inbox::{ParkStage, park_stage, tray_action_without_window};
+    use quill::tray::TrayAction;
+    let opened = open(cx);
+    let chat_before = cx.update(|cx| app_of(&opened).read(cx).open_chat_id());
+    park(&opened, cx);
+    assert!(cx.windows().is_empty(), "no OS window while parked");
+    assert!(opened.app.upgrade().is_some(), "the app runs on");
+    // The tray's switches need no window; "Open Quill" waits for one.
+    let app = opened.app.clone();
+    assert!(cx.update(|cx| tray_action_without_window(&app, TrayAction::ToggleSounds, cx)));
+    assert!(cx.windows().is_empty(), "a switch leaves it parked");
+    assert!(!cx.update(|cx| tray_action_without_window(&app, TrayAction::Open, cx)));
+    cx.run_until_parked();
+    let windows = cx.windows();
+    assert_eq!(windows.len(), 1, "a new main window opened");
+    let Some(new) = windows.first().copied() else {
+        panic!("no window");
+    };
+    assert_ne!(new.window_id(), opened.window.window_id());
+    assert_eq!(cx.update(|cx| park_stage(cx)), ParkStage::Present);
+    let chat_after = cx.update(|cx| app_of(&opened).read(cx).open_chat_id());
+    assert_eq!(chat_after, chat_before, "the same app, never rebuilt");
+    let reached = cx.update_window(opened.window, |_, window, _| window.window_handle());
+    assert_eq!(reached.map(|h| h.window_id()).ok(), Some(new.window_id()));
+}
+
+/// The way back works more than once: park, unpark, park again.
+#[gpui_kit::test]
+fn a_main_window_parks_again_after_it_came_back(cx: &mut TestAppContext) {
+    use crate::ui::link_inbox::{ParkStage, begin_parking, park_stage, unpark_main_window};
+    let opened = open(cx);
+    park(&opened, cx);
+    cx.update(unpark_main_window);
+    cx.run_until_parked();
+    let Some(second) = cx.windows().first().copied() else {
+        panic!("no window came back");
+    };
+    VisualTestContext::from_window(second, cx).run_until_parked();
+    cx.update(begin_parking);
+    let _ = cx.update_window(second, |_, window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    assert_eq!(cx.update(|cx| park_stage(cx)), ParkStage::Away);
+    cx.update(unpark_main_window);
+    cx.run_until_parked();
+    assert_eq!(cx.windows().len(), 1);
+    assert!(opened.app.upgrade().is_some());
+}
+
+/// A PiP closing while the main window is parked does not end the app.
+#[gpui_kit::test]
+fn closing_the_pip_while_parked_keeps_the_app(cx: &mut TestAppContext) {
+    use crate::ui::link_inbox::{ParkStage, park_stage};
+    let opened = open(cx);
+    let pip: AnyWindowHandle = cx.open_window(size(px(200.), px(120.)), |_, _| Pip).into();
+    park(&opened, cx);
+    assert_eq!(cx.windows().len(), 1, "the PiP stays");
+    let _ = cx.update_window(pip, |_, window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(cx.windows().is_empty());
+    assert_eq!(cx.update(|cx| park_stage(cx)), ParkStage::Away);
+    assert!(
+        opened.app.upgrade().is_some(),
+        "still running, still parked"
+    );
+}

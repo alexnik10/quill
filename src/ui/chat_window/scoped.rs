@@ -183,7 +183,7 @@ impl QuillApp {
         let screen = self.screen_epoch();
         let app = cx.weak_entity();
         cx.defer(move |cx| {
-            let _ = main.update(cx, |_, window, cx| {
+            let handed = main.update(cx, |_, window, cx| {
                 crate::ui::link_inbox::raise_main_window(window, cx);
                 let _ = app.update(cx, |this, cx| {
                     this.in_screen_scope(screen, cx, |this, cx| {
@@ -191,6 +191,11 @@ impl QuillApp {
                     });
                 });
             });
+            if handed.is_err() {
+                // Parked in the background: bring it back. What `f` would
+                // have opened there is dropped; the next ask finds it open.
+                crate::ui::link_inbox::unpark_main_window(cx);
+            }
         });
         true
     }

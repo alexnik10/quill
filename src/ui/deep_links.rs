@@ -364,9 +364,13 @@ impl QuillApp {
             return;
         };
         cx.defer(move |cx| {
-            let _ = main.update(cx, |_, window, cx| {
+            let raised = main.update(cx, |_, window, cx| {
                 super::link_inbox::raise_main_window(window, cx);
             });
+            if raised.is_err() {
+                // Parked in the background: the new window comes up raised.
+                super::link_inbox::unpark_main_window(cx);
+            }
         });
     }
 

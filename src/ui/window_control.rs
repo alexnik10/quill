@@ -14,9 +14,10 @@
 //!   window and kept (requests on another client's window are ordinary X;
 //!   the window manager acts on them). A Wayland window never connects.
 //! - Wayland: nothing. xdg-shell has no hide, no stacking order and no
-//!   taskbar flag for a toplevel; only the compositor decides those.
-//!   [`hide_supported`] says so and the close-to-tray setting minimizes
-//!   instead.
+//!   taskbar flag for a toplevel; only the compositor decides those, and
+//!   some (niri) have no minimize either. [`away`] says so, and the
+//!   close-to-tray setting closes the OS window and keeps the app, to open
+//!   a new window around it on the way back (`ui/link_inbox.rs`).
 //! - macOS: `orderOut` / `makeKeyAndOrderFront`, `setLevel`, and the
 //!   collection behavior for the Dock cycle.
 //!
@@ -49,14 +50,20 @@ pub(crate) fn backend(window: &Window) -> Backend {
     }
 }
 
-/// Whether [`set_visible`] can hide this window and bring it back.
-pub(crate) fn hide_supported(window: &Window) -> bool {
-    backend_hides(backend(window))
+/// How this window leaves the screen while Quill keeps running: hidden by
+/// [`set_visible`] where it can be, parked where it cannot.
+pub(crate) fn away(window: &Window) -> quill::tray::WindowAway {
+    backend_away(backend(window))
 }
 
-/// Pure half of [`hide_supported`].
-pub(crate) fn backend_hides(backend: Backend) -> bool {
-    matches!(backend, Backend::Windows | Backend::X11 | Backend::MacOS)
+/// Pure half of [`away`].
+pub(crate) fn backend_away(backend: Backend) -> quill::tray::WindowAway {
+    use quill::tray::WindowAway;
+    match backend {
+        Backend::Windows | Backend::X11 | Backend::MacOS => WindowAway::Hide,
+        Backend::Wayland => WindowAway::Park,
+        Backend::Unknown => WindowAway::Minimize,
+    }
 }
 
 /// Whether [`set_skip_taskbar`] means anything here (there is no per-window
@@ -671,15 +678,16 @@ pub(super) fn when_window_goes(window: &Window, cx: &App, gone: impl FnOnce(&mut
 
 #[cfg(test)]
 mod tests {
-    use super::{Backend, backend_hides, net_wm_state_data, net_wm_state_property};
+    use super::{Backend, backend_away, net_wm_state_data, net_wm_state_property};
+    use quill::tray::WindowAway;
 
     #[test]
-    fn wayland_is_the_backend_that_cannot_hide() {
-        assert!(backend_hides(Backend::Windows));
-        assert!(backend_hides(Backend::X11));
-        assert!(backend_hides(Backend::MacOS));
-        assert!(!backend_hides(Backend::Wayland));
-        assert!(!backend_hides(Backend::Unknown));
+    fn wayland_is_the_backend_that_cannot_hide_so_it_parks() {
+        assert_eq!(backend_away(Backend::Windows), WindowAway::Hide);
+        assert_eq!(backend_away(Backend::X11), WindowAway::Hide);
+        assert_eq!(backend_away(Backend::MacOS), WindowAway::Hide);
+        assert_eq!(backend_away(Backend::Wayland), WindowAway::Park);
+        assert_eq!(backend_away(Backend::Unknown), WindowAway::Minimize);
     }
 
     #[test]
