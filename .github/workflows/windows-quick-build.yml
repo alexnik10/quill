@@ -1,0 +1,63 @@
+name: windows-quick-build
+
+on:
+  push:
+    branches: [fix/menu-bar-keyboard]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  windows-check:
+    name: windows-check
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo check (UI, all targets)
+        run: cargo check --features demo-capture --all-targets --locked
+      - name: tests (Windows file, shell and timer behavior)
+        run: >-
+          cargo test --no-default-features --locked --lib --
+          export::copy::tests::windows_ settings::tests::windows_ platform::tests::windows_
+      - name: tests (vendored GPUI timer and file picker)
+        run: >-
+          cargo test -p gpui-pre-windows -p quill --lib --features quill/demo-capture --locked --
+          timer_thread::tests file_picker_tests direct_write::tests clipboard::tests
+      - name: tests (menu bar keyboard navigation)
+        run: cargo test --features demo-capture --locked --bin quill -- menu_bar
+      - name: tests (text contract, input engine)
+        shell: bash
+        run: |
+          cargo test -p quill-text-conformance --locked
+          cargo test -p gpui-base --features test-support --lib --locked
+
+  windows-exe:
+    name: windows-exe
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - name: build release quill.exe
+        run: cargo build --release --features ui --locked --bin quill
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-windows-exe
+          path: target/release/quill.exe
+          retention-days: 7
+          if-no-files-found: error
