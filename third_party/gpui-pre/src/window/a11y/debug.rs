@@ -103,6 +103,11 @@ impl A11yDebug {
         self.last_gpui_focus
     }
 
+    /// The active descendant overriding focus in the last captured frame, if any.
+    pub(crate) fn last_active_descendant(&self) -> Option<NodeId> {
+        self.last_active_descendant
+    }
+
     /// How many frames were captured so far.
     pub(crate) fn frame_number(&self) -> u64 {
         self.frame_number
@@ -287,6 +292,9 @@ fn node_to_json(
     }
     if let Some(v) = node.is_expanded() {
         aria.insert("expanded".into(), json!(v));
+    }
+    if let Some(v) = node.has_popup() {
+        aria.insert("has_popup".into(), json!(format!("{v:?}")));
     }
     if let Some(v) = node.toggled() {
         aria.insert("toggled".into(), json!(format!("{v:?}")));

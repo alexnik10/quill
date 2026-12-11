@@ -218,6 +218,8 @@ pub struct Button {
     open: bool,
     toggled: Option<bool>,
     expanded: Option<bool>,
+    has_popup: Option<gpui::accesskit::HasPopup>,
+    position_in_set: Option<usize>,
     role: RoleOverride,
     variant: ButtonVariant,
     rounded: ButtonRounded,
@@ -271,6 +273,8 @@ impl Button {
             open: false,
             toggled: None,
             expanded: None,
+            has_popup: None,
+            position_in_set: None,
             role: RoleOverride::default(),
             variant: ButtonVariant::default(),
             rounded: ButtonRounded::Medium,
@@ -512,6 +516,18 @@ impl Button {
     /// open state.
     pub fn aria_expanded(mut self, expanded: bool) -> Self {
         self.expanded = Some(expanded);
+        self
+    }
+
+    /// Expose the popup type controlled by this button to assistive technology.
+    pub fn aria_has_popup(mut self, has_popup: gpui::accesskit::HasPopup) -> Self {
+        self.has_popup = Some(has_popup);
+        self
+    }
+
+    /// Expose the 1-based position of this button in its set to assistive technology.
+    pub fn aria_position_in_set(mut self, position: usize) -> Self {
+        self.position_in_set = Some(position);
         self
     }
 
@@ -883,6 +899,12 @@ impl RenderOnce for Button {
             })
         })
         .when_some(self.expanded, |this, expanded| this.aria_expanded(expanded))
+        .when_some(self.has_popup, |this, has_popup| {
+            this.aria_has_popup(has_popup)
+        })
+        .when_some(self.position_in_set, |this, position| {
+            this.aria_position_in_set(position)
+        })
         .track_focus(&focus_handle)
         .tab_index(self.tab_index)
         .tab_stop(self.tab_stop)

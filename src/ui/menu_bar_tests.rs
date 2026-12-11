@@ -9,7 +9,7 @@ use crate::ui::app::QuillApp;
 use crate::ui::keybindings::bind_keys;
 use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::QuillShell;
-use gpui_kit::accesskit::{Action, NodeId, Role};
+use gpui_kit::accesskit::{Action, HasPopup, NodeId, Role};
 use gpui_kit::component::menu::{AppMenuBar, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{FocusTrapElement, Root, TitleBar, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
@@ -332,7 +332,8 @@ fn popup_item_selected(vcx: &mut VisualTestContext, label: &str) -> bool {
 }
 
 fn menu_bar_expanded_label(vcx: &mut VisualTestContext, label: &str) -> Option<bool> {
-    find_a11y_node(vcx, Role::MenuItem, Some(label)).and_then(|node| node.expanded)
+    find_a11y_node(vcx, Role::MenuItem, Some(label))?;
+    Some(find_a11y_node(vcx, Role::Menu, Some(label)).is_some())
 }
 
 #[gpui_kit::test]
@@ -464,7 +465,8 @@ fn alt_f10_entry_focus_ring_and_chords_guard(cx: &mut TestAppContext) {
     let file_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("File"))
         .expect("File item should exist in tree");
     assert_eq!(a11y_focus(&mut vcx), Some(file_node.id));
-    assert_eq!(file_node.expanded, Some(false));
+    assert_eq!(file_node.expanded, None);
+    assert_eq!(file_node.has_popup, Some(HasPopup::Menu));
 
     // Held F10 auto-repeat while active must not bounce the menu bar closed.
     send_held_key(&mut vcx, "f10");
@@ -738,6 +740,30 @@ fn mouse_toggle_hover_gap_and_right_click_safety(cx: &mut TestAppContext) {
     vcx.simulate_click(file_center, Modifiers::none());
     draw_frames(&mut vcx);
     assert_eq!(menu_bar_expanded_label(&mut vcx, "File"), Some(true));
+    // Keyboard Left/Right stays on Edit with its first item selected even while the pointer rests on File.
+    vcx.simulate_keystrokes("right");
+    draw_frames(&mut vcx);
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "Edit"), Some(true));
+    let second_action =
+        find_a11y_node(&mut vcx, Role::MenuItem, Some("Second Action")).expect("Second Action");
+    assert_eq!(a11y_focus(&mut vcx), Some(second_action.id));
+    // Redraw without moving pointer: Edit must remain open (no spurious hover reclaim onto File).
+    view.update(&mut vcx, |_, cx| cx.notify());
+    draw_frames(&mut vcx);
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "Edit"), Some(true));
+    assert_eq!(a11y_focus(&mut vcx), Some(second_action.id));
+
+    vcx.simulate_mouse_move(file_center, None, Modifiers::none());
+    draw_frames(&mut vcx);
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "Edit"), Some(true));
+
+    vcx.simulate_mouse_move(
+        point(file_center.x + px(2.), file_center.y),
+        None,
+        Modifiers::none(),
+    );
+    draw_frames(&mut vcx);
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "File"), Some(true));
     vcx.simulate_mouse_move(edit_center, None, Modifiers::none());
     draw_frames(&mut vcx);
     assert_eq!(menu_bar_expanded_label(&mut vcx, "Edit"), Some(true));
@@ -916,18 +942,47 @@ fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a11y_roles_expanded_and_click_action(cx: &mut TestAppContext) {
-    let (_view, menu_bar, mut vcx) = open_harness(cx, default_test_menus);
+    let (view, menu_bar, mut vcx) = open_harness(cx, default_test_menus);
 
-    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_some());
+    let bar_node = find_a11y_node(&mut vcx, Role::MenuBar, None).expect("MenuBar node");
+    assert_eq!(bar_node.size_of_set, Some(3));
+
     let file_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("File")).expect("File node");
     let edit_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("Edit")).expect("Edit node");
-    assert_eq!(file_node.expanded, Some(false));
-    assert_eq!(edit_node.expanded, Some(false));
+    assert_eq!(file_node.expanded, None);
+    assert_eq!(edit_node.expanded, None);
+    assert_eq!(file_node.has_popup, Some(HasPopup::Menu));
+    assert_eq!(edit_node.has_popup, Some(HasPopup::Menu));
+    assert_eq!(file_node.position_in_set, Some(0));
+    assert_eq!(edit_node.position_in_set, Some(1));
 
     vcx.update(|window, cx| window.simulate_a11y_action(file_node.id, Action::Click, None, cx));
     draw_frames(&mut vcx);
     assert_eq!(menu_bar_expanded_label(&mut vcx, "File"), Some(true));
     assert_eq!(menu_bar_expanded_label(&mut vcx, "Edit"), Some(false));
+
+    let file_open_node =
+        find_a11y_node(&mut vcx, Role::MenuItem, Some("File")).expect("File node while open");
+    assert_eq!(file_open_node.expanded, None);
+    assert_eq!(file_open_node.has_popup, Some(HasPopup::Menu));
+
+    let file_popup = find_a11y_node(&mut vcx, Role::Menu, Some("File")).expect("File Role::Menu");
+    assert_eq!(file_popup.size_of_set, Some(5));
+
+    // Down inside the open menu moves AccessKit focus directly onto the active item.
+    vcx.simulate_keystrokes("down");
+    draw_frames(&mut vcx);
+    let primary_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("Primary")).expect("Primary");
+    assert_eq!(primary_node.position_in_set, Some(1));
+    assert_eq!(primary_node.size_of_set, None);
+    assert_eq!(a11y_focus(&mut vcx), Some(primary_node.id));
+
+    vcx.simulate_keystrokes("down");
+    draw_frames(&mut vcx);
+    let more_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("More")).expect("More submenu");
+    assert_eq!(more_node.has_popup, Some(HasPopup::Menu));
+    assert_eq!(more_node.position_in_set, Some(2));
+    assert_eq!(a11y_focus(&mut vcx), Some(more_node.id));
 
     vcx.update(|window, cx| window.simulate_a11y_action(edit_node.id, Action::Click, None, cx));
     draw_frames(&mut vcx);
@@ -938,6 +993,24 @@ fn a11y_roles_expanded_and_click_action(cx: &mut TestAppContext) {
     draw_frames(&mut vcx);
     assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
     assert_eq!(menu_bar_expanded_label(&mut vcx, "Edit"), Some(false));
+
+    // Checkable popup items expose Role::MenuItemCheckBox and their toggled state.
+    view.update_in(&mut vcx, |view, window, cx| {
+        let popup = PopupMenu::build(window, cx, |menu, _, _| {
+            menu.item(PopupMenuItem::new("Checkable").checked(true))
+        });
+        view.floating_popup = Some(popup);
+        cx.notify();
+    });
+    draw_frames(&mut vcx);
+    let check_node = find_a11y_node(&mut vcx, Role::MenuItemCheckBox, Some("Checkable"))
+        .expect("MenuItemCheckBox node");
+    assert_eq!(check_node.toggled, Some(gpui_kit::accesskit::Toggled::True));
+    view.update(&mut vcx, |view, cx| {
+        view.floating_popup = None;
+        cx.notify();
+    });
+    draw_frames(&mut vcx);
 }
 
 #[gpui_kit::test]
@@ -945,24 +1018,88 @@ fn quill_main_window_menu_bar_integration(cx: &mut TestAppContext) {
     let (app, mut vcx) = open_quill_demo(cx);
     let composer_focus = app.read_with(&vcx, |app, cx| app.composer.read(cx).focus_handle(cx));
 
-    // Alt tap activates the real main-window menu bar, Down expands the first menu, Space is
-    // absorbed while expanded, and Escape twice returns cleanly to the composer.
+    // Alt tap activates the real main-window menu bar without expanded noise and exposes 1-based UIA set info.
     send_alt_tap(&mut vcx);
     assert!(app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    let bar_node = find_a11y_node(&mut vcx, Role::MenuBar, None).expect("main MenuBar node");
+    assert_eq!(bar_node.size_of_set, Some(5));
+    let file_bar_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("File")).expect("File item");
+    assert_eq!(file_bar_node.has_popup, Some(HasPopup::Menu));
+    assert_eq!(file_bar_node.expanded, None);
+    assert_eq!(file_bar_node.position_in_set, Some(0));
+    assert_eq!(a11y_focus(&mut vcx), Some(file_bar_node.id));
+
+    // Down expands File and focuses the first item ("Close Window Ctrl+W"); second Down moves to "Quit Quill Ctrl+Q".
+    vcx.simulate_keystrokes("down");
+    draw_frames(&mut vcx);
+    let file_menu = find_a11y_node(&mut vcx, Role::Menu, Some("File")).expect("File menu open");
+    assert_eq!(file_menu.size_of_set, Some(2));
+    let close_item = find_a11y_node(&mut vcx, Role::MenuItem, Some("Close Window Ctrl+W"))
+        .expect("Close Window item with shortcut");
+    assert_eq!(close_item.position_in_set, Some(0));
+    assert_eq!(close_item.keyboard_shortcut.as_deref(), Some("Ctrl+W"));
+    assert_eq!(a11y_focus(&mut vcx), Some(close_item.id));
 
     vcx.simulate_keystrokes("down");
     draw_frames(&mut vcx);
-    assert!(find_a11y_node(&mut vcx, Role::Menu, None).is_some());
+    let quit_item = find_a11y_node(&mut vcx, Role::MenuItem, Some("Quit Quill Ctrl+Q"))
+        .expect("Quit Quill item with shortcut");
+    assert_eq!(quit_item.position_in_set, Some(1));
+    assert_eq!(quit_item.keyboard_shortcut.as_deref(), Some("Ctrl+Q"));
+    assert_eq!(a11y_focus(&mut vcx), Some(quit_item.id));
 
+    // Space is absorbed while expanded; Right / Left switch adjacent top-level menus and focus item 0.
     vcx.simulate_keystrokes("space");
     draw_frames(&mut vcx);
     assert!(app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
-    assert!(find_a11y_node(&mut vcx, Role::Menu, None).is_some());
+    assert!(find_a11y_node(&mut vcx, Role::Menu, Some("File")).is_some());
 
+    vcx.simulate_keystrokes("right");
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::Menu, Some("Edit")).is_some());
+    let undo_item = find_a11y_node(&mut vcx, Role::MenuItem, Some("Undo Ctrl+Z"))
+        .expect("Undo item with shortcut");
+    assert_eq!(undo_item.position_in_set, Some(0));
+    assert_eq!(undo_item.keyboard_shortcut.as_deref(), Some("Ctrl+Z"));
+    assert_eq!(a11y_focus(&mut vcx), Some(undo_item.id));
+
+    vcx.simulate_keystrokes("right");
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::Menu, Some("View")).is_some());
+    let quick_switch_item = find_a11y_node(&mut vcx, Role::MenuItem, Some("Quick Switch Ctrl+K"))
+        .expect("Quick Switch item with shortcut");
+    assert_eq!(quick_switch_item.position_in_set, Some(0));
+    assert_eq!(
+        quick_switch_item.keyboard_shortcut.as_deref(),
+        Some("Ctrl+K")
+    );
+    assert_eq!(a11y_focus(&mut vcx), Some(quick_switch_item.id));
+
+    vcx.simulate_keystrokes("left");
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::Menu, Some("Edit")).is_some());
+    let undo_again = find_a11y_node(&mut vcx, Role::MenuItem, Some("Undo Ctrl+Z"))
+        .expect("Undo item after Left switch");
+    assert_eq!(a11y_focus(&mut vcx), Some(undo_again.id));
+
+    // First Escape returns focus to the Edit menu bar item; End / Home work without being stolen by HistoryToTop/Bottom.
     vcx.simulate_keystrokes("escape");
     draw_frames(&mut vcx);
     assert!(find_a11y_node(&mut vcx, Role::Menu, None).is_none());
     assert!(app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    let edit_bar_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("Edit")).expect("Edit item");
+    assert_eq!(edit_bar_node.position_in_set, Some(1));
+    assert_eq!(a11y_focus(&mut vcx), Some(edit_bar_node.id));
+
+    vcx.simulate_keystrokes("end");
+    draw_frames(&mut vcx);
+    let help_bar_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("Help")).expect("Help item");
+    assert_eq!(help_bar_node.position_in_set, Some(4));
+    assert_eq!(a11y_focus(&mut vcx), Some(help_bar_node.id));
+
+    vcx.simulate_keystrokes("home");
+    draw_frames(&mut vcx);
+    assert_eq!(a11y_focus(&mut vcx), Some(file_bar_node.id));
 
     vcx.simulate_keystrokes("escape");
     draw_frames(&mut vcx);

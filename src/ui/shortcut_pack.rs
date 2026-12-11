@@ -121,11 +121,12 @@ pub(in crate::ui) enum HistoryKey {
 }
 
 impl QuillApp {
-    /// Shortcuts are off while a dialog, viewer or the lock screen owns the
-    /// window, and before the account is signed in.
+    /// Shortcuts are off while a dialog, viewer, active menu bar, or the lock screen
+    /// owns the window, and before the account is signed in.
     pub(super) fn shortcut_blocked(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.pane_mode() != PaneMode::Ready
             || self.account.passcode.is_locked()
+            || (!self.windows.in_window() && self.menu_bar.read(cx).is_active())
             || self.viewer.state.is_open()
             // The story viewer is the main window's: a chat window's
             // keys are its own.

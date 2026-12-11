@@ -13,9 +13,10 @@ use crate::{
 };
 use gpui::{
     App, AppContext as _, ClickEvent, Context, DismissEvent, Entity, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyBinding, MouseButton, MouseDownEvent, OwnedMenu,
-    ParentElement, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, WindowId, actions, anchored, deferred, div, prelude::FluentBuilder, px,
+    InteractiveElement as _, IntoElement, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent,
+    OwnedMenu, ParentElement, Pixels, Point, Render, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Window, WindowId, actions, anchored,
+    deferred, div, prelude::FluentBuilder, px,
 };
 
 const CONTEXT: &str = "AppMenuBar";
@@ -59,6 +60,7 @@ enum MenuBarStage {
         index: usize,
         return_focus: Option<FocusHandle>,
         popup: Entity<PopupMenu>,
+        last_pointer_position: Point<Pixels>,
         _popup_dismiss: Subscription,
         _popup_focus_out: Subscription,
     },
@@ -281,6 +283,7 @@ impl AppMenuBar {
             index,
             return_focus,
             popup,
+            last_pointer_position: window.mouse_position(),
             _popup_dismiss: popup_dismiss,
             _popup_focus_out: popup_focus_out,
         };
@@ -354,6 +357,30 @@ impl AppMenuBar {
             | MenuBarStage::Expanded { .. } => {
                 self.expand(ix, InitialPopupSelection::None, window, cx);
             }
+        }
+    }
+
+    fn handle_menu_mouse_move(
+        &mut self,
+        ix: usize,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let MenuBarStage::Expanded {
+            index,
+            last_pointer_position,
+            ..
+        } = &mut self.stage
+        else {
+            return;
+        };
+        if *last_pointer_position == position {
+            return;
+        }
+        *last_pointer_position = position;
+        if *index != ix {
+            self.expand(ix, InitialPopupSelection::None, window, cx);
         }
     }
 
@@ -489,6 +516,9 @@ impl Render for AppMenuBar {
                 h_flex()
                     .id("app-menu-bar")
                     .role(Role::MenuBar)
+                    .when(!self.menus.is_empty(), |this| {
+                        this.aria_size_of_set(self.menus.len())
+                    })
                     .key_context(CONTEXT)
                     .on_action(cx.listener(Self::on_move_left))
                     .on_action(cx.listener(Self::on_move_right))
@@ -589,7 +619,8 @@ impl Render for AppMenu {
                     .track_focus(&self.focus_handle)
                     .tab_stop(false)
                     .role(Role::MenuItem)
-                    .aria_expanded(is_open)
+                    .aria_has_popup(gpui::accesskit::HasPopup::Menu)
+                    .aria_position_in_set(ix + 1)
                     .selected(is_bar_focused)
                     .open(is_open)
                     .on_click(window.listener_for(
@@ -602,19 +633,10 @@ impl Render for AppMenu {
                         },
                     )),
             )
-            .on_hover(window.listener_for(
+            .on_mouse_move(window.listener_for(
                 &menu_bar,
-                move |bar, hovered: &bool, window, cx| {
-                    if !*hovered {
-                        return;
-                    }
-                    let should_switch = matches!(
-                        &bar.stage,
-                        MenuBarStage::Expanded { index, .. } if *index != ix
-                    );
-                    if should_switch {
-                        bar.expand(ix, InitialPopupSelection::None, window, cx);
-                    }
+                move |bar, event: &MouseMoveEvent, window, cx| {
+                    bar.handle_menu_mouse_move(ix, event.position, window, cx);
                 },
             ))
             .when_some(expanded_popup, |this, popup| {

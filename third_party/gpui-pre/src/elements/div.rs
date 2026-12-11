@@ -1476,6 +1476,12 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Set the popup type controlled by this element (maps to AccessKit's `has_popup`).
+    fn aria_has_popup(mut self, has_popup: accesskit::HasPopup) -> Self {
+        self.interactivity().aria.has_popup = Some(has_popup);
+        self
+    }
+
     /// Set the toggled state for this element.
     fn aria_toggled(mut self, toggled: accesskit::Toggled) -> Self {
         self.interactivity().aria.toggled = Some(toggled);
@@ -1533,13 +1539,16 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
-    /// Set the position in set of this element.
+    /// Set the 1-based position in set of this element (WAI-ARIA `aria-posinset`:
+    /// `1` is the first item; `0` is ignored), converted to AccessKit's 0-based
+    /// `position_in_set`.
     fn aria_position_in_set(mut self, position: usize) -> Self {
         self.interactivity().aria.position_in_set = Some(position);
         self
     }
 
-    /// Set the size of set for this element.
+    /// Set the total number of items in the set held by this container element
+    /// (maps to AccessKit's container-scoped `size_of_set`).
     fn aria_size_of_set(mut self, size: usize) -> Self {
         self.interactivity().aria.size_of_set = Some(size);
         self
@@ -2244,6 +2253,7 @@ pub(crate) struct AriaProperties {
     pub(crate) keyshortcuts: Option<SharedString>,
     pub(crate) selected: Option<bool>,
     pub(crate) expanded: Option<bool>,
+    pub(crate) has_popup: Option<accesskit::HasPopup>,
     pub(crate) toggled: Option<accesskit::Toggled>,
     pub(crate) numeric_value: Option<f64>,
     pub(crate) min_numeric_value: Option<f64>,
@@ -3788,6 +3798,9 @@ impl Interactivity {
         if let Some(expanded) = self.aria.expanded {
             node.set_expanded(expanded);
         }
+        if let Some(has_popup) = self.aria.has_popup {
+            node.set_has_popup(has_popup);
+        }
         if let Some(toggled) = self.aria.toggled {
             node.set_toggled(toggled);
         }
@@ -3815,7 +3828,7 @@ impl Interactivity {
         if let Some(level) = self.aria.level {
             node.set_level(level);
         }
-        if let Some(position) = self.aria.position_in_set {
+        if let Some(position) = self.aria.position_in_set.and_then(|p| p.checked_sub(1)) {
             node.set_position_in_set(position);
         }
         if let Some(size) = self.aria.size_of_set {

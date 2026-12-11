@@ -512,7 +512,11 @@ impl A11y {
                     children: node.children().to_vec(),
                     selected: node.is_selected(),
                     expanded: node.is_expanded(),
+                    has_popup: node.has_popup(),
                     toggled: node.toggled(),
+                    keyboard_shortcut: node.keyboard_shortcut().map(str::to_string),
+                    position_in_set: node.position_in_set(),
+                    size_of_set: node.size_of_set(),
                     disabled: node.is_disabled(),
                     hidden: node.is_hidden(),
                     read_only: node.is_read_only(),
@@ -520,9 +524,17 @@ impl A11y {
                 }
             })
             .collect();
+        let gpui_focus = self.debug.last_focus();
+        let active_descendant = self
+            .debug
+            .last_active_descendant()
+            .filter(|id| update.focus == *id);
+
         Some(A11yTreeSnapshot {
             root: update.tree.as_ref().map(|tree| tree.root).unwrap_or(ROOT_NODE_ID),
-            focus: self.debug.last_focus(),
+            focus: active_descendant.or(gpui_focus),
+            gpui_focus,
+            active_descendant,
             frame_number: self.debug.frame_number(),
             nodes,
         })
@@ -558,8 +570,16 @@ pub struct A11yNodeSnapshot {
     pub selected: Option<bool>,
     /// Whether an expandable node is expanded.
     pub expanded: Option<bool>,
+    /// The kind of popup triggered by this node, if any.
+    pub has_popup: Option<accesskit::HasPopup>,
     /// A checkbox's or toggle's state.
     pub toggled: Option<accesskit::Toggled>,
+    /// The keyboard shortcut that activates this node, if any.
+    pub keyboard_shortcut: Option<String>,
+    /// Zero-based position of this node in its set (AccessKit convention).
+    pub position_in_set: Option<usize>,
+    /// Total number of items in the set this container holds.
+    pub size_of_set: Option<usize>,
     /// The node does not take input.
     pub disabled: bool,
     /// The node is excluded from assistive technology and hit testing.
@@ -576,8 +596,13 @@ pub struct A11yNodeSnapshot {
 pub struct A11yTreeSnapshot {
     /// The window node.
     pub root: NodeId,
-    /// The node GPUI reported as focused, if any.
+    /// The effective accessibility focus (`active_descendant` falling back to
+    /// [`Self::gpui_focus`]), matching AccessKit's `TreeUpdate::focus` when focused.
     pub focus: Option<NodeId>,
+    /// The node owning GPUI's focused handle in the last frame, if any.
+    pub gpui_focus: Option<NodeId>,
+    /// The active descendant overriding GPUI focus in AccessKit, if any.
+    pub active_descendant: Option<NodeId>,
     /// Counts the frames that built a tree; two reads with the same number
     /// saw the same frame.
     pub frame_number: u64,

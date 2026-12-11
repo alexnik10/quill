@@ -286,17 +286,24 @@ re-vendoring.
 Changed by the Quill project in 2026 (`src/menu/app_menu_bar.rs`,
 `src/menu/popup_menu.rs`):
 
-- `PopupMenu`: added `PopupCancelMode` (`DismissAll` default; `StepBackToBar`
-  via `in_menu_bar`), separating `on_cancel_action` from `dismiss_all` and
-  visually closing submenus (`open_submenu_index`) on `Escape`/`Left` while
-  keeping parent selection intact. Added `select_first_enabled`,
-  `select_last_enabled`, `contains_focused_chain`, and focus guards on
-  `select_left`/`select_right` so child submenu propagations bubble cleanly to
-  `AppMenuBar`.
-- `AppMenuBar` & `AppMenu`: refactored into a single explicit `MenuBarStage`
-  (`Inactive` / `Focused` / `Expanded`) owning active popups and
-  subscriptions, adding Windows/Linux `Alt`/`F10` activation, full closed-bar
-  and open-dropdown keyboard navigation, `Tab`/`Shift-Tab` trapping,
+- `PopupMenu` & `MenuItemElement`: added `PopupCancelMode` (`DismissAll`
+  default; `StepBackToBar` via `in_menu_bar`), separating `on_cancel_action`
+  from `dismiss_all` and visually closing submenus (`open_submenu_index`) on
+  `Escape`/`Left` while keeping parent selection intact. Added
+  `select_first_enabled`, `select_last_enabled`, `contains_focused_chain`,
+  focus guards on `select_left`/`select_right`, active-descendant focus on the
+  selected item (`aria_active_descendant`), `Role::MenuItemCheckBox` for
+  checkable items, `aria_has_popup(HasPopup::Menu)` on submenus, container
+  `aria_size_of_set` on `Role::Menu`, 1-based item `position_in_set` forwarded
+  to GPUI, and spoken shortcut labels/keyshortcuts (`"{label} {shortcut}"` and
+  `aria_keyshortcuts`).
+- `AppMenuBar`, `AppMenu` & `Button`: refactored into a single explicit
+  `MenuBarStage` (`Inactive` / `Focused` / `Expanded`) owning active popups
+  and subscriptions, adding Windows/Linux `Alt`/`F10` activation, full
+  closed-bar and open-dropdown keyboard navigation, `Tab`/`Shift-Tab` trapping,
   capture-phase mouse toggle/dismiss without breaking `TitleBar` dragging,
-  `is_active`, `dismiss`, `set_activation_guard`, and `has_activation_guard`.
+  pointer-move-gated menu switching (`handle_menu_mouse_move`),
+  `aria_size_of_set` on `Role::MenuBar`, `HasPopup::Menu` + `position_in_set`
+  on top-level `Button` items (replacing `aria_expanded`), `is_active`,
+  `dismiss`, `set_activation_guard`, and `has_activation_guard`.
 

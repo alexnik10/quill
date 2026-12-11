@@ -454,6 +454,9 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if !self.windows.in_window() && self.menu_bar.read(cx).is_active() {
+            return false;
+        }
         if !self.windows.in_window()
             && self.stories.viewer.is_open()
             && !self.story_text_input_open(window, cx)

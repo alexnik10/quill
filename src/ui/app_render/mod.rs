@@ -338,6 +338,10 @@ impl Render for QuillApp {
             // The story viewer is the main window's. Only while it is open:
             // otherwise the key reaches the focused input.
             .on_action(cx.listener(|this, _: &StoryTogglePause, window, cx| {
+                if this.menu_bar.read(cx).is_active() {
+                    cx.propagate();
+                    return;
+                }
                 if this.stories.viewer.is_open() && !this.story_text_input_open(window, cx) {
                     this.toggle_story_pause(cx);
                 } else {

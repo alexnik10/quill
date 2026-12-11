@@ -1771,6 +1771,10 @@ impl PopupMenu {
                 let show_link_icon = *is_link && self.external_link_icon;
                 let action = action.as_ref().map(|action| action.boxed_clone());
                 let key = self.render_key_binding(action, window, cx);
+                let shortcut_text = key
+                    .as_ref()
+                    .map(|kbd| kbd.text())
+                    .filter(|text| !text.is_empty());
                 let danger_text = danger_text_color(*danger, *disabled, cx.theme());
                 let icon = icon.clone().map(|icon| match danger_text {
                     Some(color) => icon.text_color(color),
@@ -1781,6 +1785,10 @@ impl PopupMenu {
                     this.on_click(cx.listener(move |this, event, window, cx| {
                         this.on_click(ix, event, window, cx)
                     }))
+                })
+                .when_some(shortcut_text, |this, shortcut| {
+                    this.aria_label(format!("{label} {shortcut}"))
+                        .aria_keyshortcuts(shortcut)
                 })
                 .disabled(*disabled)
                 .danger(*danger)
@@ -1847,6 +1855,7 @@ impl PopupMenu {
                 menu,
                 disabled,
             } => this
+                .aria_has_popup(gpui::accesskit::HasPopup::Menu)
                 .when(!disabled, |this| {
                     this.on_click(cx.listener(move |this, event, window, cx| {
                         this.on_click(ix, event, window, cx)
@@ -2035,6 +2044,7 @@ impl Render for PopupMenu {
             .id("popup-menu")
             .test_support()
             .role(Role::Menu)
+            .when(set_size > 0, |this| this.aria_size_of_set(set_size))
             .when_some(self.accessibility_label.clone(), |this, label| {
                 this.aria_label(label)
             })
@@ -2079,9 +2089,7 @@ impl Render for PopupMenu {
                                     position += 1;
                                 }
                                 self.render_item(ix, item, options, window, cx)
-                                    .when(!is_separator, |this| {
-                                        this.position_in_set(position, set_size)
-                                    })
+                                    .when(!is_separator, |this| this.position_in_set(position))
                             }),
                     ),
             )
