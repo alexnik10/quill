@@ -596,3 +596,18 @@ run is dropped.
   `WM_RENDERFORMAT`, so a copy decodes nothing on the UI thread unless an
   app pastes it; `WM_RENDERALLFORMATS` renders it on quit and
   `WM_DESTROYCLIPBOARD` drops it (`ClipboardRender::{Idle, Pending}`).
+
+## App menu bar keyboard activation (`Alt` / `F10`)
+
+Changed by the Quill project in 2026 (`src/window.rs`, `src/events.rs`):
+
+- `WindowsWindow::activate`: skips the synthetic `VK_MENU` `SendInput` wake-up
+  when `GetForegroundWindow() == hwnd`, and tags both synthetic `KEYBDINPUT`
+  events with `dwExtraInfo = SYNTHETIC_ACTIVATE_ALT_EXTRA_INFO`.
+- `events.rs`: drops synthetic `VK_MENU`/`VK_LMENU`/`VK_RMENU` events tagged
+  with `SYNTHETIC_ACTIVATE_ALT_EXTRA_INFO` in `handle_keydown_msg`,
+  `handle_syskeyup_msg`, and `handle_keyup_msg`, and makes `handle_syskeyup_msg`
+  return `Some(0)` for `VK_MENU`/`VK_LMENU`/`VK_RMENU`/`VK_F10` even when
+  `handle_key_event` returns `None`, suppressing the native Windows
+  `DefWindowProcW` `SC_KEYMENU` chime while keeping `Alt+Space` untouched.
+

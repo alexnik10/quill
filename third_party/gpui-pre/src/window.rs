@@ -2547,6 +2547,10 @@ impl Window {
                         }
                         window.modifiers = window.platform_window.modifiers();
                         window.capslock = window.platform_window.capslock();
+                        window.pending_modifier = ModifierState {
+                            modifiers: window.modifiers,
+                            saw_other_input: true,
+                        };
                         window
                             .activation_observers
                             .clone()
@@ -3360,6 +3364,7 @@ impl Window {
         input_preference: InputPreference,
         action: Option<&dyn Action>,
         context_stack: Vec<KeyContext>,
+        is_held: bool,
         cx: &mut App,
     ) {
         cx.keystroke_observers.clone().retain(move |callback| {
@@ -3369,6 +3374,7 @@ impl Window {
                     input_preference,
                     action: action.map(|action| action.boxed_clone()),
                     context_stack: context_stack.clone(),
+                    is_held,
                 },
                 self,
                 cx,
@@ -3381,6 +3387,7 @@ impl Window {
         keystroke: &Keystroke,
         input_preference: InputPreference,
         context_stack: Vec<KeyContext>,
+        is_held: bool,
         cx: &mut App,
     ) {
         cx.keystroke_interceptors.clone().retain(move |callback| {
@@ -3390,6 +3397,7 @@ impl Window {
                     input_preference,
                     action: None,
                     context_stack: context_stack.clone(),
+                    is_held,
                 },
                 self,
                 cx,
@@ -7234,16 +7242,19 @@ impl Window {
                 PlatformInput::MouseMove(mouse_move)
             }
             PlatformInput::MouseDown(mouse_down) => {
+                self.pending_modifier.saw_other_input = true;
                 self.mouse_position = mouse_down.position;
                 self.modifiers = mouse_down.modifiers;
                 PlatformInput::MouseDown(mouse_down)
             }
             PlatformInput::MouseUp(mouse_up) => {
+                self.pending_modifier.saw_other_input = true;
                 self.mouse_position = mouse_up.position;
                 self.modifiers = mouse_up.modifiers;
                 PlatformInput::MouseUp(mouse_up)
             }
             PlatformInput::MousePressure(mouse_pressure) => {
+                self.pending_modifier.saw_other_input = true;
                 PlatformInput::MousePressure(mouse_pressure)
             }
             PlatformInput::MouseExited(mouse_exited) => {
@@ -7256,11 +7267,13 @@ impl Window {
                 PlatformInput::ModifiersChanged(modifiers_changed)
             }
             PlatformInput::Scroll(scroll_wheel) => {
+                self.pending_modifier.saw_other_input = true;
                 self.mouse_position = scroll_wheel.position;
                 self.modifiers = scroll_wheel.modifiers;
                 PlatformInput::Scroll(scroll_wheel)
             }
             PlatformInput::Pinch(pinch) => {
+                self.pending_modifier.saw_other_input = true;
                 self.mouse_position = pinch.position;
                 self.modifiers = pinch.modifiers;
                 PlatformInput::Pinch(pinch)
@@ -7318,8 +7331,12 @@ impl Window {
                     PlatformInput::FileDrop(FileDropEvent::Ended)
                 }
             },
-            PlatformInput::Touch(touch) => PlatformInput::Touch(touch),
+            PlatformInput::Touch(touch) => {
+                self.pending_modifier.saw_other_input = true;
+                PlatformInput::Touch(touch)
+            }
             PlatformInput::LongPress(long_press) => {
+                self.pending_modifier.saw_other_input = true;
                 self.mouse_position = if long_press.phase == crate::TouchPhase::Started {
                     long_press.start_position
                 } else {
@@ -7331,10 +7348,12 @@ impl Window {
                 PlatformInput::LongPress(long_press)
             }
             PlatformInput::TouchDrag(touch_drag) => {
+                self.pending_modifier.saw_other_input = true;
                 self.mouse_position = touch_drag.start_position;
                 PlatformInput::TouchDrag(touch_drag)
             }
             PlatformInput::BackGesture(back) => {
+                self.pending_modifier.saw_other_input = true;
                 self.mouse_position = back.start_position;
                 PlatformInput::BackGesture(back)
             }
@@ -7667,40 +7686,51 @@ impl Window {
         let dispatch_path = self.rendered_frame.dispatch_tree.dispatch_path(node_id);
 
         let mut keystroke: Option<Keystroke> = None;
+        let mut is_held = false;
 
         if let Some(event) = event.downcast_ref::<ModifiersChangedEvent>() {
-            if event.modifiers.number_of_modifiers() == 0
-                && self.pending_modifier.modifiers.number_of_modifiers() == 1
-                && !self.pending_modifier.saw_other_input
-            {
-                let key = match self.pending_modifier.modifiers {
-                    modifiers if modifiers.shift => Some("shift"),
-                    modifiers if modifiers.control => Some("control"),
-                    modifiers if modifiers.alt => Some("alt"),
-                    modifiers if modifiers.platform => Some("platform"),
-                    modifiers if modifiers.function => Some("function"),
-                    _ => None,
-                };
-                if let Some(key) = key {
-                    keystroke = Some(Keystroke {
-                        key: key.to_string(),
-                        key_char: None,
-                        modifiers: Modifiers::default(),
-                    });
+            if !self.active.get() {
+                self.pending_modifier.modifiers = event.modifiers;
+                self.pending_modifier.saw_other_input = true;
+            } else {
+                if event.modifiers.number_of_modifiers() == 0
+                    && self.pending_modifier.modifiers.number_of_modifiers() == 1
+                    && !self.pending_modifier.saw_other_input
+                {
+                    let key = match self.pending_modifier.modifiers {
+                        modifiers if modifiers.shift => Some("shift"),
+                        modifiers if modifiers.control => Some("control"),
+                        modifiers if modifiers.alt => Some("alt"),
+                        modifiers if modifiers.platform => Some("platform"),
+                        modifiers if modifiers.function => Some("function"),
+                        _ => None,
+                    };
+                    if let Some(key) = key {
+                        keystroke = Some(Keystroke {
+                            key: key.to_string(),
+                            key_char: None,
+                            modifiers: Modifiers::default(),
+                        });
+                        if self.last_input_modality != InputModality::Keyboard {
+                            self.last_input_modality = InputModality::Keyboard;
+                            self.refresh();
+                        }
+                    }
                 }
-            }
 
-            if self.pending_modifier.modifiers.number_of_modifiers() == 0
-                && event.modifiers.number_of_modifiers() == 1
-            {
-                self.pending_modifier.saw_other_input = false
-            } else if event.modifiers.number_of_modifiers() > 1 {
-                self.pending_modifier.saw_other_input = true
+                if self.pending_modifier.modifiers.number_of_modifiers() == 0
+                    && event.modifiers.number_of_modifiers() == 1
+                {
+                    self.pending_modifier.saw_other_input = false
+                } else if event.modifiers.number_of_modifiers() > 1 {
+                    self.pending_modifier.saw_other_input = true
+                }
+                self.pending_modifier.modifiers = event.modifiers
             }
-            self.pending_modifier.modifiers = event.modifiers
         } else if let Some(key_down_event) = event.downcast_ref::<KeyDownEvent>() {
             self.pending_modifier.saw_other_input = true;
             keystroke = Some(key_down_event.keystroke.clone());
+            is_held = key_down_event.is_held;
             if key_down_event.keystroke.key_char.is_some()
                 && matches!(
                     cx.cursor_hide_mode,
@@ -7715,6 +7745,7 @@ impl Window {
             self.finish_dispatch_key_event(
                 event,
                 None,
+                false,
                 InputPreference::KeyBindings,
                 dispatch_path,
                 self.context_stack(),
@@ -7730,12 +7761,14 @@ impl Window {
             &keystroke,
             input_preference,
             self.context_stack(),
+            is_held,
             cx,
         );
         if !cx.propagate_event {
             self.finish_dispatch_key_event(
                 event,
                 Some(&keystroke),
+                is_held,
                 input_preference,
                 dispatch_path,
                 self.context_stack(),
@@ -7811,6 +7844,7 @@ impl Window {
                         input_preference,
                         Some(binding.action.as_ref()),
                         match_result.context_stack,
+                        is_held,
                         cx,
                     );
                     self.pending_input_changed(cx);
@@ -7822,6 +7856,7 @@ impl Window {
         self.finish_dispatch_key_event(
             event,
             Some(&keystroke),
+            is_held,
             input_preference,
             dispatch_path,
             match_result.context_stack,
@@ -7882,6 +7917,7 @@ impl Window {
         &mut self,
         event: &dyn Any,
         recognized_keystroke: Option<&Keystroke>,
+        is_held: bool,
         input_preference: InputPreference,
         dispatch_path: SmallVec<[DispatchNodeId; 32]>,
         context_stack: Vec<KeyContext>,
@@ -7898,7 +7934,14 @@ impl Window {
         }
 
         if let Some(keystroke) = recognized_keystroke {
-            self.dispatch_keystroke_observers(keystroke, input_preference, None, context_stack, cx);
+            self.dispatch_keystroke_observers(
+                keystroke,
+                input_preference,
+                None,
+                context_stack,
+                is_held,
+                cx,
+            );
         }
     }
 
@@ -8105,6 +8148,7 @@ impl Window {
                         InputPreference::KeyBindings,
                         Some(binding.action.as_ref()),
                         Vec::default(),
+                        false,
                         cx,
                     );
                     continue 'replay;

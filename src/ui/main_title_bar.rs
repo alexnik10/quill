@@ -29,6 +29,33 @@ pub(super) fn main_title_bar(
 ) -> impl IntoElement {
     let title = "Quill";
     let show_cycle = mode == PaneMode::Synthetic;
+    if let Some(menu) = &menu_bar
+        && !menu.read(cx).has_activation_guard()
+    {
+        let weak_app = cx.weak_entity();
+        menu.update(cx, |bar, _| {
+            bar.set_activation_guard(move |_, cx| {
+                weak_app
+                    .read_with(cx, |app, _| {
+                        let capturing = app.settings.open()
+                            && app.settings.page()
+                                == Some(quill::settings_catalog::Page::Shortcuts)
+                            && app.preferences.keybinding.waiting().is_some();
+                        !app.refused_while_locked()
+                            && app.topmost_esc_layer().is_none()
+                            && !app.settings.open()
+                            && !app.context_menu_open()
+                            && !app.viewer.state.is_open()
+                            && !app.stories.viewer.is_open()
+                            && app.pickers.media_panel.selector_anchor().is_none()
+                            && !capturing
+                            && !app.preferences.keybinding.ptt_armed()
+                    })
+                    .unwrap_or(false)
+            });
+        });
+    }
+
     // kit Phase 7: kit `TitleBar` — native-feel chrome (drag, double-click
     // zoom, Linux min/max/close, macOS traffic-light inset) in theme tokens.
     // The caption + action buttons ride as its children.

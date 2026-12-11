@@ -904,3 +904,23 @@ for short chats (`src/elements/list.rs`):
 - `StateInner::scroll`: starts from `scroll_max` instead of `total_height` when
   `scroll_top.item_ix >= count` (e.g. `wheel_notch_glides` starting from the end
   of a bottom-aligned list).
+
+## Standalone modifier taps and `KeystrokeEvent::is_held`
+
+Changed by the Quill project in 2026 for reliable `Alt` / `F10` menu bar
+activation without auto-repeat bounce (`src/app.rs`, `src/window.rs`):
+
+- `KeystrokeEvent::is_held`: exposes whether a keystroke came from an
+  auto-repeat `KeyDownEvent` (`false` for synthesized standalone modifier
+  taps and replayed pending keystrokes).
+- `Window::dispatch_event` and `on_active_status_change`: pointer, scroll,
+  pinch, touch, gesture, and window activation changes now mark
+  `pending_modifier.saw_other_input = true` and resync modifier state so
+  interrupted or focus-boundary modifier sequences do not synthesize spurious
+  standalone modifier taps.
+- `Window::dispatch_key_event`: updates `pending_modifier` even while the
+  window is inactive (gating only standalone modifier keystroke synthesis on
+  `self.active.get()`), and switches `last_input_modality` to
+  `InputModality::Keyboard` (calling `self.refresh()`) when a standalone
+  modifier tap is synthesized so keyboard focus rings render after pointer use.
+

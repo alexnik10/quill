@@ -64,6 +64,14 @@ pub(in crate::ui) fn intercept_window_keys(cx: &mut Context<QuillApp>) {
         if here == KeyWindow::Other {
             return;
         }
+        if here == KeyWindow::Main
+            && !capturing
+            && menu_app
+                .read_with(cx, |this, cx| this.menu_bar.read(cx).is_active())
+                .unwrap_or(false)
+        {
+            return;
+        }
         if !capturing {
             let menu_handled = menu_app
                 .update(cx, |this, cx| {

@@ -329,6 +329,10 @@ impl Render for QuillApp {
                 this.open_search_ui(window, cx);
             }))
             .on_action(cx.listener(|this, _: &CancelSearch, window, cx| {
+                if this.menu_bar.read(cx).is_active() {
+                    cx.propagate();
+                    return;
+                }
                 this.cancel_search(window, cx);
             }))
             // The story viewer is the main window's. Only while it is open:

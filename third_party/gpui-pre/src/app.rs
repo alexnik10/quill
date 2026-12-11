@@ -4111,6 +4111,9 @@ pub struct KeystrokeEvent {
 
     /// The context stack at the time
     pub context_stack: Vec<KeyContext>,
+
+    /// Whether the key was already held down (auto-repeat), rather than an initial press.
+    pub is_held: bool,
 }
 
 struct NullHttpClient;

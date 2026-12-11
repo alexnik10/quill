@@ -37,6 +37,14 @@ const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 /// Quill: polls a resting touchpad contact (`poll_touchpad_contact`).
 const DM_CONTACT_TIMER_ID: usize = 2;
 
+fn is_synthetic_activate_alt(wparam: WPARAM) -> bool {
+    let virtual_key = VIRTUAL_KEY(wparam.loword());
+    if !matches!(virtual_key, VK_MENU | VK_LMENU | VK_RMENU) {
+        return false;
+    }
+    unsafe { GetMessageExtraInfo().0 as usize == SYNTHETIC_ACTIVATE_ALT_EXTRA_INFO }
+}
+
 /// Coordinates window draws on the UI thread. Owned by the platform and
 /// shared with every window (like `WindowsPlatformState::cursor_visible`),
 /// because the coordination is inherently cross-window: while window A is
@@ -425,10 +433,22 @@ impl WindowsWindowInner {
     }
 
     fn handle_syskeyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
-        let input = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
+        if is_synthetic_activate_alt(wparam) {
+            return Some(0);
+        }
+
+        let virtual_key = VIRTUAL_KEY(wparam.loword());
+        let suppress_system_menu =
+            matches!(virtual_key, VK_MENU | VK_LMENU | VK_RMENU | VK_F10);
+
+        let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
             PlatformInput::KeyUp(KeyUpEvent { keystroke })
-        })?;
-        let mut func = self.state.callbacks.input.take()?;
+        }) else {
+            return suppress_system_menu.then_some(0);
+        };
+        let Some(mut func) = self.state.callbacks.input.take() else {
+            return suppress_system_menu.then_some(0);
+        };
 
         func(input);
         self.state.callbacks.input.set(Some(func));
@@ -440,6 +460,10 @@ impl WindowsWindowInner {
     // It's a known bug that you can't trigger `ctrl-shift-0`. See:
     // https://superuser.com/questions/1455762/ctrl-shift-number-key-combination-has-stopped-working-for-a-few-numbers
     pub(crate) fn handle_keydown_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        if is_synthetic_activate_alt(wparam) {
+            return Some(0);
+        }
+
         let Some(input) = handle_key_event(
             wparam,
             lparam,
@@ -467,6 +491,10 @@ impl WindowsWindowInner {
     }
 
     fn handle_keyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        if is_synthetic_activate_alt(wparam) {
+            return Some(0);
+        }
+
         let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
             PlatformInput::KeyUp(KeyUpEvent { keystroke })
         }) else {

@@ -477,6 +477,7 @@ mod media_panel;
 mod media_viewer;
 mod member_moderation;
 mod menu_aim;
+mod menu_bar_tests;
 mod menu_surface;
 mod message_actions;
 mod message_checklist;

@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use crate::beyond_window::ExtendBeyondWindow as _;
 use crate::{
     InteractiveElementExt as _, Selectable, Sizable,
@@ -6,45 +8,149 @@ use crate::{
     global_state::GlobalState,
     h_flex,
     menu::PopupMenu,
+    root::WindowState,
     scroll::ScrollableMask,
 };
 use gpui::{
     App, AppContext as _, ClickEvent, Context, DismissEvent, Entity, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyBinding, MouseButton, OwnedMenu, ParentElement,
-    Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription,
-    Window, anchored, deferred, div, prelude::FluentBuilder, px,
+    InteractiveElement as _, IntoElement, KeyBinding, MouseButton, MouseDownEvent, OwnedMenu,
+    ParentElement, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Window, WindowId, actions, anchored, deferred, div, prelude::FluentBuilder, px,
 };
 
 const CONTEXT: &str = "AppMenuBar";
+
+actions!(
+    app_menu_bar,
+    [ExpandMenu, ExpandMenuLast, SelectFirst, SelectLast, TrapTab]
+);
+
 pub fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", Cancel, Some(CONTEXT)),
         KeyBinding::new("left", SelectLeft, Some(CONTEXT)),
         KeyBinding::new("right", SelectRight, Some(CONTEXT)),
+        KeyBinding::new("down", ExpandMenu, Some(CONTEXT)),
+        KeyBinding::new("enter", ExpandMenu, Some(CONTEXT)),
+        KeyBinding::new("space", ExpandMenu, Some(CONTEXT)),
+        KeyBinding::new("up", ExpandMenuLast, Some(CONTEXT)),
+        KeyBinding::new("home", SelectFirst, Some(CONTEXT)),
+        KeyBinding::new("end", SelectLast, Some(CONTEXT)),
+        KeyBinding::new("tab", TrapTab, Some(CONTEXT)),
+        KeyBinding::new("shift-tab", TrapTab, Some(CONTEXT)),
     ]);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InitialPopupSelection {
+    None,
+    First,
+    Last,
+}
+
+enum MenuBarStage {
+    Inactive,
+    Focused {
+        index: usize,
+        return_focus: Option<FocusHandle>,
+        _focus_out: Subscription,
+    },
+    Expanded {
+        index: usize,
+        return_focus: Option<FocusHandle>,
+        popup: Entity<PopupMenu>,
+        _popup_dismiss: Subscription,
+        _popup_focus_out: Subscription,
+    },
 }
 
 /// The application menu bar, for Windows and Linux.
 pub struct AppMenuBar {
     menus: Vec<Entity<AppMenu>>,
-    selected_index: Option<usize>,
-    action_context: Option<FocusHandle>,
+    stage: MenuBarStage,
     scroll_handle: ScrollHandle,
+    allow_activation: Option<Rc<dyn Fn(&Window, &App) -> bool>>,
+    #[cfg(not(target_os = "macos"))]
+    _keystroke_subscription: Subscription,
+    window_activation_sub: Option<(WindowId, Subscription)>,
 }
 
 impl AppMenuBar {
     /// Create a new app menu bar.
     pub fn new(cx: &mut App) -> Entity<Self> {
         cx.new(|cx| {
+            #[cfg(not(target_os = "macos"))]
+            let keystroke_subscription =
+                cx.observe_keystrokes(|this: &mut Self, event, window, cx| {
+                if event.is_held
+                    || event.action.is_some()
+                    || event.keystroke.modifiers.modified()
+                    || !matches!(event.keystroke.key.as_str(), "alt" | "f10")
+                    || !this.any_menu_rendered(window, cx)
+                {
+                    return;
+                }
+
+                match &this.stage {
+                    MenuBarStage::Inactive => {
+                        if this.menus.is_empty()
+                            || gpui_base::active_focus_trap(window, cx).is_some()
+                            || has_active_dialog_or_sheet(window, cx)
+                            || event
+                                .context_stack
+                                .iter()
+                                .any(|context| context.contains("PopupMenu"))
+                            || !this
+                                .allow_activation
+                                .as_ref()
+                                .is_none_or(|guard| guard(window, cx))
+                        {
+                            return;
+                        }
+                        this.focus_bar(0, window, cx);
+                    }
+                    MenuBarStage::Focused { .. } | MenuBarStage::Expanded { .. } => {
+                        this.deactivate_and_restore(window, cx);
+                    }
+                }
+            });
+
             let mut this = Self {
-                selected_index: None,
-                action_context: None,
                 menus: Vec::new(),
+                stage: MenuBarStage::Inactive,
                 scroll_handle: ScrollHandle::new(),
+                allow_activation: None,
+                #[cfg(not(target_os = "macos"))]
+                _keystroke_subscription: keystroke_subscription,
+                window_activation_sub: None,
             };
             this.reload(cx);
             this
         })
+    }
+
+    /// Whether the menu bar is currently focused or has a menu expanded.
+    pub fn is_active(&self) -> bool {
+        !matches!(self.stage, MenuBarStage::Inactive)
+    }
+
+    /// Dismiss the menu bar and any open dropdown without changing focus.
+    pub fn dismiss(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.stage, MenuBarStage::Inactive) {
+            return;
+        }
+        self.stage = MenuBarStage::Inactive;
+        cx.notify();
+    }
+
+    /// Install an application guard controlling when `Alt`/`F10` may activate the bar.
+    pub fn set_activation_guard(&mut self, guard: impl Fn(&Window, &App) -> bool + 'static) {
+        self.allow_activation = Some(Rc::new(guard));
+    }
+
+    /// Whether an activation guard has already been installed.
+    pub fn has_activation_guard(&self) -> bool {
+        self.allow_activation.is_some()
     }
 
     /// Reload the menus from the app.
@@ -60,68 +166,322 @@ impl AppMenuBar {
             .enumerate()
             .map(|(ix, menu)| AppMenu::new(ix, menu, menu_bar.clone(), cx))
             .collect();
-        self.selected_index = None;
-        self.action_context = None;
+        self.stage = MenuBarStage::Inactive;
         cx.notify();
     }
 
-    fn on_move_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(selected_index) = self.selected_index else {
+    #[cfg(not(target_os = "macos"))]
+    fn any_menu_rendered(&self, window: &Window, cx: &App) -> bool {
+        self.menus
+            .iter()
+            .any(|menu| menu.read(cx).focus_handle.is_rendered(window))
+    }
+
+    fn is_focused_item(&self, ix: usize) -> bool {
+        matches!(self.stage, MenuBarStage::Focused { index, .. } if index == ix)
+    }
+
+    fn expanded_popup_for(&self, ix: usize) -> Option<Entity<PopupMenu>> {
+        match &self.stage {
+            MenuBarStage::Expanded { index, popup, .. } if *index == ix => Some(popup.clone()),
+            _ => None,
+        }
+    }
+
+    fn is_bar_focus_handle(&self, handle: &FocusHandle, cx: &App) -> bool {
+        self.menus
+            .iter()
+            .any(|menu| menu.read(cx).focus_handle == *handle)
+    }
+
+    fn capture_or_keep_return_focus(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
+        match &self.stage {
+            MenuBarStage::Inactive => window
+                .focused(cx)
+                .filter(|handle| !self.is_bar_focus_handle(handle, cx)),
+            MenuBarStage::Focused { return_focus, .. }
+            | MenuBarStage::Expanded { return_focus, .. } => return_focus.clone(),
+        }
+    }
+
+    fn focus_in_bar_or_popup(&self, window: &Window, cx: &App) -> bool {
+        if self
+            .menus
+            .iter()
+            .any(|menu| menu.read(cx).focus_handle.is_focused(window))
+        {
+            return true;
+        }
+        match &self.stage {
+            MenuBarStage::Expanded { popup, .. } => {
+                popup.read(cx).contains_focused_chain(window, cx)
+            }
+            _ => false,
+        }
+    }
+
+    fn focus_bar(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = self.menus.get(index) else {
             return;
         };
-
-        let new_ix = if selected_index == 0 {
-            self.menus.len().saturating_sub(1)
-        } else {
-            selected_index.saturating_sub(1)
+        let return_focus = self.capture_or_keep_return_focus(window, cx);
+        let menu_focus = menu.read(cx).focus_handle.clone();
+        let focus_out = cx.on_focus_out(&menu_focus, window, |this, _, window, cx| {
+            if !window.is_window_active() || !this.focus_in_bar_or_popup(window, cx) {
+                this.dismiss(cx);
+            }
+        });
+        self.stage = MenuBarStage::Focused {
+            index,
+            return_focus,
+            _focus_out: focus_out,
         };
-        self.set_selected_index(Some(new_ix), window, cx);
+        menu_focus.focus(window, cx);
+        self.scroll_handle.scroll_to_item(index);
+        cx.notify();
     }
 
-    fn on_move_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(selected_index) = self.selected_index else {
-            return;
-        };
-
-        let new_ix = if selected_index + 1 >= self.menus.len() {
-            0
-        } else {
-            selected_index + 1
-        };
-        self.set_selected_index(Some(new_ix), window, cx);
-    }
-
-    fn on_cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_selected_index(None, window, cx);
-    }
-
-    fn set_selected_index(
+    fn expand(
         &mut self,
-        ix: Option<usize>,
+        index: usize,
+        selection: InitialPopupSelection,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.selected_index.is_none() && ix.is_some() {
-            self.action_context = window.focused(cx);
-        } else if ix.is_none() {
-            if let Some(action_context) = self.action_context.as_ref() {
-                action_context.focus(window, cx);
-            }
-            self.action_context = None;
-        }
+        let Some(menu_entity) = self.menus.get(index).cloned() else {
+            return;
+        };
+        let return_focus = self.capture_or_keep_return_focus(window, cx);
+        let (name, items) =
+            menu_entity.read_with(cx, |menu, _| (menu.name.clone(), menu.menu.items.clone()));
 
-        self.selected_index = ix;
+        let popup = PopupMenu::build(window, cx, |menu, window, cx| {
+            menu.accessibility_label(name)
+                .with_menu_items(items, window, cx)
+                .in_menu_bar(cx)
+        });
+        popup.update(cx, |menu, cx| {
+            menu.set_action_context(return_focus.clone(), cx);
+            match selection {
+                InitialPopupSelection::None => {}
+                InitialPopupSelection::First => menu.select_first_enabled(cx),
+                InitialPopupSelection::Last => menu.select_last_enabled(cx),
+            }
+        });
+
+        let popup_focus = popup.read(cx).focus_handle(cx);
+        let popup_dismiss = cx.subscribe_in(&popup, window, Self::handle_popup_dismiss);
+        let popup_focus_out = cx.on_focus_out(&popup_focus, window, |this, _, window, cx| {
+            if !window.is_window_active() || !this.focus_in_bar_or_popup(window, cx) {
+                this.dismiss(cx);
+            }
+        });
+
+        self.stage = MenuBarStage::Expanded {
+            index,
+            return_focus,
+            popup,
+            _popup_dismiss: popup_dismiss,
+            _popup_focus_out: popup_focus_out,
+        };
+
+        if !popup_focus.contains_focused(window, cx) {
+            popup_focus.focus(window, cx);
+        }
+        self.scroll_handle.scroll_to_item(index);
         cx.notify();
     }
 
-    #[inline]
-    fn has_activated_menu(&self) -> bool {
-        self.selected_index.is_some()
+    fn restore_focus(
+        return_focus: Option<FocusHandle>,
+        was_in_bar_or_popup: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(handle) = return_focus.filter(|handle| handle.is_rendered(window)) {
+            handle.focus(window, cx);
+        } else if was_in_bar_or_popup {
+            window.blur(cx);
+        }
+    }
+
+    fn deactivate_and_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_in_bar_or_popup = self.focus_in_bar_or_popup(window, cx);
+        let return_focus = match std::mem::replace(&mut self.stage, MenuBarStage::Inactive) {
+            MenuBarStage::Inactive => return,
+            MenuBarStage::Focused { return_focus, .. }
+            | MenuBarStage::Expanded { return_focus, .. } => return_focus,
+        };
+        Self::restore_focus(return_focus, was_in_bar_or_popup, window, cx);
+        cx.notify();
+    }
+
+    fn handle_popup_dismiss(
+        &mut self,
+        popup: &Entity<PopupMenu>,
+        _: &DismissEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_current = matches!(
+            &self.stage,
+            MenuBarStage::Expanded { popup: active, .. } if active == popup
+        );
+        if !is_current {
+            return;
+        }
+
+        let was_in_bar_or_popup = self.focus_in_bar_or_popup(window, cx);
+        let focus_moved_away = (window.focused(cx).is_some() && !was_in_bar_or_popup)
+            || has_active_dialog_or_sheet(window, cx);
+        let return_focus = match std::mem::replace(&mut self.stage, MenuBarStage::Inactive) {
+            MenuBarStage::Expanded { return_focus, .. } => return_focus,
+            _ => None,
+        };
+        if !focus_moved_away {
+            Self::restore_focus(return_focus, was_in_bar_or_popup, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn handle_menu_mouse_down(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.stage {
+            MenuBarStage::Expanded { index, .. } if *index == ix => {
+                self.deactivate_and_restore(window, cx);
+            }
+            MenuBarStage::Inactive
+            | MenuBarStage::Focused { .. }
+            | MenuBarStage::Expanded { .. } => {
+                self.expand(ix, InitialPopupSelection::None, window, cx);
+            }
+        }
+    }
+
+    fn prev_index(&self, index: usize) -> Option<usize> {
+        let len = self.menus.len();
+        if len == 0 {
+            return None;
+        }
+        Some(if index == 0 { len - 1 } else { index - 1 })
+    }
+
+    fn next_index(&self, index: usize) -> Option<usize> {
+        let len = self.menus.len();
+        if len == 0 {
+            return None;
+        }
+        Some(if index + 1 >= len { 0 } else { index + 1 })
+    }
+
+    fn on_move_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.stage {
+            MenuBarStage::Inactive => {}
+            MenuBarStage::Focused { index, .. } => {
+                if let Some(prev) = self.prev_index(*index) {
+                    self.focus_bar(prev, window, cx);
+                }
+            }
+            MenuBarStage::Expanded { index, .. } => {
+                if let Some(prev) = self.prev_index(*index) {
+                    self.expand(prev, InitialPopupSelection::First, window, cx);
+                }
+            }
+        }
+    }
+
+    fn on_move_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.stage {
+            MenuBarStage::Inactive => {}
+            MenuBarStage::Focused { index, .. } => {
+                if let Some(next) = self.next_index(*index) {
+                    self.focus_bar(next, window, cx);
+                }
+            }
+            MenuBarStage::Expanded { index, .. } => {
+                if let Some(next) = self.next_index(*index) {
+                    self.expand(next, InitialPopupSelection::First, window, cx);
+                }
+            }
+        }
+    }
+
+    fn on_expand_menu(&mut self, _: &ExpandMenu, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.stage {
+            MenuBarStage::Focused { index, .. } => {
+                let index = *index;
+                self.expand(index, InitialPopupSelection::First, window, cx);
+            }
+            // Absorb Down/Enter/Space when already open so Space never leaks to global shortcuts.
+            MenuBarStage::Expanded { .. } | MenuBarStage::Inactive => {}
+        }
+    }
+
+    fn on_expand_menu_last(
+        &mut self,
+        _: &ExpandMenuLast,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let MenuBarStage::Focused { index, .. } = &self.stage {
+            let index = *index;
+            self.expand(index, InitialPopupSelection::Last, window, cx);
+        }
+    }
+
+    fn on_select_first(&mut self, _: &SelectFirst, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.stage, MenuBarStage::Focused { .. }) && !self.menus.is_empty() {
+            self.focus_bar(0, window, cx);
+        }
+    }
+
+    fn on_select_last(&mut self, _: &SelectLast, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.stage, MenuBarStage::Focused { .. })
+            && let Some(last) = self.menus.len().checked_sub(1)
+        {
+            self.focus_bar(last, window, cx);
+        }
+    }
+
+    fn on_trap_tab(&mut self, _: &TrapTab, _: &mut Window, _: &mut Context<Self>) {}
+
+    fn on_cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.stage {
+            MenuBarStage::Inactive => {}
+            MenuBarStage::Focused { .. } => self.deactivate_and_restore(window, cx),
+            MenuBarStage::Expanded { index, .. } => {
+                let index = *index;
+                self.focus_bar(index, window, cx);
+            }
+        }
     }
 }
 
+fn has_active_dialog_or_sheet(window: &Window, cx: &App) -> bool {
+    WindowState::try_read(window, cx).is_some_and(|root| {
+        root.active_sheet.is_some()
+            || root.active_dialogs.iter().any(|dialog| !dialog.closing)
+    })
+}
+
 impl Render for AppMenuBar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let window_id = window.window_handle().window_id();
+        if self
+            .window_activation_sub
+            .as_ref()
+            .is_none_or(|(id, _)| *id != window_id)
+        {
+            let sub = cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.dismiss(cx);
+                }
+            });
+            self.window_activation_sub = Some((window_id, sub));
+        }
+
+        let bar_focused = matches!(self.stage, MenuBarStage::Focused { .. });
+        let bar_active = self.is_active();
+
         div()
             .relative()
             .size_full()
@@ -132,7 +492,24 @@ impl Render for AppMenuBar {
                     .key_context(CONTEXT)
                     .on_action(cx.listener(Self::on_move_left))
                     .on_action(cx.listener(Self::on_move_right))
+                    .on_action(cx.listener(Self::on_expand_menu))
+                    .on_action(cx.listener(Self::on_expand_menu_last))
+                    .on_action(cx.listener(Self::on_select_first))
+                    .on_action(cx.listener(Self::on_select_last))
+                    .on_action(cx.listener(Self::on_trap_tab))
                     .on_action(cx.listener(Self::on_cancel))
+                    .when(bar_focused, |this| {
+                        this.on_mouse_down_out(cx.listener(|this, _, window, cx| {
+                            this.deactivate_and_restore(window, cx);
+                        }))
+                    })
+                    .when(bar_active, |this| {
+                        this.on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            this.deactivate_and_restore(window, cx);
+                        }))
+                    })
                     .size_full()
                     .gap_x_1()
                     .overflow_x_scroll()
@@ -150,9 +527,7 @@ pub(super) struct AppMenu {
     ix: usize,
     name: SharedString,
     menu: OwnedMenu,
-    popup_menu: Option<Entity<PopupMenu>>,
-
-    _subscription: Option<Subscription>,
+    focus_handle: FocusHandle,
 }
 
 impl AppMenu {
@@ -163,118 +538,47 @@ impl AppMenu {
         cx: &mut App,
     ) -> Entity<Self> {
         let name = menu.name.clone();
-        cx.new(|_| Self {
+        cx.new(|cx| Self {
             ix,
             menu_bar,
             name,
             menu: menu.clone(),
-            popup_menu: None,
-            _subscription: None,
+            focus_handle: cx.focus_handle().tab_stop(false),
         })
-    }
-
-    /// Whether this menu's popup is the one the menu bar currently has open.
-    fn is_open(&self, cx: &App) -> bool {
-        self.menu_bar.read(cx).selected_index == Some(self.ix)
-    }
-
-    fn build_popup_menu(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<PopupMenu> {
-        let action_context = self.menu_bar.read(cx).action_context.clone();
-        let popup_menu = match self.popup_menu.as_ref() {
-            None => {
-                let items = self.menu.items.clone();
-                let name = self.name.clone();
-                let popup_menu = PopupMenu::build(window, cx, |menu, window, cx| {
-                    menu.accessibility_label(name)
-                        .with_menu_items(items, window, cx)
-                });
-                popup_menu.update(cx, |menu, cx| {
-                    menu.set_action_context(action_context.clone(), cx);
-                });
-                self._subscription =
-                    Some(cx.subscribe_in(&popup_menu, window, Self::handle_dismiss));
-                self.popup_menu = Some(popup_menu.clone());
-
-                popup_menu
-            }
-            Some(menu) => {
-                menu.update(cx, |menu, cx| {
-                    menu.set_action_context(action_context.clone(), cx);
-                });
-                menu.clone()
-            }
-        };
-
-        let focus_handle = popup_menu.read(cx).focus_handle(cx);
-        if !focus_handle.contains_focused(window, cx) {
-            focus_handle.focus(window, cx);
-        }
-
-        popup_menu
-    }
-
-    fn handle_dismiss(
-        &mut self,
-        _: &Entity<PopupMenu>,
-        _: &DismissEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self._subscription.take();
-        self.popup_menu.take();
-        self.menu_bar.update(cx, |state, cx| {
-            state.on_cancel(&Cancel, window, cx);
-        });
-    }
-
-    fn handle_trigger_click(
-        &mut self,
-        event: &ClickEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if matches!(event, ClickEvent::Mouse(_)) {
-            return;
-        }
-
-        self.toggle(window, cx);
-    }
-
-    fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let is_open = self.is_open(cx);
-        _ = self.menu_bar.update(cx, |state, cx| {
-            let new_ix = if is_open { None } else { Some(self.ix) };
-            state.set_selected_index(new_ix, window, cx);
-        });
-    }
-
-    fn handle_hover(&mut self, hovered: &bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !*hovered {
-            return;
-        }
-
-        let has_activated_menu = self.menu_bar.read(cx).has_activated_menu();
-        if !has_activated_menu {
-            return;
-        }
-
-        _ = self.menu_bar.update(cx, |state, cx| {
-            state.set_selected_index(Some(self.ix), window, cx);
-        });
     }
 }
 
 impl Render for AppMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_open = self.is_open(cx);
+        let menu_bar = self.menu_bar.clone();
+        let ix = self.ix;
+        let (is_bar_focused, expanded_popup) = {
+            let bar = menu_bar.read(cx);
+            (bar.is_focused_item(ix), bar.expanded_popup_for(ix))
+        };
+        let is_open = expanded_popup.is_some();
 
         div()
-            .id(self.ix)
+            .id(ix)
             .relative()
+            .capture_any_mouse_down(window.listener_for(
+                &menu_bar,
+                move |bar, event: &MouseDownEvent, window, cx| {
+                    if event.button == MouseButton::Left {
+                        // Handle before deferred `PopupMenu::on_mouse_down_out` and `TitleBar` drag.
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        GlobalState::suppress_text_selection(cx);
+                        bar.handle_menu_mouse_down(ix, window, cx);
+                    } else {
+                        // Prevent `Button::track_focus` from stealing focus on non-left clicks.
+                        window.prevent_default();
+                        if bar.is_active() {
+                            bar.deactivate_and_restore(window, cx);
+                        }
+                    }
+                },
+            ))
             .child(
                 Button::new("menu")
                     .small()
@@ -282,32 +586,44 @@ impl Render for AppMenu {
                     .compact()
                     .ghost()
                     .label(self.name.clone())
+                    .track_focus(&self.focus_handle)
+                    .tab_stop(false)
+                    .role(Role::MenuItem)
+                    .aria_expanded(is_open)
+                    .selected(is_bar_focused)
                     .open(is_open)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        window.listener_for(&cx.entity(), move |this, _, window, cx| {
-                            // Stop propagation to avoid dragging the window.
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            this.toggle(window, cx);
-                        }),
-                    )
-                    .on_click(cx.listener(Self::handle_trigger_click)),
+                    .on_click(window.listener_for(
+                        &menu_bar,
+                        move |bar, event: &ClickEvent, window, cx| {
+                            if matches!(event, ClickEvent::Mouse(_)) {
+                                return;
+                            }
+                            bar.handle_menu_mouse_down(ix, window, cx);
+                        },
+                    )),
             )
-            .on_hover(cx.listener(Self::handle_hover))
-            .when(is_open, |this| {
+            .on_hover(window.listener_for(
+                &menu_bar,
+                move |bar, hovered: &bool, window, cx| {
+                    if !*hovered {
+                        return;
+                    }
+                    let should_switch = matches!(
+                        &bar.stage,
+                        MenuBarStage::Expanded { index, .. } if *index != ix
+                    );
+                    if should_switch {
+                        bar.expand(ix, InitialPopupSelection::None, window, cx);
+                    }
+                },
+            ))
+            .when_some(expanded_popup, |this, popup| {
                 this.child(
                     deferred(
                         anchored()
                             .anchor(gpui::Anchor::TopLeft)
                             .snap_to_window_with_margin(px(8.))
-                            .child(
-                                div()
-                                    .size_full()
-                                    .occlude()
-                                    .top_1()
-                                    .child(self.build_popup_menu(window, cx)),
-                            ),
+                            .child(div().size_full().occlude().top_1().child(popup)),
                     )
                     .extend_beyond_window(),
                 )
@@ -319,7 +635,7 @@ impl Render for AppMenu {
 mod tests {
     use super::*;
 
-    use gpui::TestAppContext;
+    use gpui::{Menu, MenuItem, TestAppContext};
 
     struct TestRoot {
         menu_bar: Entity<AppMenuBar>,
@@ -336,48 +652,80 @@ mod tests {
         }
     }
 
+    impl AppMenuBar {
+        fn return_focus_for_test(&self) -> Option<&FocusHandle> {
+            match &self.stage {
+                MenuBarStage::Inactive => None,
+                MenuBarStage::Focused { return_focus, .. }
+                | MenuBarStage::Expanded { return_focus, .. } => return_focus.as_ref(),
+            }
+        }
+    }
+
     #[gpui::test]
     fn preserves_action_context_while_switching_menus(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        cx.update(|cx| {
+            let build_menus = || {
+                vec![
+                    Menu::new("File").items([MenuItem::separator()]),
+                    Menu::new("Edit").items([MenuItem::separator()]),
+                ]
+            };
+            cx.set_menus(build_menus());
+            GlobalState::global_mut(cx)
+                .set_app_menus(build_menus().into_iter().map(Menu::owned).collect());
+        });
+
         let (root, cx) = cx.add_window_view(|window, cx| {
             let first_focus = cx.focus_handle();
             let second_focus = cx.focus_handle();
             first_focus.focus(window, cx);
 
-            TestRoot {
-                menu_bar: cx.new(|_| AppMenuBar {
-                    menus: Vec::new(),
-                    selected_index: None,
-                    action_context: None,
-                    scroll_handle: ScrollHandle::new(),
-                }),
-                first_focus,
-                second_focus,
-            }
-        });
-
-        let (menu_bar, first_focus, second_focus) = root.read_with(cx, |root, _| {
-            (
-                root.menu_bar.clone(),
-                root.first_focus.clone(),
-                root.second_focus.clone(),
+            let menu_bar = AppMenuBar::new(cx);
+            crate::Root::new(
+                TestRoot {
+                    menu_bar,
+                    first_focus,
+                    second_focus,
+                },
+                window,
+                cx,
             )
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let (menu_bar, first_focus, second_focus) = root.read_with(cx, |root, cx| {
+            let view = root
+                .view()
+                .clone()
+                .downcast::<TestRoot>()
+                .expect("root view is TestRoot");
+            view.read_with(cx, |view, _| {
+                (
+                    view.menu_bar.clone(),
+                    view.first_focus.clone(),
+                    view.second_focus.clone(),
+                )
+            })
         });
 
         menu_bar.update_in(cx, |menu_bar, window, cx| {
-            menu_bar.set_selected_index(Some(0), window, cx);
-            assert_eq!(menu_bar.action_context.as_ref(), Some(&first_focus));
+            menu_bar.focus_bar(0, window, cx);
+            assert_eq!(menu_bar.return_focus_for_test(), Some(&first_focus));
 
             second_focus.focus(window, cx);
-            menu_bar.set_selected_index(Some(1), window, cx);
-            assert_eq!(menu_bar.action_context.as_ref(), Some(&first_focus));
+            menu_bar.expand(1, InitialPopupSelection::None, window, cx);
+            assert_eq!(menu_bar.return_focus_for_test(), Some(&first_focus));
 
-            menu_bar.set_selected_index(None, window, cx);
-            assert!(menu_bar.action_context.is_none());
+            menu_bar.deactivate_and_restore(window, cx);
+            assert!(menu_bar.return_focus_for_test().is_none());
             assert_eq!(window.focused(cx).as_ref(), Some(&first_focus));
 
             second_focus.focus(window, cx);
-            menu_bar.set_selected_index(Some(0), window, cx);
-            assert_eq!(menu_bar.action_context.as_ref(), Some(&second_focus));
+            menu_bar.focus_bar(0, window, cx);
+            assert_eq!(menu_bar.return_focus_for_test(), Some(&second_focus));
         });
     }
 }
+

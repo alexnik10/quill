@@ -280,3 +280,23 @@ focus to its first control when it opens (`root.rs`,
 `schedule_initial_focus`), so a dialog opened with a click showed a ring on
 its first button; a Tab or any key press brings the ring back. Re-apply when
 re-vendoring.
+
+## App menu bar keyboard navigation and step-back popups
+
+Changed by the Quill project in 2026 (`src/menu/app_menu_bar.rs`,
+`src/menu/popup_menu.rs`):
+
+- `PopupMenu`: added `PopupCancelMode` (`DismissAll` default; `StepBackToBar`
+  via `in_menu_bar`), separating `on_cancel_action` from `dismiss_all` and
+  visually closing submenus (`open_submenu_index`) on `Escape`/`Left` while
+  keeping parent selection intact. Added `select_first_enabled`,
+  `select_last_enabled`, `contains_focused_chain`, and focus guards on
+  `select_left`/`select_right` so child submenu propagations bubble cleanly to
+  `AppMenuBar`.
+- `AppMenuBar` & `AppMenu`: refactored into a single explicit `MenuBarStage`
+  (`Inactive` / `Focused` / `Expanded`) owning active popups and
+  subscriptions, adding Windows/Linux `Alt`/`F10` activation, full closed-bar
+  and open-dropdown keyboard navigation, `Tab`/`Shift-Tab` trapping,
+  capture-phase mouse toggle/dismiss without breaking `TitleBar` dragging,
+  `is_active`, `dismiss`, `set_activation_guard`, and `has_activation_guard`.
+

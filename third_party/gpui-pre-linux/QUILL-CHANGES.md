@@ -237,3 +237,15 @@ Changed by the Quill project in 2026 (issues #1556, #1557):
   compositor-issued token directly to `xdg_activation_v1::activate`, no longer
   drops activation when `app_id` is unset, and flushes the Wayland socket
   immediately so requests reach the compositor while the window is occluded.
+
+## X11 key repeat (`is_held`) tracking
+
+Changed by the Quill project in 2026 (`src/linux/x11/client.rs`):
+
+- Tracks held X11 keycodes across `Event::KeyPress` and real
+  `Event::KeyRelease` (after synthetic auto-repeat release suppression),
+  clearing held state on `Event::FocusOut`, and populates
+  `gpui::KeyDownEvent::is_held` so holding `Alt` or `F10` cannot repeatedly
+  toggle the app menu bar (whether or not `DetectableAutoRepeat` is enabled).
+- Test: `x11_key_repeat_sets_is_held`.
+
