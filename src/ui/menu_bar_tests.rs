@@ -6,20 +6,23 @@
 #![cfg(not(target_os = "macos"))]
 
 use crate::ui::app::QuillApp;
+use crate::ui::first_run_state::FirstRun;
 use crate::ui::keybindings::bind_keys;
+use crate::ui::media_panel::PanelTab;
 use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::QuillShell;
 use gpui_kit::accesskit::{Action, HasPopup, NodeId, Role};
+use gpui_kit::base::LayoutDirection;
 use gpui_kit::component::menu::{AppMenuBar, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{FocusTrapElement, Root, TitleBar, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    A11yNodeSnapshot, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyBinding, KeyDownEvent, Keystroke, KeystrokeEvent, Menu, MenuItem, Modifiers,
-    MouseButton, ParentElement, PinchEvent, Pixels, Point, Render, ScrollEvent,
-    StatefulInteractiveElement, Styled, Subscription, TestAppContext, TouchEvent,
-    VisualTestContext, Window, actions, div, point, px, size,
+    A11yNodeSnapshot, AnyWindowHandle, AppContext, Context, Entity, FocusHandle, Focusable,
+    InteractiveElement, IntoElement, KeyBinding, KeyDownEvent, Keystroke, KeystrokeEvent, Menu,
+    MenuItem, Modifiers, MouseButton, ParentElement, PinchEvent, Pixels, Point, Render,
+    ScrollEvent, StatefulInteractiveElement, Styled, Subscription, TestAppContext, TouchEvent,
+    VisualContext, VisualTestContext, Window, actions, div, point, px, size,
 };
 use quill::ids::{ChatId, FileId, MessageId};
 use quill::telegram::envelope::{MessageContent, PhotoContent, PhotoSizeView};
@@ -40,7 +43,7 @@ actions!(
 
 fn draw_frames(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
-    for _ in 0..4 {
+    for _ in 0..2 {
         vcx.update(|window, cx| window.render_frame(cx));
     }
     vcx.update(|window, cx| {
@@ -725,6 +728,15 @@ fn mouse_toggle_hover_gap_and_right_click_safety(cx: &mut TestAppContext) {
     draw_frames(&mut vcx);
     assert_eq!(menu_bar_expanded_label(&mut vcx, "File"), Some(true));
     assert!(!popup_item_selected(&mut vcx, "Primary"));
+    let ltr_popup_bounds = find_a11y_node(&mut vcx, Role::Menu, Some("File"))
+        .and_then(|n| n.bounds)
+        .expect("LTR File popup bounds");
+    assert!(ltr_popup_bounds.size.width > px(0.));
+    assert!(ltr_popup_bounds.top() >= file_bounds.bottom());
+    assert!(
+        (ltr_popup_bounds.left() - file_bounds.left()).abs() <= px(2.),
+        "LTR File popup {ltr_popup_bounds:?} should left-align with File button {file_bounds:?}"
+    );
 
     vcx.simulate_click(file_center, Modifiers::none());
     draw_frames(&mut vcx);
@@ -811,7 +823,7 @@ fn mouse_toggle_hover_gap_and_right_click_safety(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
+fn outside_click_and_external_focus_dismiss_bar(cx: &mut TestAppContext) {
     let (view, menu_bar, mut vcx) = open_harness(cx, default_test_menus);
     let editor_focus = view.read_with(&vcx, |view, _| view.editor_focus.clone());
     let secondary_focus = view.read_with(&vcx, |view, _| view.secondary_focus.clone());
@@ -832,10 +844,15 @@ fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
     draw_frames(&mut vcx);
     assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
     assert!(vcx.update(|window, _| secondary_focus.is_focused(window)));
+}
+
+#[gpui_kit::test]
+fn window_deactivation_restores_return_focus_or_blurs(cx: &mut TestAppContext) {
+    let (view, menu_bar, mut vcx) = open_harness(cx, default_test_menus);
+    let editor_focus = view.read_with(&vcx, |view, _| view.editor_focus.clone());
+    let secondary_focus = view.read_with(&vcx, |view, _| view.secondary_focus.clone());
 
     // Window deactivation from Focused dismisses the bar, restores return_focus, and keeps Tab routing working.
-    vcx.update(|window, cx| editor_focus.focus(window, cx));
-    draw_frames(&mut vcx);
     let editor_node =
         find_a11y_node(&mut vcx, Role::TextInput, Some("Editor")).expect("Editor node");
     send_alt_tap(&mut vcx);
@@ -850,10 +867,10 @@ fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("tab");
     draw_frames(&mut vcx);
     assert!(vcx.update(|window, _| secondary_focus.is_focused(window)));
-    vcx.update(|window, cx| editor_focus.focus(window, cx));
-    draw_frames(&mut vcx);
 
     // Window deactivation from Expanded dismisses the bar and restores return_focus.
+    vcx.update(|window, cx| editor_focus.focus(window, cx));
+    draw_frames(&mut vcx);
     vcx.simulate_keystrokes("f10 down");
     draw_frames(&mut vcx);
     assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
@@ -875,10 +892,15 @@ fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
     draw_frames(&mut vcx);
     assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
     assert!(vcx.update(|window, cx| window.focused(cx).is_none()));
+}
+
+#[gpui_kit::test]
+fn programmatic_dismiss_and_reload_deactivate_bar(cx: &mut TestAppContext) {
+    let (view, menu_bar, mut vcx) = open_harness(cx, default_test_menus);
+    let editor_focus = view.read_with(&vcx, |view, _| view.editor_focus.clone());
+    let secondary_focus = view.read_with(&vcx, |view, _| view.secondary_focus.clone());
 
     // Windowless dismiss(cx) while Focused leaves AppMenuBar Inactive without swallowing Tab.
-    vcx.update(|window, cx| editor_focus.focus(window, cx));
-    draw_frames(&mut vcx);
     send_alt_tap(&mut vcx);
     assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
     menu_bar.update(&mut vcx, |bar, cx| bar.dismiss(cx));
@@ -892,18 +914,23 @@ fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
         )
     );
 
+    // reload() while Expanded cleanly resets to Inactive.
     vcx.update(|window, cx| editor_focus.focus(window, cx));
     draw_frames(&mut vcx);
-
-    // reload() while Expanded cleanly resets to Inactive.
     vcx.simulate_keystrokes("f10 down");
     draw_frames(&mut vcx);
     assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
     menu_bar.update(&mut vcx, |bar, cx| bar.reload(cx));
     draw_frames(&mut vcx);
     assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+}
 
-    // Blocker 1: active PopupMenu blocks Alt / F10 activation.
+#[gpui_kit::test]
+fn harness_overlay_blockers_and_activation_guard(cx: &mut TestAppContext) {
+    let (view, menu_bar, mut vcx) = open_harness(cx, default_test_menus);
+    let editor_focus = view.read_with(&vcx, |view, _| view.editor_focus.clone());
+
+    // Active PopupMenu blocks Alt / F10 activation.
     let popup_entity = vcx.update(|window, cx| {
         let popup = PopupMenu::build(window, cx, |menu, _, _| {
             menu.item(PopupMenuItem::new("Ctx"))
@@ -926,7 +953,7 @@ fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
     vcx.update(|window, cx| editor_focus.focus(window, cx));
     draw_frames(&mut vcx);
 
-    // Blocker 2: active FocusTrap blocks Alt / F10.
+    // Active FocusTrap blocks Alt / F10.
     let trap_handle = vcx.update(|_, cx| cx.focus_handle());
     view.update(&mut vcx, |view, cx| {
         view.trap_focus = Some(trap_handle.clone());
@@ -944,7 +971,7 @@ fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
     vcx.update(|window, cx| editor_focus.focus(window, cx));
     draw_frames(&mut vcx);
 
-    // Blocker 3: open Dialog (and Sheet) blocks Alt / F10 and preserves dialog focus if opened while expanded.
+    // Open Dialog dismisses an expanded bar, preserves dialog focus, and blocks Alt / F10.
     vcx.simulate_keystrokes("f10 down");
     draw_frames(&mut vcx);
     let dialog_focus = vcx.update(|window, cx| {
@@ -966,6 +993,7 @@ fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
     vcx.update(|window, cx| window.close_dialog(cx));
     draw_frames(&mut vcx);
 
+    // Open Sheet blocks F10.
     vcx.update(|window, cx| {
         window.open_sheet(cx, |sheet, _, _| sheet);
     });
@@ -977,7 +1005,7 @@ fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
     vcx.update(|window, cx| editor_focus.focus(window, cx));
     draw_frames(&mut vcx);
 
-    // Blocker 4: custom allow_activation guard blocks when returning false.
+    // Custom activation guard blocks when false and allows activation once true.
     let guard_allow = Rc::new(Cell::new(false));
     let guard_flag = guard_allow.clone();
     menu_bar.update(&mut vcx, |bar, _| {
@@ -1083,7 +1111,215 @@ fn a11y_roles_expanded_and_click_action(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn quill_main_window_menu_bar_integration(cx: &mut TestAppContext) {
+fn submenu_enter_space_and_disabled_or_separator_clicks_keep_open(cx: &mut TestAppContext) {
+    let (view, menu_bar, mut vcx) = open_harness(cx, || {
+        vec![
+            Menu::new("File").items([
+                MenuItem::action("Enabled A", PrimaryAction),
+                MenuItem::separator(),
+                MenuItem::action("Disabled Mid", PrimaryAction).disabled(true),
+                MenuItem::submenu(Menu::new("More").items([
+                    MenuItem::action("Sub Leaf", SubmenuLeafAction),
+                    MenuItem::action("Sub Other", LastAction),
+                ])),
+                MenuItem::action("Enabled B", LastAction),
+            ]),
+            Menu::new("Edit").items([MenuItem::action("Second Action", SecondMenuAction)]),
+        ]
+    });
+
+    // Arrow down to Submenu item "More": Space is absorbed without opening or leaking; Enter opens it.
+    vcx.simulate_keystrokes("f10 down down");
+    draw_frames(&mut vcx);
+    assert!(popup_item_selected(&mut vcx, "More"));
+
+    vcx.simulate_keystrokes("space");
+    draw_frames(&mut vcx);
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    assert!(popup_item_selected(&mut vcx, "More"));
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("Sub Leaf")).is_none());
+    assert!(view.read_with(&vcx, |view, _| view.action_log.is_empty()));
+
+    vcx.simulate_keystrokes("enter");
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("Sub Leaf")).is_some());
+    assert!(popup_item_selected(&mut vcx, "Sub Leaf"));
+
+    // Collapse back to File popup and verify clicking disabled item or separator keeps menu open.
+    vcx.simulate_keystrokes("left");
+    draw_frames(&mut vcx);
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "File"), Some(true));
+
+    let a_bounds = find_a11y_node(&mut vcx, Role::MenuItem, Some("Enabled A"))
+        .and_then(|n| n.bounds)
+        .expect("Enabled A bounds");
+    let disabled_bounds = find_a11y_node(&mut vcx, Role::MenuItem, Some("Disabled Mid"))
+        .and_then(|n| n.bounds)
+        .expect("Disabled Mid bounds");
+    let separator_point = point(
+        a_bounds.center().x,
+        (a_bounds.bottom() + disabled_bounds.top()) * 0.5,
+    );
+
+    vcx.simulate_click(disabled_bounds.center(), Modifiers::none());
+    draw_frames(&mut vcx);
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "File"), Some(true));
+    assert!(view.read_with(&vcx, |view, _| view.action_log.is_empty()));
+
+    vcx.simulate_click(separator_point, Modifiers::none());
+    draw_frames(&mut vcx);
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "File"), Some(true));
+    assert!(view.read_with(&vcx, |view, _| view.action_log.is_empty()));
+}
+
+#[gpui_kit::test]
+fn three_level_nested_submenu_clears_stale_selection_on_switch(cx: &mut TestAppContext) {
+    let (_view, _menu_bar, mut vcx) = open_harness(cx, || {
+        vec![
+            Menu::new("File").items([
+                MenuItem::action("Primary", PrimaryAction),
+                MenuItem::submenu(Menu::new("More").items([
+                    MenuItem::submenu(
+                        Menu::new("Deep").items([MenuItem::action("Deep Leaf", SubmenuLeafAction)]),
+                    ),
+                    MenuItem::action("More Leaf", LastAction),
+                ])),
+                MenuItem::action("Last Item", LastAction),
+            ]),
+            Menu::new("Edit").items([MenuItem::action("Second Action", SecondMenuAction)]),
+        ]
+    });
+
+    // Open File -> More -> Deep -> Deep Leaf via keyboard.
+    vcx.simulate_keystrokes("f10 down down right right");
+    draw_frames(&mut vcx);
+    assert!(popup_item_selected(&mut vcx, "Deep Leaf"));
+
+    // Move pointer from Deep Leaf directly onto Primary in File: all descendant submenus collapse
+    // and focus returns to File.
+    let primary_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("Primary")).expect("Primary");
+    let leaf_center = popup_item_center(&mut vcx, "Deep Leaf");
+    let primary_center = primary_node.bounds.expect("Primary bounds").center();
+    vcx.simulate_mouse_move(leaf_center, None, Modifiers::none());
+    draw_frames(&mut vcx);
+    vcx.simulate_mouse_move(primary_center, None, Modifiers::none());
+    draw_frames(&mut vcx);
+
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("Deep Leaf")).is_none());
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("Deep")).is_none());
+    assert!(popup_item_selected(&mut vcx, "Primary"));
+    assert_eq!(a11y_focus(&mut vcx), Some(primary_node.id));
+
+    // Re-hovering More opens More cleanly with no stale selection and Deep still collapsed.
+    let more_center = popup_item_center(&mut vcx, "More");
+    vcx.simulate_mouse_move(more_center, None, Modifiers::none());
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("More Leaf")).is_some());
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("Deep Leaf")).is_none());
+    assert!(!popup_item_selected(&mut vcx, "Deep"));
+    assert!(!popup_item_selected(&mut vcx, "More Leaf"));
+
+    // Also test arrow navigation back out of 3 levels onto Last Item, then re-hover More.
+    vcx.simulate_keystrokes("right right");
+    draw_frames(&mut vcx);
+    assert!(popup_item_selected(&mut vcx, "Deep Leaf"));
+    vcx.simulate_keystrokes("left left down");
+    draw_frames(&mut vcx);
+    assert!(popup_item_selected(&mut vcx, "Last Item"));
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("Deep Leaf")).is_none());
+
+    vcx.simulate_mouse_move(more_center, None, Modifiers::none());
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("More Leaf")).is_some());
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("Deep Leaf")).is_none());
+    assert!(!popup_item_selected(&mut vcx, "Deep"));
+}
+
+#[gpui_kit::test]
+fn rtl_menu_bar_and_popup_arrow_navigation(cx: &mut TestAppContext) {
+    let (_view, _menu_bar, mut vcx) = open_harness(cx, default_test_menus);
+    vcx.update(|_, cx| LayoutDirection::Rtl.set_global(cx));
+    draw_frames(&mut vcx);
+
+    let file_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("File")).expect("File");
+    let edit_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("Edit")).expect("Edit");
+    let view_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("View")).expect("View");
+    let file_bounds = file_node.bounds.expect("File bounds");
+    let edit_bounds = edit_node.bounds.expect("Edit bounds");
+    let view_bounds = view_node.bounds.expect("View bounds");
+    assert!(file_bounds.left() > edit_bounds.left());
+    assert!(edit_bounds.left() > view_bounds.left());
+
+    // In RTL: Left moves visually left (File -> Edit), Right moves visually right (Edit -> File).
+    vcx.simulate_keystrokes("f10");
+    draw_frames(&mut vcx);
+    assert_eq!(a11y_focus(&mut vcx), Some(file_node.id));
+    vcx.simulate_keystrokes("left");
+    draw_frames(&mut vcx);
+    assert_eq!(a11y_focus(&mut vcx), Some(edit_node.id));
+    vcx.simulate_keystrokes("right");
+    draw_frames(&mut vcx);
+    assert_eq!(a11y_focus(&mut vcx), Some(file_node.id));
+
+    // Expanded popup in RTL: Left enters submenu / advances bar visually left; Right collapses / returns visually right.
+    vcx.simulate_keystrokes("down down");
+    draw_frames(&mut vcx);
+    assert!(popup_item_selected(&mut vcx, "More"));
+
+    vcx.simulate_keystrokes("left");
+    draw_frames(&mut vcx);
+    assert!(popup_item_selected(&mut vcx, "Sub Leaf"));
+
+    vcx.simulate_keystrokes("right");
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("Sub Leaf")).is_none());
+    assert!(popup_item_selected(&mut vcx, "More"));
+
+    vcx.simulate_keystrokes("left left");
+    draw_frames(&mut vcx);
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "Edit"), Some(true));
+    assert!(popup_item_selected(&mut vcx, "Second Action"));
+
+    vcx.simulate_keystrokes("right");
+    draw_frames(&mut vcx);
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "File"), Some(true));
+    assert!(popup_item_selected(&mut vcx, "Primary"));
+    let file_popup_bounds = find_a11y_node(&mut vcx, Role::Menu, Some("File"))
+        .and_then(|n| n.bounds)
+        .expect("File popup bounds");
+    assert!(file_popup_bounds.size.width > px(0.));
+    assert!(file_popup_bounds.top() >= file_bounds.bottom());
+    assert!(
+        (file_popup_bounds.right() - file_bounds.right()).abs() <= px(2.),
+        "RTL File popup {file_popup_bounds:?} should right-align with File button {file_bounds:?}"
+    );
+
+    vcx.update(|_, cx| LayoutDirection::Ltr.set_global(cx));
+}
+
+#[gpui_kit::test]
+fn hiding_active_menu_bar_dismisses_on_alt_tap(cx: &mut TestAppContext) {
+    let (view, menu_bar, mut vcx) = open_harness(cx, default_test_menus);
+
+    vcx.simulate_keystrokes("f10 down");
+    draw_frames(&mut vcx);
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+
+    view.update(&mut vcx, |view, cx| {
+        view.show_bar = false;
+        cx.notify();
+    });
+    draw_frames(&mut vcx);
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+
+    send_alt_tap(&mut vcx);
+    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+}
+
+#[gpui_kit::test]
+fn quill_main_window_menu_bar_navigation_and_shortcuts(cx: &mut TestAppContext) {
     let (app, mut vcx) = open_quill_demo(cx);
     let composer_focus = app.read_with(&vcx, |app, cx| app.composer.read(cx).focus_handle(cx));
 
@@ -1151,7 +1387,7 @@ fn quill_main_window_menu_bar_integration(cx: &mut TestAppContext) {
         .expect("Undo item after Left switch");
     assert_eq!(a11y_focus(&mut vcx), Some(undo_again.id));
 
-    // First Escape returns focus to the Edit menu bar item; End / Home work without being stolen by HistoryToTop/Bottom.
+    // First Escape returns focus to Edit; End / Home work without being stolen by HistoryToTop/Bottom.
     vcx.simulate_keystrokes("escape");
     draw_frames(&mut vcx);
     assert!(find_a11y_node(&mut vcx, Role::Menu, None).is_none());
@@ -1174,8 +1410,79 @@ fn quill_main_window_menu_bar_integration(cx: &mut TestAppContext) {
     draw_frames(&mut vcx);
     assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
     assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
+}
 
-    // Media viewer blocks menu bar activation, and Space still reaches the viewer.
+#[gpui_kit::test]
+fn quill_ctrl_tab_ignored_while_menu_bar_active(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open_quill_demo(cx);
+    let initial_chat = app.read_with(&vcx, |app, _| app.session().and_then(|s| s.open_chat_id()));
+    assert!(initial_chat.is_some());
+
+    send_alt_tap(&mut vcx);
+    assert!(app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+
+    vcx.simulate_keystrokes("ctrl-tab");
+    draw_frames(&mut vcx);
+    assert!(app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    assert_eq!(
+        app.read_with(&vcx, |app, _| app.session().and_then(|s| s.open_chat_id())),
+        initial_chat
+    );
+
+    vcx.simulate_keystrokes("escape");
+    draw_frames(&mut vcx);
+    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+
+    vcx.simulate_keystrokes("ctrl-tab");
+    draw_frames(&mut vcx);
+    assert_ne!(
+        app.read_with(&vcx, |app, _| app.session().and_then(|s| s.open_chat_id())),
+        initial_chat
+    );
+}
+
+#[gpui_kit::test]
+fn quill_secondary_chat_window_does_not_toggle_main_menu_bar(cx: &mut TestAppContext) {
+    let (app, mut main_vcx) = open_quill_demo(cx);
+    let main_id = main_vcx.window_handle().window_id();
+
+    app.update_in(&mut main_vcx, |app, window, cx| {
+        app.open_chat_in_new_window(ChatId(12), window, cx);
+    });
+    draw_frames(&mut main_vcx);
+
+    let chat_window: AnyWindowHandle = cx
+        .windows()
+        .into_iter()
+        .find(|handle| handle.window_id() != main_id)
+        .expect("secondary chat window should open");
+    let mut chat_vcx = VisualTestContext::from_window(chat_window, cx);
+    chat_vcx.update(|window, _| window.activate_window());
+    draw_frames(&mut chat_vcx);
+
+    // Alt and F10 in the secondary window must not activate the main window's menu bar.
+    chat_vcx.simulate_keystrokes("f10");
+    draw_frames(&mut chat_vcx);
+    send_alt_tap(&mut chat_vcx);
+    assert!(!app.read_with(&main_vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+
+    // Activate the main menu bar; keystrokes dispatched to the secondary window must not dismiss it.
+    main_vcx.update(|window, _| window.activate_window());
+    draw_frames(&mut main_vcx);
+    send_alt_tap(&mut main_vcx);
+    assert!(app.read_with(&main_vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+
+    chat_vcx.simulate_keystrokes("f10");
+    chat_vcx.simulate_keystrokes("a");
+    draw_frames(&mut chat_vcx);
+    assert!(app.read_with(&main_vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+}
+
+#[gpui_kit::test]
+fn quill_modal_overlays_block_menu_bar_activation(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open_quill_demo(cx);
+
+    // Media viewer.
     app.update(&mut vcx, |app, cx| {
         if let Some(session) = app.demo_session.as_mut()
             && let Some(history) = session.histories.get_mut(&11)
@@ -1202,19 +1509,22 @@ fn quill_main_window_menu_bar_integration(cx: &mut TestAppContext) {
         app.open_media_viewer(ChatId(11), MessageId(8901), cx);
     });
     draw_frames(&mut vcx);
-    assert!(app.read_with(&vcx, |app, _| app.viewer.state.is_open()));
+    assert!(app.read_with(&vcx, |app, _| app.viewer.state.is_open()
+        && app.blocks_menu_bar_activation()));
     vcx.simulate_keystrokes("f10");
     send_alt_tap(&mut vcx);
     assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
     app.update(&mut vcx, |app, cx| app.close_media_viewer(cx));
     draw_frames(&mut vcx);
 
-    // Context menu blocks Alt / F10.
+    // Context menu.
     app.update(&mut vcx, |app, cx| {
         app.message_ui.menu.open_archive(point(px(40.), px(80.)));
         cx.notify();
     });
     draw_frames(&mut vcx);
+    assert!(app.read_with(&vcx, |app, _| app.context_menu_open()
+        && app.blocks_menu_bar_activation()));
     vcx.simulate_keystrokes("f10");
     send_alt_tap(&mut vcx);
     assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
@@ -1224,21 +1534,243 @@ fn quill_main_window_menu_bar_integration(cx: &mut TestAppContext) {
     });
     draw_frames(&mut vcx);
 
-    // Settings and Shortcuts capture block Alt / F10.
+    // Open media panel (without selector anchor).
     app.update(&mut vcx, |app, cx| {
-        app.open_settings_on(quill::settings_catalog::Page::Shortcuts, cx);
-        app.preferences.keybinding.start_capture("test".into());
+        app.open_media_panel(PanelTab::Emoji, cx);
     });
     draw_frames(&mut vcx);
+    assert!(
+        app.read_with(&vcx, |app, _| app.pickers.media_panel.is_open()
+            && app.blocks_menu_bar_activation())
+    );
     vcx.simulate_keystrokes("f10");
-    draw_frames(&mut vcx);
+    send_alt_tap(&mut vcx);
     assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    app.update(&mut vcx, |app, cx| app.close_media_panel(cx));
+    draw_frames(&mut vcx);
+
+    // Main menu grid overlay.
+    app.update_in(&mut vcx, |app, window, cx| {
+        app.set_main_menu_open(true, window, cx);
+    });
+    draw_frames(&mut vcx);
+    assert!(app.read_with(&vcx, |app, _| app.main_menu_grid_open()
+        && app.blocks_menu_bar_activation()));
+    vcx.simulate_keystrokes("f10");
+    send_alt_tap(&mut vcx);
+    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    app.update_in(&mut vcx, |app, window, cx| {
+        app.set_main_menu_open(false, window, cx);
+    });
+    draw_frames(&mut vcx);
+
+    // Main-window call error overlay.
     app.update(&mut vcx, |app, cx| {
-        app.preferences.keybinding.start_capture("test".into());
+        if let Some(session) = app.demo_session.as_mut() {
+            session.calls.active_call = None;
+            session.calls.error = Some("call failed".into());
+        }
         cx.notify();
     });
     draw_frames(&mut vcx);
+    assert!(app.read_with(&vcx, |app, _| app.call_overlay_open()
+        && app.blocks_menu_bar_activation()));
+    vcx.simulate_keystrokes("f10");
     send_alt_tap(&mut vcx);
+    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    app.update(&mut vcx, |app, cx| {
+        if let Some(session) = app.demo_session.as_mut() {
+            session.calls.error = None;
+        }
+        cx.notify();
+    });
+    draw_frames(&mut vcx);
+
+    // First-run onboarding active.
+    app.update(&mut vcx, |app, cx| {
+        app.first_run = FirstRun::Highlights {
+            since: std::time::Instant::now(),
+        };
+        cx.notify();
+    });
+    draw_frames(&mut vcx);
+    assert!(app.read_with(&vcx, |app, _| app.first_run_active()
+        && app.blocks_menu_bar_activation()));
+    vcx.simulate_keystrokes("f10");
+    send_alt_tap(&mut vcx);
+    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    app.update(&mut vcx, |app, cx| {
+        app.first_run = FirstRun::Done;
+        cx.notify();
+    });
+    draw_frames(&mut vcx);
+
+    // Disk-full / refused screen.
+    app.update(&mut vcx, |app, cx| app.refuse_screen_open(cx));
+    draw_frames(&mut vcx);
+    assert!(app.read_with(&vcx, |app, _| app.shows_disk_screen()
+        && app.blocks_menu_bar_activation()));
+    vcx.simulate_keystrokes("f10");
+    send_alt_tap(&mut vcx);
+    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+}
+
+#[gpui_kit::test]
+fn submenu_dismiss_restores_focus_or_blurs(cx: &mut TestAppContext) {
+    let (view, menu_bar, mut vcx) = open_harness(cx, default_test_menus);
+    let editor_focus = view.read_with(&vcx, |view, _| view.editor_focus.clone());
+
+    // Open File -> More (submenu focused), then click outside: return_focus is restored.
+    vcx.simulate_keystrokes("f10 down down right");
+    draw_frames(&mut vcx);
+    let sub_leaf = find_a11y_node(&mut vcx, Role::MenuItem, Some("Sub Leaf")).expect("Sub Leaf");
+    assert_eq!(a11y_focus(&mut vcx), Some(sub_leaf.id));
+
+    vcx.simulate_click(point(px(700.), px(500.)), Modifiers::none());
+    draw_frames(&mut vcx);
+    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    assert!(find_a11y_node(&mut vcx, Role::Menu, None).is_none());
+    assert!(vcx.update(|window, cx| editor_focus.is_focused(window)
+        && window.focused(cx).as_ref() == Some(&editor_focus)));
+
+    // Repeat with return_focus == None (window blurred before activation): focus clears cleanly.
+    vcx.update(|window, cx| window.blur(cx));
+    draw_frames(&mut vcx);
+    assert!(vcx.update(|window, cx| window.focused(cx).is_none()));
+
+    vcx.simulate_keystrokes("f10 down down right");
+    draw_frames(&mut vcx);
+    let sub_leaf_blurred =
+        find_a11y_node(&mut vcx, Role::MenuItem, Some("Sub Leaf")).expect("Sub Leaf");
+    assert_eq!(a11y_focus(&mut vcx), Some(sub_leaf_blurred.id));
+
+    vcx.simulate_click(point(px(700.), px(500.)), Modifiers::none());
+    draw_frames(&mut vcx);
+    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    assert!(find_a11y_node(&mut vcx, Role::Menu, None).is_none());
+    assert!(vcx.update(|window, cx| window.focused(cx).is_none()));
+
+    // Activating a callback-only item inside a focused submenu restores return_focus.
+    let callback_clicked = Rc::new(Cell::new(false));
+    vcx.update(|window, cx| editor_focus.focus(window, cx));
+    draw_frames(&mut vcx);
+
+    let _dismiss_sub = view.update_in(&mut vcx, |view, window, cx| {
+        let clicked = callback_clicked.clone();
+        let popup = PopupMenu::build(window, cx, move |menu, window, cx| {
+            menu.action_context(editor_focus.clone()).submenu(
+                "More",
+                window,
+                cx,
+                move |sub, _, _| {
+                    let clicked = clicked.clone();
+                    sub.item(
+                        PopupMenuItem::new("Callback Only").on_click(move |_, _, _| {
+                            clicked.set(true);
+                        }),
+                    )
+                },
+            )
+        });
+        let sub = cx.subscribe(&popup, |view, _, _: &gpui_kit::DismissEvent, cx| {
+            view.floating_popup = None;
+            cx.notify();
+        });
+        popup.read(cx).focus_handle(cx).focus(window, cx);
+        view.floating_popup = Some(popup);
+        cx.notify();
+        sub
+    });
+    draw_frames(&mut vcx);
+
+    vcx.simulate_keystrokes("down right");
+    draw_frames(&mut vcx);
+    let callback_item =
+        find_a11y_node(&mut vcx, Role::MenuItem, Some("Callback Only")).expect("Callback Only");
+    assert_eq!(a11y_focus(&mut vcx), Some(callback_item.id));
+
+    vcx.simulate_keystrokes("enter");
+    draw_frames(&mut vcx);
+    assert!(callback_clicked.get());
+    assert!(view.read_with(&vcx, |view, _| view.floating_popup.is_none()));
+    let editor_after = view.read_with(&vcx, |view, _| view.editor_focus.clone());
+    assert!(vcx.update(|window, cx| editor_after.is_focused(window)
+        && window.focused(cx).as_ref() == Some(&editor_after)));
+}
+
+#[gpui_kit::test]
+fn submenu_hover_transfers_focus_and_escape_steps_back(cx: &mut TestAppContext) {
+    let (_view, menu_bar, mut vcx) = open_harness(cx, default_test_menus);
+
+    let file_center = find_a11y_node(&mut vcx, Role::MenuItem, Some("File"))
+        .and_then(|n| n.bounds)
+        .expect("File bounds")
+        .center();
+    vcx.simulate_click(file_center, Modifiers::none());
+    draw_frames(&mut vcx);
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "File"), Some(true));
+
+    // Hover "More" to open its submenu while File still owns focus.
+    let more_center = popup_item_center(&mut vcx, "More");
+    vcx.simulate_mouse_move(more_center, None, Modifiers::none());
+    draw_frames(&mut vcx);
+    let sub_leaf = find_a11y_node(&mut vcx, Role::MenuItem, Some("Sub Leaf")).expect("Sub Leaf");
+    assert_ne!(a11y_focus(&mut vcx), Some(sub_leaf.id));
+
+    // Hover "Sub Leaf" inside More: keyboard/a11y focus moves into the hovered submenu.
+    let sub_leaf_center = sub_leaf.bounds.expect("Sub Leaf bounds").center();
+    vcx.simulate_mouse_move(sub_leaf_center, None, Modifiers::none());
+    draw_frames(&mut vcx);
+    assert_eq!(a11y_focus(&mut vcx), Some(sub_leaf.id));
+    assert!(popup_item_selected(&mut vcx, "Sub Leaf"));
+
+    // Down targets the hovered submenu, and Escape steps back to File rather than the menu bar.
+    vcx.simulate_keystrokes("down");
+    draw_frames(&mut vcx);
+    let sub_other = find_a11y_node(&mut vcx, Role::MenuItem, Some("Sub Other")).expect("Sub Other");
+    assert_eq!(a11y_focus(&mut vcx), Some(sub_other.id));
+    assert!(popup_item_selected(&mut vcx, "Sub Other"));
+
+    vcx.simulate_keystrokes("escape");
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::MenuItem, Some("Sub Leaf")).is_none());
+    assert!(popup_item_selected(&mut vcx, "More"));
+    assert_eq!(menu_bar_expanded_label(&mut vcx, "File"), Some(true));
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+}
+
+#[gpui_kit::test]
+fn quill_settings_key_capture_ptt_and_lock_block_menu_bar(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open_quill_demo(cx);
+
+    // Settings open without shortcut capture allows both Alt and F10 to toggle the menu bar.
+    app.update(&mut vcx, |app, cx| {
+        app.open_settings_on(quill::settings_catalog::Page::Shortcuts, cx);
+    });
+    draw_frames(&mut vcx);
+    assert!(app.read_with(&vcx, |app, _| app.settings.open()
+        && !app.blocks_menu_bar_activation()));
+    send_alt_tap(&mut vcx);
+    assert!(app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    send_alt_tap(&mut vcx);
+    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    vcx.simulate_keystrokes("f10");
+    draw_frames(&mut vcx);
+    assert!(app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    vcx.simulate_keystrokes("f10");
+    draw_frames(&mut vcx);
+    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+
+    // Shortcut capture inside Settings blocks Alt (checked before F10 consumes capture) and F10.
+    app.update(&mut vcx, |app, _| {
+        app.preferences.keybinding.start_capture("test".into());
+    });
+    draw_frames(&mut vcx);
+    assert!(app.read_with(&vcx, |app, _| app.blocks_menu_bar_activation()));
+    send_alt_tap(&mut vcx);
+    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    vcx.simulate_keystrokes("f10");
+    draw_frames(&mut vcx);
     assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
     app.update(&mut vcx, |app, cx| {
         app.preferences.keybinding.stop_capture();
@@ -1247,23 +1779,20 @@ fn quill_main_window_menu_bar_integration(cx: &mut TestAppContext) {
     });
     draw_frames(&mut vcx);
 
-    // Armed push-to-talk blocks Alt / F10.
+    // Armed push-to-talk blocks Alt and F10.
     app.update(&mut vcx, |app, cx| {
         app.preferences.keybinding.toggle_ptt_capture();
         cx.notify();
     });
     draw_frames(&mut vcx);
+    assert!(
+        app.read_with(&vcx, |app, _| app.preferences.keybinding.ptt_armed()
+            && app.blocks_menu_bar_activation())
+    );
+    send_alt_tap(&mut vcx);
+    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
     vcx.simulate_keystrokes("f10");
     draw_frames(&mut vcx);
-    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
-    app.update(&mut vcx, |app, cx| {
-        if !app.preferences.keybinding.ptt_armed() {
-            app.preferences.keybinding.toggle_ptt_capture();
-        }
-        cx.notify();
-    });
-    draw_frames(&mut vcx);
-    send_alt_tap(&mut vcx);
     assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
     app.update(&mut vcx, |app, cx| {
         app.preferences.keybinding.end_ptt_capture();
@@ -1272,22 +1801,65 @@ fn quill_main_window_menu_bar_integration(cx: &mut TestAppContext) {
     draw_frames(&mut vcx);
 
     // Locking dismisses an active menu bar and blocks activation while locked.
-    vcx.update(|window, cx| composer_focus.focus(window, cx));
-    draw_frames(&mut vcx);
-    assert_eq!(
-        app.read_with(&vcx, |app, _| app
-            .topmost_esc_layer()
-            .map(|layer| layer.name)),
-        None
-    );
     send_alt_tap(&mut vcx);
     assert!(app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
 
     app.update(&mut vcx, |app, cx| app.set_locked(true, cx));
     draw_frames(&mut vcx);
     assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    assert!(app.read_with(&vcx, |app, _| app.blocks_menu_bar_activation()));
 
     vcx.simulate_keystrokes("f10");
     send_alt_tap(&mut vcx);
     assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+}
+
+#[gpui_kit::test]
+fn quill_account_switch_shortcuts_blocked_while_menu_bar_active(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open_quill_demo(cx);
+    let primary = quill::ids::AccountKey::primary();
+    let work = quill::ids::AccountKey::new("account-1").expect("valid account key");
+    let accounts = vec![
+        quill::settings::AccountRecord {
+            key: primary.clone(),
+            display_name: "Primary".into(),
+        },
+        quill::settings::AccountRecord {
+            key: work,
+            display_name: "Work".into(),
+        },
+    ];
+    let initial_chat = app.read_with(&vcx, |app, _| app.session().and_then(|s| s.open_chat_id()));
+
+    assert!(!app.update_in(&mut vcx, |app, window, cx| {
+        app.account_shortcut_blocked(window, cx)
+    }));
+
+    // Activate menu bar: account switch shortcut guard blocks both direct calls and Alt+2.
+    send_alt_tap(&mut vcx);
+    assert!(app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    assert!(app.update_in(&mut vcx, |app, window, cx| {
+        app.account_shortcut_blocked(window, cx)
+    }));
+    assert!(!app.update_in(&mut vcx, |app, window, cx| {
+        app.show_account_from_records(&accounts, Some(&primary), 1, window, cx)
+    }));
+    vcx.simulate_keystrokes("alt-2");
+    draw_frames(&mut vcx);
+    assert!(app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    assert_eq!(
+        app.read_with(&vcx, |app, _| app.session().and_then(|s| s.open_chat_id())),
+        initial_chat
+    );
+
+    // Deactivate menu bar: the guard clears and switching to the second account proceeds.
+    vcx.simulate_keystrokes("escape");
+    draw_frames(&mut vcx);
+    assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
+    assert!(!app.update_in(&mut vcx, |app, window, cx| {
+        app.account_shortcut_blocked(window, cx)
+    }));
+    assert!(app.update_in(&mut vcx, |app, window, cx| {
+        app.show_account_from_records(&accounts, Some(&primary), 1, window, cx)
+    }));
 }

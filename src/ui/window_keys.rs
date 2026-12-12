@@ -44,11 +44,47 @@ impl QuillApp {
             KeyWindow::Other
         }
     }
+
+    /// True when any modal overlay, lock screen, onboarding, or key capture
+    /// must block `Alt`/`F10` from activating the main window's menu bar.
+    pub(in crate::ui) fn blocks_menu_bar_activation(&self) -> bool {
+        self.refused_while_locked()
+            || self.topmost_esc_layer().is_some()
+            || self.context_menu_open()
+            || self.viewer.state.is_open()
+            || self.stories.viewer.is_open()
+            || self.pickers.media_panel.is_open()
+            || self.pickers.media_panel.selector_anchor().is_some()
+            || self.keybinding_capture_waiting()
+            || self.preferences.keybinding.ptt_armed()
+            || self.call_overlay_open()
+            || self.shows_disk_screen()
+            || self.first_run_active()
+            || self.main_menu_grid_open()
+    }
+
+    /// Installs the menu-bar activation guard outside `render()`.
+    pub(in crate::ui) fn install_menu_bar_guard(&mut self, cx: &mut Context<Self>) {
+        let weak_app = cx.weak_entity();
+        self.menu_bar.update(cx, |bar, _| {
+            bar.set_activation_guard(move |_, cx| {
+                weak_app
+                    .read_with(cx, |app, _| !app.blocks_menu_bar_activation())
+                    .unwrap_or(false)
+            });
+        });
+    }
 }
 
 /// Registers the interceptor. Registered after the key scope interceptor
 /// and the agent's Escape, before the shortcut capture's.
 pub(in crate::ui) fn intercept_window_keys(cx: &mut Context<QuillApp>) {
+    let guard_app = cx.weak_entity();
+    // window-scope: installs the main window's menu-bar guard; the guard reads main-window state on Alt/F10.
+    // screen-scope: the installed guard reads whichever account is on screen when Alt/F10 fires.
+    cx.defer(move |cx| {
+        let _ = guard_app.update(cx, |this, cx| this.install_menu_bar_guard(cx));
+    });
     let menu_app = cx.weak_entity();
     super::passcode::intercept_keys_unlocked(cx, move |event, window, cx| {
         // Shortcut capture owns the key. This interceptor is registered

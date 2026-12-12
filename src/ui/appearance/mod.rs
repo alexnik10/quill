@@ -81,6 +81,13 @@ impl QuillApp {
         self.preferences.keybinding.capture_active(shown)
     }
 
+    /// Read-only check for whether shortcut capture is waiting while Shortcuts settings are open.
+    pub(in crate::ui) fn keybinding_capture_waiting(&self) -> bool {
+        self.settings.open()
+            && self.settings.page() == Some(quill::settings_catalog::Page::Shortcuts)
+            && self.preferences.keybinding.waiting().is_some()
+    }
+
     /// The app's own prefs folder (`<app root>/app`). Appearance is a
     /// device setting (like tdesktop's locally stored theme choice), so it
     /// lives outside every account's folder and survives removing one.

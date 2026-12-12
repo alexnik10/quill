@@ -23,20 +23,46 @@ pub(super) fn account_shortcut_target(
 }
 
 impl QuillApp {
+    /// True when account switch shortcuts must be ignored because the app is
+    /// locked, an overlay/viewer/dialog is open, or the main-window menu bar
+    /// is active.
+    pub(super) fn account_shortcut_blocked(&self, window: &mut Window, cx: &mut App) -> bool {
+        self.account.passcode.is_locked()
+            || (!self.windows.in_window() && self.menu_bar.read(cx).is_active())
+            || self.viewer.state.is_open()
+            || self.stories.viewer.is_open()
+            || window.has_active_dialog(cx)
+    }
+
+    /// Switch to the `index`th account from `accounts`.
+    pub(super) fn show_account_from_records(
+        &mut self,
+        accounts: &[AccountRecord],
+        on_screen: Option<&AccountKey>,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.account_shortcut_blocked(window, cx) {
+            return false;
+        }
+        let Some(target) = account_shortcut_target(accounts, on_screen, index) else {
+            return false;
+        };
+        self.switch_account(&target.key, &target.display_name, window, cx);
+        true
+    }
+
     /// Switch to the `index`th account. `false` (the key goes on to the
-    /// focused field) when nothing switched: a box, viewer or the lock is up,
-    /// there is no such account, or it is already on screen.
+    /// focused field) when nothing switched: a box, viewer, active menu bar,
+    /// or the lock is up, there is no such account, or it is already on screen.
     pub(super) fn show_account_by_key(
         &mut self,
         index: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.account.passcode.is_locked()
-            || self.viewer.state.is_open()
-            || self.stories.viewer.is_open()
-            || window.has_active_dialog(cx)
-        {
+        if self.account_shortcut_blocked(window, cx) {
             return false;
         }
         let Some(root) = safe_app_root() else {
@@ -46,12 +72,7 @@ impl QuillApp {
             .session()
             .map(|session| session.account.clone())
             .unwrap_or_else(|| active_account(&root));
-        let Some(target) = account_shortcut_target(&list_accounts(&root), Some(&on_screen), index)
-        else {
-            return false;
-        };
-        self.switch_account(&target.key, &target.display_name, window, cx);
-        true
+        self.show_account_from_records(&list_accounts(&root), Some(&on_screen), index, window, cx)
     }
 }
 

@@ -284,28 +284,45 @@ re-vendoring.
 ## App menu bar keyboard navigation and step-back popups
 
 Changed by the Quill project in 2026 (`src/menu/app_menu_bar.rs`,
-`src/menu/popup_menu.rs`):
+`src/menu/popup_menu.rs`, `src/menu/menu_item.rs`, `src/button/button.rs`, and
+`src/kbd.rs`):
 
 - `PopupMenu` & `MenuItemElement`: added `PopupCancelMode` (`DismissAll`
   default; `StepBackToBar` via `in_menu_bar`), separating `on_cancel_action`
   from `dismiss_all` and visually closing submenus (`open_submenu_index`) on
   `Escape`/`Left` while keeping parent selection intact. Added
-  `select_first_enabled`, `select_last_enabled`, `contains_focused_chain`,
-  focus guards on `select_left`/`select_right`, active-descendant focus on the
-  selected item (`aria_active_descendant`), `Role::MenuItemCheckBox` for
-  checkable items, `aria_has_popup(HasPopup::Menu)` and `aria_expanded` on
-  nested submenus, container `aria_size_of_set` on `Role::Menu`, 1-based item
-  `position_in_set` forwarded to GPUI, and spoken shortcut labels/keyshortcuts
-  (`"{label} {shortcut}"` and `aria_keyshortcuts`).
+  `clear_selection_recursive` (resetting nested submenu selection and `aim`
+  when closing or switching away, plus `contains_focused_chain` focus return
+  in `select_by_pointer`), submenu hover focus synchronization in
+  `StepBackToBar` (`select_by_pointer` focuses the hovered submenu when its
+  chain is not yet focused so `Down`/`Enter`/`Escape` target it),
+  `wire_submenus` (called from `PopupMenu::build` and `rebuild`, with an
+  idempotent fallback in `render` only for direct `PopupMenu::new` callers),
+  `select_first_enabled`, `select_last_enabled`, `contains_focused_chain`
+  (walking all `PopupMenuItem::Submenu` children so focus in a dismissed
+  submenu chain is still detected after `open_submenu_index` clears, paired
+  with `dismiss_all_up` propagating child focus without re-reading leased
+  submenus), focus guards and RTL symmetry on `select_left`/`select_right`,
+  mouse-down propagation stop on the popup root so clicking disabled items or
+  separators keeps the menu open, active-descendant focus on the selected item
+  (`aria_active_descendant`), `Role::MenuItemCheckBox` for checkable items,
+  `aria_has_popup(HasPopup::Menu)` and `aria_expanded` on nested submenus,
+  container `aria_size_of_set` on `Role::Menu`, 1-based item `position_in_set`
+  forwarded to GPUI, and spoken shortcut labels/keyshortcuts (`"{label}
+  {shortcut}"` and `aria_keyshortcuts`).
 - `AppMenuBar`, `AppMenu` & `Button`: refactored into a single explicit
   `MenuBarStage` (`Inactive` / `Focused` / `Expanded`) owning active popups
   and subscriptions, adding Windows/Linux `Alt`/`F10` activation, full
-  closed-bar and open-dropdown keyboard navigation, `Tab`/`Shift-Tab` trapping,
-  capture-phase mouse toggle/dismiss without breaking `TitleBar` dragging,
-  pointer-move-gated menu switching (`handle_menu_mouse_move`),
-  `aria_size_of_set` on `Role::MenuBar`, `HasPopup::Menu` + `position_in_set`
-  on top-level `Button` items (replacing `aria_expanded`), `is_active`,
-  `dismiss`, `set_activation_guard`, `has_activation_guard`,
-  focus restoration on window deactivation (`dismiss_and_restore_if_owned`),
-  and active-only key context/action trapping.
+  closed-bar and open-dropdown keyboard navigation, RTL layout, RTL top-level
+  dropdown anchoring (`logical_anchor` + `inset_s(px(0.), cx)`), and arrow
+  navigation (`flex_row_dir`, `LayoutDirection`-aware `on_move_left` /
+  `on_move_right`), `Tab`/`Shift-Tab` trapping, capture-phase mouse
+  toggle/dismiss without breaking `TitleBar` dragging, pointer-move-gated menu
+  switching (`handle_menu_mouse_move`), unmounted-bar dismissal when `Alt`/`F10`
+  fires in the menu bar's own window while hidden, `aria_size_of_set` on
+  `Role::MenuBar`, `HasPopup::Menu` + `position_in_set` on top-level `Button`
+  items (replacing `aria_expanded`), `is_active`, `dismiss`,
+  `set_activation_guard`, focus restoration on window deactivation
+  (`dismiss_and_restore_if_owned`), and active-only key context/action
+  trapping.
 

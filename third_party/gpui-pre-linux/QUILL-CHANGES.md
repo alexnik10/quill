@@ -249,3 +249,22 @@ Changed by the Quill project in 2026 (`src/linux/x11/client.rs`):
   toggle the app menu bar (whether or not `DetectableAutoRepeat` is enabled).
 - Test: `x11_key_repeat_sets_is_held`.
 
+## Wayland keyboard focus deferral across `Enter` and `Modifiers`
+
+Changed by the Quill project in 2026 (`src/linux/wayland/client.rs`):
+
+- Replaced `keyboard_focused_window: Option<WaylandWindowStatePtr>` with an
+  explicit 3-state `WaylandKeyboardFocus` (`Unfocused`, `PendingModifiers(W)`,
+  `Focused(W)`).
+- `wl_keyboard::Event::Enter` now enters `PendingModifiers(window)` without
+  calling `set_focused(true)` immediately, deferring window activation until the
+  protocol-mandated `wl_keyboard::Event::Modifiers` updates `state.modifiers`
+  (or until `wl_keyboard::Event::Key` or `flush_pending_keyboard_focus` after
+  `queue.dispatch_pending`), so `Alt+Tab` activation snapshots held modifiers
+  with `saw_other_input: true` and releasing `Alt` never synthesizes a
+  standalone `alt` keystroke.
+- `wl_keyboard::Event::Leave` transitions `PendingModifiers` back to `Unfocused`
+  and clears compose/pre-edit state without sending a mismatched
+  `set_focused(false)`.
+- Tests: `wayland_keyboard_focus_*` unit tests in `src/linux/wayland/client.rs`.
+

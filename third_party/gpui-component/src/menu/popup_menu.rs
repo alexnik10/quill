@@ -439,7 +439,11 @@ impl PopupMenu {
         cx: &mut App,
         f: impl FnOnce(Self, &mut Window, &mut Context<PopupMenu>) -> Self,
     ) -> Entity<Self> {
-        cx.new(|cx| f(Self::new(cx), window, cx))
+        cx.new(|cx| {
+            let menu = f(Self::new(cx), window, cx);
+            menu.wire_submenus(cx);
+            menu
+        })
     }
 
     /// Set the focus handle of Entity to handle actions.
@@ -815,6 +819,7 @@ impl PopupMenu {
             view.apply_cancel_mode_recursive(cancel_mode, cx);
             view.accessibility_label
                 .get_or_insert_with(|| label.clone());
+            view.wire_submenus(cx);
         });
 
         self.menu_items.push(
@@ -834,6 +839,46 @@ impl PopupMenu {
             if let PopupMenuItem::Submenu { menu, .. } = item {
                 menu.update(cx, |submenu, cx| {
                     submenu.apply_cancel_mode_recursive(mode, cx);
+                });
+            }
+        }
+    }
+
+    fn wire_submenus(&self, cx: &mut Context<Self>) {
+        let parent = cx.entity().downgrade();
+        let parent_priority = self.priority;
+        let cancel_mode = self.cancel_mode;
+        for item in &self.menu_items {
+            if let PopupMenuItem::Submenu { label, menu, .. } = item {
+                let needs_wire = {
+                    let submenu = menu.read(cx);
+                    submenu.parent_menu.is_none()
+                        || submenu.priority != parent_priority + 1
+                        || submenu.cancel_mode != cancel_mode
+                };
+                if needs_wire {
+                    menu.update(cx, |menu, cx| {
+                        menu.parent_menu.get_or_insert_with(|| parent.clone());
+                        menu.priority = parent_priority + 1;
+                        menu.apply_cancel_mode_recursive(cancel_mode, cx);
+                        menu.accessibility_label
+                            .get_or_insert_with(|| label.clone());
+                        menu.wire_submenus(cx);
+                    });
+                }
+            }
+        }
+    }
+
+    fn clear_selection_recursive(&mut self, cx: &mut App) {
+        self.selected_index = None;
+        self.open_submenu_index = None;
+        self.aim.reset();
+        for item in &self.menu_items {
+            if let PopupMenuItem::Submenu { menu, .. } = item {
+                menu.update(cx, |submenu, cx| {
+                    submenu.clear_selection_recursive(cx);
+                    cx.notify();
                 });
             }
         }
@@ -876,6 +921,7 @@ impl PopupMenu {
         menu.selected_index = None;
         menu.open_submenu_index = None;
         *self = f(menu, window, cx);
+        self.wire_submenus(cx);
         cx.notify();
     }
 
@@ -1070,16 +1116,30 @@ impl PopupMenu {
         let changing_submenu = self.selected_index != Some(ix)
             || (self.cancel_mode == PopupCancelMode::StepBackToBar
                 && self.open_submenu_index != Some(ix));
-        if changing_submenu
-            && self
-                .active_submenu()
-                .is_some_and(|submenu| submenu.focus_handle(cx).contains_focused(window, cx))
+        let prev_submenu = changing_submenu.then(|| self.active_submenu()).flatten();
+        if prev_submenu
+            .as_ref()
+            .is_some_and(|submenu| submenu.read(cx).contains_focused_chain(window, cx))
+            || (self.cancel_mode == PopupCancelMode::StepBackToBar
+                && self.parent_menu.is_some()
+                && !self.contains_focused_chain(window, cx))
         {
             self.focus_handle.focus(window, cx);
         }
         self.selected_index = Some(ix);
         if self.cancel_mode == PopupCancelMode::StepBackToBar {
             self.open_submenu_index = self.is_enabled_submenu(ix).then_some(ix);
+        }
+        if let Some(prev_submenu) = prev_submenu {
+            let still_open = self
+                .active_submenu()
+                .is_some_and(|curr| curr == prev_submenu);
+            if !still_open {
+                prev_submenu.update(cx, |submenu, cx| {
+                    submenu.clear_selection_recursive(cx);
+                    cx.notify();
+                });
+            }
         }
     }
 
@@ -1198,9 +1258,16 @@ impl PopupMenu {
         let closing_submenu =
             self.cancel_mode == PopupCancelMode::StepBackToBar && self.open_submenu_index.is_some();
         if self.selected_index != Some(ix) || closing_submenu {
+            let prev_submenu = self.active_submenu();
             self.selected_index = Some(ix);
             if self.cancel_mode == PopupCancelMode::StepBackToBar {
                 self.open_submenu_index = None;
+            }
+            if let Some(prev_submenu) = prev_submenu {
+                prev_submenu.update(cx, |submenu, cx| {
+                    submenu.clear_selection_recursive(cx);
+                    cx.notify();
+                });
             }
             self.scroll_handle.scroll_to_item(ix);
             cx.notify();
@@ -1211,10 +1278,22 @@ impl PopupMenu {
         let first_ix = self.clickable_menu_items().next().map(|(ix, _)| ix);
         if let Some(ix) = first_ix {
             self.set_selected_index(ix, cx);
-        } else if self.selected_index.is_some() || self.open_submenu_index.is_some() {
-            self.selected_index = None;
-            self.open_submenu_index = None;
-            cx.notify();
+        } else {
+            let prev_submenu = self.active_submenu();
+            if self.selected_index.is_some()
+                || self.open_submenu_index.is_some()
+                || prev_submenu.is_some()
+            {
+                self.selected_index = None;
+                self.open_submenu_index = None;
+                if let Some(prev_submenu) = prev_submenu {
+                    prev_submenu.update(cx, |submenu, cx| {
+                        submenu.clear_selection_recursive(cx);
+                        cx.notify();
+                    });
+                }
+                cx.notify();
+            }
         }
     }
 
@@ -1222,10 +1301,22 @@ impl PopupMenu {
         let last_ix = self.clickable_menu_items().last().map(|(ix, _)| ix);
         if let Some(ix) = last_ix {
             self.set_selected_index(ix, cx);
-        } else if self.selected_index.is_some() || self.open_submenu_index.is_some() {
-            self.selected_index = None;
-            self.open_submenu_index = None;
-            cx.notify();
+        } else {
+            let prev_submenu = self.active_submenu();
+            if self.selected_index.is_some()
+                || self.open_submenu_index.is_some()
+                || prev_submenu.is_some()
+            {
+                self.selected_index = None;
+                self.open_submenu_index = None;
+                if let Some(prev_submenu) = prev_submenu {
+                    prev_submenu.update(cx, |submenu, cx| {
+                        submenu.clear_selection_recursive(cx);
+                        cx.notify();
+                    });
+                }
+                cx.notify();
+            }
         }
     }
 
@@ -1233,8 +1324,10 @@ impl PopupMenu {
         if self.focus_handle.is_focused(window) || self.focus_handle.contains_focused(window, cx) {
             return true;
         }
-        self.active_submenu()
-            .is_some_and(|submenu| submenu.read(cx).contains_focused_chain(window, cx))
+        self.menu_items.iter().any(|item| match item {
+            PopupMenuItem::Submenu { menu, .. } => menu.read(cx).contains_focused_chain(window, cx),
+            _ => false,
+        })
     }
 
     /// Scroll a scrollable menu once, as it opens, so its checked item is the
@@ -1332,26 +1425,17 @@ impl PopupMenu {
         }
 
         if self.cancel_mode == PopupCancelMode::StepBackToBar {
-            if self.parent_menu.is_none() {
-                if (self.active_submenu().is_some() && self.submenu_side(cx).is_left())
-                    || (self.selected_submenu().is_some() && LayoutDirection::global(cx).is_rtl())
-                {
-                    self._select_submenu(window, cx);
-                    return;
-                }
-                cx.propagate();
-                return;
-            }
-
-            if self.parent_side().is_left() {
+            if self.parent_menu.is_some() && self.parent_side().is_left() {
                 self._focus_parent_menu(window, cx);
                 return;
             }
 
-            if (self.active_submenu().is_some() && self.submenu_side(cx).is_left())
-                || (self.selected_submenu().is_some() && LayoutDirection::global(cx).is_rtl())
-            {
-                self._select_submenu(window, cx);
+            let submenu_on_left = if self.active_submenu().is_some() {
+                self.submenu_side(cx).is_left()
+            } else {
+                LayoutDirection::global(cx).is_rtl()
+            };
+            if submenu_on_left && self._select_submenu(window, cx) {
                 return;
             }
 
@@ -1431,14 +1515,11 @@ impl PopupMenu {
             }
             // Focus the submenu, so that can be handle the action.
             active_submenu.update(cx, |view, cx| {
-                if view.cancel_mode == PopupCancelMode::StepBackToBar {
-                    view.open_submenu_index = None;
-                }
+                view.clear_selection_recursive(cx);
                 let first_clickable_ix = view.clickable_menu_items().next().map(|(ix, _)| ix);
                 if let Some(ix) = first_clickable_ix {
                     view.set_selected_index(ix, cx);
                 } else {
-                    view.selected_index = None;
                     cx.notify();
                 }
                 view.focus_handle.focus(window, cx);
@@ -1454,10 +1535,10 @@ impl PopupMenu {
         if let Some(active_submenu) = self.active_submenu() {
             if self.cancel_mode == PopupCancelMode::StepBackToBar {
                 self.open_submenu_index = None;
+                cx.notify();
             }
             active_submenu.update(cx, |view, cx| {
-                view.selected_index = None;
-                view.open_submenu_index = None;
+                view.clear_selection_recursive(cx);
                 cx.notify();
             });
             return true;
@@ -1474,8 +1555,9 @@ impl PopupMenu {
             return;
         };
 
-        self.selected_index = None;
-        self.open_submenu_index = None;
+        // Clear this submenu and its children before calling `parent.update` to avoid re-entrancy.
+        self.clear_selection_recursive(cx);
+        cx.notify();
         parent.update(cx, |view, cx| {
             if view.cancel_mode == PopupCancelMode::StepBackToBar {
                 view.open_submenu_index = None;
@@ -1504,14 +1586,13 @@ impl PopupMenu {
         match self.cancel_mode {
             PopupCancelMode::DismissAll => self.dismiss_all(window, cx),
             PopupCancelMode::StepBackToBar => {
-                if let Some(parent) = self.parent_menu.as_ref().and_then(|p| p.upgrade()) {
-                    self.selected_index = None;
-                    self.open_submenu_index = None;
-                    parent.update(cx, |view, cx| {
-                        view.open_submenu_index = None;
-                        view.focus_handle.focus(window, cx);
-                        cx.notify();
-                    });
+                if self
+                    .parent_menu
+                    .as_ref()
+                    .and_then(|p| p.upgrade())
+                    .is_some()
+                {
+                    self._focus_parent_menu(window, cx);
                 } else {
                     cx.propagate();
                 }
@@ -1523,6 +1604,19 @@ impl PopupMenu {
     ///
     /// The submenu is closed together with its parent, same as macOS menus.
     fn dismiss_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus_in_chain = self.contains_focused_chain(window, cx);
+        self.dismiss_all_up(focus_in_chain, window, cx);
+    }
+
+    fn dismiss_all_up(
+        &mut self,
+        child_had_focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus_in_chain = child_had_focus
+            || self.focus_handle.is_focused(window)
+            || self.focus_handle.contains_focused(window, cx);
         self.selected_index = None;
         self.open_submenu_index = None;
         cx.emit(DismissEvent);
@@ -1534,8 +1628,7 @@ impl PopupMenu {
         // In `StepBackToBar` mode, `AppMenuBar::handle_popup_dismiss` owns focus
         // restoration to the bar's `return_focus`.
         if self.cancel_mode == PopupCancelMode::DismissAll {
-            let focus_moved_away =
-                window.focused(cx).is_some() && !self.focus_handle.contains_focused(window, cx);
+            let focus_moved_away = window.focused(cx).is_some() && !focus_in_chain;
             if !focus_moved_away {
                 if let Some(handle) = self
                     .previous_focus_handle
@@ -1553,7 +1646,7 @@ impl PopupMenu {
 
         // Dismiss parent menu, when this menu is dismissed
         _ = parent_menu.update(cx, |view, cx| {
-            view.dismiss_all(window, cx);
+            view.dismiss_all_up(focus_in_chain, window, cx);
         });
     }
 
@@ -1787,6 +1880,10 @@ impl PopupMenu {
                     }))
                 })
                 .when_some(shortcut_text, |this, shortcut| {
+                    // Current AccessKit adapters (`accesskit_windows` 0.35, `accesskit_atspi_common` 0.21,
+                    // `accesskit_macos` 0.27) do not expose `keyboard_shortcut` yet; remove the
+                    // appended `{shortcut}` from `aria_label` once `accesskit_windows` adds
+                    // `UIA_AcceleratorKeyPropertyId`.
                     this.aria_label(format!("{label} {shortcut}"))
                         .aria_keyshortcuts(shortcut)
                 })
@@ -1991,27 +2088,10 @@ fn danger_text_color(danger: bool, disabled: bool, theme: &crate::Theme) -> Opti
 impl Render for PopupMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Submenus attached via the public `item()` + `PopupMenuItem::submenu()`
-        // path (from contexts that only have the menu value, e.g. a table
-        // delegate's `context_menu`) have no parent wired at construction time.
-        // Wire them here so the dismiss chain, click-outside checks, keyboard
-        // navigation and their accessible name treat them the same as
-        // `submenu()`-built children.
-        let parent = cx.entity().downgrade();
-        let parent_priority = self.priority;
-        let cancel_mode = self.cancel_mode;
-        for item in &self.menu_items {
-            if let PopupMenuItem::Submenu { label, menu, .. } = item {
-                if menu.read(cx).parent_menu.is_none() || menu.read(cx).cancel_mode != cancel_mode {
-                    menu.update(cx, |menu, cx| {
-                        menu.parent_menu.get_or_insert_with(|| parent.clone());
-                        menu.priority = parent_priority + 1;
-                        menu.apply_cancel_mode_recursive(cancel_mode, cx);
-                        menu.accessibility_label
-                            .get_or_insert_with(|| label.clone());
-                    });
-                }
-            }
-        }
+        // path on direct `PopupMenu::new` callers have no parent wired at
+        // construction time. `PopupMenu::build` and `rebuild` already call
+        // `wire_submenus`, so this check is a read-only no-op there.
+        self.wire_submenus(cx);
 
         self.scroll_to_checked_item(cx);
 
@@ -2061,6 +2141,10 @@ impl Render for PopupMenu {
             .on_action(cx.listener(Self::confirm))
             .on_action(cx.listener(Self::on_cancel_action))
             .on_mouse_down_out(cx.listener(Self::on_mouse_down_out))
+            .on_any_mouse_down(|_, _, cx| {
+                // Keep clicks on disabled items, separators, or padding from bubbling to `AppMenuBar`.
+                cx.stop_propagation();
+            })
             .popover_style(window, cx)
             .text_color(cx.theme().popover_foreground)
             .relative()

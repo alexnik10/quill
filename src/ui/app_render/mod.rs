@@ -191,8 +191,12 @@ impl Render for QuillApp {
             // The composer, history, selection, in-chat search and viewer
             // actions, the same list every chat window binds.
             .window_actions(cx.weak_entity(), None)
-            .on_action(cx.listener(|this, _: &LockApp, _, cx| this.lock_by_passcode(cx)))
+            .on_action(cx.listener(|this, _: &LockApp, _, cx| {
+                this.dismiss_menu_bar_if_active(cx);
+                this.lock_by_passcode(cx);
+            }))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.dismiss_menu_bar_if_active(cx);
                 this.navigate(super::navigation::NavigationAction::Settings, window, cx);
             }))
             .on_action(cx.listener(|this, _: &QuitApp, window, cx| {
@@ -207,6 +211,7 @@ impl Render for QuillApp {
                 if guard::refuse_hard_if_injecting(HardSurface::Window) {
                     return;
                 }
+                this.dismiss_menu_bar_if_active(cx);
                 if this.close_main_window(window, cx) {
                     window.remove_window();
                 }
@@ -215,6 +220,7 @@ impl Render for QuillApp {
                 if guard::refuse_hard_if_injecting(HardSurface::Window) {
                     return;
                 }
+                this.dismiss_menu_bar_if_active(cx);
                 if quill::tray::minimize_hides_main_window(
                     this.minimize_to_tray(),
                     quill::tray::tray_available(),
@@ -225,40 +231,56 @@ impl Render for QuillApp {
                     window.minimize_window();
                 }
             }))
-            .on_action(cx.listener(|this, _: &ZoomWindow, window, _| {
-                let _ = this;
+            .on_action(cx.listener(|this, _: &ZoomWindow, window, cx| {
                 if guard::refuse_hard_if_injecting(HardSurface::Window) {
                     return;
                 }
+                this.dismiss_menu_bar_if_active(cx);
                 window.zoom_window();
             }))
-            .on_action(cx.listener(|this, _: &ToggleFullscreen, window, _| {
-                let _ = this;
+            .on_action(cx.listener(|this, _: &ToggleFullscreen, window, cx| {
                 if guard::refuse_hard_if_injecting(HardSurface::Window) {
                     return;
                 }
+                this.dismiss_menu_bar_if_active(cx);
                 window.toggle_fullscreen();
             }))
             .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
+                this.dismiss_menu_bar_if_active(cx);
                 this.toggle_sidebar(window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleTheme, _, cx| {
+                this.dismiss_menu_bar_if_active(cx);
                 this.cycle_theme_by_key(cx);
             }))
             .on_action(cx.listener(|this, _: &OpenHelp, _, cx| {
+                this.dismiss_menu_bar_if_active(cx);
                 this.open_link("https://github.com/shinycake/quill", cx);
             }))
             .on_action(cx.listener(|this, _: &OpenShortcuts, _, cx| {
+                this.dismiss_menu_bar_if_active(cx);
                 this.open_settings(Some(quill::settings_catalog::Page::Shortcuts), cx);
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &NextChat, window, cx| {
+                if this.menu_bar.read(cx).is_active() {
+                    cx.propagate();
+                    return;
+                }
                 this.step_open_chat(1, window, cx);
             }))
             .on_action(cx.listener(|this, _: &PrevChat, window, cx| {
+                if this.menu_bar.read(cx).is_active() {
+                    cx.propagate();
+                    return;
+                }
                 this.step_open_chat(-1, window, cx);
             }))
             .on_action(cx.listener(|this, _: &FocusSidebar, window, cx| {
+                if this.menu_bar.read(cx).is_active() {
+                    cx.propagate();
+                    return;
+                }
                 window.focus(&this.focus_sidebar, cx);
             }))
             // Shortcut pack (see `shortcut_pack.rs`): a handler that has no
@@ -326,6 +348,7 @@ impl Render for QuillApp {
             }))
             .command_actions(cx)
             .on_action(cx.listener(|this, _: &OpenSearch, window, cx| {
+                this.dismiss_menu_bar_if_active(cx);
                 this.open_search_ui(window, cx);
             }))
             .on_action(cx.listener(|this, _: &CancelSearch, window, cx| {
@@ -665,6 +688,13 @@ impl Render for QuillApp {
         // the root run as the main window's again.
         self.set_window_scope(outer_scope);
         super::chat_window::WindowScope::new(cx.weak_entity(), None, root)
+    }
+}
+
+impl QuillApp {
+    /// Dismisses the main menu bar if it is currently focused or expanded.
+    pub(super) fn dismiss_menu_bar_if_active(&mut self, cx: &mut Context<Self>) {
+        self.menu_bar.update(cx, |bar, cx| bar.dismiss(cx));
     }
 }
 

@@ -142,7 +142,17 @@ impl QuillApp {
             .collect()
     }
 
-    fn set_main_menu_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// True while the main menu grid overlay is open.
+    pub(in crate::ui) fn main_menu_grid_open(&self) -> bool {
+        matches!(self.main_menu.stage, MenuStage::Open { .. })
+    }
+
+    pub(in crate::ui) fn set_main_menu_open(
+        &mut self,
+        open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if matches!(self.main_menu.stage, MenuStage::Open { .. }) == open {
             return;
         }

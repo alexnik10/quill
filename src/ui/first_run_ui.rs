@@ -167,6 +167,11 @@ pub(super) fn logo() -> Arc<Image> {
 }
 
 impl QuillApp {
+    /// True while onboarding is still active instead of completed.
+    pub(in crate::ui) fn first_run_active(&self) -> bool {
+        !matches!(self.first_run, FirstRun::Done)
+    }
+
     /// The onboarding in place of the sign-in screen, while it runs.
     pub(super) fn first_run_view(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let now = Instant::now();

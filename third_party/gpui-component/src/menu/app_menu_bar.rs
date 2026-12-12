@@ -1,3 +1,4 @@
+#[cfg(not(target_os = "macos"))]
 use std::rc::Rc;
 
 use crate::beyond_window::ExtendBeyondWindow as _;
@@ -18,6 +19,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, Subscription, Window, WindowId, actions, anchored,
     deferred, div, prelude::FluentBuilder, px,
 };
+use gpui_base::{LayoutDirection, LogicalStyledExt as _};
 
 const CONTEXT: &str = "AppMenuBar";
 
@@ -71,6 +73,7 @@ pub struct AppMenuBar {
     menus: Vec<Entity<AppMenu>>,
     stage: MenuBarStage,
     scroll_handle: ScrollHandle,
+    #[cfg(not(target_os = "macos"))]
     allow_activation: Option<Rc<dyn Fn(&Window, &App) -> bool>>,
     #[cfg(not(target_os = "macos"))]
     _keystroke_subscription: Subscription,
@@ -88,8 +91,17 @@ impl AppMenuBar {
                     || event.action.is_some()
                     || event.keystroke.modifiers.modified()
                     || !matches!(event.keystroke.key.as_str(), "alt" | "f10")
-                    || !this.any_menu_rendered(window, cx)
                 {
+                    return;
+                }
+                if !this.any_menu_rendered(window, cx) {
+                    let same_window = this
+                        .window_activation_sub
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id == window.window_handle().window_id());
+                    if same_window && this.is_active() {
+                        this.dismiss_and_restore_if_owned(window, cx);
+                    }
                     return;
                 }
 
@@ -121,6 +133,7 @@ impl AppMenuBar {
                 menus: Vec::new(),
                 stage: MenuBarStage::Inactive,
                 scroll_handle: ScrollHandle::new(),
+                #[cfg(not(target_os = "macos"))]
                 allow_activation: None,
                 #[cfg(not(target_os = "macos"))]
                 _keystroke_subscription: keystroke_subscription,
@@ -147,12 +160,14 @@ impl AppMenuBar {
 
     /// Install an application guard controlling when `Alt`/`F10` may activate the bar.
     pub fn set_activation_guard(&mut self, guard: impl Fn(&Window, &App) -> bool + 'static) {
-        self.allow_activation = Some(Rc::new(guard));
-    }
-
-    /// Whether an activation guard has already been installed.
-    pub fn has_activation_guard(&self) -> bool {
-        self.allow_activation.is_some()
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.allow_activation = Some(Rc::new(guard));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = guard;
+        }
     }
 
     /// Reload the menus from the app.
@@ -410,32 +425,54 @@ impl AppMenuBar {
     }
 
     fn on_move_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
+        let rtl = LayoutDirection::global(cx).is_rtl();
         match &self.stage {
             MenuBarStage::Inactive => cx.propagate(),
             MenuBarStage::Focused { index, .. } => {
-                if let Some(prev) = self.prev_index(*index) {
-                    self.focus_bar(prev, window, cx);
+                let target = if rtl {
+                    self.next_index(*index)
+                } else {
+                    self.prev_index(*index)
+                };
+                if let Some(target) = target {
+                    self.focus_bar(target, window, cx);
                 }
             }
             MenuBarStage::Expanded { index, .. } => {
-                if let Some(prev) = self.prev_index(*index) {
-                    self.expand(prev, InitialPopupSelection::First, window, cx);
+                let target = if rtl {
+                    self.next_index(*index)
+                } else {
+                    self.prev_index(*index)
+                };
+                if let Some(target) = target {
+                    self.expand(target, InitialPopupSelection::First, window, cx);
                 }
             }
         }
     }
 
     fn on_move_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
+        let rtl = LayoutDirection::global(cx).is_rtl();
         match &self.stage {
             MenuBarStage::Inactive => cx.propagate(),
             MenuBarStage::Focused { index, .. } => {
-                if let Some(next) = self.next_index(*index) {
-                    self.focus_bar(next, window, cx);
+                let target = if rtl {
+                    self.prev_index(*index)
+                } else {
+                    self.next_index(*index)
+                };
+                if let Some(target) = target {
+                    self.focus_bar(target, window, cx);
                 }
             }
             MenuBarStage::Expanded { index, .. } => {
-                if let Some(next) = self.next_index(*index) {
-                    self.expand(next, InitialPopupSelection::First, window, cx);
+                let target = if rtl {
+                    self.prev_index(*index)
+                } else {
+                    self.next_index(*index)
+                };
+                if let Some(target) = target {
+                    self.expand(target, InitialPopupSelection::First, window, cx);
                 }
             }
         }
@@ -540,6 +577,7 @@ impl Render for AppMenuBar {
             .size_full()
             .child(
                 h_flex()
+                    .flex_row_dir(cx)
                     .id("app-menu-bar")
                     .role(Role::MenuBar)
                     .when(!self.menus.is_empty(), |this| {
@@ -666,14 +704,24 @@ impl Render for AppMenu {
                 },
             ))
             .when_some(expanded_popup, |this, popup| {
+                let anchor = gpui_base::logical_anchor(
+                    gpui::Anchor::TopLeft,
+                    LayoutDirection::global(cx),
+                );
                 this.child(
-                    deferred(
-                        anchored()
-                            .anchor(gpui::Anchor::TopLeft)
-                            .snap_to_window_with_margin(px(8.))
-                            .child(div().size_full().occlude().top_1().child(popup)),
-                    )
-                    .extend_beyond_window(),
+                    div()
+                        .absolute()
+                        .top_full()
+                        .inset_s(px(0.), cx)
+                        .child(
+                            deferred(
+                                anchored()
+                                    .anchor(anchor)
+                                    .snap_to_window_with_margin(px(8.))
+                                    .child(div().size_full().occlude().top_1().child(popup)),
+                            )
+                            .extend_beyond_window(),
+                        ),
                 )
             })
     }

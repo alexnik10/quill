@@ -18,10 +18,16 @@ impl QuillApp {
     /// would need media, the card says so honestly (audio transport is
     /// the C2 libtgvoip spike, not faked here).
     pub(super) fn call_overlay(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.call_card_window() != self.windows.scope {
+        if self.call_card_window() != self.windows.scope || !self.call_overlay_card_pending() {
             return None;
         }
-        let session = self.session()?;
+        Some(self.call_card(cx).into_any_element())
+    }
+
+    fn call_overlay_card_pending(&self) -> bool {
+        let Some(session) = self.session() else {
+            return false;
+        };
         // The call itself lives in the call window; the main window only
         // asks for a rating afterwards, or reports a failure to start.
         let rating = session
@@ -31,10 +37,12 @@ impl QuillApp {
             .is_some_and(|summary| summary.rating.is_open())
             && session.calls.active_call.is_none();
         let failed = session.calls.error.is_some() && session.calls.active_call.is_none();
-        if !rating && !failed {
-            return None;
-        }
-        Some(self.call_card(cx).into_any_element())
+        rating || failed
+    }
+
+    /// True when the call overlay (rating or start failure) is active on the main window.
+    pub(in crate::ui) fn call_overlay_open(&self) -> bool {
+        self.call_card_window().is_none() && self.call_overlay_card_pending()
     }
 
     /// The window that draws the call card (`None`: the main window): the

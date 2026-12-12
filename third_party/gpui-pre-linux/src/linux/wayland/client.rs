@@ -356,6 +356,68 @@ pub struct Output {
     pub refresh_interval: Option<Duration>,
 }
 
+#[derive(Clone, Default)]
+enum WaylandKeyboardFocus<W = WaylandWindowStatePtr> {
+    #[default]
+    Unfocused,
+    /// `wl_keyboard::Event::Enter` received; waiting for the protocol-mandated
+    /// `wl_keyboard::Event::Modifiers` sync before notifying window activation
+    /// so held modifiers from `Alt+Tab` never arm a standalone modifier tap.
+    PendingModifiers(W),
+    Focused(W),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum KeyboardFocusLeave<W> {
+    Unfocused,
+    CancelledPending(W),
+    WasFocused(W),
+}
+
+impl<W> WaylandKeyboardFocus<W> {
+    fn window(&self) -> Option<&W> {
+        match self {
+            Self::Unfocused => None,
+            Self::PendingModifiers(window) | Self::Focused(window) => Some(window),
+        }
+    }
+
+    fn enter(&mut self, window: Option<W>) {
+        *self = window.map_or(Self::Unfocused, Self::PendingModifiers);
+    }
+
+    fn take_pending(&mut self) -> Option<W>
+    where
+        W: Clone,
+    {
+        match self {
+            Self::PendingModifiers(window) => {
+                let window = window.clone();
+                *self = Self::Focused(window.clone());
+                Some(window)
+            }
+            Self::Unfocused | Self::Focused(_) => None,
+        }
+    }
+
+    fn leave_if(&mut self, matches_window: impl FnOnce(&W) -> bool) -> KeyboardFocusLeave<W> {
+        if !self.window().is_some_and(matches_window) {
+            return KeyboardFocusLeave::Unfocused;
+        }
+        match std::mem::take(self) {
+            Self::Unfocused => KeyboardFocusLeave::Unfocused,
+            Self::PendingModifiers(window) => KeyboardFocusLeave::CancelledPending(window),
+            Self::Focused(window) => KeyboardFocusLeave::WasFocused(window),
+        }
+    }
+
+    fn clear_if(&mut self, matches_window: impl FnOnce(&W) -> bool) {
+        if self.window().is_some_and(matches_window) {
+            *self = Self::Unfocused;
+        }
+    }
+}
+
 pub(crate) struct WaylandClientState {
     serial_tracker: SerialTracker,
     globals: Globals,
@@ -403,7 +465,7 @@ pub(crate) struct WaylandClientState {
     enter_token: Option<()>,
     button_pressed: Option<MouseButton>,
     mouse_focused_window: Option<WaylandWindowStatePtr>,
-    keyboard_focused_window: Option<WaylandWindowStatePtr>,
+    keyboard_focus: WaylandKeyboardFocus,
     loop_handle: LoopHandle<'static, ()>,
     cursor_style: Option<CursorStyle>,
     cursor_hidden_window: Option<WaylandWindowStatePtr>,
@@ -755,7 +817,7 @@ impl WaylandClientStatePtr {
         text_input.enable();
         text_input.set_content_type(ContentHint::None, ContentPurpose::Normal);
         let mut cursor_rectangle = None;
-        if let Some(window) = state.keyboard_focused_window.clone() {
+        if let Some(window) = state.keyboard_focus.window().cloned() {
             drop(state);
             if let Some(area) = window.get_ime_area() {
                 let area = ImeCursorRectangle::from(area);
@@ -844,11 +906,9 @@ impl WaylandClientStatePtr {
         {
             state.mouse_focused_window = Some(window);
         }
-        if let Some(window) = state.keyboard_focused_window.take()
-            && !window.ptr_eq(&closed_window)
-        {
-            state.keyboard_focused_window = Some(window);
-        }
+        state
+            .keyboard_focus
+            .clear_if(|window| window.ptr_eq(&closed_window));
         if let Some(window) = state.cursor_hidden_window.take()
             && !window.ptr_eq(&closed_window)
         {
@@ -1158,7 +1218,7 @@ impl WaylandConnection {
             horizontal_modifier: -1.0,
             button_pressed: None,
             mouse_focused_window: None,
-            keyboard_focused_window: None,
+            keyboard_focus: WaylandKeyboardFocus::Unfocused,
             loop_handle: handle.clone(),
             enter_token: None,
             cursor_style: None,
@@ -1265,7 +1325,11 @@ impl WaylandConnection {
         client.register_source(
             handle.insert_source(WaylandSource::new(conn, event_queue), {
                 let mut client = pointer;
-                move |_, queue, _| queue.dispatch_pending(&mut client)
+                move |_, queue, _| {
+                    let result = queue.dispatch_pending(&mut client);
+                    flush_pending_keyboard_focus(&mut client);
+                    result
+                }
             }),
             "failed to register Wayland connection source",
         )?;
@@ -1369,7 +1433,7 @@ impl WaylandConnection {
                 });
                 (Some(parent), popup_grab.flatten())
             }
-            _ => (state.keyboard_focused_window.clone(), None),
+            _ => (state.keyboard_focus.window().cloned(), None),
         };
 
         let target_output = params.display_id.and_then(|display_id| {
@@ -1495,7 +1559,7 @@ impl WaylandConnection {
         ) else {
             return;
         };
-        if state.mouse_focused_window.is_some() || state.keyboard_focused_window.is_some() {
+        if state.mouse_focused_window.is_some() || state.keyboard_focus.window().is_some() {
             state.clipboard.set_primary(item);
             let Some(serial) = state.serial_tracker.selection_serial() else {
                 log::warn!(
@@ -1520,7 +1584,7 @@ impl WaylandConnection {
         ) else {
             return;
         };
-        if state.mouse_focused_window.is_some() || state.keyboard_focused_window.is_some() {
+        if state.mouse_focused_window.is_some() || state.keyboard_focus.window().is_some() {
             state.clipboard.set(item);
             let Some(serial) = state.serial_tracker.selection_serial() else {
                 log::warn!(
@@ -1549,8 +1613,8 @@ impl WaylandConnection {
     pub(crate) fn active_window(&self) -> Option<AnyWindowHandle> {
         self.0
             .borrow_mut()
-            .keyboard_focused_window
-            .as_ref()
+            .keyboard_focus
+            .window()
             .map(|window| window.handle())
     }
 
@@ -1574,7 +1638,7 @@ impl WaylandConnection {
         }
 
         let client_state = self.0.borrow();
-        let active_window = client_state.keyboard_focused_window.as_ref();
+        let active_window = client_state.keyboard_focus.window();
         inner(active_window.map(|aw| aw.surface()))
     }
 }
@@ -2112,30 +2176,38 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 this.handle_keyboard_layout_change();
             }
             wl_keyboard::Event::Enter { surface, .. } => {
-                state.keyboard_focused_window = get_window(&mut state, &surface.id());
+                let window = get_window(&mut state, &surface.id());
+                state.keyboard_focus.enter(window);
                 state.enter_token = Some(());
-
-                if let Some(window) = state.keyboard_focused_window.clone() {
-                    drop(state);
-                    window.set_focused(true);
-                }
             }
             wl_keyboard::Event::Leave { surface, .. } => {
-                let keyboard_focused_window = get_window(&mut state, &surface.id());
-                state.keyboard_focused_window = None;
+                let leaving_window = get_window(&mut state, &surface.id());
+                let leave_outcome = match leaving_window.as_ref() {
+                    Some(window) => state.keyboard_focus.leave_if(|w| w.ptr_eq(window)),
+                    None => KeyboardFocusLeave::Unfocused,
+                };
                 state.enter_token.take();
                 // Prevent keyboard events from repeating after opening e.g. a file chooser and closing it quickly
                 state.repeat.current_id += 1;
                 state.restore_cursor_after_hide();
 
-                if let Some(window) = keyboard_focused_window {
-                    if let Some(ref mut compose) = state.compose_state {
-                        compose.reset();
+                match leave_outcome {
+                    KeyboardFocusLeave::WasFocused(window) => {
+                        if let Some(ref mut compose) = state.compose_state {
+                            compose.reset();
+                        }
+                        state.pre_edit_text.take();
+                        drop(state);
+                        window.handle_ime(ImeInput::DeleteText);
+                        window.set_focused(false);
                     }
-                    state.pre_edit_text.take();
-                    drop(state);
-                    window.handle_ime(ImeInput::DeleteText);
-                    window.set_focused(false);
+                    KeyboardFocusLeave::CancelledPending(_) => {
+                        if let Some(ref mut compose) = state.compose_state {
+                            compose.reset();
+                        }
+                        state.pre_edit_text.take();
+                    }
+                    KeyboardFocusLeave::Unfocused => {}
                 }
             }
             wl_keyboard::Event::Modifiers {
@@ -2145,8 +2217,6 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 group,
                 ..
             } => {
-                let focused_window = state.keyboard_focused_window.clone();
-
                 let Some(update) = update_modifiers(
                     state.keymap_state.as_mut(),
                     [mods_depressed, mods_latched, mods_locked],
@@ -2163,8 +2233,13 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     modifiers: state.modifiers,
                     capslock: state.capslock,
                 });
+                let pending_focus = state.keyboard_focus.take_pending();
+                let focused_window = state.keyboard_focus.window().cloned();
                 drop(state);
 
+                if let Some(window) = pending_focus {
+                    window.set_focused(true);
+                }
                 if let Some(focused_window) = focused_window {
                     focused_window.handle_input(input);
                 }
@@ -2179,10 +2254,16 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 state: WEnum::Value(key_state),
                 ..
             } => {
+                if let Some(pending_window) = state.keyboard_focus.take_pending() {
+                    drop(state);
+                    pending_window.set_focused(true);
+                    state = client.borrow_mut();
+                }
+
                 if key_state == wl_keyboard::KeyState::Pressed {
                     let focused_surface = state
-                        .keyboard_focused_window
-                        .as_ref()
+                        .keyboard_focus
+                        .window()
                         .map(|window| window.surface());
                     state.serial_tracker.update_with_focused_surface(
                         SerialKind::KeyPress,
@@ -2191,8 +2272,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                     );
                 }
 
-                let focused_window = state.keyboard_focused_window.clone();
-                let Some(focused_window) = focused_window else {
+                let Some(focused_window) = state.keyboard_focus.window().cloned() else {
                     return;
                 };
 
@@ -2273,16 +2353,17 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                                         return TimeoutAction::Drop;
                                     };
                                     let state = client.borrow();
-                                    let is_repeating = id == state.repeat.current_id
+                                    let focused_window = if id == state.repeat.current_id
                                         && state.repeat.current_keycode.is_some()
-                                        && state.keyboard_focused_window.is_some();
-
-                                    if !is_repeating || rate == 0 {
+                                        && rate != 0
+                                    {
+                                        state.keyboard_focus.window().cloned()
+                                    } else {
+                                        None
+                                    };
+                                    let Some(focused_window) = focused_window else {
                                         return TimeoutAction::Drop;
-                                    }
-
-                                    let focused_window =
-                                        state.keyboard_focused_window.as_ref().unwrap().clone();
+                                    };
 
                                     drop(state);
                                     focused_window.handle_input(input.clone());
@@ -2338,7 +2419,7 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
             }
             zwp_text_input_v3::Event::CommitString { text } => {
                 state.composing = false;
-                let Some(window) = state.keyboard_focused_window.clone() else {
+                let Some(window) = state.keyboard_focus.window().cloned() else {
                     return;
                 };
 
@@ -2368,7 +2449,7 @@ impl Dispatch<zwp_text_input_v3::ZwpTextInputV3, ()> for WaylandClientStatePtr {
             zwp_text_input_v3::Event::Done { serial } => {
                 let last_serial = state.serial_tracker.get(SerialKind::InputMethod);
                 state.serial_tracker.update(SerialKind::InputMethod, serial);
-                let Some(window) = state.keyboard_focused_window.clone() else {
+                let Some(window) = state.keyboard_focus.window().cloned() else {
                     return;
                 };
 
@@ -2525,8 +2606,8 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                         }
                     }
                     if state
-                        .keyboard_focused_window
-                        .as_ref()
+                        .keyboard_focus
+                        .window()
                         .is_some_and(|keyboard_window| window.ptr_eq(keyboard_window))
                     {
                         state.enter_token = None;
@@ -2566,7 +2647,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 }
                 match button_state {
                     wl_pointer::ButtonState::Pressed => {
-                        if let Some(window) = state.keyboard_focused_window.clone() {
+                        if let Some(window) = state.keyboard_focus.window().cloned() {
                             if state.composing && state.text_input.is_some() {
                                 drop(state);
                                 // text_input_v3 don't have something like a reset function
@@ -3330,6 +3411,18 @@ fn update_modifiers(
     })
 }
 
+/// Quill: promotes any lingering `PendingModifiers` focus after a Wayland batch
+/// when the compositor omitted `wl_keyboard::Event::Modifiers` after `Enter`.
+fn flush_pending_keyboard_focus(client: &mut WaylandClientStatePtr) {
+    let Some(client) = client.try_get_client() else {
+        return;
+    };
+    let pending_window = client.borrow_mut().keyboard_focus.take_pending();
+    if let Some(window) = pending_window {
+        window.set_focused(true);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -3661,6 +3754,260 @@ mod tests {
         assert_eq!(
             text_input.cursor_rectangles.borrow().as_slice(),
             &[(10, 20, 1, 18)]
+        );
+    }
+
+    #[derive(Clone)]
+    struct FakeKeyboardWindow {
+        id: &'static str,
+        active: Rc<Cell<bool>>,
+        pending_modifiers: Rc<Cell<Modifiers>>,
+        saw_other_input: Rc<Cell<bool>>,
+        client_modifiers: Rc<Cell<Modifiers>>,
+        events: Rc<RefCell<Vec<String>>>,
+        synthesized_taps: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    impl FakeKeyboardWindow {
+        fn new(id: &'static str, client_modifiers: Rc<Cell<Modifiers>>) -> Self {
+            Self {
+                id,
+                active: Rc::new(Cell::new(false)),
+                pending_modifiers: Rc::new(Cell::new(Modifiers::none())),
+                saw_other_input: Rc::new(Cell::new(false)),
+                client_modifiers,
+                events: Rc::new(RefCell::new(Vec::new())),
+                synthesized_taps: Rc::new(RefCell::new(Vec::new())),
+            }
+        }
+
+        fn set_focused(&self, focus: bool) {
+            self.active.set(focus);
+            self.events.borrow_mut().push(format!("focus:{focus}"));
+            if focus {
+                // Mirrors GPUI `on_active_status_change`: reads platform modifiers and marks saw_other_input.
+                self.pending_modifiers.set(self.client_modifiers.get());
+                self.saw_other_input.set(true);
+            }
+        }
+
+        fn handle_modifiers_changed(&self, modifiers: Modifiers) {
+            self.events.borrow_mut().push(format!(
+                "mods:alt={},shift={}",
+                modifiers.alt, modifiers.shift
+            ));
+            if !self.active.get() {
+                self.pending_modifiers.set(modifiers);
+                self.saw_other_input.set(true);
+                return;
+            }
+            let prev = self.pending_modifiers.get();
+            if modifiers.number_of_modifiers() == 0
+                && prev.number_of_modifiers() == 1
+                && !self.saw_other_input.get()
+                && prev.alt
+            {
+                self.synthesized_taps.borrow_mut().push("alt");
+            }
+            if prev.number_of_modifiers() == 0 && modifiers.number_of_modifiers() == 1 {
+                self.saw_other_input.set(false);
+            } else if modifiers.number_of_modifiers() > 1 {
+                self.saw_other_input.set(true);
+            }
+            self.pending_modifiers.set(modifiers);
+        }
+
+        fn handle_key(&self) {
+            self.events.borrow_mut().push("key".to_string());
+            self.saw_other_input.set(true);
+        }
+    }
+
+    struct FakeWaylandKeyboardClient {
+        modifiers: Rc<Cell<Modifiers>>,
+        focus: RefCell<WaylandKeyboardFocus<FakeKeyboardWindow>>,
+    }
+
+    impl FakeWaylandKeyboardClient {
+        fn new() -> Self {
+            Self {
+                modifiers: Rc::new(Cell::new(Modifiers::none())),
+                focus: RefCell::new(WaylandKeyboardFocus::Unfocused),
+            }
+        }
+
+        fn window(&self, id: &'static str) -> FakeKeyboardWindow {
+            FakeKeyboardWindow::new(id, Rc::clone(&self.modifiers))
+        }
+
+        fn enter(&self, window: Option<FakeKeyboardWindow>) {
+            self.focus.borrow_mut().enter(window);
+        }
+
+        fn modifiers(&self, modifiers: Modifiers) {
+            self.modifiers.set(modifiers);
+            let (pending_focus, focused_window) = {
+                let mut focus = self.focus.borrow_mut();
+                let pending = focus.take_pending();
+                let focused = focus.window().cloned();
+                (pending, focused)
+            };
+            if let Some(window) = pending_focus {
+                window.set_focused(true);
+            }
+            if let Some(window) = focused_window {
+                window.handle_modifiers_changed(modifiers);
+            }
+        }
+
+        fn key(&self) {
+            let pending = self.focus.borrow_mut().take_pending();
+            if let Some(window) = pending {
+                window.set_focused(true);
+            }
+            let focused = self.focus.borrow().window().cloned();
+            if let Some(window) = focused {
+                window.handle_key();
+            }
+        }
+
+        fn flush(&self) {
+            let pending = self.focus.borrow_mut().take_pending();
+            if let Some(window) = pending {
+                window.set_focused(true);
+            }
+        }
+
+        fn leave(&self, leaving: &FakeKeyboardWindow) -> KeyboardFocusLeave<FakeKeyboardWindow> {
+            let outcome = self
+                .focus
+                .borrow_mut()
+                .leave_if(|window| window.id == leaving.id);
+            if let KeyboardFocusLeave::WasFocused(window) = &outcome {
+                window.set_focused(false);
+            }
+            outcome
+        }
+    }
+
+    #[test]
+    fn wayland_keyboard_focus_enter_modifiers_alt_then_release_does_not_tap_alt() {
+        let client = FakeWaylandKeyboardClient::new();
+        let window = client.window("main");
+
+        client.enter(Some(window.clone()));
+        assert!(matches!(
+            *client.focus.borrow(),
+            WaylandKeyboardFocus::PendingModifiers(_)
+        ));
+        assert!(window.events.borrow().is_empty());
+
+        client.modifiers(Modifiers::alt());
+        assert!(matches!(
+            *client.focus.borrow(),
+            WaylandKeyboardFocus::Focused(_)
+        ));
+        assert!(window.saw_other_input.get());
+
+        client.modifiers(Modifiers::none());
+        assert!(window.synthesized_taps.borrow().is_empty());
+        assert_eq!(
+            window.events.borrow().as_slice(),
+            &[
+                "focus:true",
+                "mods:alt=true,shift=false",
+                "mods:alt=false,shift=false",
+            ]
+        );
+    }
+
+    #[test]
+    fn wayland_keyboard_focus_enter_modifiers_none_then_alt_tap_synthesizes_alt() {
+        let client = FakeWaylandKeyboardClient::new();
+        let window = client.window("main");
+
+        client.enter(Some(window.clone()));
+        client.modifiers(Modifiers::none());
+        assert!(matches!(
+            *client.focus.borrow(),
+            WaylandKeyboardFocus::Focused(_)
+        ));
+
+        client.modifiers(Modifiers::alt());
+        client.modifiers(Modifiers::none());
+        assert_eq!(window.synthesized_taps.borrow().as_slice(), &["alt"]);
+    }
+
+    #[test]
+    fn wayland_keyboard_focus_enter_then_key_promotes_before_key() {
+        let client = FakeWaylandKeyboardClient::new();
+        let window = client.window("main");
+
+        client.enter(Some(window.clone()));
+        client.key();
+        assert!(matches!(
+            *client.focus.borrow(),
+            WaylandKeyboardFocus::Focused(_)
+        ));
+
+        client.modifiers(Modifiers::none());
+        assert_eq!(
+            window.events.borrow().as_slice(),
+            &["focus:true", "key", "mods:alt=false,shift=false"]
+        );
+    }
+
+    #[test]
+    fn wayland_keyboard_focus_enter_then_flush_promotes_pending() {
+        let client = FakeWaylandKeyboardClient::new();
+        let window = client.window("main");
+
+        client.enter(Some(window.clone()));
+        assert!(window.events.borrow().is_empty());
+
+        client.flush();
+        assert!(matches!(
+            *client.focus.borrow(),
+            WaylandKeyboardFocus::Focused(_)
+        ));
+        assert_eq!(window.events.borrow().as_slice(), &["focus:true"]);
+
+        client.flush();
+        assert_eq!(window.events.borrow().as_slice(), &["focus:true"]);
+    }
+
+    #[test]
+    fn wayland_keyboard_focus_enter_then_leave_cancels_without_unfocus() {
+        let client = FakeWaylandKeyboardClient::new();
+        let window = client.window("main");
+
+        client.enter(Some(window.clone()));
+        assert!(matches!(
+            client.leave(&window),
+            KeyboardFocusLeave::CancelledPending(_)
+        ));
+        assert!(matches!(
+            *client.focus.borrow(),
+            WaylandKeyboardFocus::Unfocused
+        ));
+        assert!(window.events.borrow().is_empty());
+
+        client.flush();
+        assert!(window.events.borrow().is_empty());
+
+        client.enter(Some(window.clone()));
+        client.modifiers(Modifiers::none());
+        assert!(matches!(
+            client.leave(&window),
+            KeyboardFocusLeave::WasFocused(_)
+        ));
+        assert!(matches!(
+            *client.focus.borrow(),
+            WaylandKeyboardFocus::Unfocused
+        ));
+        assert_eq!(
+            window.events.borrow().as_slice(),
+            &["focus:true", "mods:alt=false,shift=false", "focus:false"]
         );
     }
 }
