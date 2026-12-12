@@ -1854,8 +1854,11 @@ impl PopupMenu {
                 label,
                 menu,
                 disabled,
-            } => this
+            } => {
+                let submenu_open = selected && self.is_submenu_open(ix);
+                this
                 .aria_has_popup(gpui::accesskit::HasPopup::Menu)
+                .aria_expanded(submenu_open)
                 .when(!disabled, |this| {
                     this.on_click(cx.listener(move |this, event, window, cx| {
                         this.on_click(ix, event, window, cx)
@@ -1910,7 +1913,7 @@ impl PopupMenu {
                                 ),
                         ),
                 )
-                .when(selected && self.is_submenu_open(ix), |this| {
+                .when(submenu_open, |this| {
                     let menu = menu.clone();
                     let priority = self.priority + 1;
                     let (corner, anchor) = submenu_attachment(LayoutDirection::global(cx).is_rtl());
@@ -1951,7 +1954,8 @@ impl PopupMenu {
                         .left_0()
                         .size_full(),
                     )
-                }),
+                })
+            }
         }
     }
 }

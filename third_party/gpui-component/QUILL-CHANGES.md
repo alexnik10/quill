@@ -293,10 +293,10 @@ Changed by the Quill project in 2026 (`src/menu/app_menu_bar.rs`,
   `select_first_enabled`, `select_last_enabled`, `contains_focused_chain`,
   focus guards on `select_left`/`select_right`, active-descendant focus on the
   selected item (`aria_active_descendant`), `Role::MenuItemCheckBox` for
-  checkable items, `aria_has_popup(HasPopup::Menu)` on submenus, container
-  `aria_size_of_set` on `Role::Menu`, 1-based item `position_in_set` forwarded
-  to GPUI, and spoken shortcut labels/keyshortcuts (`"{label} {shortcut}"` and
-  `aria_keyshortcuts`).
+  checkable items, `aria_has_popup(HasPopup::Menu)` and `aria_expanded` on
+  nested submenus, container `aria_size_of_set` on `Role::Menu`, 1-based item
+  `position_in_set` forwarded to GPUI, and spoken shortcut labels/keyshortcuts
+  (`"{label} {shortcut}"` and `aria_keyshortcuts`).
 - `AppMenuBar`, `AppMenu` & `Button`: refactored into a single explicit
   `MenuBarStage` (`Inactive` / `Focused` / `Expanded`) owning active popups
   and subscriptions, adding Windows/Linux `Alt`/`F10` activation, full

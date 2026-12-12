@@ -973,6 +973,7 @@ fn a11y_roles_expanded_and_click_action(cx: &mut TestAppContext) {
     vcx.simulate_keystrokes("down");
     draw_frames(&mut vcx);
     let primary_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("Primary")).expect("Primary");
+    assert_eq!(primary_node.expanded, None);
     assert_eq!(primary_node.position_in_set, Some(1));
     assert_eq!(primary_node.size_of_set, None);
     assert_eq!(a11y_focus(&mut vcx), Some(primary_node.id));
@@ -981,8 +982,24 @@ fn a11y_roles_expanded_and_click_action(cx: &mut TestAppContext) {
     draw_frames(&mut vcx);
     let more_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("More")).expect("More submenu");
     assert_eq!(more_node.has_popup, Some(HasPopup::Menu));
+    assert_eq!(more_node.expanded, Some(false));
     assert_eq!(more_node.position_in_set, Some(2));
     assert_eq!(a11y_focus(&mut vcx), Some(more_node.id));
+
+    vcx.simulate_keystrokes("right");
+    draw_frames(&mut vcx);
+    let sub_leaf = find_a11y_node(&mut vcx, Role::MenuItem, Some("Sub Leaf")).expect("Sub Leaf");
+    assert_eq!(a11y_focus(&mut vcx), Some(sub_leaf.id));
+    let more_open =
+        find_a11y_node(&mut vcx, Role::MenuItem, Some("More")).expect("More submenu while open");
+    assert_eq!(more_open.expanded, Some(true));
+
+    vcx.simulate_keystrokes("left");
+    draw_frames(&mut vcx);
+    let more_collapsed = find_a11y_node(&mut vcx, Role::MenuItem, Some("More"))
+        .expect("More submenu after collapse");
+    assert_eq!(more_collapsed.expanded, Some(false));
+    assert_eq!(a11y_focus(&mut vcx), Some(more_collapsed.id));
 
     vcx.update(|window, cx| window.simulate_a11y_action(edit_node.id, Action::Click, None, cx));
     draw_frames(&mut vcx);

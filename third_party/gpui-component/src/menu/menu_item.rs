@@ -17,6 +17,7 @@ pub(crate) struct MenuItemElement {
     /// The item's 1-based position among its menu's items.
     position: Option<usize>,
     has_popup: Option<gpui::accesskit::HasPopup>,
+    expanded: Option<bool>,
     style: StyleRefinement,
     disabled: bool,
     danger: bool,
@@ -42,6 +43,7 @@ impl MenuItemElement {
             keyshortcuts: None,
             position: None,
             has_popup: None,
+            expanded: None,
             style: StyleRefinement::default(),
             disabled: false,
             danger: false,
@@ -90,6 +92,12 @@ impl MenuItemElement {
     /// Set the popup type controlled by this menu item (e.g. a submenu).
     pub(crate) fn aria_has_popup(mut self, has_popup: gpui::accesskit::HasPopup) -> Self {
         self.has_popup = Some(has_popup);
+        self
+    }
+
+    /// Set the expanded state exposed to assistive technology for this item (e.g. a submenu).
+    pub(crate) fn aria_expanded(mut self, expanded: bool) -> Self {
+        self.expanded = Some(expanded);
         self
     }
 
@@ -189,6 +197,9 @@ impl RenderOnce for MenuItemElement {
             })
             .when_some(self.has_popup, |this, has_popup| {
                 this.aria_has_popup(has_popup)
+            })
+            .when_some(self.expanded, |this, expanded| {
+                this.aria_expanded(expanded)
             })
             .aria_selected(self.selected)
             .when_some(self.checked, |this, checked| {
