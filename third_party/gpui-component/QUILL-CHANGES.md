@@ -305,5 +305,7 @@ Changed by the Quill project in 2026 (`src/menu/app_menu_bar.rs`,
   pointer-move-gated menu switching (`handle_menu_mouse_move`),
   `aria_size_of_set` on `Role::MenuBar`, `HasPopup::Menu` + `position_in_set`
   on top-level `Button` items (replacing `aria_expanded`), `is_active`,
-  `dismiss`, `set_activation_guard`, and `has_activation_guard`.
+  `dismiss`, `set_activation_guard`, `has_activation_guard`,
+  focus restoration on window deactivation (`dismiss_and_restore_if_owned`),
+  and active-only key context/action trapping.
 

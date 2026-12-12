@@ -17,9 +17,9 @@ use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     A11yNodeSnapshot, AppContext, Context, Entity, FocusHandle, Focusable, InteractiveElement,
     IntoElement, KeyBinding, KeyDownEvent, Keystroke, KeystrokeEvent, Menu, MenuItem, Modifiers,
-    MouseButton, ParentElement, PinchEvent, Pixels, Point, Render, ScrollEvent, Styled,
-    Subscription, TestAppContext, TouchEvent, VisualTestContext, Window, actions, div, point, px,
-    size,
+    MouseButton, ParentElement, PinchEvent, Pixels, Point, Render, ScrollEvent,
+    StatefulInteractiveElement, Styled, Subscription, TestAppContext, TouchEvent,
+    VisualTestContext, Window, actions, div, point, px, size,
 };
 use quill::ids::{ChatId, FileId, MessageId};
 use quill::telegram::envelope::{MessageContent, PhotoContent, PhotoSizeView};
@@ -152,8 +152,8 @@ impl HarnessView {
     fn new(menu_bar: Entity<AppMenuBar>, cx: &mut Context<Self>) -> Self {
         Self {
             menu_bar,
-            editor_focus: cx.focus_handle(),
-            secondary_focus: cx.focus_handle(),
+            editor_focus: cx.focus_handle().tab_stop(true).tab_index(0),
+            secondary_focus: cx.focus_handle().tab_stop(true).tab_index(1),
             blocked_key_focus: cx.focus_handle(),
             show_bar: true,
             bar_width: None,
@@ -195,6 +195,8 @@ impl Render for HarnessView {
             .child(
                 div()
                     .id("editor")
+                    .role(Role::TextInput)
+                    .aria_label("Editor")
                     .track_focus(&self.editor_focus)
                     .size(px(120.))
                     .on_action(cx.listener(|this, _: &PrimaryAction, _, _| {
@@ -831,15 +833,65 @@ fn focus_isolation_deactivation_reload_and_blockers(cx: &mut TestAppContext) {
     assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
     assert!(vcx.update(|window, _| secondary_focus.is_focused(window)));
 
-    // Window deactivation dismisses active Expanded bar without altering focus.
+    // Window deactivation from Focused dismisses the bar, restores return_focus, and keeps Tab routing working.
+    vcx.update(|window, cx| editor_focus.focus(window, cx));
+    draw_frames(&mut vcx);
+    let editor_node =
+        find_a11y_node(&mut vcx, Role::TextInput, Some("Editor")).expect("Editor node");
+    send_alt_tap(&mut vcx);
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    vcx.deactivate_window();
+    draw_frames(&mut vcx);
+    vcx.update(|window, _| window.activate_window());
+    draw_frames(&mut vcx);
+    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    assert!(vcx.update(|window, _| editor_focus.is_focused(window)));
+    assert_eq!(a11y_focus(&mut vcx), Some(editor_node.id));
+    vcx.simulate_keystrokes("tab");
+    draw_frames(&mut vcx);
+    assert!(vcx.update(|window, _| secondary_focus.is_focused(window)));
+    vcx.update(|window, cx| editor_focus.focus(window, cx));
+    draw_frames(&mut vcx);
+
+    // Window deactivation from Expanded dismisses the bar and restores return_focus.
     vcx.simulate_keystrokes("f10 down");
     draw_frames(&mut vcx);
     assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
     vcx.deactivate_window();
     draw_frames(&mut vcx);
-    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
-
     vcx.update(|window, _| window.activate_window());
+    draw_frames(&mut vcx);
+    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    assert!(vcx.update(|window, _| editor_focus.is_focused(window)));
+
+    // Window deactivation from Focused with no return_focus blurs instead of stranding focus on File.
+    vcx.update(|window, cx| window.blur(cx));
+    draw_frames(&mut vcx);
+    send_alt_tap(&mut vcx);
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    vcx.deactivate_window();
+    draw_frames(&mut vcx);
+    vcx.update(|window, _| window.activate_window());
+    draw_frames(&mut vcx);
+    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    assert!(vcx.update(|window, cx| window.focused(cx).is_none()));
+
+    // Windowless dismiss(cx) while Focused leaves AppMenuBar Inactive without swallowing Tab.
+    vcx.update(|window, cx| editor_focus.focus(window, cx));
+    draw_frames(&mut vcx);
+    send_alt_tap(&mut vcx);
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    menu_bar.update(&mut vcx, |bar, cx| bar.dismiss(cx));
+    draw_frames(&mut vcx);
+    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    vcx.simulate_keystrokes("tab");
+    draw_frames(&mut vcx);
+    assert!(
+        vcx.update(
+            |window, _| editor_focus.is_focused(window) || secondary_focus.is_focused(window)
+        )
+    );
+
     vcx.update(|window, cx| editor_focus.focus(window, cx));
     draw_frames(&mut vcx);
 

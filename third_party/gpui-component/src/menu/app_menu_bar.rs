@@ -229,7 +229,9 @@ impl AppMenuBar {
         let return_focus = self.capture_or_keep_return_focus(window, cx);
         let menu_focus = menu.read(cx).focus_handle.clone();
         let focus_out = cx.on_focus_out(&menu_focus, window, |this, _, window, cx| {
-            if !window.is_window_active() || !this.focus_in_bar_or_popup(window, cx) {
+            if !window.is_window_active() {
+                this.dismiss_and_restore_if_owned(window, cx);
+            } else if !this.focus_in_bar_or_popup(window, cx) {
                 this.dismiss(cx);
             }
         });
@@ -274,7 +276,9 @@ impl AppMenuBar {
         let popup_focus = popup.read(cx).focus_handle(cx);
         let popup_dismiss = cx.subscribe_in(&popup, window, Self::handle_popup_dismiss);
         let popup_focus_out = cx.on_focus_out(&popup_focus, window, |this, _, window, cx| {
-            if !window.is_window_active() || !this.focus_in_bar_or_popup(window, cx) {
+            if !window.is_window_active() {
+                this.dismiss_and_restore_if_owned(window, cx);
+            } else if !this.focus_in_bar_or_popup(window, cx) {
                 this.dismiss(cx);
             }
         });
@@ -319,6 +323,21 @@ impl AppMenuBar {
         cx.notify();
     }
 
+    fn dismiss_and_restore_if_owned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let was_in_bar_or_popup = self.focus_in_bar_or_popup(window, cx);
+        let focus_moved_away = (window.focused(cx).is_some() && !was_in_bar_or_popup)
+            || has_active_dialog_or_sheet(window, cx);
+        let return_focus = match std::mem::replace(&mut self.stage, MenuBarStage::Inactive) {
+            MenuBarStage::Inactive => return,
+            MenuBarStage::Focused { return_focus, .. }
+            | MenuBarStage::Expanded { return_focus, .. } => return_focus,
+        };
+        if !focus_moved_away {
+            Self::restore_focus(return_focus, was_in_bar_or_popup, window, cx);
+        }
+        cx.notify();
+    }
+
     fn handle_popup_dismiss(
         &mut self,
         popup: &Entity<PopupMenu>,
@@ -334,17 +353,7 @@ impl AppMenuBar {
             return;
         }
 
-        let was_in_bar_or_popup = self.focus_in_bar_or_popup(window, cx);
-        let focus_moved_away = (window.focused(cx).is_some() && !was_in_bar_or_popup)
-            || has_active_dialog_or_sheet(window, cx);
-        let return_focus = match std::mem::replace(&mut self.stage, MenuBarStage::Inactive) {
-            MenuBarStage::Expanded { return_focus, .. } => return_focus,
-            _ => None,
-        };
-        if !focus_moved_away {
-            Self::restore_focus(return_focus, was_in_bar_or_popup, window, cx);
-        }
-        cx.notify();
+        self.dismiss_and_restore_if_owned(window, cx);
     }
 
     fn handle_menu_mouse_down(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -402,7 +411,7 @@ impl AppMenuBar {
 
     fn on_move_left(&mut self, _: &SelectLeft, window: &mut Window, cx: &mut Context<Self>) {
         match &self.stage {
-            MenuBarStage::Inactive => {}
+            MenuBarStage::Inactive => cx.propagate(),
             MenuBarStage::Focused { index, .. } => {
                 if let Some(prev) = self.prev_index(*index) {
                     self.focus_bar(prev, window, cx);
@@ -418,7 +427,7 @@ impl AppMenuBar {
 
     fn on_move_right(&mut self, _: &SelectRight, window: &mut Window, cx: &mut Context<Self>) {
         match &self.stage {
-            MenuBarStage::Inactive => {}
+            MenuBarStage::Inactive => cx.propagate(),
             MenuBarStage::Focused { index, .. } => {
                 if let Some(next) = self.next_index(*index) {
                     self.focus_bar(next, window, cx);
@@ -434,12 +443,13 @@ impl AppMenuBar {
 
     fn on_expand_menu(&mut self, _: &ExpandMenu, window: &mut Window, cx: &mut Context<Self>) {
         match &self.stage {
+            MenuBarStage::Inactive => cx.propagate(),
             MenuBarStage::Focused { index, .. } => {
                 let index = *index;
                 self.expand(index, InitialPopupSelection::First, window, cx);
             }
             // Absorb Down/Enter/Space when already open so Space never leaks to global shortcuts.
-            MenuBarStage::Expanded { .. } | MenuBarStage::Inactive => {}
+            MenuBarStage::Expanded { .. } => {}
         }
     }
 
@@ -449,31 +459,47 @@ impl AppMenuBar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let MenuBarStage::Focused { index, .. } = &self.stage {
-            let index = *index;
-            self.expand(index, InitialPopupSelection::Last, window, cx);
+        match &self.stage {
+            MenuBarStage::Inactive => cx.propagate(),
+            MenuBarStage::Focused { index, .. } => {
+                let index = *index;
+                self.expand(index, InitialPopupSelection::Last, window, cx);
+            }
+            MenuBarStage::Expanded { .. } => {}
         }
     }
 
     fn on_select_first(&mut self, _: &SelectFirst, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.stage, MenuBarStage::Focused { .. }) && !self.menus.is_empty() {
-            self.focus_bar(0, window, cx);
+        match &self.stage {
+            MenuBarStage::Inactive => cx.propagate(),
+            MenuBarStage::Focused { .. } if !self.menus.is_empty() => {
+                self.focus_bar(0, window, cx);
+            }
+            MenuBarStage::Focused { .. } | MenuBarStage::Expanded { .. } => {}
         }
     }
 
     fn on_select_last(&mut self, _: &SelectLast, window: &mut Window, cx: &mut Context<Self>) {
-        if matches!(self.stage, MenuBarStage::Focused { .. })
-            && let Some(last) = self.menus.len().checked_sub(1)
-        {
-            self.focus_bar(last, window, cx);
+        match &self.stage {
+            MenuBarStage::Inactive => cx.propagate(),
+            MenuBarStage::Focused { .. } => {
+                if let Some(last) = self.menus.len().checked_sub(1) {
+                    self.focus_bar(last, window, cx);
+                }
+            }
+            MenuBarStage::Expanded { .. } => {}
         }
     }
 
-    fn on_trap_tab(&mut self, _: &TrapTab, _: &mut Window, _: &mut Context<Self>) {}
+    fn on_trap_tab(&mut self, _: &TrapTab, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_active() {
+            cx.propagate();
+        }
+    }
 
     fn on_cancel(&mut self, _: &Cancel, window: &mut Window, cx: &mut Context<Self>) {
         match &self.stage {
-            MenuBarStage::Inactive => {}
+            MenuBarStage::Inactive => cx.propagate(),
             MenuBarStage::Focused { .. } => self.deactivate_and_restore(window, cx),
             MenuBarStage::Expanded { index, .. } => {
                 let index = *index;
@@ -500,7 +526,7 @@ impl Render for AppMenuBar {
         {
             let sub = cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
-                    this.dismiss(cx);
+                    this.dismiss_and_restore_if_owned(window, cx);
                 }
             });
             self.window_activation_sub = Some((window_id, sub));
@@ -519,26 +545,26 @@ impl Render for AppMenuBar {
                     .when(!self.menus.is_empty(), |this| {
                         this.aria_size_of_set(self.menus.len())
                     })
-                    .key_context(CONTEXT)
-                    .on_action(cx.listener(Self::on_move_left))
-                    .on_action(cx.listener(Self::on_move_right))
-                    .on_action(cx.listener(Self::on_expand_menu))
-                    .on_action(cx.listener(Self::on_expand_menu_last))
-                    .on_action(cx.listener(Self::on_select_first))
-                    .on_action(cx.listener(Self::on_select_last))
-                    .on_action(cx.listener(Self::on_trap_tab))
-                    .on_action(cx.listener(Self::on_cancel))
                     .when(bar_focused, |this| {
                         this.on_mouse_down_out(cx.listener(|this, _, window, cx| {
                             this.deactivate_and_restore(window, cx);
                         }))
                     })
                     .when(bar_active, |this| {
-                        this.on_any_mouse_down(cx.listener(|this, _, window, cx| {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            this.deactivate_and_restore(window, cx);
-                        }))
+                        this.key_context(CONTEXT)
+                            .on_action(cx.listener(Self::on_move_left))
+                            .on_action(cx.listener(Self::on_move_right))
+                            .on_action(cx.listener(Self::on_expand_menu))
+                            .on_action(cx.listener(Self::on_expand_menu_last))
+                            .on_action(cx.listener(Self::on_select_first))
+                            .on_action(cx.listener(Self::on_select_last))
+                            .on_action(cx.listener(Self::on_trap_tab))
+                            .on_action(cx.listener(Self::on_cancel))
+                            .on_any_mouse_down(cx.listener(|this, _, window, cx| {
+                                window.prevent_default();
+                                cx.stop_propagation();
+                                this.deactivate_and_restore(window, cx);
+                            }))
                     })
                     .size_full()
                     .gap_x_1()
