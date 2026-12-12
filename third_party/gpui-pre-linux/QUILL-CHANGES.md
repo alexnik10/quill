@@ -268,3 +268,19 @@ Changed by the Quill project in 2026 (`src/linux/wayland/client.rs`):
   `set_focused(false)`.
 - Tests: `wayland_keyboard_focus_*` unit tests in `src/linux/wayland/client.rs`.
 
+## Untracked modifier keysyms cancel pending standalone modifier taps
+
+Changed by the Quill project in 2026 (`src/linux/platform.rs`,
+`src/linux/x11/client.rs`, `src/linux/wayland/client.rs`):
+
+- `is_gpui_modifier_keysym` (`src/linux/platform.rs`): identifies the XKB
+  modifier keysyms tracked by GPUI's `Modifiers` (`Shift_L`/`Shift_R`,
+  `Control_L`/`Control_R`, `Alt_L`/`Alt_R`, `Meta_L`/`Meta_R`,
+  `Super_L`/`Super_R`).
+- Both `Event::KeyPress` (`src/linux/x11/client.rs`) and
+  `wl_keyboard::Event::Key` (`src/linux/wayland/client.rs`) emit
+  `PlatformInput::CancelPendingModifier` when an untracked modifier/lock
+  keysym (such as `Caps_Lock`, `Num_Lock`, or `ISO_Level3_Shift`) is pressed
+  while a tracked modifier is held, after dropping client `RefCell` borrows.
+- Test: `is_gpui_modifier_keysym` unit test in `src/linux/platform.rs`.
+

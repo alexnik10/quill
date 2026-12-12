@@ -606,8 +606,14 @@ Changed by the Quill project in 2026 (`src/window.rs`, `src/events.rs`):
   events with `dwExtraInfo = SYNTHETIC_ACTIVATE_ALT_EXTRA_INFO`.
 - `events.rs`: drops synthetic `VK_MENU`/`VK_LMENU`/`VK_RMENU` events tagged
   with `SYNTHETIC_ACTIVATE_ALT_EXTRA_INFO` in `handle_keydown_msg`,
-  `handle_syskeyup_msg`, and `handle_keyup_msg`, and makes `handle_syskeyup_msg`
+  `handle_syskeyup_msg`, and `handle_keyup_msg`, makes `handle_syskeyup_msg`
   return `Some(0)` for `VK_MENU`/`VK_LMENU`/`VK_RMENU`/`VK_F10` even when
-  `handle_key_event` returns `None`, suppressing the native Windows
-  `DefWindowProcW` `SC_KEYMENU` chime while keeping `Alt+Space` untouched.
+  `handle_key_event` returns `None`, suppresses `DefWindowProcW` handling for
+  `WM_SYSCHAR` (except `VK_SPACE` and minimized `VK_RETURN`) and `WM_SYSCOMMAND`
+  `SC_KEYMENU` (except `VK_SPACE`), handles `VK_LSHIFT`/`VK_RSHIFT`/
+  `VK_LCONTROL`/`VK_RCONTROL` in `handle_key_event` via `is_gpui_modifier_vkey`,
+  and dispatches `PlatformInput::CancelPendingModifier` when an unmapped key
+  (`handle_key_event` returning `None` for a non-modifier virtual key) or a
+  `WM_KEYUP` for `VK_MENU`/`VK_LMENU`/`VK_RMENU` interrupts a held modifier.
+- Tests: `events::tests` in `src/events.rs`.
 

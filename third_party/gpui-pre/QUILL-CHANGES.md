@@ -914,10 +914,18 @@ activation without auto-repeat bounce (`src/app.rs`, `src/window.rs`):
   auto-repeat `KeyDownEvent` (`false` for synthesized standalone modifier
   taps and replayed pending keystrokes).
 - `Window::dispatch_event` and `on_active_status_change`: pointer, scroll,
-  pinch, touch, gesture, and window activation changes now mark
-  `pending_modifier.saw_other_input = true` and resync modifier state so
+  pinch, touch, gesture, `capslock` state changes, `PlatformInput::CancelPendingModifier`
+  (emitted by platform backends when a platform-level key or system shortcut such
+  as NVDA's `VK_NONE`, `WM_KEYUP(VK_MENU)`, or an unmapped key interrupts a held
+  modifier without producing a GPUI key event), and window activation changes now
+  mark `pending_modifier.saw_other_input = true` and resync modifier state so
   interrupted or focus-boundary modifier sequences do not synthesize spurious
   standalone modifier taps.
+- `PlatformInput::CancelPendingModifier` (`src/interactive.rs`): unit input
+  variant returning `None` from `mouse_event()`/`keyboard_event()`/`touch_event()`
+  and `"cancel_pending_modifier"` from `kind_name()`, handled early in
+  `Window::dispatch_event` without invoking element listeners or keystroke
+  observers.
 - `Window::dispatch_key_event`: updates `pending_modifier` even while the
   window is inactive (gating only standalone modifier keystroke synthesis on
   `self.active.get()`), and switches `last_input_modality` to

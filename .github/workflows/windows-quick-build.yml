@@ -32,7 +32,7 @@ jobs:
       - name: tests (vendored GPUI timer and file picker)
         run: >-
           cargo test -p gpui-pre-windows -p quill --lib --features quill/demo-capture --locked --
-          timer_thread::tests file_picker_tests direct_write::tests clipboard::tests
+          timer_thread::tests file_picker_tests direct_write::tests clipboard::tests events::tests
       - name: tests (menu bar keyboard navigation)
         run: cargo test --features demo-capture --locked --bin quill -- menu_bar
       - name: tests (text contract, input engine)

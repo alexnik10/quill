@@ -18,11 +18,12 @@ use gpui_kit::component::{FocusTrapElement, Root, TitleBar, WindowExt};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    A11yNodeSnapshot, AnyWindowHandle, AppContext, Context, Entity, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, KeyBinding, KeyDownEvent, Keystroke, KeystrokeEvent, Menu,
-    MenuItem, Modifiers, MouseButton, ParentElement, PinchEvent, Pixels, Point, Render,
-    ScrollEvent, StatefulInteractiveElement, Styled, Subscription, TestAppContext, TouchEvent,
-    VisualContext, VisualTestContext, Window, actions, div, point, px, size,
+    A11yNodeSnapshot, AnyWindowHandle, AppContext, Capslock, Context, Entity, FocusHandle,
+    Focusable, InteractiveElement, IntoElement, KeyBinding, KeyDownEvent, Keystroke,
+    KeystrokeEvent, Menu, MenuItem, Modifiers, ModifiersChangedEvent, MouseButton, ParentElement,
+    PinchEvent, Pixels, PlatformInput, Point, Render, ScrollEvent, StatefulInteractiveElement,
+    Styled, Subscription, TestAppContext, TouchEvent, VisualContext, VisualTestContext, Window,
+    actions, div, point, px, size,
 };
 use quill::ids::{ChatId, FileId, MessageId};
 use quill::telegram::envelope::{MessageContent, PhotoContent, PhotoSizeView};
@@ -1862,4 +1863,52 @@ fn quill_account_switch_shortcuts_blocked_while_menu_bar_active(cx: &mut TestApp
     assert!(app.update_in(&mut vcx, |app, window, cx| {
         app.show_account_from_records(&accounts, Some(&primary), 1, window, cx)
     }));
+}
+
+#[gpui_kit::test]
+fn cancel_pending_modifier_and_capslock_block_alt_tap_activation(cx: &mut TestAppContext) {
+    let (_view, menu_bar, mut vcx) = open_harness(cx, default_test_menus);
+
+    // PlatformInput::CancelPendingModifier between Alt press and release cancels activation.
+    vcx.simulate_modifiers_change(Modifiers::alt());
+    vcx.update(|window, cx| {
+        window.dispatch_event(PlatformInput::CancelPendingModifier, cx);
+    });
+    vcx.simulate_modifiers_change(Modifiers::none());
+    draw_frames(&mut vcx);
+    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+
+    // A subsequent clean standalone Alt tap still activates the menu bar.
+    send_alt_tap(&mut vcx);
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+    vcx.simulate_keystrokes("escape");
+    draw_frames(&mut vcx);
+    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+
+    // Capslock toggling while Alt is held cancels activation without blocking a later tap.
+    vcx.simulate_event(ModifiersChangedEvent {
+        modifiers: Modifiers::alt(),
+        capslock: Capslock { on: false },
+    });
+    vcx.simulate_event(ModifiersChangedEvent {
+        modifiers: Modifiers::alt(),
+        capslock: Capslock { on: true },
+    });
+    vcx.simulate_event(ModifiersChangedEvent {
+        modifiers: Modifiers::none(),
+        capslock: Capslock { on: true },
+    });
+    draw_frames(&mut vcx);
+    assert!(!menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
+
+    vcx.simulate_event(ModifiersChangedEvent {
+        modifiers: Modifiers::alt(),
+        capslock: Capslock { on: true },
+    });
+    vcx.simulate_event(ModifiersChangedEvent {
+        modifiers: Modifiers::none(),
+        capslock: Capslock { on: true },
+    });
+    draw_frames(&mut vcx);
+    assert!(menu_bar.read_with(&vcx, |bar, _| bar.is_active()));
 }

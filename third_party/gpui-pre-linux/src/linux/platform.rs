@@ -1700,6 +1700,23 @@ pub(super) fn capslock_from_xkb(keymap_state: &State) -> gpui::Capslock {
     gpui::Capslock { on }
 }
 
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) fn is_gpui_modifier_keysym(keysym: Keysym) -> bool {
+    matches!(
+        keysym,
+        Keysym::Shift_L
+            | Keysym::Shift_R
+            | Keysym::Control_L
+            | Keysym::Control_R
+            | Keysym::Alt_L
+            | Keysym::Alt_R
+            | Keysym::Meta_L
+            | Keysym::Meta_R
+            | Keysym::Super_L
+            | Keysym::Super_R
+    )
+}
+
 /// Resolve a Linux `dev_t` to PCI vendor/device IDs via sysfs, returning a
 /// [`CompositorGpuHint`] that the GPU adapter selection code can use to
 /// prioritize the compositor's rendering device.
@@ -1847,6 +1864,40 @@ mod tests {
             error.to_string(),
             "libxkbcommon failed to create an XKB context"
         );
+    }
+
+    #[cfg(any(feature = "wayland", feature = "x11"))]
+    #[test]
+    fn is_gpui_modifier_keysym_tracks_gpui_modifiers_only() {
+        for keysym in [
+            Keysym::Shift_L,
+            Keysym::Shift_R,
+            Keysym::Control_L,
+            Keysym::Control_R,
+            Keysym::Alt_L,
+            Keysym::Alt_R,
+            Keysym::Meta_L,
+            Keysym::Meta_R,
+            Keysym::Super_L,
+            Keysym::Super_R,
+        ] {
+            assert!(
+                is_gpui_modifier_keysym(keysym),
+                "expected tracked modifier keysym: {keysym:?}"
+            );
+        }
+
+        for keysym in [
+            Keysym::Caps_Lock,
+            Keysym::Num_Lock,
+            Keysym::ISO_Level3_Shift,
+            Keysym::a,
+        ] {
+            assert!(
+                !is_gpui_modifier_keysym(keysym),
+                "expected untracked keysym: {keysym:?}"
+            );
+        }
     }
 
     #[test]

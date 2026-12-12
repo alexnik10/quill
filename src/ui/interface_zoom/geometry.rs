@@ -122,6 +122,7 @@ pub(crate) fn zoom_input(input: PlatformInput, zoom: f32) -> PlatformInput {
         }),
         other @ (PlatformInput::KeyDown(_)
         | PlatformInput::KeyUp(_)
-        | PlatformInput::ModifiersChanged(_)) => other,
+        | PlatformInput::ModifiersChanged(_)
+        | PlatformInput::CancelPendingModifier) => other,
     }
 }

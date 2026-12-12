@@ -7262,9 +7262,16 @@ impl Window {
                 PlatformInput::MouseExited(mouse_exited)
             }
             PlatformInput::ModifiersChanged(modifiers_changed) => {
+                if self.capslock != modifiers_changed.capslock {
+                    self.pending_modifier.saw_other_input = true;
+                }
                 self.modifiers = modifiers_changed.modifiers;
                 self.capslock = modifiers_changed.capslock;
                 PlatformInput::ModifiersChanged(modifiers_changed)
+            }
+            PlatformInput::CancelPendingModifier => {
+                self.pending_modifier.saw_other_input = true;
+                PlatformInput::CancelPendingModifier
             }
             PlatformInput::Scroll(scroll_wheel) => {
                 self.pending_modifier.saw_other_input = true;

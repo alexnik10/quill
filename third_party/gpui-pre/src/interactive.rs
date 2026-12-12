@@ -796,6 +796,11 @@ pub enum PlatformInput {
     KeyUp(KeyUpEvent),
     /// The keyboard modifiers were changed.
     ModifiersChanged(ModifiersChangedEvent),
+    /// A platform-level key or system shortcut interrupted a held modifier
+    /// without producing a normal GPUI key event (for example, NVDA's
+    /// `VK_NONE` `0xFF`, `WM_KEYUP(VK_MENU)`, or an unmapped virtual key), so
+    /// releasing the modifier must not synthesize a standalone modifier tap.
+    CancelPendingModifier,
     /// The mouse was pressed.
     MouseDown(MouseDownEvent),
     /// The mouse was released.
@@ -829,6 +834,7 @@ impl PlatformInput {
             PlatformInput::KeyDown { .. } => None,
             PlatformInput::KeyUp { .. } => None,
             PlatformInput::ModifiersChanged { .. } => None,
+            PlatformInput::CancelPendingModifier => None,
             PlatformInput::MouseDown(event) => Some(event),
             PlatformInput::MouseUp(event) => Some(event),
             PlatformInput::MouseMove(event) => Some(event),
@@ -849,6 +855,7 @@ impl PlatformInput {
             PlatformInput::KeyDown(event) => Some(event),
             PlatformInput::KeyUp(event) => Some(event),
             PlatformInput::ModifiersChanged(event) => Some(event),
+            PlatformInput::CancelPendingModifier => None,
             PlatformInput::MouseDown(_) => None,
             PlatformInput::MouseUp(_) => None,
             PlatformInput::MouseMove(_) => None,
@@ -871,6 +878,7 @@ impl PlatformInput {
             PlatformInput::KeyDown(_) => "key_down",
             PlatformInput::KeyUp(_) => "key_up",
             PlatformInput::ModifiersChanged(_) => "modifiers_changed",
+            PlatformInput::CancelPendingModifier => "cancel_pending_modifier",
             PlatformInput::MouseDown(_) => "mouse_down",
             PlatformInput::MouseUp(_) => "mouse_up",
             PlatformInput::MousePressure(_) => "mouse_pressure",

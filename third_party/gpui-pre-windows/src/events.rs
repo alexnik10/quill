@@ -45,6 +45,39 @@ fn is_synthetic_activate_alt(wparam: WPARAM) -> bool {
     unsafe { GetMessageExtraInfo().0 as usize == SYNTHETIC_ACTIVATE_ALT_EXTRA_INFO }
 }
 
+fn is_gpui_modifier_vkey(vkey: VIRTUAL_KEY) -> bool {
+    matches!(
+        vkey,
+        VK_SHIFT
+            | VK_LSHIFT
+            | VK_RSHIFT
+            | VK_CONTROL
+            | VK_LCONTROL
+            | VK_RCONTROL
+            | VK_MENU
+            | VK_LMENU
+            | VK_RMENU
+            | VK_LWIN
+            | VK_RWIN
+    )
+}
+
+fn should_suppress_syschar(wparam: WPARAM, is_iconic: bool) -> bool {
+    let ch = wparam.0;
+    if ch == VK_SPACE.0 as usize {
+        return false;
+    }
+    if ch == VK_RETURN.0 as usize && is_iconic {
+        return false;
+    }
+    true
+}
+
+fn should_suppress_syscommand(wparam: WPARAM, lparam: LPARAM) -> bool {
+    let cmd = (wparam.0 & 0xFFF0) as u32;
+    cmd == SC_KEYMENU && lparam.0 != VK_SPACE.0 as isize
+}
+
 /// Coordinates window draws on the UI thread. Owned by the platform and
 /// shared with every window (like `WindowsPlatformState::cursor_visible`),
 /// because the coordination is inherently cross-window: while window A is
@@ -163,6 +196,8 @@ impl WindowsWindowInner {
             WM_SYSKEYUP => self.handle_syskeyup_msg(wparam, lparam),
             WM_KEYUP => self.handle_keyup_msg(wparam, lparam),
             WM_CHAR => self.handle_char_msg(wparam),
+            WM_SYSCHAR => self.handle_syschar_msg(handle, wparam),
+            WM_SYSCOMMAND => self.handle_syscommand_msg(wparam, lparam),
             WM_IME_STARTCOMPOSITION => self.handle_ime_position(handle),
             WM_IME_COMPOSITION => self.handle_ime_composition(handle, lparam),
             WM_SETCURSOR => self.handle_set_cursor(handle, lparam),
@@ -444,6 +479,9 @@ impl WindowsWindowInner {
         let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
             PlatformInput::KeyUp(KeyUpEvent { keystroke })
         }) else {
+            if !is_gpui_modifier_vkey(virtual_key) {
+                self.dispatch_cancel_pending_modifier();
+            }
             return suppress_system_menu.then_some(0);
         };
         let Some(mut func) = self.state.callbacks.input.take() else {
@@ -464,6 +502,7 @@ impl WindowsWindowInner {
             return Some(0);
         }
 
+        let virtual_key = VIRTUAL_KEY(wparam.loword());
         let Some(input) = handle_key_event(
             wparam,
             lparam,
@@ -476,6 +515,9 @@ impl WindowsWindowInner {
                 })
             },
         ) else {
+            if !is_gpui_modifier_vkey(virtual_key) {
+                self.dispatch_cancel_pending_modifier();
+            }
             return Some(1);
         };
 
@@ -495,11 +537,21 @@ impl WindowsWindowInner {
             return Some(0);
         }
 
+        let virtual_key = VIRTUAL_KEY(wparam.loword());
         let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
             PlatformInput::KeyUp(KeyUpEvent { keystroke })
         }) else {
+            if !is_gpui_modifier_vkey(virtual_key) {
+                self.dispatch_cancel_pending_modifier();
+            }
             return Some(1);
         };
+
+        // Windows delivers `WM_SYSKEYUP` for uninterrupted standalone `Alt` releases and `WM_KEYUP`
+        // when `Alt` was interrupted by another key, NVDA's `VK_NONE`, or `RegisterHotKey`.
+        if matches!(virtual_key, VK_MENU | VK_LMENU | VK_RMENU) {
+            self.dispatch_cancel_pending_modifier();
+        }
 
         let Some(mut func) = self.state.callbacks.input.take() else {
             return Some(1);
@@ -518,6 +570,22 @@ impl WindowsWindowInner {
         });
 
         Some(0)
+    }
+
+    fn handle_syschar_msg(&self, handle: HWND, wparam: WPARAM) -> Option<isize> {
+        let is_iconic = unsafe { IsIconic(handle).as_bool() };
+        should_suppress_syschar(wparam, is_iconic).then_some(0)
+    }
+
+    fn handle_syscommand_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        should_suppress_syscommand(wparam, lparam).then_some(0)
+    }
+
+    fn dispatch_cancel_pending_modifier(&self) {
+        if let Some(mut func) = self.state.callbacks.input.take() {
+            let _ = func(PlatformInput::CancelPendingModifier);
+            self.state.callbacks.input.set(Some(func));
+        }
     }
 
     fn handle_mouse_down_msg(
@@ -1682,7 +1750,7 @@ where
     let modifiers = current_modifiers();
 
     match virtual_key {
-        VK_SHIFT | VK_CONTROL | VK_MENU | VK_LMENU | VK_RMENU | VK_LWIN | VK_RWIN => {
+        vkey if is_gpui_modifier_vkey(vkey) => {
             if state
                 .last_reported_modifiers
                 .get()
@@ -1982,5 +2050,87 @@ pub(crate) fn notify_frame_changed(handle: HWND) {
                 | SWP_NOZORDER,
         )
         .log_err();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn syschar_suppression_keeps_alt_space_and_minimized_alt_enter() {
+        assert!(should_suppress_syschar(WPARAM('v' as usize), false));
+        assert!(should_suppress_syschar(WPARAM('c' as usize), false));
+        assert!(should_suppress_syschar(WPARAM('V' as usize), false));
+        assert!(should_suppress_syschar(WPARAM(VK_RETURN.0 as usize), false));
+
+        assert!(!should_suppress_syschar(WPARAM(VK_SPACE.0 as usize), false));
+        assert!(!should_suppress_syschar(WPARAM(VK_SPACE.0 as usize), true));
+        assert!(!should_suppress_syschar(WPARAM(VK_RETURN.0 as usize), true));
+    }
+
+    #[test]
+    fn syscommand_suppression_masks_sc_keymenu_except_alt_space() {
+        assert!(should_suppress_syscommand(
+            WPARAM(SC_KEYMENU as usize),
+            LPARAM('v' as isize)
+        ));
+        assert!(should_suppress_syscommand(
+            WPARAM(SC_KEYMENU as usize),
+            LPARAM(0)
+        ));
+        assert!(should_suppress_syscommand(
+            WPARAM((SC_KEYMENU as usize) | 0x0002),
+            LPARAM('v' as isize)
+        ));
+
+        assert!(!should_suppress_syscommand(
+            WPARAM(SC_KEYMENU as usize),
+            LPARAM(VK_SPACE.0 as isize)
+        ));
+        assert!(!should_suppress_syscommand(
+            WPARAM(SC_CLOSE as usize),
+            LPARAM(0)
+        ));
+        assert!(!should_suppress_syscommand(
+            WPARAM(SC_MINIMIZE as usize),
+            LPARAM(0)
+        ));
+        assert!(!should_suppress_syscommand(
+            WPARAM(SC_MOUSEMENU as usize),
+            LPARAM(0)
+        ));
+    }
+
+    #[test]
+    fn gpui_modifier_vkey_matches_tracked_modifiers_only() {
+        for vkey in [
+            VK_SHIFT,
+            VK_LSHIFT,
+            VK_RSHIFT,
+            VK_CONTROL,
+            VK_LCONTROL,
+            VK_RCONTROL,
+            VK_MENU,
+            VK_LMENU,
+            VK_RMENU,
+            VK_LWIN,
+            VK_RWIN,
+        ] {
+            assert!(is_gpui_modifier_vkey(vkey), "expected modifier: {vkey:?}");
+        }
+
+        for vkey in [
+            VIRTUAL_KEY(0xFF),
+            VK_NONAME,
+            VK_CAPITAL,
+            VK_PROCESSKEY,
+            VK_SPACE,
+        ] {
+            assert!(
+                !is_gpui_modifier_vkey(vkey),
+                "expected non-tracked vkey: {vkey:?}"
+            );
+        }
     }
 }
