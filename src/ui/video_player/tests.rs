@@ -560,6 +560,10 @@ mod inline;
 #[cfg(feature = "demo-capture")]
 mod round_speed;
 
+/// The speed dial in a chat window, over a window layer.
+#[cfg(feature = "demo-capture")]
+mod round_speed_windows;
+
 /// A chat window's clips while the main window draws another chat.
 #[cfg(feature = "demo-capture")]
 mod inline_windows;

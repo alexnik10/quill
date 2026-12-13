@@ -399,6 +399,7 @@ impl QuillApp {
         let current = self.players.speed;
         let shown = self.viewer.controls.speed_preview().unwrap_or(current);
         let view = cx.entity().downgrade();
+        let scope = self.windows.scope;
         Popover::new((id, 1usize))
             .anchor(Anchor::BottomRight)
             .mouse_button(button)
@@ -416,14 +417,18 @@ impl QuillApp {
                 }
                 let view = view.clone();
                 let popover = cx.entity();
+                // A pick (click or keys) acts on the window the dial is in,
+                // as the slider's events do (`ensure_speed_slider`).
                 SpeedMenu::new(
                     id,
                     slider.clone(),
                     shown,
                     std::rc::Rc::new(move |speed, window, cx| {
                         let _ = view.update(cx, |this, cx| {
-                            this.set_playback_speed(speed, cx);
-                            this.sync_speed_slider(window, cx);
+                            this.in_window_scope(scope, cx, |this, cx| {
+                                this.set_playback_speed(speed, cx);
+                                this.sync_speed_slider(window, cx);
+                            });
                         });
                         popover.update(cx, |state, cx| state.dismiss(window, cx));
                     }),
