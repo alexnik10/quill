@@ -351,6 +351,15 @@ impl QuillApp {
                     .add_name
                     .update(cx, |input, cx| input.set_value("", window, cx));
                 self.switch_account(&key, &name, window, cx);
+                // A refused switch (locked, no credentials, the registry
+                // write failed) opened nothing for the new account: it
+                // goes again rather than wait in the list for the next
+                // start.
+                if active_account(&root) != key
+                    && let Err(e) = quill::settings::remove_account(&root, &key)
+                {
+                    eprintln!("quill: could not drop the account that was not opened: {e}");
+                }
             }
             Err(e) => {
                 self.fail_accounts_dialog(tr_with(

@@ -81,33 +81,48 @@ pub(in crate::ui) fn account_with_user(
 }
 
 impl QuillApp {
-    /// Every other account that is signed in: the background clients that
-    /// run (signed in, or restoring their session). The user id is the
-    /// session's, else the folder's recorded owner; the number is the own
-    /// user's as the session knows it.
+    /// Every other account that is signed in, as far as Quill knows. One
+    /// whose background client runs (signed in, or restoring its session)
+    /// gives its session's user id and number. One with no client running
+    /// (still being prepared, waiting for a restart, or failed to start)
+    /// counts by its local database and the folder's recorded owner. One
+    /// whose client found it signed out or needing a sign-in does not
+    /// count, nor does an account still being added.
     pub(in crate::ui) fn signed_in_others(&self, except: &AccountKey) -> Vec<SignedInAccount> {
+        use super::background_accounts::{ClientStage, Down};
         let Some(root) = self.accounts_root() else {
             return Vec::new();
         };
-        self.background
-            .clients()
-            .iter()
-            .filter(|client| &client.key != except)
-            .filter_map(|client| {
-                let session = &client.live()?.driver.session;
-                let user_id = session
-                    .my_user_id
-                    .or_else(|| quill::account_data::owner(&root, &client.key));
-                let phone = session
-                    .my_user_id
-                    .and_then(|me| session.user(me))
-                    .map(|user| user.phone_number.clone())
-                    .unwrap_or_default();
+        let owner = |key: &AccountKey| quill::account_data::owner(&root, key);
+        list_accounts(&root)
+            .into_iter()
+            .filter(|record| &record.key != except && !is_signing_in(&root, &record.key))
+            .filter_map(|record| {
+                let key = record.key;
+                let stage = self.background.client(&key).map(|client| &client.stage);
+                let (user_id, phone) = match stage {
+                    Some(ClientStage::Connecting(live) | ClientStage::Ready(live)) => {
+                        let session = &live.driver.session;
+                        let phone = session
+                            .my_user_id
+                            .and_then(|me| session.user(me))
+                            .map(|user| user.phone_number.clone())
+                            .unwrap_or_default();
+                        (session.my_user_id.or_else(|| owner(&key)), phone)
+                    }
+                    Some(ClientStage::Down(Down::SignedOut | Down::NeedsSignIn)) => return None,
+                    Some(ClientStage::Down(Down::Failed(_))) | None => {
+                        if !quill::settings::AccountPaths::for_root(&root, &key).database_exists() {
+                            return None;
+                        }
+                        (Some(owner(&key)?), String::new())
+                    }
+                };
                 Some(SignedInAccount {
-                    key: client.key.clone(),
+                    test: quill::advanced::test_environment::account_is_test(&root, &key),
+                    key,
                     user_id,
                     phone,
-                    test: quill::advanced::test_environment::account_is_test(&root, &client.key),
                 })
             })
             .collect()
@@ -123,13 +138,35 @@ impl QuillApp {
         }
         let root = self.accounts_root()?;
         let current = self.current_account()?;
-        let target = sign_in_back_to(&root, &current).or_else(|| {
-            self.background
-                .clients()
-                .iter()
-                .find(|client| client.key != current && client.live().is_some())
-                .map(|client| client.key.clone())
-        })?;
+        // An account being added has nothing to lose: Back works also while
+        // its connection is still starting or has failed.
+        if let Some(target) = sign_in_back_to(&root, &current) {
+            return list_accounts(&root)
+                .into_iter()
+                .find(|record| record.key == target);
+        }
+        // Any other account only at a step that asks the user something:
+        // one restoring its session (parameters, connecting, closing) is
+        // signed in, and a click there would switch away from it.
+        if !matches!(
+            self.current_auth(),
+            AuthorizationState::WaitPhoneNumber
+                | AuthorizationState::WaitCode { .. }
+                | AuthorizationState::WaitPassword { .. }
+                | AuthorizationState::WaitOtherDeviceConfirmation { .. }
+                | AuthorizationState::WaitEmailAddress
+                | AuthorizationState::WaitEmailCode { .. }
+                | AuthorizationState::WaitRegistration { .. }
+                | AuthorizationState::WaitPremiumPurchase { .. }
+        ) {
+            return None;
+        }
+        let target = self
+            .background
+            .clients()
+            .iter()
+            .find(|client| client.key != current && client.live().is_some())
+            .map(|client| client.key.clone())?;
         list_accounts(&root)
             .into_iter()
             .find(|record| record.key == target)
@@ -166,11 +203,14 @@ impl QuillApp {
         self.go_to_existing_account(&existing, window, cx)
     }
 
-    /// The account on screen moved from `prev` to `now`. On its sign-in,
-    /// an account being added stays, unless another signed-in account of
-    /// the same environment is the same Telegram user (#1591): then the
-    /// next render goes to that one. TDLib sets `my_id` before it reports
-    /// Ready; without it the account is kept.
+    /// The account on screen moved from `prev` to `now`. When a person
+    /// just signed in on it (`SignInOrigin::Fresh`: a phone, code, QR or
+    /// password step this run) as a Telegram user another signed-in
+    /// account of the same environment already is (#1591), the next render
+    /// goes to that one and logs this one out. Otherwise an account being
+    /// added stays. A session TDLib resumed is never checked: it signed in
+    /// before. TDLib sets `my_id` before it reports Ready; without it the
+    /// account is kept.
     pub(in crate::ui) fn after_sign_in(
         &mut self,
         prev: &AuthorizationState,
@@ -182,22 +222,32 @@ impl QuillApp {
         let Some(root) = self.accounts_root() else {
             return;
         };
-        let Some((key, me)) = self
-            .session()
-            .map(|session| (session.account.clone(), session.my_user_id))
-        else {
+        let Some((key, me, origin)) = self.session().map(|session| {
+            (
+                session.account.clone(),
+                session.my_user_id,
+                session.sign_in_origin,
+            )
+        }) else {
             return;
         };
-        if !is_signing_in(&root, &key) {
+        let adding = is_signing_in(&root, &key);
+        let fresh = origin == quill::account_data::SignInOrigin::Fresh;
+        if !adding && !fresh {
             return;
         }
         let test = quill::advanced::test_environment::account_is_test(&root, &key);
-        let existing = me.and_then(|me| account_with_user(&self.signed_in_others(&key), me, test));
+        let existing = me
+            .filter(|_| fresh)
+            .and_then(|me| account_with_user(&self.signed_in_others(&key), me, test));
         if let Some(existing) = existing {
             self.background.duplicate_sign_in = Some(DuplicateSignIn {
                 account: key,
                 existing,
             });
+            return;
+        }
+        if !adding {
             return;
         }
         if let Err(err) = finish_sign_in(&root, &key) {
@@ -226,7 +276,29 @@ impl QuillApp {
         if self.current_account().as_ref() != Some(&duplicate.account) {
             return;
         }
-        self.go_to_existing_account(&duplicate.existing, window, cx);
+        // An account being added goes with the switch
+        // (`drop_unfinished_sign_in`). One already in the list keeps its
+        // slot: only its new session is logged out, and the slot shows
+        // "Signed out" like any other.
+        if self.go_to_existing_account(&duplicate.existing, window, cx) {
+            self.log_out_in_background(&duplicate.account);
+        }
+    }
+
+    /// Log out `key`'s background client when it is signed in, revoking
+    /// only its own authorization on the server.
+    fn log_out_in_background(&mut self, key: &AccountKey) {
+        if let Some(live) = self
+            .background
+            .clients_mut()
+            .iter_mut()
+            .find(|client| &client.key == key)
+            .and_then(|client| client.live_mut())
+            .filter(|live| matches!(live.driver.session.auth, AuthorizationState::Ready))
+            && let Err(err) = live.driver.request_logout()
+        {
+            eprintln!("quill: could not log the duplicate sign-in out: {err:?}");
+        }
     }
 
     /// Switch to `existing` because the account on screen is it already,
@@ -265,17 +337,7 @@ impl QuillApp {
         if !is_signing_in(&root, key) {
             return;
         }
-        if let Some(live) = self
-            .background
-            .clients_mut()
-            .iter_mut()
-            .find(|client| &client.key == key)
-            .and_then(|client| client.live_mut())
-            .filter(|live| matches!(live.driver.session.auth, AuthorizationState::Ready))
-            && let Err(err) = live.driver.request_logout()
-        {
-            eprintln!("quill: could not log the duplicate sign-in out: {err:?}");
-        }
+        self.log_out_in_background(key);
         self.remove_account_in(root, key, cx);
     }
 }

@@ -202,6 +202,152 @@ fn a_duplicate_sign_in_goes_to_the_existing_account(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// An account being added keeps its Back while its connection starts or
+/// has failed; a listed account restoring its session (signed in, as far
+/// as anyone knows) gets none, so a click cannot switch away from it.
+#[gpui_kit::test]
+fn back_while_connecting_only_for_an_account_being_added(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx);
+    let (root, added) = root_adding();
+    for auth in [
+        AuthorizationState::WaitTdlibParameters,
+        AuthorizationState::Closed,
+    ] {
+        show(&app, &mut vcx, &root, &added, auth.clone());
+        app.read_with(&vcx, |app, _| assert!(app.sign_in_escape().is_some()));
+        show(&app, &mut vcx, &root, &AccountKey::primary(), auth);
+        app.read_with(&vcx, |app, _| assert!(app.sign_in_escape().is_none()));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A temporary app root with two listed accounts, each with a local
+/// database: the primary one signed in as user 5 (its recorded owner,
+/// no client running yet) and `account-1` on screen.
+fn root_listed() -> (PathBuf, AccountKey) {
+    let (root, _) = root_adding();
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let other = quill::settings::add_account(&root, "Second").unwrap();
+    set_active_account(&root, &other).unwrap();
+    database(&root, &AccountKey::primary());
+    database(&root, &other);
+    quill::account_data::write_owner(&root, &AccountKey::primary(), 5).unwrap();
+    (root, other)
+}
+
+/// `account-1` reached Ready as user 5 by `origin`.
+fn signed_in(
+    app: &Entity<QuillApp>,
+    vcx: &mut VisualTestContext,
+    root: &Path,
+    key: &AccountKey,
+    origin: quill::account_data::SignInOrigin,
+) {
+    show(app, vcx, root, key, AuthorizationState::Ready);
+    app.update_in(vcx, |app, _, _| {
+        if let Some(session) = app.demo_session.as_deref_mut() {
+            session.sign_in_origin = origin;
+        }
+        let before = AuthorizationState::WaitPassword {
+            has_recovery_email: false,
+        };
+        app.after_sign_in(&before, &AuthorizationState::Ready);
+    });
+}
+
+/// #1591 for an account already in the list (signed out, then signed in
+/// again as someone another account already is): the switch goes to that
+/// account, and the slot stays in the list with its folder (only its new
+/// session is logged out). The other account counts while its client is
+/// not running yet, by its recorded owner.
+#[gpui_kit::test]
+fn a_fresh_duplicate_on_a_listed_account_keeps_its_slot(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx);
+    let (root, other) = root_listed();
+    signed_in(
+        &app,
+        &mut vcx,
+        &root,
+        &other,
+        quill::account_data::SignInOrigin::Fresh,
+    );
+    app.update_in(&mut vcx, |app, window, cx| {
+        assert_eq!(
+            app.background.duplicate_sign_in,
+            Some(DuplicateSignIn {
+                account: other.clone(),
+                existing: AccountKey::primary(),
+            })
+        );
+        app.flush_duplicate_sign_in(window, cx);
+    });
+    assert_eq!(active_account(&root), AccountKey::primary());
+    run_for(&mut vcx, 400);
+    assert_eq!(listed(&root), vec![AccountKey::primary(), other.clone()]);
+    assert!(AccountPaths::for_root(&root, &other).database_exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A session TDLib resumed signed in before this run: it is never taken
+/// for a duplicate, whoever else is signed in.
+#[gpui_kit::test]
+fn a_resumed_session_is_not_checked_for_duplicates(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx);
+    let (root, other) = root_listed();
+    signed_in(
+        &app,
+        &mut vcx,
+        &root,
+        &other,
+        quill::account_data::SignInOrigin::Resumed,
+    );
+    app.read_with(&vcx, |app, _| {
+        assert!(app.background.duplicate_sign_in.is_none());
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Who counts as signed in elsewhere: an account whose client found it
+/// signed out, or that has no local database, is not, even with an owner
+/// recorded; one whose client failed to start still is.
+#[gpui_kit::test]
+fn signed_out_accounts_are_not_duplicates(cx: &mut TestAppContext) {
+    use crate::ui::background_accounts::{BackgroundClient, ClientStage, Down};
+    let (app, mut vcx) = new_app(cx);
+    let (root, other) = root_listed();
+    show(&app, &mut vcx, &root, &other, AuthorizationState::Ready);
+    let keys = |app: &QuillApp| -> Vec<AccountKey> {
+        app.signed_in_others(&other)
+            .into_iter()
+            .map(|account| account.key)
+            .collect()
+    };
+    app.update_in(&mut vcx, |app, _, _| {
+        assert_eq!(keys(app), vec![AccountKey::primary()], "by its owner");
+        for (down, counts) in [
+            (Down::SignedOut, false),
+            (Down::NeedsSignIn, false),
+            (Down::Failed("no network".into()), true),
+        ] {
+            app.background.clients_mut().clear();
+            app.background.clients_mut().push(BackgroundClient {
+                key: AccountKey::primary(),
+                stage: ClientStage::Down(down),
+                unread: Default::default(),
+            });
+            assert_eq!(!keys(app).is_empty(), counts);
+        }
+        app.background.clients_mut().clear();
+    });
+    let db = AccountPaths::for_root(&root, &AccountKey::primary()).tdlib_database;
+    std::fs::remove_dir_all(&db).unwrap();
+    app.read_with(&vcx, |app, _| {
+        assert!(keys(app).is_empty(), "no database, nobody signed in");
+    });
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// An added account that signs in as nobody else here stays: no switch
 /// is due and the next start keeps it.
 #[gpui_kit::test]
