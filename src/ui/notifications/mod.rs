@@ -492,6 +492,7 @@ impl QuillApp {
         let err = live.driver.session.auth_state.last_auth_error;
         let new_auth = live.driver.session.auth.clone();
         self.auth_ui.follow_auth(&new_auth);
+        self.after_sign_in(&prev_auth, &new_auth);
         // Slice auth-logout-warning: the `logOut` flow ends in Closed —
         // restart the live connection at the end of this poll so the user
         // lands back on the login screen instead of the dead "Closed"

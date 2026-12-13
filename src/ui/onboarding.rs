@@ -222,6 +222,27 @@ impl QuillApp {
         if has_form {
             card = card.child(form);
         }
+        // #1590: tdesktop's intro Back. While another account can take the
+        // screen, the sign-in is never a dead end.
+        if let Some(back) = self.sign_in_escape() {
+            let name = if back.display_name.trim().is_empty() {
+                back.key.to_string()
+            } else {
+                back.display_name.clone()
+            };
+            card = card.child(
+                Button::new("signin-back-to-account")
+                    .label(quill::lang::tr_with(
+                        keys::Q_MISC_BACK_TO_ACCOUNT,
+                        &[("account", &name)],
+                    ))
+                    .ghost()
+                    .w_full()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.leave_sign_in(&back, window, cx);
+                    })),
+            );
+        }
         // Telegram API terms 2.2: say in the intro that this is a third-party
         // app built on the Telegram API.
         card = card.child(

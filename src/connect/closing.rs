@@ -91,6 +91,13 @@ pub(crate) fn begin_close<S: JsonSender>(driver: &mut ConnectDriver<S>) {
         driver.hang_up_for_close();
         let _ = driver.set_online(false);
     }
+    // A `logOut` already out ends in Closed by itself (TDLib destroys the
+    // database, then closes): a `close` now would cut it off before the
+    // server revoked the session. A refusal of it is closed by
+    // [`release_close`].
+    if matches!(driver.session.shutdown, ShutdownPhase::LogoutRequested(_)) {
+        return;
+    }
     if driver.hang_up_pending() {
         driver.session.shutdown = ShutdownPhase::HoldingClose {
             until: deadline_after(HANG_UP_HOLD),
@@ -120,6 +127,12 @@ pub(crate) fn release_close<S: JsonSender>(driver: &mut ConnectDriver<S>, now: I
             send_close(driver);
         }
         ShutdownPhase::CloseRefused { retry_at } if now >= retry_at => {
+            driver.session.shutdown = ShutdownPhase::Active;
+            send_close(driver);
+        }
+        // A closing client whose `logOut` was refused is still signed in:
+        // nothing else would close it.
+        ShutdownPhase::LogoutRefused(_) => {
             driver.session.shutdown = ShutdownPhase::Active;
             send_close(driver);
         }

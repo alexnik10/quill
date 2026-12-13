@@ -190,6 +190,14 @@ fn read_owner(file: &Path) -> Previous {
         .map_or(Previous::Unknown, |owner| Previous::Known(owner.user_id))
 }
 
+/// The Telegram user `key`'s folder was last signed in as, when recorded.
+pub fn owner(app_root: &Path, key: &AccountKey) -> Option<i64> {
+    match read_owner(&AccountPaths::for_root(app_root, key).root.join(OWNER_FILE)) {
+        Previous::Known(user_id) => Some(user_id),
+        Previous::Unknown => None,
+    }
+}
+
 /// Whether something the last user could have left is on disk for `key`
 /// (what [`forget`] drops from the folder and the app root).
 fn has_leftovers(app_root: &Path, paths: &AccountPaths, account: &str) -> bool {

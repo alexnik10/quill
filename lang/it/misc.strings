@@ -615,3 +615,5 @@
 "qll_misc_key_group_controls" = "Pulsanti, menu e campi";
 "qll_misc_key_group_chat_list" = "Elenco delle chat";
 "qll_misc_key_group_messages" = "Messaggi";
+"qll_misc_back_to_account" = "Torna a {account}";
+"qll_misc_account_already_signed_in" = "Questo account ha già effettuato l'accesso. Sei passato a quell'account.";
