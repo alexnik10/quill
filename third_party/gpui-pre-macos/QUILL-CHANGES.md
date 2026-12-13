@@ -280,3 +280,11 @@ Changed by the Quill project in 2026 (docs/decisions/glass-display-link.md):
 `src/window.rs` draws a frame inside `objc2::exception::catch`, so an
 Objective-C exception costs the frame instead of unwinding through GPUI and
 dropping the window. `Cargo.toml` turns on `objc2`'s `exception` feature.
+
+## Cancelled scroll gestures
+
+Changed by the Quill project in 2026 (docs/decisions/feat-trackpad-section-swipes.md):
+`src/events.rs` maps a scroll event's `NSEventPhase::Cancelled` to
+`TouchPhase::Cancelled` instead of `TouchPhase::Moved`, so a gesture the
+system takes (a pinch, Mission Control, a lost window) ends without running
+what it pulled. Upstream folded it into `Moved`, so the gesture never ended.

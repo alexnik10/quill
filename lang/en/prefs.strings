@@ -905,7 +905,7 @@
 "qll_prefs_swipe_unread" = "Unread";
 "qll_prefs_swipe_archive" = "Archive";
 "qll_prefs_swipe_unarchive" = "Unarchive";
-"qll_prefs_swipe_disabled" = "Disabled";
+"qll_prefs_swipe_disabled" = "Change folder";
 "qll_prefs_swipe_toast_mute" = "Notifications for this chat have been muted.";
 "qll_prefs_swipe_toast_unmute" = "Notifications enabled for this chat.";
 "qll_prefs_swipe_toast_pin" = "The chat has been pinned.";

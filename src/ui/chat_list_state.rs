@@ -367,6 +367,11 @@ pub(crate) struct ChatListUi {
     pub(super) folder_tags: Rc<super::chat_row::FolderTagContext>,
     /// Chat-row swipe gesture state (`quill::chat_swipe`).
     pub(super) swipe: super::chat_swipe_ui::ChatSwipeState,
+    /// The trackpad swipe over the list (folders, main menu, back:
+    /// `quill::section_swipe`).
+    pub(super) section_swipe: super::section_swipe_ui::SwipeUi,
+    /// The one over the forum column, which can be up beside the list.
+    pub(super) forum_swipe: super::section_swipe_ui::SwipeUi,
     /// Online-dot and unread-badge animation state of the rows drawn. The
     /// account's: a switch starts it empty, so a row of the next account
     /// snaps on first sight instead of animating from another account's
@@ -432,6 +437,8 @@ impl ChatListUi {
             items: Vec::new(),
             folder_tags: Default::default(),
             swipe: Default::default(),
+            section_swipe: Default::default(),
+            forum_swipe: Default::default(),
             downloads_panel_open: false,
             row_fx: Default::default(),
             global,

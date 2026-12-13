@@ -52,6 +52,8 @@ mod routing;
 mod saved;
 mod scoped;
 #[cfg(test)]
+mod section_swipe_window_tests;
+#[cfg(test)]
 mod send_box_window_tests;
 mod shown_dialogs;
 mod slot;

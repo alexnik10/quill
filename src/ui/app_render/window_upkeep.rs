@@ -23,6 +23,8 @@ impl QuillApp {
         // The window's menus and layers take and give back its focus, and
         // the menu's items claim their handles afresh for this frame.
         self.menu_focus_upkeep(window, cx);
+        // A window that lost focus lets go of its trackpad swipes.
+        self.cancel_unfocused_section_swipes(window, cx);
         // A resolved comment thread moves the view into its discussion group.
         self.advance_thread(window, cx);
         // The share box's typed text goes with the box.

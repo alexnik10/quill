@@ -139,6 +139,8 @@ impl QuillApp {
             // A held press on a history row never sees its release behind
             // the lock screen: its drag ends here, and its poll loop with it.
             app.message_ui.selection_drag.clear();
+            // A trackpad swipe loses its end the same way.
+            app.drop_section_swipes();
             // And its inline clips: a locked chat window runs no frame
             // upkeep, so a round video playing there kept its sound.
             app.players.inline_videos.leave_window(app.windows.scope);

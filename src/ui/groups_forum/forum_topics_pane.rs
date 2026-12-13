@@ -134,6 +134,7 @@ impl QuillApp {
         pane: crate::ui::shell_layout::ForumPane,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        use crate::ui::section_swipe_ui::SwipeSurface;
         use crate::ui::shell_layout::ForumPane;
         let title = open
             .and_then(|id| self.session().and_then(|s| s.chats.get(&id.0)))
@@ -158,7 +159,9 @@ impl QuillApp {
                 }
             })
             .h_full();
+        let swipe = self.section_swipe_layer(SwipeSurface::ForumColumn, cx);
         let column = div()
+            .relative()
             .flex()
             .flex_col()
             .min_w_0()
@@ -221,7 +224,8 @@ impl QuillApp {
                     .min_h_0()
                     .overflow_y_scroll()
                     .child(self.forum_topics_pane(open, cx)),
-            );
+            )
+            .child(swipe);
         crate::ui::chrome::frames::side_column(
             slot,
             column,

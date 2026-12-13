@@ -712,6 +712,7 @@ mod tests {
         m.feed(Phase::Moved, -10.0, 0.0, Some((4, ())), 16);
         m.feed(Phase::Moved, -FULL * 1.4, 0.0, Some((4, ())), 24);
         m.feed(Phase::Cancelled, 0.0, 0.0, Some((4, ())), 40);
+        assert!(!m.swiping(), "the row is let go");
         assert_eq!(m.poll(40 + SLIDE_MS), None);
         assert!(!m.animating(40 + SLIDE_MS));
     }

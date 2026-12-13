@@ -565,6 +565,7 @@ mod scroll_load;
 mod scroll_restore_tests;
 mod search_ui;
 mod secret_chats;
+mod section_swipe_ui;
 mod security;
 mod security_recovery;
 mod send_as_ui;

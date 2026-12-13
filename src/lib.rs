@@ -233,6 +233,7 @@ pub mod scratch;
 pub mod screen_reader;
 pub mod search_filters;
 pub mod search_tabs;
+pub mod section_swipe;
 pub mod selection_drag;
 pub mod selection_pin;
 pub mod send_button;

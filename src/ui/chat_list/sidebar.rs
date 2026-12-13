@@ -11,6 +11,7 @@
 use super::*;
 use crate::ui::chat_list_state::SidebarTab;
 use crate::ui::empty_state::EmptyState;
+use crate::ui::section_swipe_ui::SwipeSurface;
 use gpui_kit::assets::IconName;
 use quill::community_row::{GroupedEntry, ListedChat, group_main_list};
 use quill::lang::{keys, tr};
@@ -390,7 +391,10 @@ impl QuillApp {
         self.chat_list.folder_tags = folder_tags;
         let rows = self.chat_list_rows(sizes, focus_visible, window, cx);
         let rows = self.folder_slide_rows(rows, window, cx);
-        self.chat_list_header_over(list, body.child(rows).into_any_element(), cx)
+        // Over the empty state too: an empty folder can be swiped away.
+        let swipe = self.section_swipe_layer(SwipeSurface::ChatList, cx);
+        let body = body.relative().child(rows).child(swipe);
+        self.chat_list_header_over(list, body.into_any_element(), cx)
     }
 
     /// The empty main list: the reason it is empty and what to do.

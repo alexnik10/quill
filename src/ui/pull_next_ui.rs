@@ -141,7 +141,7 @@ impl PullUi {
 
 /// tdesktop `base::Platform::Haptic`: a generic tap on a Force Touch
 /// trackpad. Other platforms have no trackpad haptics to ask for.
-fn haptic() {
+pub(super) fn haptic() {
     #[cfg(target_os = "macos")]
     {
         use objc2_app_kit::{

@@ -545,7 +545,9 @@ impl<W: Copy> PullMachine<W> {
             Phase::Ended | Phase::Cancelled => {
                 self.let_go(now);
                 step.consumed = self.overscroll > 0.;
-                step.merge(self.handle(active, now));
+                // A cancelled gesture (the system took the touch) springs
+                // back without opening the next chat.
+                step.merge(self.handle(active && phase == Phase::Ended, now));
                 return step;
             }
             Phase::Moved => {}

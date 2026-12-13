@@ -675,7 +675,7 @@
 "qll_prefs_swipe_unread" = "Non letta";
 "qll_prefs_swipe_archive" = "Archivia";
 "qll_prefs_swipe_unarchive" = "Estrai";
-"qll_prefs_swipe_disabled" = "Disattivato";
+"qll_prefs_swipe_disabled" = "Cambia cartella";
 "qll_prefs_swipe_toast_mute" = "Le notifiche di questa chat sono state silenziate.";
 "qll_prefs_swipe_toast_unmute" = "Notifiche attivate per questa chat.";
 "qll_prefs_swipe_toast_pin" = "La chat è stata fissata.";

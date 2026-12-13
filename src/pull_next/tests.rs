@@ -117,6 +117,25 @@ fn a_flick_past_the_threshold_springs_back() {
 }
 
 #[test]
+fn a_cancelled_ready_pull_springs_back_without_the_jump() {
+    let mut machine: PullMachine = PullMachine::new();
+    let (_, now) = pull(&mut machine, 10, 25., 0);
+    machine.frame(true, now + READY_DWELL_MS);
+    assert!(machine.reached());
+    let cancel = machine.wheel(Phase::Cancelled, 0., true, true, now + 200);
+    assert!(!cancel.release_ready, "the system took the touch");
+    assert!(cancel.consumed);
+    let mut t = now + 200;
+    while machine.animating(t) && t < now + 3000 {
+        t += 16;
+        assert!(!machine.frame(true, t).release_ready);
+    }
+    assert!(!machine.pulling());
+    assert!(!machine.jumping());
+    assert_eq!(machine.overscroll(), 0.);
+}
+
+#[test]
 fn pulling_back_unwinds_one_to_one_and_resets_ready() {
     let mut machine: PullMachine = PullMachine::new();
     let (_, now) = pull(&mut machine, 12, 25., 0);

@@ -631,7 +631,7 @@
 "qll_prefs_swipe_unread" = "Непрочитано";
 "qll_prefs_swipe_archive" = "В архив";
 "qll_prefs_swipe_unarchive" = "Из архива";
-"qll_prefs_swipe_disabled" = "Отключено";
+"qll_prefs_swipe_disabled" = "Сменить папку";
 "qll_prefs_swipe_toast_mute" = "Уведомления для этого чата отключены.";
 "qll_prefs_swipe_toast_unmute" = "Уведомления для этого чата включены.";
 "qll_prefs_swipe_toast_pin" = "Чат закреплён.";

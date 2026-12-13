@@ -4,6 +4,7 @@ use super::*;
 use crate::ui::chrome::WallpaperSeat;
 use crate::ui::chrome::frame::HistoryInsets;
 use crate::ui::history_state::ScrollGoal;
+use crate::ui::section_swipe_ui::SwipeSurface;
 use quill::lang::{keys, tr, tr_with};
 
 /// The open thread's window, read once per render: it drives the unread
@@ -418,6 +419,7 @@ impl QuillApp {
         let reveal = self.history_reveal(cx);
         // The pull to the next channel lifts the rows over its indicator.
         let (pull_shift, pull_indicator, pull_listener) = self.pull_layer(cx);
+        let swipe = self.section_swipe_layer(SwipeSurface::History, cx);
         let reveal = match (reveal, pull_shift > 0.) {
             (reveal, false) => reveal,
             (Some((shift, extra)), true) => Some((shift - pull_shift, extra)),
@@ -730,6 +732,7 @@ impl QuillApp {
             )
             .children(pull_indicator)
             .child(pull_listener)
+            .child(swipe)
             .children(date_pill)
             .child(self.history_width_probe(cx))
             // tdesktop's corner "@" / heart buttons.
@@ -765,6 +768,7 @@ impl QuillApp {
             Some(id) => hover.area(id, element),
             None => element,
         };
+        let element = self.swiped_history_row(first_id, element, cx);
         let has_day = row.day_label().is_some();
         let covered = self.history.scroll_date.covered_row() == Some(ix);
         // The wide layout centres dates and the unread label in its column.

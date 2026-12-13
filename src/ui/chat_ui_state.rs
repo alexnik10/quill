@@ -299,6 +299,9 @@ pub(crate) struct ChatUi {
     /// M1: the swipe-to-reply press of the gesture under way; it names this
     /// chat's rows, so another chat starts with none.
     pub(super) swipe_reply: super::conversation::swipe_reply::SwipeReply,
+    /// The trackpad swipe over this chat's history (reply, back): its rows
+    /// are this chat's, so another chat starts with none.
+    pub(super) section_swipe: super::section_swipe_ui::SwipeUi,
     /// Scheduled deletes sent from this chat and not yet answered.
     pub(super) scheduled_deletes: Vec<super::composer::ScheduledDelete>,
     /// M1: the schedule picker popup above the composer: `Some` while it is
