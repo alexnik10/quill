@@ -7,8 +7,9 @@
 //! for gpui-kit's test support.
 use super::raise_main_window;
 use gpui_kit::{
-    Context, Empty, IntoElement, Modifiers, ModifiersChangedEvent, PlatformInput, Render,
-    RequestFrameOptions, Subscription, TestAppContext, Window, WindowHandle, point, px, size,
+    Context, DisplayId, Empty, IntoElement, Modifiers, ModifiersChangedEvent, PlatformInput,
+    Render, RequestFrameOptions, Subscription, TestAppContext, Window, WindowHandle, point, px,
+    size,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -92,8 +93,9 @@ fn a_raise_inside_an_update_brings_the_new_bounds_and_modifiers(cx: &mut TestApp
     assert_eq!(modifiers(window, cx), Modifiers::none());
 }
 
-/// `ShowWindow` draws the window from `WM_SHOWWINDOW`: a forced frame asked
-/// for inside the raise is drawn by the next frame request, not lost.
+/// A forced frame asked for inside the raise (Windows' device-loss recovery
+/// sends `WM_GPUI_FORCE_UPDATE_WINDOW`, which arrives while `ShowWindow`
+/// runs) is drawn by the next frame request, not lost.
 #[gpui_kit::test]
 fn a_forced_frame_asked_for_inside_a_raise_is_drawn_next_frame(cx: &mut TestAppContext) {
     let (window, renders, _) = watched_window(cx);
@@ -120,4 +122,85 @@ fn a_forced_frame_asked_for_inside_a_raise_is_drawn_next_frame(cx: &mut TestAppC
     platform.simulate_frame_request(presented);
 
     assert_eq!(renders.get(), renders_before + 1);
+}
+
+/// A frame asked for inside an update wakes the window's frame source once
+/// the update has ended, not during it: on Windows the draw path that asked
+/// parks the window and validates it when the request returns, so a wake
+/// made then is lost.
+#[gpui_kit::test]
+fn a_frame_asked_for_inside_an_update_wakes_the_window_after_it(cx: &mut TestAppContext) {
+    let (window, _, _) = watched_window(cx);
+    let platform = cx.test_window(window.into());
+    let wakes_before = platform.frame_wake_count();
+
+    cx.update(|_| platform.simulate_frame_request(RequestFrameOptions::default()));
+    assert_eq!(platform.frame_wake_count(), wakes_before);
+    cx.run_until_parked();
+
+    assert!(platform.frame_wake_count() > wakes_before);
+}
+
+fn is_active(window: WindowHandle<Watched>, cx: &mut TestAppContext) -> bool {
+    match window.update(cx, |_, window, _| window.is_window_active()) {
+        Ok(active) => active,
+        Err(error) => panic!("the window closed: {error}"),
+    }
+}
+
+/// `SetForegroundWindow` inside the raise reports the window active; the
+/// update ends and the user clicks another app before that report runs. The
+/// later "inactive" stands.
+#[gpui_kit::test]
+fn an_activation_overtaken_after_the_raise_leaves_the_window_inactive(cx: &mut TestAppContext) {
+    let (window, _, _) = watched_window(cx);
+    let platform = cx.test_window(window.into());
+    platform.simulate_active_status_change(false);
+    assert!(!is_active(window, cx));
+
+    cx.update(|_| platform.simulate_active_status_change(true));
+    platform.simulate_active_status_change(false);
+    cx.run_until_parked();
+
+    assert!(!is_active(window, cx));
+}
+
+/// As above for the pointer: a hover reported inside an update and then
+/// overtaken by the pointer leaving stays left. (On a Mac a window counts as
+/// hovered when it is active, so this runs elsewhere.)
+#[cfg(not(target_os = "macos"))]
+#[gpui_kit::test]
+fn a_hover_overtaken_after_the_update_leaves_the_window_unhovered(cx: &mut TestAppContext) {
+    let (window, _, _) = watched_window(cx);
+    let platform = cx.test_window(window.into());
+    let hovered = |cx: &mut TestAppContext| match window
+        .update(cx, |_, window, _| window.is_window_hovered())
+    {
+        Ok(hovered) => hovered,
+        Err(error) => panic!("the window closed: {error}"),
+    };
+    platform.simulate_hover_status_change(false);
+    assert!(!hovered(cx));
+
+    cx.update(|_| platform.simulate_hover_status_change(true));
+    platform.simulate_hover_status_change(false);
+    cx.run_until_parked();
+
+    assert!(!hovered(cx));
+}
+
+/// A display change deferred out of an update whose task then runs while
+/// the App is borrowed again (a nested platform message loop) is logged,
+/// not a panic.
+#[gpui_kit::test]
+fn a_deferred_display_change_run_inside_another_update_does_not_panic(cx: &mut TestAppContext) {
+    let (window, _, _) = watched_window(cx);
+    let platform = cx.test_window(window.into());
+
+    cx.update(|_| platform.simulate_move_to_display(DisplayId::new(7)));
+    let test_cx = cx.clone();
+    cx.update(|_| test_cx.run_until_parked());
+    cx.run_until_parked();
+
+    assert!(window.update(cx, |_, _, _| ()).is_ok());
 }

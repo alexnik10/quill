@@ -2255,16 +2255,32 @@ impl Window {
                     profiler::journal::record_reentrant_frame_skipped(window_id, Instant::now());
                     return;
                 }
-                // QUILL: a request from inside some other App update (Win32
-                // draws from `WM_SHOWWINDOW`, which `ShowWindow` sends before
-                // it returns) cannot touch the App either. Keep a forced
-                // render for the next frame and wake the frame source, which
-                // requests that frame once the update has ended
-                // (`window/after_borrow.rs`).
+                // QUILL: a request from inside some other App update (a
+                // Win32 message sent to the window while a call made in the
+                // update runs, AppKit's `setFrame:`) cannot touch the App
+                // either. Keep a forced render for the next frame, and once
+                // the update has ended mark the window dirty and wake its
+                // frame source (`window/after_borrow.rs`). Waking it now
+                // would not last: the platform's own draw path is still on
+                // the stack, and on Windows it parks the window and validates
+                // it when this request returns without drawing.
                 if cx.app_is_borrowed() {
                     log::debug!("deferring window frame request made inside an App update");
                     deferred_force_render |= request_frame_options.force_render;
-                    invalidator.wake_platform();
+                    after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                        handle
+                            .update(cx, |_, window, _| {
+                                window.refresh();
+                                window.invalidator.wake_platform();
+                            })
+                            .with_context(|| {
+                                format!(
+                                    "requesting a deferred frame for window {:?}",
+                                    handle.window_id()
+                                )
+                            })
+                            .log_err();
+                    });
                     return;
                 }
                 // Take the deferred flag first: `||` short-circuits, and leaving
@@ -2527,7 +2543,14 @@ impl Window {
             let mut cx = cx.to_async();
             move || {
                 after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
-                    cx.update(|cx| Window::display_changed(handle, cx))
+                    cx.try_update(|cx| Window::display_changed(handle, cx))
+                        .with_context(|| {
+                            format!(
+                                "handling display change for window {:?}",
+                                handle.window_id()
+                            )
+                        })
+                        .log_err();
                 });
             }
         }));
@@ -2571,8 +2594,9 @@ impl Window {
         }));
         platform_window.on_active_status_change(Box::new({
             let mut cx = cx.to_async();
+            let reports = after_borrow::Reports::default();
             move |active| {
-                after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                after_borrow::latest_now_or_after_app_borrow(&mut cx, &reports, move |cx| {
                     handle
                         .update(cx, |_, window, cx| {
                             window.active.set(active);
@@ -2625,8 +2649,9 @@ impl Window {
         }));
         platform_window.on_hover_status_change(Box::new({
             let mut cx = cx.to_async();
+            let reports = after_borrow::Reports::default();
             move |active| {
-                after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                after_borrow::latest_now_or_after_app_borrow(&mut cx, &reports, move |cx| {
                     handle
                         .update(cx, |_, window, _| {
                             window.hovered.set(active);

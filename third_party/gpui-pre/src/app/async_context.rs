@@ -178,6 +178,18 @@ impl AsyncApp {
         self.app.upgrade().is_some_and(|app| app.is_borrowed())
     }
 
+    /// QUILL: [`Self::update`] that fails instead of panicking when the App
+    /// was released, is borrowed (a task run from a nested platform message
+    /// loop) or is quitting.
+    pub(crate) fn try_update<R>(&self, f: impl FnOnce(&mut App) -> R) -> Result<R> {
+        let app = self.app.upgrade().context("app was released")?;
+        let mut lock = app.try_borrow_mut()?;
+        if lock.quitting {
+            bail!("app is quitting");
+        }
+        Ok(lock.update(f))
+    }
+
     /// Invoke the given function in the context of the app, then flush any effects produced during its invocation.
     #[inline(always)]
     pub fn update<R>(&self, f: impl FnOnce(&mut App) -> R) -> R {

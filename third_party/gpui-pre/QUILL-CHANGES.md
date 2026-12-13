@@ -967,13 +967,25 @@ modifier change from activation was dropped.
   now, or as a foreground task once the App borrow on the stack has ended.
 - `src/window.rs` (`Window::new`): the resize, move, display, visual
   viewport, insets, button layout, active status, visibility and hover
-  callbacks go through it. A frame request made while the App is borrowed
-  keeps a forced render for the next frame and wakes the frame source, as a
-  request during a draw already did. A `PlatformInput::ModifiersChanged`
+  callbacks go through it. The active status and hover callbacks carry their
+  state, so they go through `latest_now_or_after_app_borrow`, which numbers
+  their reports (`Reports`) and skips a deferred one that a later report
+  overtook before it ran. The display callback uses `AsyncApp::try_update`
+  (crate-private), which fails instead of panicking when the App was
+  released, is borrowed (the task ran from a nested platform message loop;
+  the change is logged, not re-deferred, so such a loop cannot spin on it)
+  or is quitting. A frame request made while the App is borrowed keeps a
+  forced render for the next frame and, once the borrow has ended, marks
+  the window dirty and wakes its frame source; a wake made during the
+  borrow would not last, because the platform draw path that asked (Windows'
+  `draw_window`) parks and validates the window when the request returns
+  without drawing. A `PlatformInput::ModifiersChanged`
   made while the App is borrowed is dispatched once the borrow ends, with the
   modifiers the platform window reports then; other input still has to be
   answered at once.
 - `AppCell::is_borrowed` and `AsyncApp::app_is_borrowed` (crate-private).
 - Test support: `TestAppContext::test_window` and `TestWindow` are public,
   so a test can call a window back from inside an update
-  (`src/ui/link_inbox_reentry_tests.rs` in Quill).
+  (`src/ui/link_inbox_reentry_tests.rs` in Quill), with
+  `TestWindow::simulate_active_status_change` public and
+  `TestWindow::simulate_hover_status_change` added.

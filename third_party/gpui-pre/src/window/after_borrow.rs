@@ -13,6 +13,8 @@
 //! that reports state the window reads when it runs is run once the update
 //! on the stack has ended instead.
 
+use std::{cell::Cell, rc::Rc};
+
 use crate::AsyncApp;
 
 /// Runs `run` now, or, when the App is borrowed further up this thread's
@@ -34,3 +36,26 @@ pub(super) fn now_or_after_app_borrow(
         .detach();
 }
 
+/// Numbers the reports of one callback that carries its state with it
+/// (active, hovered), for [`latest_now_or_after_app_borrow`].
+#[derive(Clone, Default)]
+pub(super) struct Reports(Rc<Cell<u64>>);
+
+/// [`now_or_after_app_borrow`] for a report that carries its state: a
+/// deferred report that a later one overtook (the borrow ended and the
+/// platform reported again before the deferred task ran) is skipped, so the
+/// older state cannot overwrite the newer one.
+pub(super) fn latest_now_or_after_app_borrow(
+    cx: &mut AsyncApp,
+    reports: &Reports,
+    run: impl FnOnce(&mut AsyncApp) + 'static,
+) {
+    let report = reports.0.get().wrapping_add(1);
+    reports.0.set(report);
+    let reports = reports.clone();
+    now_or_after_app_borrow(cx, move |cx| {
+        if reports.0.get() == report {
+            run(cx);
+        }
+    });
+}
