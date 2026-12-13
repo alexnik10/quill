@@ -33,6 +33,7 @@
 //! drew them.
 #![deny(clippy::indexing_slicing)]
 
+use super::a11y::A11yExt as _;
 use super::anim_layer::{AnimationLayer, Layer};
 use super::app::QuillApp;
 use super::conversation::ConversationPart;
@@ -41,6 +42,7 @@ use crate::ui::chrome::frame::ConversationFrame;
 use gpui_kit::component::theme::ActiveTheme;
 use gpui_kit::*;
 use quill::ids::ChatId;
+use quill::lang::{keys, tr};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -636,7 +638,7 @@ impl QuillApp {
         let send_fly = self.send_fly_overlay(cx);
         let slot = div()
             .id("conversation-slot")
-            .role(gpui_kit::Role::Group)
+            .a11y_landmark(gpui_kit::Role::Main, self.conversation_landmark_label())
             .a11y_tag(quill::agent::ui_driver::redact::REGION_CHAT)
             .debug_selector(|| "conversation-slot".into())
             .relative()
@@ -706,7 +708,7 @@ impl QuillApp {
             .child(parts.painter.clone().live());
         let mut composer = div()
             .id("conversation-composer")
-            .role(gpui_kit::Role::Group)
+            .a11y_landmark(gpui_kit::Role::Region, tr(keys::Q_SR_MESSAGE_COMPOSER))
             .flex()
             .flex_none()
             .w_full()

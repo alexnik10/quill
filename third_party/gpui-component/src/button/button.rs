@@ -215,7 +215,7 @@ pub struct Button {
     /// Held by the popover, menu or dropdown this button triggers, for as long
     /// as it is open. Kept apart from `selected` because the two states mean
     /// different things, even though they paint the same today.
-    open: bool,
+    open: Option<bool>,
     toggled: Option<bool>,
     expanded: Option<bool>,
     has_popup: Option<gpui::accesskit::HasPopup>,
@@ -270,7 +270,7 @@ impl Button {
             children: Vec::new(),
             disabled: false,
             selected: false,
-            open: false,
+            open: None,
             toggled: None,
             expanded: None,
             has_popup: None,
@@ -511,9 +511,10 @@ impl Button {
 
     /// Expose whether the disclosure controlled by this button is expanded.
     ///
-    /// When unset, the button does not expose an expanded state. This is
-    /// separate from [`Selectable::open`], which controls the button's visual
-    /// open state.
+    /// Explicit calls to [`Self::aria_expanded`] override [`Selectable::open`].
+    /// When unset, [`Selectable::open`] supplies the default expanded state so
+    /// popover and dropdown triggers expose expanded state automatically; when
+    /// neither is set, no expanded state is emitted.
     pub fn aria_expanded(mut self, expanded: bool) -> Self {
         self.expanded = Some(expanded);
         self
@@ -568,7 +569,7 @@ impl Button {
     /// caller-set selection and an open popup look like today.
     #[inline]
     fn shows_selected_style(&self) -> bool {
-        self.selected || self.open
+        self.selected || self.open.unwrap_or(false)
     }
 
     /// Whether the button responds to the pointer at all.
@@ -615,12 +616,12 @@ impl Selectable for Button {
     }
 
     fn open(mut self, open: bool) -> Self {
-        self.open = open;
+        self.open = Some(open);
         self
     }
 
     fn is_open(&self) -> bool {
-        self.open
+        self.open.unwrap_or(false)
     }
 }
 
@@ -898,7 +899,18 @@ impl RenderOnce for Button {
                 gpui::accesskit::Toggled::False
             })
         })
-        .when_some(self.expanded, |this, expanded| this.aria_expanded(expanded))
+        .when_some(
+            self.expanded.or_else(|| {
+                (self.has_popup.is_none()
+                    && !matches!(
+                        self.role,
+                        RoleOverride::Role(gpui::accesskit::Role::MenuItem)
+                    ))
+                .then_some(self.open)
+                .flatten()
+            }),
+            |this, expanded| this.aria_expanded(expanded),
+        )
         .when_some(self.has_popup, |this, has_popup| {
             this.aria_has_popup(has_popup)
         })

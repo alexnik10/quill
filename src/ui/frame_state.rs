@@ -110,6 +110,19 @@ pub(crate) struct FrameUi {
     /// Where the main window's keyboard goes when what had it is gone
     /// (`keyboard_home.rs`).
     pub(super) keyboard: super::keyboard_home::KeyboardHome,
+    /// The window's screen-reader live-region announcer (polite and assertive
+    /// channels): a chat window swaps in its own (`slot`).
+    pub(super) announcer: super::a11y::A11yAnnouncer,
+    /// Focus handle for the folder navigation landmark (`F6` pane cycling).
+    pub(super) focus_folders: FocusHandle,
+    /// Focus handle for the active window's forum topics landmark (`F6` pane
+    /// cycling; swapped per chat window in `WindowSlot::focus_forum`).
+    pub(super) focus_forum: FocusHandle,
+    /// Focus handle for the complementary side-panel landmark (`F6` pane cycling).
+    pub(super) focus_panels: FocusHandle,
+    /// Last main-window connection and alert banner states announced by
+    /// `A11yAnnouncer`; resets account-scoped slots on `ScreenEpoch` change.
+    pub(super) shell_live: super::a11y::ShellLiveTracker,
 }
 
 /// Whether the frame clock's loop is going; the stage owns the task of the
@@ -188,6 +201,11 @@ impl FrameUi {
             menu: super::context_menu_keys::MenuFocus::new(cx),
             draft_timer: Default::default(),
             keyboard: super::keyboard_home::KeyboardHome::new(cx),
+            announcer: super::a11y::A11yAnnouncer::default(),
+            focus_folders: cx.focus_handle(),
+            focus_forum: cx.focus_handle(),
+            focus_panels: cx.focus_handle(),
+            shell_live: super::a11y::ShellLiveTracker::default(),
         }
     }
 }

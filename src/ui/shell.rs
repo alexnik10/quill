@@ -445,6 +445,11 @@ impl QuillShell {
                 });
             }
             if let Some(spec) = winner {
+                // If this modal opened from a context menu, restore the durable
+                // pre-menu focus owner so the kit dialog returns there on close.
+                app.update(cx, |app, cx| {
+                    app.restore_pre_menu_focus_for_modal(window, cx);
+                });
                 let build = spec.build;
                 let app_c = app.clone();
                 let shell_c = shell.clone();
@@ -668,6 +673,7 @@ pub(crate) fn dialog_heading(title: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id("quill-dialog-title")
         .role(Role::Heading)
+        .aria_level(1)
         .aria_label(title.clone())
         .child(title)
 }

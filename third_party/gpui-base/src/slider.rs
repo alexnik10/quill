@@ -715,6 +715,7 @@ pub struct Slider {
     axis: Axis,
     disabled: bool,
     accessibility_label: Option<SharedString>,
+    accessibility_value: Option<SharedString>,
     focus: Option<FocusHandle>,
     base: Div,
     children: Vec<AnyElement>,
@@ -727,6 +728,7 @@ impl Slider {
             axis: Axis::Horizontal,
             disabled: false,
             accessibility_label: None,
+            accessibility_value: None,
             focus: None,
             base: div(),
             children: Vec::new(),
@@ -756,6 +758,13 @@ impl Slider {
     /// Sets the label exposed to accessibility clients.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Sets the formatted human-readable value (`aria-valuetext`) exposed to
+    /// accessibility clients alongside the numeric slider value.
+    pub fn accessibility_value(mut self, value: impl Into<SharedString>) -> Self {
+        self.accessibility_value = Some(value.into());
         self
     }
 
@@ -797,6 +806,9 @@ impl RenderOnce for Slider {
                 self.accessibility_label.or_else(|| state.label.clone()),
                 |this, label| this.aria_label(label),
             )
+            .when_some(self.accessibility_value, |this, value| {
+                this.aria_value(value)
+            })
             .aria_numeric_value(state.value().end() as f64)
             .aria_min_numeric_value(state.min_value() as f64)
             .aria_max_numeric_value(state.max_value() as f64)

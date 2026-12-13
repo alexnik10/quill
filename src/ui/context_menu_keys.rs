@@ -31,6 +31,7 @@
 //! them, because they must work while the focus is still outside the menu.
 #![deny(clippy::indexing_slicing)]
 
+use super::a11y::A11yExt as _;
 use super::app::QuillApp;
 use super::menu_aim::MenuAimRow as _;
 use super::menu_states::ChatMenuSubmenu;
@@ -41,6 +42,7 @@ use gpui_kit::*;
 use quill::ids::{ChatId, MessageId};
 use quill::layout_style::Look;
 use std::cell::Cell;
+use std::rc::Rc;
 
 /// Run `f` on the vector in `cell`: taken out, changed, put back. A `Cell`
 /// holds no borrow, so a call that re-enters while `f` runs finds the
@@ -134,6 +136,34 @@ impl MenuFocus {
             layers: Default::default(),
         }
     }
+
+    /// If a context menu is open and focus currently resides inside it, return
+    /// the focus handle that owned the keyboard before the menu opened.
+    pub(super) fn pre_menu_focus_if_in_menu(
+        &self,
+        window: &Window,
+        cx: &App,
+    ) -> Option<FocusHandle> {
+        let MenuFocusStage::Open { previous } = &self.stage else {
+            return None;
+        };
+        if self.focus.contains_focused(window, cx) || self.items.any_focused(window) {
+            previous.clone()
+        } else {
+            None
+        }
+    }
+
+    /// The durable focus target outside any open context menu: the pre-menu
+    /// owner while focus is inside a context menu, otherwise the current focus.
+    pub(super) fn focus_target_outside_menu(
+        &self,
+        window: &Window,
+        cx: &App,
+    ) -> Option<FocusHandle> {
+        self.pre_menu_focus_if_in_menu(window, cx)
+            .or_else(|| window.focused(cx))
+    }
 }
 
 /// Sort key of a submenu row: just after its parent row (`order`), in the
@@ -216,6 +246,13 @@ impl ContextMenuItems {
     /// How many enabled items were drawn so far this frame.
     fn claimed(&self) -> usize {
         with_vec(&self.keys, |keys| keys.len())
+    }
+
+    /// Whether any claimed menu item currently holds focus in `window`.
+    fn any_focused(&self, window: &Window) -> bool {
+        with_vec(&self.handles, |handles| {
+            handles.iter().any(|handle| handle.is_focused(window))
+        })
     }
 
     /// Forget the claims of the submenu rows, as if the open submenu had
@@ -410,7 +447,7 @@ pub(super) fn context_menu_item(
             .menu_hover(hover, items, cx)
             .menu_key_target(key, items, cx)
     } else {
-        item.opacity(0.5)
+        item.opacity(0.5).a11y_disabled(true)
     }
 }
 
@@ -426,6 +463,19 @@ impl QuillApp {
         let menu_open = self.context_menu_open();
         self.frame.menu.settle(menu_open, window, cx);
         self.track_layer_focus(window, cx);
+    }
+
+    /// If focus currently sits inside a context menu, restore focus to the
+    /// pre-menu owner right before opening a modal dialog so the dialog's
+    /// return-focus target is durable rather than a dying menu item.
+    pub(in crate::ui) fn restore_pre_menu_focus_for_modal(
+        &self,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if let Some(previous) = self.frame.menu.pre_menu_focus_if_in_menu(window, cx) {
+            window.focus(&previous, cx);
+        }
     }
 
     /// Whether a context menu shows in the window whose state is in
@@ -654,6 +704,90 @@ pub(super) fn arrow_direction(key: &Keystroke) -> Option<bool> {
         "down" => Some(true),
         "up" => Some(false),
         _ => None,
+    }
+}
+
+/// Whether `key` is a standard keyboard context-menu invocation:
+/// `Shift+F10` (all platforms) or the Menu/ContextMenu key (`VK_APPS` ->
+/// `"menu"` on Windows, `XK_Menu`/`XF86ContextMenu` on Linux).
+pub(in crate::ui) fn is_context_menu_key(key: &Keystroke) -> bool {
+    let m = key.modifiers;
+    let only_shift = m.shift && !m.control && !m.alt && !m.platform && !m.function;
+    (only_shift && key.key.as_str() == "f10")
+        || (!m.modified() && matches!(key.key.as_str(), "menu" | "xf86contextmenu" | "contextmenu"))
+}
+
+/// Wires standard keyboard (`Shift+F10` / Menu key) and assistive-technology
+/// (`AccessibleAction::ShowContextMenu`) context-menu invocation onto a
+/// focusable element.
+#[allow(dead_code)]
+pub(in crate::ui) trait ContextMenuTriggerExt:
+    StatefulInteractiveElement + Sized
+{
+    fn on_context_menu_trigger(self, on_open: impl Fn(&mut Window, &mut App) + 'static) -> Self;
+}
+
+impl<E: StatefulInteractiveElement + Sized> ContextMenuTriggerExt for E {
+    fn on_context_menu_trigger(self, on_open: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        let on_open: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(on_open);
+        let on_key = on_open.clone();
+        self.on_key_down(move |event, window, cx| {
+            if is_context_menu_key(&event.keystroke) {
+                cx.stop_propagation();
+                window.prevent_default();
+                on_key(window, cx);
+            }
+        })
+        .on_a11y_action(AccessibleAction::ShowContextMenu, move |_, window, cx| {
+            on_open(window, cx);
+        })
+    }
+}
+
+#[cfg(test)]
+mod trigger_tests {
+    use super::is_context_menu_key;
+    use gpui_kit::{Keystroke, Modifiers};
+
+    fn stroke(key: &str, modifiers: Modifiers) -> Keystroke {
+        Keystroke {
+            modifiers,
+            key: key.into(),
+            key_char: None,
+        }
+    }
+
+    #[test]
+    fn is_context_menu_key_matches_shift_f10_and_menu_keys_only() {
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::none()
+        };
+        let ctrl_shift = Modifiers {
+            control: true,
+            shift: true,
+            ..Modifiers::none()
+        };
+        let ctrl = Modifiers {
+            control: true,
+            ..Modifiers::none()
+        };
+
+        assert!(is_context_menu_key(&stroke("f10", shift)));
+        assert!(is_context_menu_key(&stroke("menu", Modifiers::none())));
+        assert!(is_context_menu_key(&stroke(
+            "xf86contextmenu",
+            Modifiers::none()
+        )));
+        assert!(is_context_menu_key(&stroke(
+            "contextmenu",
+            Modifiers::none()
+        )));
+
+        assert!(!is_context_menu_key(&stroke("f10", Modifiers::none())));
+        assert!(!is_context_menu_key(&stroke("f10", ctrl_shift)));
+        assert!(!is_context_menu_key(&stroke("menu", ctrl)));
+        assert!(!is_context_menu_key(&stroke("enter", Modifiers::none())));
     }
 }
 

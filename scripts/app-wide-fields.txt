@@ -203,3 +203,9 @@ update_pill.Ready.from | the update pill's glide start once the update is ready
 update_pill.Ready.to | the update pill's glide end once the update is ready
 update_pill.Ready.since | when that glide began
 update_pill.Ready.swap | when the percentage began to fade into the restart label
+frame.announcer * | the window's screen-reader live-region announcer (polite and assertive channels); each chat window swaps in its own (WindowSlot::announcer)
+frame.focus_folders | focus handle for the main window's folder navigation landmark (F6 pane cycling)
+frame.focus_forum | focus handle for the active window's forum topics landmark (F6 pane cycling; swapped per chat window in WindowSlot::focus_forum)
+frame.focus_panels | focus handle for the main window's complementary side-panel landmark (F6 pane cycling)
+frame.shell_live * | last main-window connection and alert banner states announced by A11yAnnouncer; resets account-scoped slots on ScreenEpoch change and holds no account ids
+disk.cover_focus | focus handle for the main window's full-disk modal cover

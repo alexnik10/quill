@@ -18,6 +18,7 @@
 //! window it started in (`scoped`); TDLib answers carry it on their
 //! request (`Session::enter_view`).
 
+use super::super::a11y::A11yAnnouncer;
 use super::super::app::QuillApp;
 use super::super::app_slice::WindowSlices;
 use super::super::chat_ui_state::ChatUi;
@@ -75,6 +76,8 @@ impl SlotFarewell for LockField {}
 impl SlotFarewell for Surfaces {}
 impl SlotFarewell for MotionState {}
 impl SlotFarewell for MenuFocus {}
+impl SlotFarewell for A11yAnnouncer {}
+impl SlotFarewell for FocusHandle {}
 
 /// The Picture-in-Picture window opened from this window's viewer plays
 /// the window's clip, with its link in this slot: it closes with it.
@@ -130,6 +133,10 @@ super::super::on_screen::on_screen_fields! {
     motion: MotionState,
     /// The window's own menu items and focus hand-off (`FrameUi::menu`).
     menu: MenuFocus,
+    /// The window's own screen-reader live-region announcer (`FrameUi::announcer`).
+    announcer: A11yAnnouncer,
+    /// The window's own forum topics landmark focus handle (`FrameUi::focus_forum`).
+    focus_forum: FocusHandle,
 }
 
 pub(super) type SharedSlot = Rc<RefCell<WindowSlot>>;
@@ -269,12 +276,26 @@ impl WindowSlot {
             surfaces: Surfaces::new(std::time::Instant::now()),
             motion: MotionState::default(),
             menu: MenuFocus::new(cx),
+            announcer: A11yAnnouncer::default(),
+            focus_forum: cx.focus_handle(),
             slices: WindowSlices::new(Some(chat_id), cx)
                 .with_composer_height(app.slices.composer_height()),
             images: cx.new(|_| BoundedImageCache::for_window(chat_id, app.slices.scope())),
             frame_started: Cell::new(0),
             stand: Default::default(),
         }
+    }
+
+    pub(super) fn composer_focus(&self, cx: &App) -> FocusHandle {
+        self.composer.read(cx).focus_handle(cx)
+    }
+
+    pub(super) fn history_focus(&self) -> FocusHandle {
+        self.message_ui.history_focus.clone()
+    }
+
+    pub(super) fn forum_focus(&self) -> FocusHandle {
+        self.focus_forum.clone()
     }
 }
 
@@ -353,6 +374,8 @@ impl QuillApp {
         std::mem::swap(&mut self.frame.surfaces, &mut slot.surfaces);
         std::mem::swap(&mut self.frame.motion, &mut slot.motion);
         std::mem::swap(&mut self.frame.menu, &mut slot.menu);
+        std::mem::swap(&mut self.frame.announcer, &mut slot.announcer);
+        std::mem::swap(&mut self.frame.focus_forum, &mut slot.focus_forum);
         true
     }
 

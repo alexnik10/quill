@@ -10,9 +10,9 @@ use gpui::Subscription;
 use gpui::{
     AnyElement, App, Background, ClickEvent, Context, Corners, Decorations, DefiniteLength, Hsla,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Render, RenderOnce, Rgba,
-    StatefulInteractiveElement as _, StyleRefinement, Styled, TitlebarOptions, Window,
-    WindowButton, WindowButtonLayout, WindowControlArea, WindowOptions, div, linear_color_stop,
-    linear_gradient, prelude::FluentBuilder as _, px, rems,
+    Role, SharedString, StatefulInteractiveElement as _, StyleRefinement, Styled, TitlebarOptions,
+    Window, WindowButton, WindowButtonLayout, WindowControlArea, WindowOptions, div,
+    linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px, rems,
 };
 use gpui_base::TestSupportExt as _;
 use smallvec::SmallVec;
@@ -197,6 +197,15 @@ impl ControlIcon {
         }
     }
 
+    fn a11y_label(&self) -> SharedString {
+        match self {
+            Self::Minimize => rust_i18n::t!("TitleBar.Minimize").into(),
+            Self::Restore => rust_i18n::t!("TitleBar.Restore").into(),
+            Self::Maximize => rust_i18n::t!("TitleBar.Maximize").into(),
+            Self::Close { .. } => rust_i18n::t!("Dock.Close").into(),
+        }
+    }
+
     fn icon(&self) -> IconName {
         match self {
             Self::Minimize => IconName::WindowMinimize,
@@ -272,6 +281,8 @@ impl RenderOnce for WindowControl {
 
         div()
             .id(icon.id())
+            .role(Role::Button)
+            .aria_label(icon.a11y_label())
             .test_support()
             .flex()
             .w(TITLE_BAR_HEIGHT)

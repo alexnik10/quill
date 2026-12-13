@@ -109,6 +109,18 @@ pub fn shortcut_rows() -> Vec<ShortcutRow> {
             FocusComposer,
         ),
         row(
+            "f6",
+            tr(keys::Q_SR_NEXT_PANE),
+            tr(keys::Q_PREFS_NAVIGATION),
+            FocusNextPane,
+        ),
+        row(
+            "shift-f6",
+            tr(keys::Q_SR_PREV_PANE),
+            tr(keys::Q_PREFS_NAVIGATION),
+            FocusPrevPane,
+        ),
+        row(
             "alt-down",
             tr(keys::Q_PREFS_NEXT_CHAT),
             tr(keys::Q_PREFS_NAVIGATION),

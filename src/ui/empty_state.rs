@@ -7,12 +7,14 @@
 //! matches the rest of the chrome on every platform.
 #![deny(clippy::indexing_slicing)]
 
+use super::a11y::A11yExt as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::empty::{
     Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyMediaVariant, EmptyTitle,
 };
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 /// Size of the round tile behind the icon.
@@ -84,6 +86,7 @@ impl RenderOnce for EmptyState {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
+        let is_loading = matches!(self.picture, Picture::Spinner);
         // The kit's icon frame, grown into a round tile; a spinner sits
         // unframed in the same space while loading.
         let media = match self.picture {
@@ -97,11 +100,31 @@ impl RenderOnce for EmptyState {
                 .size(px(TILE))
                 .child(Spinner::new().large().color(muted)),
         };
-        let label = self
+        let mut a11y_hints = self
+            .hints
+            .iter()
+            .map(|line| line.trim())
+            .filter(|line| !line.is_empty());
+        let a11y_title = self
             .title
-            .clone()
-            .or_else(|| self.hints.first().cloned())
-            .unwrap_or_default();
+            .as_deref()
+            .map(str::trim)
+            .filter(|title| !title.is_empty());
+        let (label, description) = match a11y_title {
+            Some(title) => {
+                let rest: Vec<&str> = a11y_hints.collect();
+                let desc = (!rest.is_empty()).then(|| SharedString::from(rest.join(" ")));
+                (Some(SharedString::from(title.to_string())), desc)
+            }
+            None => {
+                let first = a11y_hints
+                    .next()
+                    .map(|line| SharedString::from(line.to_string()));
+                let rest: Vec<&str> = a11y_hints.collect();
+                let desc = (!rest.is_empty()).then(|| SharedString::from(rest.join(" ")));
+                (first, desc)
+            }
+        };
         let mut header = EmptyHeader::new().max_w(px(300.)).media(media);
         if let Some(title) = self.title {
             header = header.title(EmptyTitle::new().text_base().font_semibold().child(title));
@@ -130,7 +153,9 @@ impl RenderOnce for EmptyState {
             .flex_1()
             .flex()
             .role(Role::Status)
-            .aria_label(label)
+            .when_some(label, |this, label| this.aria_label(label))
+            .when_some(description, |this, desc| this.aria_description(desc))
+            .a11y_busy(is_loading)
             .child(empty)
     }
 }

@@ -141,6 +141,7 @@ pub(crate) fn submenu_panel(
         .child(
             div()
                 .id(id)
+                .role(Role::Menu)
                 .debug_selector(move || id.to_string())
                 .occlude()
                 .flex()

@@ -1460,7 +1460,14 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         mut self,
         f: impl FnOnce(&mut crate::A11ySubtreeBuilder) + 'static,
     ) -> Self {
-        self.interactivity().a11y_synthetic_children = Some(Box::new(f));
+        let slot = &mut self.interactivity().a11y_synthetic_children;
+        *slot = Some(match slot.take() {
+            Some(prev) => Box::new(move |builder| {
+                prev(builder);
+                f(builder);
+            }),
+            None => Box::new(f),
+        });
         self
     }
 

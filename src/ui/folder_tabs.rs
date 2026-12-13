@@ -3,6 +3,7 @@
 //! "Tabs appearance" choice (text, icons, both).
 #![deny(clippy::indexing_slicing)]
 
+use super::a11y::A11yExt as _;
 use super::app::{ChatListFilter, QuillApp};
 use super::chat_theme::{accent, accent_strong, text_on_fill};
 use super::folder_glyphs::folder_glyph;
@@ -387,7 +388,8 @@ impl QuillApp {
         // fade marks an edge that hides tabs; wheel and trackpad scroll it.
         div()
             .id("folder-tabs-row")
-            .role(gpui_kit::Role::Group)
+            .a11y_landmark(Role::Navigation, tr(keys::Q_CHATLIST_CHAT_FOLDERS))
+            .track_focus(&self.frame.focus_folders)
             .a11y_tag(quill::agent::ui_driver::redact::PART_FOLDERS)
             .flex()
             .items_center()
@@ -520,6 +522,9 @@ impl QuillApp {
         let weak = cx.weak_entity();
         let mut list = div()
             .id("folder-rail-scroll")
+            .role(Role::TabList)
+            .aria_label(tr(keys::SETTINGS_SECTION_FILTERS))
+            .aria_orientation(gpui_kit::accesskit::Orientation::Vertical)
             .flex()
             .flex_col()
             .flex_1()
@@ -624,8 +629,8 @@ impl QuillApp {
                     self.card_glass(cx).as_ref(),
                 )
             })
-            .role(Role::TabList)
-            .aria_label(tr(keys::SETTINGS_SECTION_FILTERS))
+            .a11y_landmark(Role::Navigation, tr(keys::Q_CHATLIST_CHAT_FOLDERS))
+            .track_focus(&self.frame.focus_folders)
             .child(list)
             .child(
                 div().flex().flex_none().justify_center().py_2().child(

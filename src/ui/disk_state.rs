@@ -1,17 +1,20 @@
 #![deny(clippy::indexing_slicing)]
 
+use super::a11y::A11yExt as _;
 use super::app::{PaneMode, QuillApp};
 use super::connect_ui::ConnectStage;
 use super::message_media::format_bytes;
 use super::status_note::StatusNote;
+use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyWindowHandle, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
-    Styled as _, Task, Window, transparent_black,
+    AnyWindowHandle, Context, FocusHandle, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Task, Window,
+    transparent_black,
 };
 use quill::auth::{AuthAction, AuthView};
 use quill::disk_guard::{
@@ -43,8 +46,16 @@ pub(crate) struct DiskUi {
     /// are never drawn for it.
     files: HashMap<quill::ids::AccountKey, AccountFiles>,
     main_window: AnyWindowHandle,
+    /// Focus handle for the full-disk modal cover (`disk_full_cover`).
+    pub(in crate::ui) cover_focus: FocusHandle,
     /// The poll of the disk, which ends with this value.
     _watcher: Option<Task<()>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DiskCoverFocusEntry {
+    Fresh,
+    Entered,
 }
 
 /// What a reading found, as the screen and the notice read it.
@@ -81,6 +92,7 @@ impl DiskUi {
             full_notices: 0,
             files: HashMap::new(),
             main_window: window.window_handle(),
+            cover_focus: cx.focus_handle(),
             _watcher: watcher,
         }
     }
@@ -437,11 +449,35 @@ impl QuillApp {
     pub(super) fn disk_full_cover(
         &mut self,
         auth: &AuthView,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::AnyElement> {
-        self.shows_disk_screen().then(|| {
+        let entry = window.use_keyed_state("disk-full-cover-focus-entry", cx, |_, _| {
+            DiskCoverFocusEntry::Fresh
+        });
+        if !self.shows_disk_screen() {
+            if *entry.read(cx) != DiskCoverFocusEntry::Fresh {
+                entry.update(cx, |stage, _| *stage = DiskCoverFocusEntry::Fresh);
+            }
+            return None;
+        }
+        if *entry.read(cx) == DiskCoverFocusEntry::Fresh {
+            entry.update(cx, |stage, _| *stage = DiskCoverFocusEntry::Entered);
+            let cover_focus = self.disk.cover_focus.clone();
+            // window-scope: main-window disk cover focus handle belongs to this native window, not swapped QuillApp state.
+            window.defer(cx, move |window, cx| {
+                if !cover_focus.contains_focused(window, cx) {
+                    window.focus(&cover_focus, cx);
+                }
+            });
+        }
+        let title = self.disk_full_view().map_or(auth.title, |view| view.title);
+        Some(
             gpui_kit::div()
                 .id("disk-full-cover")
+                .role(Role::AlertDialog)
+                .aria_label(title)
+                .a11y_modal()
                 .debug_selector(|| "disk-full-cover".to_string())
                 .absolute()
                 .top(cx.theme().title_bar_height)
@@ -451,8 +487,9 @@ impl QuillApp {
                 .occlude()
                 .bg(cx.theme().background)
                 .child(self.onboarding(auth, false, false, false, false, cx))
-                .into_any_element()
-        })
+                .focus_trap("disk-full-cover-trap", &self.disk.cover_focus)
+                .into_any_element(),
+        )
     }
 
     pub(super) fn disk_full_view(&self) -> Option<AuthView> {

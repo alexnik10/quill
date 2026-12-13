@@ -8,6 +8,9 @@ actions!(
     [
         FocusSidebar,
         FocusComposer,
+        /// F6 / Shift+F6: cycle focus across visible top-level panes.
+        FocusNextPane,
+        FocusPrevPane,
         /// Open the next / previous chat in the visible list.
         NextChat,
         PrevChat,

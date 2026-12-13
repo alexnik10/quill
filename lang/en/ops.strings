@@ -726,7 +726,6 @@
 "qll_ops_netherlands" = "Netherlands";
 "qll_ops_network_usage" = "Network usage";
 "qll_ops_new_link" = "New Link";
-"qll_ops_new_login" = "New login";
 "qll_ops_new_login_allowed_you_can" = "New Login Allowed. You can check the list of your active logins in Active Devices.";
 "qll_ops_new_login_prevented" = "New Login Prevented";
 "qll_ops_new_logins_prevented" = "New Logins Prevented";
@@ -939,7 +938,6 @@
 "qll_ops_starting_video_call" = "Starting video call…";
 "qll_ops_sticker" = "Sticker";
 "qll_ops_stop" = "Stop";
-"qll_ops_stop_sharing_live_location" = "Stop sharing live location";
 "qll_ops_stop_test" = "Stop test";
 "qll_ops_stopped_the_poll" = "stopped the poll";
 "qll_ops_stopped_the_quiz" = "stopped the quiz";

@@ -2,18 +2,18 @@
 use super::actions::{
     AiComposeApply, ArchiveOpenChat, AttachFile, CancelSearch, ChatSearchNewer, ChatSearchOlder,
     CloseWindow, ComposerEditLink, ComposerPastePlain, DeleteSelection, FirstChat, FocusComposer,
-    FocusSidebar, FormatBlockQuote, FormatBold, FormatClear, FormatItalic, FormatMonospace,
-    FormatSpoiler, FormatStrikethrough, FormatUnderline, HistoryPageDown, HistoryPageUp,
-    HistoryToBottom, HistoryToTop, JustSend, LastChat, LoadOlder, LockApp, MarkChatRead,
-    MinimizeWindow, NextChat, NextFolder, OpenArchive, OpenChatSearch, OpenContacts, OpenHelp,
-    OpenPinnedChat, OpenSavedMessages, OpenSearch, OpenSettings, OpenShortcuts, PrevChat,
-    PrevFolder, QuitApp, RecordRoundMessage, ReopenClosedWindow, ReplyToNext, ReplyToPrevious,
-    ScheduleSend, SelectionExtendNewer, SelectionExtendOlder, SelectionFocusNewer,
-    SelectionFocusOlder, SendSilently, ShowAccount, ShowAdminLog, ShowChatMenu, ShowChatPreview,
-    ShowScheduledMessages, StoryTogglePause, ToggleFullscreen, ToggleLinkPreview,
-    ToggleMessageSelection, ToggleSidebar, ToggleTheme, ViewerCopy, ViewerFlipHorizontal,
-    ViewerFlipVertical, ViewerNext, ViewerPrev, ViewerQuickLook, ViewerSave, ViewerZoomIn,
-    ViewerZoomOut, ViewerZoomReset,
+    FocusNextPane, FocusPrevPane, FocusSidebar, FormatBlockQuote, FormatBold, FormatClear,
+    FormatItalic, FormatMonospace, FormatSpoiler, FormatStrikethrough, FormatUnderline,
+    HistoryPageDown, HistoryPageUp, HistoryToBottom, HistoryToTop, JustSend, LastChat, LoadOlder,
+    LockApp, MarkChatRead, MinimizeWindow, NextChat, NextFolder, OpenArchive, OpenChatSearch,
+    OpenContacts, OpenHelp, OpenPinnedChat, OpenSavedMessages, OpenSearch, OpenSettings,
+    OpenShortcuts, PrevChat, PrevFolder, QuitApp, RecordRoundMessage, ReopenClosedWindow,
+    ReplyToNext, ReplyToPrevious, ScheduleSend, SelectionExtendNewer, SelectionExtendOlder,
+    SelectionFocusNewer, SelectionFocusOlder, SendSilently, ShowAccount, ShowAdminLog,
+    ShowChatMenu, ShowChatPreview, ShowScheduledMessages, StoryTogglePause, ToggleFullscreen,
+    ToggleLinkPreview, ToggleMessageSelection, ToggleSidebar, ToggleTheme, ViewerCopy,
+    ViewerFlipHorizontal, ViewerFlipVertical, ViewerNext, ViewerPrev, ViewerQuickLook, ViewerSave,
+    ViewerZoomIn, ViewerZoomOut, ViewerZoomReset,
 };
 use super::actions::{HideApp, HideOtherApps};
 use super::host_os::HOST_OS;
@@ -108,6 +108,16 @@ pub const REBINDABLE_ACTIONS: &[RebindableAction] = &[
         id: "focus-composer",
         label: keys::Q_PREFS_FOCUS_COMPOSER,
         defaults: &[primary!("shift-l")],
+    },
+    RebindableAction {
+        id: "focus-next-pane",
+        label: keys::Q_SR_NEXT_PANE,
+        defaults: &["f6"],
+    },
+    RebindableAction {
+        id: "focus-prev-pane",
+        label: keys::Q_SR_PREV_PANE,
+        defaults: &["shift-f6"],
     },
     RebindableAction {
         id: "toggle-sidebar",
@@ -319,6 +329,8 @@ pub fn keybinding_for(id: &str, keystroke: &str, cx: &App) -> Option<KeyBinding>
     let action: Box<dyn Action> = match id {
         "focus-sidebar" => Box::new(FocusSidebar),
         "focus-composer" => Box::new(FocusComposer),
+        "focus-next-pane" => Box::new(FocusNextPane),
+        "focus-prev-pane" => Box::new(FocusPrevPane),
         "toggle-sidebar" => Box::new(ToggleSidebar),
         "next-chat" => Box::new(NextChat),
         "prev-chat" => Box::new(PrevChat),

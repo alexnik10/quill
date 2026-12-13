@@ -341,3 +341,48 @@ Changed by the Quill project in 2026 (`src/menu/app_menu_bar.rs`,
   without one the bar just resets), focus restoration on window
   deactivation (`dismiss_and_restore_if_owned`), and active-only key
   context/action trapping.
+
+## Screen-reader accessibility forwarding and semantics (S01 foundation)
+
+Added in 2026 for Quill's screen-reader accessibility foundation:
+
+- `src/alert.rs`: `Alert` adds `.accessibility_label(...)`,
+  `.close_accessibility_label(...)`, and `.live(Option<Live>)` (defaulting to
+  `Live::Assertive` for `Error`/`Warning` and `Live::Polite` for
+  `Default`/`Info`/`Success`). When no explicit label is set, `aria_label` is
+  synthesized from the visible title (omitted in `banner` mode) and message
+  text. The close button now renders via `gpui_base::Button::new("close")` with
+  a per-alert keyed `FocusHandle`, localized fallback label (`Dock.Close`),
+  Enter/Space and `AccessibleAction::Click` activation, and keyboard focus ring
+  via `focus_style(..., FocusLine::Edge, ...)`.
+- `src/live_region.rs`: `LiveRegion::accessibility_id` sets
+  `node.set_author_id(...)` in `write_a11y_info` so always-mounted live
+  channels can be stably addressed by assistive technology and tests.
+- `src/radio.rs`: `RadioGroup::accessibility_label` forwards to
+  `gpui_base::RadioGroup::accessibility_label`.
+- `src/slider.rs`: `Slider::accessibility_value` forwards formatted
+  `aria-valuetext` to `gpui_base::Slider::accessibility_value`.
+- `src/popover.rs`: `Popover::accessibility_label` forwards to
+  `gpui_base::Popover::accessibility_label`.
+- `src/button/button.rs`: private `open` field is now `Option<bool>` (default
+  `None`) so `Button::render` defaults `aria_expanded` from `self.open` for
+  popover/dropdown triggers (when `has_popup` is unset and role is not
+  `Role::MenuItem`). Explicit `.aria_expanded(...)` overrides it, menu-bar
+  `Role::MenuItem` / `aria_has_popup` buttons keep `expanded == None`, and
+  plain buttons emit no expanded state.
+
+## Screen-reader accessibility for title-bar window controls and notifications (S02)
+
+Added in 2026 for Quill's shell and secondary-window screen-reader accessibility:
+
+- `src/title_bar.rs` (`WindowControl::render` & `ControlIcon::a11y_label`):
+  Linux/Windows client-side-decoration minimize, maximize, restore, and close
+  buttons now expose `Role::Button` and localized `aria_label`s via
+  `TitleBar.{Minimize,Maximize,Restore}` and `Dock.Close`.
+- `locales/ui.yml`: added `TitleBar.Minimize`, `TitleBar.Maximize`, and
+  `TitleBar.Restore` (`en` and `ru`, falling back to `en` for other locales).
+- `src/notification.rs` (`Notification::render`): `BaseToast::new("notification")`
+  now synthesizes an `aria_label` from `title` and `message`, sets
+  `Live::Assertive` for `NotificationType::Error` / `NotificationType::Warning`
+  and `Live::Polite` otherwise, and localizes its close button via
+  `rust_i18n::t!("Dock.Close")`.

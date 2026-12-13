@@ -53,7 +53,33 @@ impl ChatWindowView {
         let shell = cx.new(|_| QuillShell::new(owner.clone()));
         let observe = follow_app_unless_held(&owner, window.window_handle().window_id(), cx);
         let mut keyboard = KeyboardHome::new(cx);
-        keyboard.watch(window, cx, |_, _| Vec::new());
+        keyboard.watch(window, cx, |this, cx| {
+            let Some(owner) = this.owner.upgrade() else {
+                return Vec::new();
+            };
+            let app = owner.read(cx);
+            if app.account.passcode.is_locked() {
+                return Vec::new();
+            }
+            if app.windows.scope == Some(this.chat_id) {
+                return vec![
+                    app.composer.read(cx).focus_handle(cx),
+                    app.message_ui.history_focus.clone(),
+                    app.frame.focus_forum.clone(),
+                ];
+            }
+            this.slot
+                .try_borrow()
+                .ok()
+                .map(|slot| {
+                    vec![
+                        slot.composer_focus(cx),
+                        slot.history_focus(),
+                        slot.forum_focus(),
+                    ]
+                })
+                .unwrap_or_default()
+        });
         let placed = [
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
@@ -233,26 +259,38 @@ impl Render for ChatWindowView {
             shell.sync_kit_dialogs_in(Some(chat_id), window, cx)
         });
         let dialog_open = self.shell.read(cx).dialog_open();
-        let (body, autoscroll, capture_blocked, (strip, backdrop)) = app.update(cx, |app, cx| {
-            app.release_viewer_key_probe(window, cx);
-            app.viewer_follow_window_fullscreen(window);
-            app.note_window_width(window, cx);
-            app.seed_history_width(f32::from(window.viewport_size().width));
-            // The window's half of the frame upkeep, with its state in
-            // place (a window whose view is gone runs none of it). Its
-            // viewer may draw an HDR frame: this window goes to extended
-            // range for it, as the main window does.
-            if app.windows.scope == Some(chat_id) {
-                app.sync_viewer_hdr(window);
-                app.per_window_upkeep(window, cx);
-            }
-            let body = app.chat_window_body(chat_id, window, cx);
-            // A submenu opened by key focuses its first row once drawn.
-            app.frame.menu.items.apply_pending_focus(window, cx);
-            let capture_blocked = app.capture_block_wanted();
-            let strip = (app.look(), app.window_backdrop_layer(cx));
-            (body, app.autoscroll_layer(cx), capture_blocked, strip)
-        });
+        let (body, autoscroll, capture_blocked, (strip, backdrop), announcer) =
+            app.update(cx, |app, cx| {
+                app.release_viewer_key_probe(window, cx);
+                app.viewer_follow_window_fullscreen(window);
+                app.note_window_width(window, cx);
+                app.seed_history_width(f32::from(window.viewport_size().width));
+                // The window's half of the frame upkeep, with its state in
+                // place (a window whose view is gone runs none of it). Its
+                // viewer may draw an HDR frame: this window goes to extended
+                // range for it, as the main window does.
+                if app.windows.scope == Some(chat_id) {
+                    app.frame.announcer.enter_unlocked();
+                    app.sync_viewer_hdr(window);
+                    app.per_window_upkeep(window, cx);
+                }
+                let body = app.chat_window_body(chat_id, window, cx);
+                // A submenu opened by key focuses its first row once drawn.
+                app.frame.menu.items.apply_pending_focus(window, cx);
+                let capture_blocked = app.capture_block_wanted();
+                let strip = (app.look(), app.window_backdrop_layer(cx));
+                if app.windows.scope == Some(chat_id) {
+                    app.drain_window_a11y_notes();
+                }
+                let announcer = app.frame.announcer.render();
+                (
+                    body,
+                    app.autoscroll_layer(cx),
+                    capture_blocked,
+                    strip,
+                    announcer,
+                )
+            });
         if capture_blocked != self.capture_blocked
             && super::super::capture_block::apply_sharing(window, capture_blocked)
         {
@@ -330,7 +368,8 @@ impl Render for ChatWindowView {
                 app: self.owner.clone(),
                 target: Some(chat_id),
                 child: CacheScope::new(self.images.clone(), body).into_any_element(),
-            });
+            })
+            .child(announcer);
         // Middle-click autoscroll's mark and stop-on-press, as on the main
         // window's root.
         autoscroll
@@ -372,19 +411,21 @@ impl ChatWindowView {
             window.set_window_title(&title);
             self.title_shown = title;
         }
-        let (body, (strip, backdrop)) = app.update(cx, |app, cx| {
+        let (body, (strip, backdrop), announcer) = app.update(cx, |app, cx| {
             // A locked window is not looked at, focused or not: its chat
             // notifies and sounds (`shown_in_active_window`).
             app.set_window_chat_active(chat_id, false);
             let outer = app.windows.scope;
             app.set_window_scope(Some(chat_id));
+            app.frame.announcer.enter_locked();
             // The viewer the lock closed gives the window back its full
             // screen Space here too, before its deadline passes unseen.
             app.viewer_follow_window_fullscreen(window);
             let body = app.chat_window_body(chat_id, window, cx);
             let strip = (app.look(), app.window_backdrop_layer(cx));
+            let announcer = app.frame.announcer.render();
             app.set_window_scope(outer);
-            (body, strip)
+            (body, strip, announcer)
         });
         let view = cx.weak_entity();
         let title_bar = super::super::window_frame::FrameTitleBar::new()
@@ -418,6 +459,7 @@ impl ChatWindowView {
                 target: Some(chat_id),
                 child: body,
             })
+            .child(announcer)
             .into_any_element()
     }
 }

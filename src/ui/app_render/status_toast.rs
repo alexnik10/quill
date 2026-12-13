@@ -8,7 +8,6 @@ use crate::ui::glass::{GlassRole, GlassSurface as _};
 use crate::ui::status_note::{NoteClick, NoteKind, StatusNote};
 use crate::ui::surface_reveal;
 use gpui_kit::TestSupportExt;
-use gpui_kit::component::live_region::LiveRegion;
 use quill::ids::ChatId;
 
 /// The pill's widest line, so a long failure wraps instead of stretching.
@@ -184,8 +183,9 @@ impl QuillApp {
 
     /// The toast, centred over the conversation pane (`left` and `right`
     /// are the space the other columns take). Hovering pauses its timer, a
-    /// click dismisses it. Its text is a live region, so a screen reader
-    /// reads each toast as it appears, a failure interrupting current speech.
+    /// click dismisses it. Screen-reader announcements are owned by the
+    /// window's pre-mounted [`A11yAnnouncer`](super::super::a11y::A11yAnnouncer);
+    /// this layer renders the visual toast only.
     pub(super) fn status_toast_layer(
         &self,
         note: &StatusNote,
@@ -239,11 +239,12 @@ impl QuillApp {
                         this.hover_status_toast(*hovered, cx);
                     }))
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_status_toast(cx)))
-                    .child({
-                        let text = LiveRegion::new("status-toast-text", note.text().to_string())
-                            .line_clamp(TOAST_MAX_LINES);
-                        if error { text.assertive() } else { text }
-                    }),
+                    .child(
+                        div()
+                            .id("status-toast-text")
+                            .line_clamp(TOAST_MAX_LINES)
+                            .child(note.text().to_string()),
+                    ),
             )
     }
 

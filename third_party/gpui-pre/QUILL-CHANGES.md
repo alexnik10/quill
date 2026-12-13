@@ -949,3 +949,21 @@ Changed by the Quill project in 2026 for screen-reader menu compatibility
   (`active_descendant.or(gpui_focus)`), alongside explicit `gpui_focus` and
   `active_descendant` fields (`debug.rs` exposes `last_active_descendant`).
 
+## Extended accessibility snapshots and composable synthetic children
+
+Added in 2026 for Quill's screen-reader accessibility foundation:
+
+- `src/window/a11y.rs`: `A11yNodeSnapshot` exposes `live`, `level`,
+  `position_in_set`, `size_of_set`, `row_index`, `column_index`, `row_count`,
+  `column_count`, `numeric_value`, `min_numeric_value`, `max_numeric_value`,
+  `numeric_value_step`, `orientation`, `keyboard_shortcut`, `author_id`,
+  `role_description`, `busy`, and `invalid`, populated from AccessKit's node
+  getters in `A11y::snapshot`.
+- `src/window/a11y/debug.rs`: `node_to_json` emits `author_id` and `live` when
+  present, and emits `disabled`, `hidden`, `read_only`, `modal`, `busy`, and
+  `invalid` compactly when `true`.
+- `src/elements/div.rs`: `StatefulInteractiveElement::a11y_synthetic_children`
+  composes with any previously registered closure instead of overwriting it,
+  so chained accessibility helpers can each mutate the parent AccessKit node
+  without clobbering earlier calls.
+

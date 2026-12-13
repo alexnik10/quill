@@ -18,3 +18,18 @@ pub(crate) fn focus_after_mount(
         });
     }
 }
+
+/// Focus a non-textarea [`FocusHandle`] once a dialog has mounted.
+#[allow(dead_code)]
+pub(crate) fn focus_handle_after_mount(
+    handle: Option<FocusHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(handle) = handle {
+        // window-scope: dialog focus handle belongs to this native window, not swapped QuillApp state.
+        window.defer(cx, move |window, cx| {
+            window.focus(&handle, cx);
+        });
+    }
+}

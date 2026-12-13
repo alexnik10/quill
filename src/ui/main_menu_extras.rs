@@ -158,11 +158,20 @@ impl QuillApp {
             let muted = cx.theme().muted_foreground;
             let mut body = div().id("my-chats").flex().flex_col().gap_1();
             if rows.is_empty() {
-                body = body.child(div().text_sm().text_color(muted).child(if channels {
+                let empty_label = if channels {
                     tr(keys::Q_MISC_YOU_HAVE_NOT_CREATED_ANY)
                 } else {
                     tr(keys::Q_MISC_YOU_HAVE_NOT_CREATED_ANY_2)
-                }));
+                };
+                body = body.child(
+                    div()
+                        .id("my-chats-empty")
+                        .role(Role::Status)
+                        .aria_label(empty_label)
+                        .text_sm()
+                        .text_color(muted)
+                        .child(empty_label),
+                );
             }
             for row in rows {
                 let chat_id = row.id;

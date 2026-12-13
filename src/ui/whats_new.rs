@@ -4,8 +4,10 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::QuillApp;
+use super::a11y::A11yExt as _;
 use super::frame_clock::follow_app;
 use super::window_frame::{FrameTitleBar, titlebar_hidden, window_decorations};
+use gpui_kit::accesskit::Live;
 use gpui_kit::component::button::*;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
@@ -218,7 +220,6 @@ impl Render for WhatsNewView {
         let theme = cx.theme();
         div()
             .id("whats-new-window")
-            .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
@@ -243,6 +244,8 @@ impl Render for WhatsNewView {
             .child(
                 div()
                     .id("whats-new-scroll")
+                    .a11y_landmark(Role::Main, tr(keys::Q_WHATS_NEW_TITLE))
+                    .track_focus(&self.focus)
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -271,6 +274,10 @@ impl QuillApp {
                 .into_any_element(),
             (Notes::Idle | Notes::Loading { .. } | Notes::Loaded(_), None) => div()
                 .id("whats-new-loading")
+                .role(Role::Status)
+                .aria_label(tr(keys::Q_WHATS_NEW_LOADING))
+                .a11y_busy(true)
+                .a11y_live(Live::Polite)
                 .flex()
                 .items_center()
                 .gap_2()
@@ -282,6 +289,9 @@ impl QuillApp {
                 .into_any_element(),
             (Notes::Failed, None) => div()
                 .id("whats-new-failed")
+                .role(Role::Alert)
+                .aria_label(tr(keys::Q_WHATS_NEW_FAILED))
+                .a11y_live(Live::Assertive)
                 .flex()
                 .flex_col()
                 .items_start()
@@ -301,6 +311,7 @@ impl QuillApp {
                 )
                 .into_any_element(),
         };
+        let version_line = quill::settings_account::current_version_line();
         div()
             .w_full()
             .max_w(px(640.))
@@ -318,15 +329,21 @@ impl QuillApp {
                     .gap_1()
                     .child(
                         div()
+                            .id("whats-new-title")
+                            .a11y_heading(1)
+                            .aria_label(tr(keys::Q_WHATS_NEW_TITLE))
                             .text_2xl()
                             .font_semibold()
                             .child(tr(keys::Q_WHATS_NEW_TITLE)),
                     )
                     .child(
                         div()
+                            .id("whats-new-version")
+                            .role(Role::Label)
+                            .aria_label(version_line.clone())
                             .text_sm()
                             .text_color(muted)
-                            .child(quill::settings_account::current_version_line()),
+                            .child(version_line),
                     ),
             )
             .child(content)
@@ -359,6 +376,23 @@ fn release_section(note: &ReleaseNote, cx: &mut Context<QuillApp>) -> AnyElement
     let url = note.url.clone();
     let id = SharedString::from(format!("whats-new-{}", note.version));
     let selector = format!("whats-new-release-{}", note.version);
+    let version_heading = tr_with(
+        keys::Q_OPS_QUILL,
+        &[("quill_version_app", note.version.as_str())],
+    );
+    let mut heading_parts = vec![version_heading.clone()];
+    if standing == Standing::Installed {
+        heading_parts.push(tr(keys::Q_WHATS_NEW_INSTALLED).to_string());
+    } else if standing == Standing::Newer {
+        heading_parts.push(tr(keys::Q_WHATS_NEW_AVAILABLE).to_string());
+    }
+    if note.prerelease {
+        heading_parts.push(tr(keys::Q_WHATS_NEW_BETA).to_string());
+    }
+    if let Some(date_label) = &date {
+        heading_parts.push(date_label.clone());
+    }
+    let heading_label = heading_parts.join(", ");
     div()
         .id(id.clone())
         .debug_selector(move || selector.clone())
@@ -373,10 +407,15 @@ fn release_section(note: &ReleaseNote, cx: &mut Context<QuillApp>) -> AnyElement
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().text_lg().font_semibold().child(tr_with(
-                    keys::Q_OPS_QUILL,
-                    &[("quill_version_app", note.version.as_str())],
-                )))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{id}-heading")))
+                        .a11y_heading(2)
+                        .aria_label(heading_label)
+                        .text_lg()
+                        .font_semibold()
+                        .child(version_heading),
+                )
                 .when(standing == Standing::Installed, |row| {
                     row.child(
                         div().debug_selector(|| "whats-new-installed".into()).child(
@@ -411,6 +450,9 @@ fn release_section(note: &ReleaseNote, cx: &mut Context<QuillApp>) -> AnyElement
         )
         .child(if note.notes.is_empty() {
             div()
+                .id(SharedString::from(format!("{id}-empty")))
+                .role(Role::Label)
+                .aria_label(tr(keys::Q_OPS_NO_RELEASE_NOTES_WERE_PROVIDED))
                 .text_sm()
                 .text_color(theme.muted_foreground)
                 .child(tr(keys::Q_OPS_NO_RELEASE_NOTES_WERE_PROVIDED))
@@ -422,6 +464,10 @@ fn release_section(note: &ReleaseNote, cx: &mut Context<QuillApp>) -> AnyElement
             div().flex().child(
                 Button::new(SharedString::from(format!("{id}-github")))
                     .label(tr(keys::Q_OPS_VIEW_RELEASE_ON_GITHUB))
+                    .accessibility_label(tr_with(
+                        keys::Q_SR_VIEW_RELEASE_ON_GITHUB,
+                        &[("version", note.version.as_str())],
+                    ))
                     .link()
                     .small()
                     .on_click(cx.listener(move |this, _, _, cx| this.open_link(&url, cx))),

@@ -1,8 +1,8 @@
 use gpui::{
     Anchor, Animation, AnimationExt as _, AnyElement, App, Bounds, Context, Div, ElementId,
     FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement, PathBuilder,
-    Pixels, Point, RenderOnce, SnapshotAnimationExt as _, Stateful, StyleRefinement, Styled,
-    Window, canvas, point, prelude::FluentBuilder as _, px,
+    Pixels, Point, RenderOnce, SharedString, SnapshotAnimationExt as _, Stateful, StyleRefinement,
+    Styled, Window, canvas, point, prelude::FluentBuilder as _, px,
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
 
@@ -192,6 +192,7 @@ pub struct Popover {
     mouse_button: MouseButton,
     appearance: bool,
     overlay_closable: bool,
+    accessibility_label: Option<SharedString>,
     on_open_change: Option<Rc<dyn Fn(&bool, &mut Window, &mut App)>>,
 }
 
@@ -213,6 +214,7 @@ impl Popover {
             mouse_button: MouseButton::Left,
             appearance: true,
             overlay_closable: true,
+            accessibility_label: None,
             default_open: false,
             open: None,
             on_open_change: None,
@@ -226,6 +228,13 @@ impl Popover {
     /// above it, right-aligned. Legacy anchoring clamps without flipping.
     pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
         self.anchor = anchor.into();
+        self
+    }
+
+    /// Sets the label exposed to assistive technology for the open popover
+    /// dialog surface.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -423,6 +432,9 @@ impl RenderOnce for Popover {
             .mouse_button(self.mouse_button)
             .default_open(self.default_open)
             .overlay_closable(self.overlay_closable)
+            .when_some(self.accessibility_label, |this, label| {
+                this.accessibility_label(label)
+            })
             .content(move |state, window, cx| {
                 v_flex()
                     .id("content")

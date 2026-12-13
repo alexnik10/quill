@@ -304,6 +304,7 @@ pub struct RadioGroup {
     layout: Axis,
     selected_index: Option<usize>,
     disabled: bool,
+    accessibility_label: Option<SharedString>,
     on_click: Option<Rc<dyn Fn(&usize, &mut Window, &mut App) + 'static>>,
 }
 
@@ -317,6 +318,7 @@ impl RadioGroup {
             layout: Axis::Vertical,
             selected_index: None,
             disabled: false,
+            accessibility_label: None,
             radios: vec![],
         }
     }
@@ -362,6 +364,12 @@ impl RadioGroup {
     /// Set the disabled state.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Sets the label exposed to assistive technology for this radio group.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -417,6 +425,9 @@ impl RenderOnce for RadioGroup {
         let total = self.radios.len();
         BaseRadioGroup::new(self.id)
             .axis(self.layout)
+            .when_some(self.accessibility_label, |this, label| {
+                this.accessibility_label(label)
+            })
             .refine_style(&self.style)
             .child(
                 base.gap_3()

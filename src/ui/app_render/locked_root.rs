@@ -77,6 +77,8 @@ impl QuillApp {
                     .children(cards),
             )
         });
+        self.frame.announcer.enter_locked();
+        let root = root.child(self.frame.announcer.render());
         self.set_window_scope(outer_scope);
         WindowScope::new(cx.weak_entity(), None, root.into_any_element())
     }

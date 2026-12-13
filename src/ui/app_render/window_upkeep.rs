@@ -165,6 +165,8 @@ impl QuillApp {
         // Phase 4.6: push the playback clock into the seek sliders so the
         // thumb follows elapsed time (the tick has no `&mut Window`).
         self.sync_seek_slider(window, cx);
+        // Drain status notes queued for this window into its live announcer.
+        self.drain_window_a11y_notes();
     }
 
     /// The video chat and stream boxes' follow-ups, in the window that

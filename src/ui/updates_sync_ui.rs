@@ -8,6 +8,7 @@
 use super::account_state::OpenNotice;
 use super::ai_compose::marked_link;
 use super::app::QuillApp;
+use super::pressable::PressableDiv as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
@@ -88,6 +89,7 @@ impl QuillApp {
                 .role(Role::Button)
                 .aria_label(tr(keys::Q_OPS_YOUR_ACCOUNT_IS_FROZEN_VIEW))
                 .tab_index(0)
+                .focus_ring_visible(cx.theme())
                 .cursor_pointer()
                 .w_full()
                 .flex_none()
@@ -142,7 +144,7 @@ impl QuillApp {
         }
         let mut strip = div()
             .id("live-share-strip")
-            .role(Role::Group)
+            .role(Role::Region)
             .aria_label(tr(keys::Q_OPS_LIVE_LOCATION_SHARING))
             .w_full()
             .flex_none()
@@ -170,6 +172,11 @@ impl QuillApp {
             if share.viewed {
                 detail.push_str(tr(keys::Q_OPS_VIEWED));
             }
+            let row_label = SharedString::from(format!("{title}, {detail}"));
+            let stop_label = tr_with(
+                keys::Q_SR_STOP_LIVE_LOCATION_IN,
+                &[("chat", title.as_str())],
+            );
             let (chat_id, message_id) = (share.chat_id, share.message_id);
             strip = strip.child(
                 div()
@@ -179,6 +186,9 @@ impl QuillApp {
                     .gap_2()
                     .child(
                         div()
+                            .id(("live-share-row", index as u64))
+                            .role(Role::Label)
+                            .aria_label(row_label)
                             .flex()
                             .flex_col()
                             .min_w_0()
@@ -195,7 +205,7 @@ impl QuillApp {
                             .label(tr(keys::Q_OPS_STOP))
                             .small()
                             .outline()
-                            .accessibility_label(tr(keys::Q_OPS_STOP_SHARING_LIVE_LOCATION))
+                            .accessibility_label(stop_label)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.stop_live_location(chat_id, message_id, cx);
                             })),

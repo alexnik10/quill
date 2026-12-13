@@ -99,7 +99,7 @@ impl NotifyWindows {
             .collect()
     }
 
-    fn live(&self) -> usize {
+    pub(in crate::ui) fn live(&self) -> usize {
         self.shown.iter().filter(|s| !s.unlinked()).count()
     }
 

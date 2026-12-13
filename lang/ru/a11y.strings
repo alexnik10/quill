@@ -1,0 +1,17 @@
+// Screen-reader landmarks, navigation actions, and accessible labels.
+"qll_sr_accounts_unread#one" = "{label}, {count} непрочитано";
+"qll_sr_accounts_unread#few" = "{label}, {count} непрочитано";
+"qll_sr_accounts_unread#many" = "{label}, {count} непрочитано";
+"qll_sr_accounts_unread#other" = "{label}, {count} непрочитано";
+"qll_sr_chat_info" = "Информация о чате";
+"qll_sr_chat_info_named" = "Информация о чате — {chat}";
+"qll_sr_conversation" = "Переписка";
+"qll_sr_conversation_named" = "Переписка — {chat}";
+"qll_sr_dismiss_notification" = "Закрыть уведомление";
+"qll_sr_item_position" = "{label}, {index} из {total}";
+"qll_sr_message_composer" = "Поле ввода сообщения";
+"qll_sr_next_pane" = "Следующая панель";
+"qll_sr_prev_pane" = "Предыдущая панель";
+"qll_sr_stop_live_location_in" = "Остановить трансляцию геопозиции в чате «{chat}»";
+"qll_sr_topics_named" = "Темы — {forum}";
+"qll_sr_view_release_on_github" = "Открыть Quill {version} на GitHub";

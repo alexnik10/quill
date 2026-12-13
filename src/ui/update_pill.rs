@@ -5,6 +5,7 @@
 //! its percentage, then the percentage fades into Restart to update.
 #![deny(clippy::indexing_slicing)]
 
+use crate::ui::a11y::A11yExt as _;
 use crate::ui::app::QuillApp;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
@@ -258,6 +259,8 @@ impl QuillApp {
         } else {
             1.0
         };
+        let restarting = matches!(control, UpdateControl::Restarting);
+        let determinate = downloading.then(|| control.fraction()).flatten();
         let percent = (downloading || ready).then(|| {
             let share = control.fraction().unwrap_or(1.0);
             SharedString::from(format!("{:.0}%", share * 100.))
@@ -324,6 +327,14 @@ impl QuillApp {
                     }
                 })
                 .aria_label(label)
+                .when_some(determinate, |pill, share| {
+                    pill.aria_numeric_value(f64::from(share) * 100.)
+                        .aria_min_numeric_value(0.)
+                        .aria_max_numeric_value(100.)
+                        .aria_value(SharedString::from(format!("{:.0}%", share * 100.)))
+                })
+                .a11y_busy(downloading || restarting)
+                .a11y_disabled(restarting)
                 // Restart's accent fades in over the track as the
                 // percentage fades out.
                 .child(

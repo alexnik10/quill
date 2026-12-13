@@ -5,11 +5,13 @@
 //! (`updateServiceNotification`) and the terms of service prompt
 //! (`updateTermsOfService`, tdesktop `TermsBox`).
 
+use super::super::a11y::A11yExt as _;
 use super::super::account_state::OpenNotice;
 use super::super::app::QuillApp;
 use super::super::shell::{DialogKind, QuillShell};
 use super::super::*;
 use crate::ui::status_note::StatusNote;
+use gpui_kit::accesskit::Live;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::Dialog;
@@ -185,8 +187,9 @@ impl QuillApp {
         Some(
             div()
                 .id("unconfirmed-login-banner")
-                .role(Role::Group)
-                .aria_label(tr(keys::Q_OPS_NEW_LOGIN))
+                .role(Role::Region)
+                .aria_label(tr(keys::UNCONFIRMED_AUTH_TITLE))
+                .aria_description(message.clone())
                 .w_full()
                 .flex_none()
                 .flex()
@@ -204,9 +207,27 @@ impl QuillApp {
                         .text_sm()
                         .child(tr(keys::UNCONFIRMED_AUTH_TITLE)),
                 )
-                .child(div().text_sm().text_center().max_w(px(520.)).child(message))
+                .child(
+                    div()
+                        .id("unconfirmed-login-message")
+                        .role(Role::Label)
+                        .aria_label(message.clone())
+                        .text_sm()
+                        .text_center()
+                        .max_w(px(520.))
+                        .child(message),
+                )
                 .when_some(error, |this, error| {
-                    this.child(div().text_xs().text_color(danger()).child(error))
+                    this.child(
+                        div()
+                            .id("unconfirmed-login-error")
+                            .role(Role::Alert)
+                            .aria_label(error.clone())
+                            .a11y_live(Live::Assertive)
+                            .text_xs()
+                            .text_color(danger())
+                            .child(error),
+                    )
                 })
                 .child(
                     div()

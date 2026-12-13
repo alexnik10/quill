@@ -17,13 +17,25 @@
 //! `scripts/check-click-through.py` rejects hand-built layers of this kind.
 #![deny(clippy::indexing_slicing)]
 
+use super::a11y::A11yExt as _;
 use gpui_base::FocusTrapElement;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, FocusHandle, Global, InteractiveElement,
     IntoElement, MouseButton, MouseClickEvent, MouseDownEvent, MouseUpEvent, ParentElement, Pixels,
-    PlatformInput, Point, Stateful, StatefulInteractiveElement, Styled, Window, anchored, div, px,
+    PlatformInput, Point, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Window,
+    anchored, div, px,
 };
 use std::rc::Rc;
+
+/// Whether a modal `DismissLayer` has already moved initial focus inside itself
+/// on this mount. Stored in keyed window state so closing and re-opening the
+/// modal starts `Fresh` again and simultaneous modals do not collide.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ModalFocusEntry {
+    #[default]
+    Fresh,
+    Entered,
+}
 
 type OnDismiss = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -35,6 +47,7 @@ type OnDismiss = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 /// backdrop keeps a click outside the content off the root, so a root that
 /// tracks focus does not take focus from the press that closes it.
 pub(super) struct DismissLayer {
+    id: ElementId,
     root: Stateful<Div>,
     backdrop: Stateful<Div>,
     children: Vec<AnyElement>,
@@ -70,9 +83,11 @@ impl DismissLayer {
     }
 
     fn with_backdrop(id: impl Into<ElementId>, on_dismiss: OnDismiss) -> (Self, OnDismiss) {
+        let id = id.into();
         let on_click = on_dismiss.clone();
         let layer = Self {
-            root: div().id(id).occlude().absolute().inset_0(),
+            root: div().id(id.clone()).occlude().absolute().inset_0(),
+            id,
             backdrop: div()
                 .id("dismiss-backdrop")
                 .occlude()
@@ -144,6 +159,69 @@ impl DismissLayer {
     /// tracked on the layer through [`Self::layer`].
     pub(super) fn focus_trap(self, id: impl Into<ElementId>, focus: &FocusHandle) -> AnyElement {
         self.build().focus_trap(id, focus).into_any_element()
+    }
+
+    /// Finish the layer as a modal `Role::Dialog`: sets `aria_label`,
+    /// `node.set_modal()`, traps Tab/Shift+Tab inside via `FocusTrapElement`
+    /// (which owns `track_focus(focus)`), and focuses `focus` on first mount
+    /// unless a descendant already holds focus.
+    ///
+    /// Close-time focus restoration is handled by `esc_stack::track_layer_focus`
+    /// for layers listed in `esc_stack::FOCUS_RETURN_LAYERS`; overlays not in
+    /// that list must either be added there or restore focus in their close handler.
+    #[allow(dead_code)]
+    pub(super) fn modal_dialog(
+        self,
+        label: impl Into<SharedString>,
+        focus: &FocusHandle,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        self.modal_with_role(Role::Dialog, label, focus, window, cx)
+    }
+
+    /// Like [`Self::modal_dialog`] with `Role::AlertDialog` for destructive
+    /// confirmations and urgent modal prompts.
+    ///
+    /// Close-time focus restoration requires listing the overlay in
+    /// `esc_stack::FOCUS_RETURN_LAYERS` or restoring focus in its close handler.
+    #[allow(dead_code)]
+    pub(super) fn alert_dialog(
+        self,
+        label: impl Into<SharedString>,
+        focus: &FocusHandle,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        self.modal_with_role(Role::AlertDialog, label, focus, window, cx)
+    }
+
+    #[allow(dead_code)]
+    fn modal_with_role(
+        mut self,
+        role: Role,
+        label: impl Into<SharedString>,
+        focus: &FocusHandle,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let entry = window.use_keyed_state((self.id.clone(), "modal-focus-entry"), cx, |_, _| {
+            ModalFocusEntry::Fresh
+        });
+        if *entry.read(cx) == ModalFocusEntry::Fresh {
+            entry.update(cx, |stage, _| *stage = ModalFocusEntry::Entered);
+            let focus = focus.clone();
+            // window-scope: modal focus handle belongs to this native window, not swapped QuillApp state.
+            window.defer(cx, move |window, cx| {
+                if !focus.contains_focused(window, cx) {
+                    window.focus(&focus, cx);
+                }
+            });
+        }
+        let trap_id = (self.id.clone(), "modal-trap");
+        self.root = self.root.role(role).aria_label(label).a11y_modal();
+        // FocusTrapElement::focus_trap owns track_focus(focus) on the root.
+        self.build().focus_trap(trap_id, focus).into_any_element()
     }
 }
 

@@ -426,7 +426,30 @@ impl Render for Notification {
         );
         let solid = glass.is_none();
 
+        let aria_label = match (
+            self.title.as_deref().map(str::trim).filter(|t| !t.is_empty()),
+            self.message
+                .as_deref()
+                .map(str::trim)
+                .filter(|m| !m.is_empty()),
+        ) {
+            (Some(title), Some(message)) => SharedString::from(format!("{title}: {message}")),
+            (Some(title), None) => SharedString::from(title.to_string()),
+            (None, Some(message)) => SharedString::from(message.to_string()),
+            (None, None) => SharedString::default(),
+        };
+        let live = match self.type_ {
+            Some(NotificationType::Error | NotificationType::Warning) => {
+                gpui::accesskit::Live::Assertive
+            }
+            _ => gpui::accesskit::Live::Polite,
+        };
+
         BaseToast::new("notification")
+            .when(!aria_label.is_empty(), |this| this.aria_label(aria_label))
+            .a11y_synthetic_children(move |b| {
+                b.parent_node().set_live(live);
+            })
             .transition_status(transition_status)
             .h_flex()
             .flex_row_dir(cx)
@@ -480,7 +503,7 @@ impl Render for Notification {
                     .child(
                         Button::new("close")
                             .icon(IconName::Close)
-                            .accessibility_label("Close")
+                            .accessibility_label(rust_i18n::t!("Dock.Close"))
                             .ghost()
                             .xsmall()
                             .on_click(cx.listener(|this, _, window, cx| {

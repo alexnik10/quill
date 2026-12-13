@@ -1,0 +1,15 @@
+// Screen-reader landmarks, navigation actions, and accessible labels.
+"qll_sr_accounts_unread#one" = "{label}, {count} unread";
+"qll_sr_accounts_unread#other" = "{label}, {count} unread";
+"qll_sr_chat_info" = "Chat info";
+"qll_sr_chat_info_named" = "Chat info — {chat}";
+"qll_sr_conversation" = "Conversation";
+"qll_sr_conversation_named" = "Conversation — {chat}";
+"qll_sr_dismiss_notification" = "Dismiss notification";
+"qll_sr_item_position" = "{label}, {index} of {total}";
+"qll_sr_message_composer" = "Message composer";
+"qll_sr_next_pane" = "Next pane";
+"qll_sr_prev_pane" = "Previous pane";
+"qll_sr_stop_live_location_in" = "Stop sharing live location in {chat}";
+"qll_sr_topics_named" = "Topics — {forum}";
+"qll_sr_view_release_on_github" = "View Quill {version} on GitHub";
