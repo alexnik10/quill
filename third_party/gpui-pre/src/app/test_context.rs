@@ -717,8 +717,10 @@ impl TestAppContext {
         .unwrap();
     }
 
-    /// Returns the `TestWindow` backing the given handle.
-    pub(crate) fn test_window(&self, window: AnyWindowHandle) -> TestWindow {
+    /// Returns the `TestWindow` backing the given handle. QUILL: public, so a
+    /// test can take it before an update and call back from inside one, as a
+    /// platform does (Win32 sends `WM_MOVE` before `SetWindowPos` returns).
+    pub fn test_window(&self, window: AnyWindowHandle) -> TestWindow {
         test_window(&self.app, window)
     }
 

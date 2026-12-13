@@ -184,6 +184,12 @@ impl AppCell {
             .set(Some((std::panic::Location::caller(), "mutable")));
         Ok(AppRefMut(borrow))
     }
+
+    /// QUILL: whether the App is borrowed (shared or mutably) further up
+    /// this thread's stack, so a borrow here would fail.
+    pub(crate) fn is_borrowed(&self) -> bool {
+        self.app.try_borrow_mut().is_err()
+    }
 }
 
 #[doc(hidden)]

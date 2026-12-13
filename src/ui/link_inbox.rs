@@ -563,3 +563,8 @@ impl super::QuillApp {
 #[cfg(feature = "demo-capture")]
 #[path = "link_inbox_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "link_inbox_reentry_tests.rs"]
+mod reentry_tests;

@@ -75,6 +75,9 @@ pub(crate) struct TestWindowState {
     start_external_drag_result: bool,
 }
 
+/// The platform side of a test window: its `simulate_*` methods call the
+/// window back as a platform would. QUILL: public through
+/// `TestAppContext::test_window`.
 #[derive(Clone)]
 pub struct TestWindow(pub(crate) Rc<Mutex<TestWindowState>>);
 
@@ -138,6 +141,7 @@ impl HasDisplayHandle for TestWindow {
     }
 }
 
+#[allow(missing_docs)]
 impl TestWindow {
     #[cfg(feature = "bench-support")]
     pub(crate) fn take_gpu_stats(&self) -> anyhow::Result<crate::GpuStats> {

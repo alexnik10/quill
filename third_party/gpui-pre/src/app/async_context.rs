@@ -171,6 +171,13 @@ impl AsyncApp {
         &self.foreground_executor
     }
 
+    /// QUILL: whether the App is borrowed further up this thread's stack, as
+    /// when a platform calls back synchronously from inside an update. A
+    /// released App is not borrowed.
+    pub(crate) fn app_is_borrowed(&self) -> bool {
+        self.app.upgrade().is_some_and(|app| app.is_borrowed())
+    }
+
     /// Invoke the given function in the context of the app, then flush any effects produced during its invocation.
     #[inline(always)]
     pub fn update<R>(&self, f: impl FnOnce(&mut App) -> R) -> R {
