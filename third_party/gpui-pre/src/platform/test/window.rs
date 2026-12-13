@@ -75,6 +75,9 @@ pub(crate) struct TestWindowState {
     start_external_drag_result: bool,
 }
 
+/// The platform side of a test window: its `simulate_*` methods call the
+/// window back as a platform would. QUILL: public through
+/// `TestAppContext::test_window`.
 #[derive(Clone)]
 pub struct TestWindow(pub(crate) Rc<Mutex<TestWindowState>>);
 
@@ -138,6 +141,7 @@ impl HasDisplayHandle for TestWindow {
     }
 }
 
+#[allow(missing_docs)]
 impl TestWindow {
     #[cfg(feature = "bench-support")]
     pub(crate) fn take_gpu_stats(&self) -> anyhow::Result<crate::GpuStats> {
@@ -426,7 +430,8 @@ impl TestWindow {
         self.0.lock().native_view_focused_callback = Some(callback);
     }
 
-    pub(crate) fn simulate_active_status_change(&self, active: bool) {
+    /// Reports the window active or not, as the platform does (QUILL: public).
+    pub fn simulate_active_status_change(&self, active: bool) {
         let mut lock = self.0.lock();
         let Some(mut callback) = lock.active_status_change_callback.take() else {
             return;
@@ -434,6 +439,18 @@ impl TestWindow {
         drop(lock);
         callback(active);
         self.0.lock().active_status_change_callback = Some(callback);
+    }
+
+    /// Reports the pointer over the window or not, as the platform does
+    /// (QUILL).
+    pub fn simulate_hover_status_change(&self, hovered: bool) {
+        let mut lock = self.0.lock();
+        let Some(mut callback) = lock.hover_status_change_callback.take() else {
+            return;
+        };
+        drop(lock);
+        callback(hovered);
+        self.0.lock().hover_status_change_callback = Some(callback);
     }
 
     pub fn simulate_appearance_change(&self, appearance: WindowAppearance) {

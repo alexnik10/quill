@@ -949,3 +949,43 @@ Changed by the Quill project in 2026 for screen-reader menu compatibility
   (`active_descendant.or(gpui_focus)`), alongside explicit `gpui_focus` and
   `active_descendant` fields (`debug.rs` exposes `last_active_descendant`).
 
+
+## Window callbacks from inside an App update
+
+Changed by the Quill project in 2026 after the `RefCell already borrowed`
+errors in the Windows `platform.log` of Quill issue #1583. A platform can
+call a window callback synchronously from inside an App update: Win32 sends
+`WM_SIZE`, `WM_MOVE`, `WM_SHOWWINDOW` and `WM_ACTIVATE` before `ShowWindow`,
+`SetForegroundWindow` and `SetWindowPos` return (Quill raises its main
+window from a tray click, a link or a notification click, and moves
+notification popups, inside updates), and AppKit sends `windowDidMove:` and
+`windowDidResize:` from `setFrame:`. The callbacks could not borrow the App
+there, so the window kept stale bounds, the frame went undrawn and the
+modifier change from activation was dropped.
+
+- `src/window/after_borrow.rs`: `now_or_after_app_borrow` runs a callback
+  now, or as a foreground task once the App borrow on the stack has ended.
+- `src/window.rs` (`Window::new`): the resize, move, display, visual
+  viewport, insets, button layout, active status, visibility and hover
+  callbacks go through it. The active status and hover callbacks carry their
+  state, so they go through `latest_now_or_after_app_borrow`, which numbers
+  their reports (`Reports`) and skips a deferred one that a later report
+  overtook before it ran. The display callback uses `AsyncApp::try_update`
+  (crate-private), which fails instead of panicking when the App was
+  released, is borrowed (the task ran from a nested platform message loop;
+  the change is logged, not re-deferred, so such a loop cannot spin on it)
+  or is quitting. A frame request made while the App is borrowed keeps a
+  forced render for the next frame and, once the borrow has ended, marks
+  the window dirty and wakes its frame source; a wake made during the
+  borrow would not last, because the platform draw path that asked (Windows'
+  `draw_window`) parks and validates the window when the request returns
+  without drawing. A `PlatformInput::ModifiersChanged`
+  made while the App is borrowed is dispatched once the borrow ends, with the
+  modifiers the platform window reports then; other input still has to be
+  answered at once.
+- `AppCell::is_borrowed` and `AsyncApp::app_is_borrowed` (crate-private).
+- Test support: `TestAppContext::test_window` and `TestWindow` are public,
+  so a test can call a window back from inside an update
+  (`src/ui/link_inbox_reentry_tests.rs` in Quill), with
+  `TestWindow::simulate_active_status_change` public and
+  `TestWindow::simulate_hover_status_change` added.

@@ -79,6 +79,7 @@ use std::{
 use uuid::Uuid;
 
 pub(crate) mod a11y;
+mod after_borrow;
 mod backdrop_glass;
 mod live_views;
 mod native_view;
@@ -2254,6 +2255,34 @@ impl Window {
                     profiler::journal::record_reentrant_frame_skipped(window_id, Instant::now());
                     return;
                 }
+                // QUILL: a request from inside some other App update (a
+                // Win32 message sent to the window while a call made in the
+                // update runs, AppKit's `setFrame:`) cannot touch the App
+                // either. Keep a forced render for the next frame, and once
+                // the update has ended mark the window dirty and wake its
+                // frame source (`window/after_borrow.rs`). Waking it now
+                // would not last: the platform's own draw path is still on
+                // the stack, and on Windows it parks the window and validates
+                // it when this request returns without drawing.
+                if cx.app_is_borrowed() {
+                    log::debug!("deferring window frame request made inside an App update");
+                    deferred_force_render |= request_frame_options.force_render;
+                    after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                        handle
+                            .update(cx, |_, window, _| {
+                                window.refresh();
+                                window.invalidator.wake_platform();
+                            })
+                            .with_context(|| {
+                                format!(
+                                    "requesting a deferred frame for window {:?}",
+                                    handle.window_id()
+                                )
+                            })
+                            .log_err();
+                    });
+                    return;
+                }
                 // Take the deferred flag first: `||` short-circuits, and leaving
                 // the flag set when this request already forces a render would
                 // force a second, redundant render on the next frame.
@@ -2453,52 +2482,77 @@ impl Window {
             }
         }));
         invalidator.set_platform_waker(platform_window.frame_waker());
+        // QUILL: the notifications below can arrive from inside an App
+        // update; `now_or_after_app_borrow` delivers them once it has ended.
         platform_window.on_visual_viewport_changed(Box::new({
             let mut cx = cx.to_async();
             move || {
-                handle
-                    .update(&mut cx, |_, window, _| window.refresh())
-                    .with_context(|| {
-                        format!(
-                            "handling visual viewport change for window {:?}",
-                            handle.window_id()
-                        )
-                    })
-                    .log_err();
+                after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                    handle
+                        .update(cx, |_, window, _| window.refresh())
+                        .with_context(|| {
+                            format!(
+                                "handling visual viewport change for window {:?}",
+                                handle.window_id()
+                            )
+                        })
+                        .log_err();
+                });
             }
         }));
         platform_window.on_insets_changed(Box::new({
             let mut cx = cx.to_async();
             move |_| {
-                handle
-                    .update(&mut cx, |_, window, _| window.refresh())
-                    .with_context(|| {
-                        format!("handling insets change for window {:?}", handle.window_id())
-                    })
-                    .log_err();
+                after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                    handle
+                        .update(cx, |_, window, _| window.refresh())
+                        .with_context(|| {
+                            format!("handling insets change for window {:?}", handle.window_id())
+                        })
+                        .log_err();
+                });
             }
         }));
         platform_window.on_resize(Box::new({
             let mut cx = cx.to_async();
             move |_, _| {
-                handle
-                    .update(&mut cx, |_, window, cx| window.bounds_changed(cx))
-                    .with_context(|| format!("handling resize for window {:?}", handle.window_id()))
-                    .log_err();
+                after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                    handle
+                        .update(cx, |_, window, cx| window.bounds_changed(cx))
+                        .with_context(|| {
+                            format!("handling resize for window {:?}", handle.window_id())
+                        })
+                        .log_err();
+                });
             }
         }));
         platform_window.on_moved(Box::new({
             let mut cx = cx.to_async();
             move || {
-                handle
-                    .update(&mut cx, |_, window, cx| window.bounds_changed(cx))
-                    .with_context(|| format!("handling move for window {:?}", handle.window_id()))
-                    .log_err();
+                after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                    handle
+                        .update(cx, |_, window, cx| window.bounds_changed(cx))
+                        .with_context(|| {
+                            format!("handling move for window {:?}", handle.window_id())
+                        })
+                        .log_err();
+                });
             }
         }));
         platform_window.on_display_changed(Box::new({
-            let cx = cx.to_async();
-            move || cx.update(|cx| Window::display_changed(handle, cx))
+            let mut cx = cx.to_async();
+            move || {
+                after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                    cx.try_update(|cx| Window::display_changed(handle, cx))
+                        .with_context(|| {
+                            format!(
+                                "handling display change for window {:?}",
+                                handle.window_id()
+                            )
+                        })
+                        .log_err();
+                });
+            }
         }));
         platform_window.on_appearance_changed(Box::new({
             let cx = cx.to_async();
@@ -2525,87 +2579,123 @@ impl Window {
         platform_window.on_button_layout_changed(Box::new({
             let mut cx = cx.to_async();
             move || {
-                handle
-                    .update(&mut cx, |_, window, cx| window.button_layout_changed(cx))
-                    .with_context(|| {
-                        format!(
-                            "handling button layout change for window {:?}",
-                            handle.window_id()
-                        )
-                    })
-                    .log_err();
+                after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                    handle
+                        .update(cx, |_, window, cx| window.button_layout_changed(cx))
+                        .with_context(|| {
+                            format!(
+                                "handling button layout change for window {:?}",
+                                handle.window_id()
+                            )
+                        })
+                        .log_err();
+                });
             }
         }));
         platform_window.on_active_status_change(Box::new({
             let mut cx = cx.to_async();
+            let reports = after_borrow::Reports::default();
             move |active| {
-                handle
-                    .update(&mut cx, |_, window, cx| {
-                        window.active.set(active);
-                        if active && let Some(tabs) = window.platform_window.tabbed_windows() {
-                            SystemWindowTabController::sync_tab_group(cx, tabs);
-                        }
-                        window.modifiers = window.platform_window.modifiers();
-                        window.capslock = window.platform_window.capslock();
-                        window.pending_modifier = ModifierState {
-                            modifiers: window.modifiers,
-                            saw_other_input: true,
-                        };
-                        window
-                            .activation_observers
-                            .clone()
-                            .retain(|callback| callback(window, cx));
+                after_borrow::latest_now_or_after_app_borrow(&mut cx, &reports, move |cx| {
+                    handle
+                        .update(cx, |_, window, cx| {
+                            window.active.set(active);
+                            if active && let Some(tabs) = window.platform_window.tabbed_windows() {
+                                SystemWindowTabController::sync_tab_group(cx, tabs);
+                            }
+                            window.modifiers = window.platform_window.modifiers();
+                            window.capslock = window.platform_window.capslock();
+                            window.pending_modifier = ModifierState {
+                                modifiers: window.modifiers,
+                                saw_other_input: true,
+                            };
+                            window
+                                .activation_observers
+                                .clone()
+                                .retain(|callback| callback(window, cx));
 
-                        window.bounds_changed(cx);
-                        window.refresh();
+                            window.bounds_changed(cx);
+                            window.refresh();
 
-                        SystemWindowTabController::update_last_active(cx, window.handle.id);
-                    })
-                    .with_context(|| {
-                        format!(
-                            "handling active status change for window {:?}",
-                            handle.window_id()
-                        )
-                    })
-                    .log_err();
+                            SystemWindowTabController::update_last_active(cx, window.handle.id);
+                        })
+                        .with_context(|| {
+                            format!(
+                                "handling active status change for window {:?}",
+                                handle.window_id()
+                            )
+                        })
+                        .log_err();
+                });
             }
         }));
         platform_window.on_visibility_change(Box::new({
             let mut cx = cx.to_async();
             move |_| {
-                handle
-                    .update(&mut cx, |_, window, cx| {
-                        window.refresh_visibility(cx);
-                    })
-                    .with_context(|| {
-                        format!(
-                            "handling visibility change for window {:?}",
-                            handle.window_id()
-                        )
-                    })
-                    .log_err();
+                after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                    handle
+                        .update(cx, |_, window, cx| {
+                            window.refresh_visibility(cx);
+                        })
+                        .with_context(|| {
+                            format!(
+                                "handling visibility change for window {:?}",
+                                handle.window_id()
+                            )
+                        })
+                        .log_err();
+                });
             }
         }));
         platform_window.on_hover_status_change(Box::new({
             let mut cx = cx.to_async();
+            let reports = after_borrow::Reports::default();
             move |active| {
-                handle
-                    .update(&mut cx, |_, window, _| {
-                        window.hovered.set(active);
-                        window.refresh();
-                    })
-                    .with_context(|| {
-                        format!(
-                            "handling hover status change for window {:?}",
-                            handle.window_id()
-                        )
-                    })
-                    .log_err();
+                after_borrow::latest_now_or_after_app_borrow(&mut cx, &reports, move |cx| {
+                    handle
+                        .update(cx, |_, window, _| {
+                            window.hovered.set(active);
+                            window.refresh();
+                        })
+                        .with_context(|| {
+                            format!(
+                                "handling hover status change for window {:?}",
+                                handle.window_id()
+                            )
+                        })
+                        .log_err();
+                });
             }
         }));
         platform_window.on_input({
             let mut cx = cx.to_async();
             Box::new(move |event| {
+                // QUILL: Win32 dispatches a modifier change from
+                // `WM_ACTIVATE`, which `SetForegroundWindow` and `ShowWindow`
+                // send from inside an App update. It asks nothing of the
+                // platform, so it is delivered once the update has ended,
+                // with the modifiers as they are then. Other input has to be
+                // answered now; platforms must not dispatch it from inside
+                // an update (gpui-pre-windows draws from `WM_PAINT`, not
+                // `WM_SHOWWINDOW`, since a draw feeds Direct Manipulation
+                // input).
+                if matches!(event, PlatformInput::ModifiersChanged(_)) && cx.app_is_borrowed() {
+                    after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
+                        handle
+                            .update(cx, |_, window, cx| {
+                                let event = ModifiersChangedEvent {
+                                    modifiers: window.platform_window.modifiers(),
+                                    capslock: window.platform_window.capslock(),
+                                };
+                                window.dispatch_event(PlatformInput::ModifiersChanged(event), cx)
+                            })
+                            .with_context(|| {
+                                format!("dispatching input for window {:?}", handle.window_id())
+                            })
+                            .log_err();
+                    });
+                    return DispatchEventResult::default();
+                }
                 handle
                     .update(&mut cx, |_, window, cx| window.dispatch_event(event, cx))
                     .with_context(|| {

@@ -617,3 +617,18 @@ Changed by the Quill project in 2026 (`src/window.rs`, `src/events.rs`):
   `WM_KEYUP` for `VK_MENU`/`VK_LMENU`/`VK_RMENU` interrupts a held modifier.
 - Tests: `events::tests` in `src/events.rs`.
 
+
+## A shown window draws from `WM_PAINT`, not `WM_SHOWWINDOW`
+
+Changed by the Quill project in 2026 after the `RefCell already borrowed`
+errors in the `platform.log` of Quill issue #1583 (gpui-pre's "Window
+callbacks from inside an App update"). `ShowWindow` sends `WM_SHOWWINDOW`
+before it returns, and Quill shows its main window from inside GPUI updates.
+`handle_window_visibility_changed` drew the window right there; that draw
+could not reach GPUI, and `draw_window` had already drained the pending
+Direct Manipulation (touchpad) input into a failing input callback, so that
+input was lost.
+
+- `src/events.rs`: `handle_window_visibility_changed` resumes the window's
+  frames and invalidates it (`RedrawWindow` with `RDW_INVALIDATE`) instead of
+  calling `draw_window`; the message loop draws it with the next `WM_PAINT`.
