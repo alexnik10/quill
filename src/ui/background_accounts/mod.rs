@@ -239,6 +239,9 @@ pub(crate) struct BackgroundAccounts {
     /// next render (`flush_background_accounts`).
     pub(super) pending_switch_clicks: Vec<ChatClick>,
     pub(super) pending_open: Option<PendingOpen>,
+    /// A sign-in on screen that turned out to be an account already signed
+    /// in, waiting for the next render to switch (`sign_in_exit`).
+    pub(in crate::ui) duplicate_sign_in: Option<crate::ui::sign_in_exit::DuplicateSignIn>,
     /// tdesktop `notifyFromAll`, read from the account registry.
     pub(super) notify_from_all: bool,
     /// A call ringing on a background account (`calls`).
@@ -273,6 +276,7 @@ impl BackgroundAccounts {
             clicks: Arc::new(Mutex::new(Vec::new())),
             pending_switch_clicks: Vec::new(),
             pending_open: None,
+            duplicate_sign_in: None,
             notify_from_all: true,
             ringing: None,
             closing: ClosingSet::new(),

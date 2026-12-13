@@ -3,6 +3,8 @@ use super::*;
 
 mod deletion;
 pub use deletion::*;
+mod sign_in;
+pub use sign_in::*;
 
 #[derive(Debug, Clone)]
 pub struct AccountPaths {
@@ -58,6 +60,13 @@ pub struct AccountRecord {
 enum AccountEntry {
     /// In the account list.
     Listed(AccountRecord),
+    /// In the list, added from the Accounts list and not signed in yet.
+    /// Leaving it (Back, a switch, a quit) removes it, and Quill goes back
+    /// to `back_to` ([`sign_in`]).
+    SigningIn {
+        record: AccountRecord,
+        back_to: AccountKey,
+    },
     /// Out of the list; its folder is still to be deleted
     /// ([`begin_remove_account`]).
     Removing(AccountKey),
@@ -69,14 +78,18 @@ enum AccountEntry {
 impl AccountEntry {
     fn key(&self) -> &AccountKey {
         match self {
-            Self::Listed(record) | Self::WipeOnNextStart(record) => &record.key,
+            Self::Listed(record)
+            | Self::SigningIn { record, .. }
+            | Self::WipeOnNextStart(record) => &record.key,
             Self::Removing(key) => key,
         }
     }
 
     fn record(&self) -> Option<&AccountRecord> {
         match self {
-            Self::Listed(record) | Self::WipeOnNextStart(record) => Some(record),
+            Self::Listed(record)
+            | Self::SigningIn { record, .. }
+            | Self::WipeOnNextStart(record) => Some(record),
             Self::Removing(_) => None,
         }
     }
@@ -108,6 +121,17 @@ struct RegistryFile {
     /// closing when the app quit finishes on the next start.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pending_deletes: Vec<AccountKey>,
+    /// Accounts of `accounts` added from the Accounts list and not signed
+    /// in yet, each with the account a Back (or the next start) returns to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    signing_in: Vec<SignInReturn>,
+}
+
+/// One entry of `signing_in` in `accounts.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SignInReturn {
+    key: AccountKey,
+    back_to: AccountKey,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,6 +153,12 @@ impl From<RegistryFile> for AccountRegistry {
             .into_iter()
             .filter(|key| AccountKey::new(&key.0).is_some() && owed.insert(key.clone()))
             .collect();
+        let signing_in: std::collections::HashMap<AccountKey, AccountKey> = file
+            .signing_in
+            .into_iter()
+            .filter(|s| AccountKey::new(&s.back_to.0).is_some() && s.key != s.back_to)
+            .map(|s| (s.key, s.back_to))
+            .collect();
         let mut seen = std::collections::HashSet::new();
         let mut entries: Vec<AccountEntry> = file
             .accounts
@@ -137,6 +167,11 @@ impl From<RegistryFile> for AccountRegistry {
             .map(|record| {
                 if owed.contains(&record.key) {
                     AccountEntry::WipeOnNextStart(record)
+                } else if let Some(back_to) = signing_in.get(&record.key) {
+                    AccountEntry::SigningIn {
+                        back_to: back_to.clone(),
+                        record,
+                    }
                 } else {
                     AccountEntry::Listed(record)
                 }
@@ -165,6 +200,17 @@ impl From<AccountRegistry> for RegistryFile {
             notify_from_all: registry.notify_from_all,
             desktop_notifications: registry.desktop_notifications,
             pending_deletes: registry.pending(),
+            signing_in: registry
+                .entries
+                .iter()
+                .filter_map(|entry| match entry {
+                    AccountEntry::SigningIn { record, back_to } => Some(SignInReturn {
+                        key: record.key.clone(),
+                        back_to: back_to.clone(),
+                    }),
+                    _ => None,
+                })
+                .collect(),
         }
     }
 }
@@ -219,7 +265,9 @@ impl AccountRegistry {
 
     fn record_mut(&mut self, key: &AccountKey) -> Option<&mut AccountRecord> {
         self.entries.iter_mut().find_map(|entry| match entry {
-            AccountEntry::Listed(record) | AccountEntry::WipeOnNextStart(record)
+            AccountEntry::Listed(record)
+            | AccountEntry::SigningIn { record, .. }
+            | AccountEntry::WipeOnNextStart(record)
                 if &record.key == key =>
             {
                 Some(record)
@@ -262,7 +310,8 @@ impl AccountRegistry {
             .find(|e| e.record().is_some_and(|r| &r.key == key))
         {
             Some(entry) => {
-                if let AccountEntry::Listed(record) = entry {
+                if let AccountEntry::Listed(record) | AccountEntry::SigningIn { record, .. } = entry
+                {
                     *entry = AccountEntry::WipeOnNextStart(record.clone());
                 }
             }
@@ -601,6 +650,18 @@ pub fn set_desktop_notifications(app_root: &Path, on: bool) -> std::io::Result<(
 
 /// Add an account with a collision-free key (`account-<n>`); returns the key.
 pub fn add_account(app_root: &Path, display_name: &str) -> std::io::Result<AccountKey> {
+    add_entry(app_root, display_name, |record, _| {
+        AccountEntry::Listed(record)
+    })
+}
+
+/// Add the entry `entry` makes of a new record named `display_name` under
+/// a collision-free key (`account-<n>`); returns the key.
+fn add_entry(
+    app_root: &Path,
+    display_name: &str,
+    entry: impl FnOnce(AccountRecord, &AccountRegistry) -> AccountEntry,
+) -> std::io::Result<AccountKey> {
     let mut added = None;
     update_registry::<std::io::Error>(app_root, |registry| {
         let mut n = 1u32;
@@ -611,10 +672,12 @@ pub fn add_account(app_root: &Path, display_name: &str) -> std::io::Result<Accou
             })?;
             // A key whose old folder is still to be deleted is not free yet.
             if !registry.is_listed(&candidate) && !registry.is_pending(&candidate) {
-                registry.entries.push(AccountEntry::Listed(AccountRecord {
+                let record = AccountRecord {
                     key: candidate.clone(),
                     display_name: display_name.to_string(),
-                }));
+                };
+                let made = entry(record, registry);
+                registry.entries.push(made);
                 added = Some(candidate);
                 return Ok(true);
             }

@@ -203,3 +203,4 @@ update_pill.Ready.from | the update pill's glide start once the update is ready
 update_pill.Ready.to | the update pill's glide end once the update is ready
 update_pill.Ready.since | when that glide began
 update_pill.Ready.swap | when the percentage began to fade into the restart label
+background.duplicate_sign_in | a sign-in on screen found to be an account already signed in: names both accounts by key, and the next render (`flush_duplicate_sign_in`) drops it unless that account is still on screen

@@ -24,8 +24,8 @@ use gpui_kit::*;
 use quill::ids::AccountKey;
 use quill::lang::{keys, tr, tr_with};
 use quill::settings::{
-    AccountRecord, active_account, add_account, list_accounts, rename_account, safe_app_root,
-    set_active_account,
+    AccountRecord, active_account, add_account_to_sign_in, list_accounts, rename_account,
+    safe_app_root, set_active_account,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -249,6 +249,7 @@ impl QuillApp {
         // Everything that can fail comes first, while nothing has been torn
         // down: a refused switch leaves the account on screen, its chat and
         // its boxes as they were. After this the switch only moves state.
+        let outgoing = self.current_account();
         let prepared = self.prepare_account_switch(key);
         if let Err(message) = &prepared
             && self.live.is_some()
@@ -280,6 +281,10 @@ impl QuillApp {
             Some(live) => self.adopt_live(live, cx),
             None => self.start_connection(cx),
         }
+        // An account added and left before it signed in goes (#1590).
+        if let Some(outgoing) = outgoing.filter(|outgoing| outgoing != key) {
+            self.drop_unfinished_sign_in(&outgoing, cx);
+        }
         cx.notify();
     }
 
@@ -287,7 +292,8 @@ impl QuillApp {
     /// app root, the credentials, and recording `key` as the active
     /// account. The error is the line to show.
     fn prepare_account_switch(&self, key: &AccountKey) -> Result<(), String> {
-        let root = safe_app_root()
+        let root = self
+            .accounts_root()
             .ok_or_else(|| tr(keys::Q_OPS_COULD_NOT_SWITCH_ACCOUNT_NO).to_string())?;
         if self.credentials.is_none() {
             return Err(tr(keys::Q_OPS_COULD_NOT_SWITCH_ACCOUNT_TELEGRAM).to_string());
@@ -303,7 +309,9 @@ impl QuillApp {
 
     /// Slice parity:auth-multi-account: add a named account, then switch
     /// straight into it — the existing auth UI renders the phone/QR/code
-    /// flow for the new account.
+    /// flow for the new account. It stays only once it signs in: its
+    /// sign-in has a Back to the account it was added from
+    /// (`sign_in_exit`).
     pub(crate) fn add_account_named(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self
             .account
@@ -318,11 +326,14 @@ impl QuillApp {
             cx.notify();
             return;
         }
-        let Some(root) = safe_app_root() else {
+        let Some(root) = self.accounts_root() else {
             self.fail_accounts_dialog(tr(keys::Q_OPS_ACCOUNTS_ARE_UNAVAILABLE_NO_APP).into());
             cx.notify();
             return;
         };
+        let from = self
+            .current_account()
+            .unwrap_or_else(|| active_account(&root));
         // tdesktop `Domain::maxAccounts`: three accounts, one more per
         // Premium account (this build only knows the connected one).
         let premium =
@@ -333,7 +344,7 @@ impl QuillApp {
             cx.notify();
             return;
         }
-        match add_account(&root, &name) {
+        match add_account_to_sign_in(&root, &name, &from) {
             Ok(key) => {
                 self.account
                     .accounts

@@ -33,6 +33,17 @@ register_demos![
             "screenshot demo — WaitPassword (injected auth, no live Telegram)".into(),
         )
     }),
+    // #1590: the password step of an account being added, with the Back
+    // to the account it was added from.
+    DemoSpec::signed_out("wait-password-adding", || {
+        (
+            ConnectStage::Shown(AuthorizationState::WaitPassword {
+                has_recovery_email: true,
+            }),
+            "screenshot demo — WaitPassword while adding an account".into(),
+        )
+    })
+    .setup(|app, _, _| app.demo_adding_account()),
     DemoSpec::signed_out("wait-phone", || {
         (
             ConnectStage::Shown(AuthorizationState::WaitPhoneNumber),
@@ -73,6 +84,26 @@ register_demos![
 ];
 
 impl QuillApp {
+    /// A second account added from "Primary" and on screen, not signed in.
+    fn demo_adding_account(&mut self) {
+        let Some(root) = self.accounts_root() else {
+            return;
+        };
+        let primary = quill::ids::AccountKey::primary();
+        let Ok(added) = quill::settings::add_account_to_sign_in(&root, "Second", &primary) else {
+            return;
+        };
+        let _ = quill::settings::set_active_account(&root, &added);
+        let mut session = quill::state::Session::new(
+            added,
+            std::sync::Arc::new(quill::diagnostics::MemorySink::new()),
+        );
+        session.auth = AuthorizationState::WaitPassword {
+            has_recovery_email: true,
+        };
+        self.demo_session = Some(Box::new(session));
+    }
+
     /// The phone step's country list and IP guess, as fixtures.
     fn demo_phone_countries(&mut self) {
         self.auth_ui.signin.demo_countries = crate::ui::signin_ui::demo_country_fixtures();

@@ -155,6 +155,10 @@ impl QuillApp {
         let Some((number, shown)) = self.signin_checked_phone(cx) else {
             return;
         };
+        // #1591: an account already signed in gets no code.
+        if self.switch_if_phone_signed_in(&number, window, cx) {
+            return;
+        }
         let Some(live) = self.live.as_mut() else {
             return;
         };

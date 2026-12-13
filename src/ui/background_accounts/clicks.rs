@@ -49,7 +49,7 @@ impl QuillApp {
     pub(in crate::ui) fn current_account(&self) -> Option<AccountKey> {
         self.session()
             .map(|session| session.account.clone())
-            .or_else(|| safe_app_root().map(|root| active_account(&root)))
+            .or_else(|| self.accounts_root().map(|root| active_account(&root)))
     }
 
     /// A click on a notification, from the macOS and Windows callback or
@@ -152,6 +152,7 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.flush_duplicate_sign_in(window, cx);
         let mut clicks = std::mem::take(&mut self.background.pending_switch_clicks);
         clicks.extend(self.background.clicks.lock_or_recover().drain(..));
         let mut later = Vec::new();

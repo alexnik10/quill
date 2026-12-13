@@ -702,3 +702,5 @@
 "qll_misc_key_group_controls" = "Buttons, menus and fields";
 "qll_misc_key_group_chat_list" = "Chat list";
 "qll_misc_key_group_messages" = "Messages";
+"qll_misc_back_to_account" = "Back to {account}";
+"qll_misc_account_already_signed_in" = "This account is already signed in. Switched to it.";

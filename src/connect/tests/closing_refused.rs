@@ -64,3 +64,30 @@ fn a_refused_close_is_held_and_sent_again_on_the_next_drain() {
     ));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// #1591: a duplicate sign-in is logged out, then closed with its account
+/// removed. The `logOut` already out ends in Closed by itself, so the close
+/// sends no `close` that would cut it off before the server revoked the
+/// session; when TDLib refuses the `logOut`, the next drain closes it.
+#[test]
+fn a_client_logging_out_is_closed_by_its_logout() {
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink: Arc<dyn DiagnosticSink> = Arc::new(MemorySink::new());
+    let recorder = Arc::new(RecordingSender::new());
+    let seq = AtomicU64::new(0);
+    let mut driver = ready_driver(&recorder, prepared, &sink, &seq);
+    driver.request_logout().expect("logOut goes out");
+    crate::connect::closing::begin_close(&mut driver);
+    crate::connect::closing::release_close(&mut driver, std::time::Instant::now());
+    assert_eq!(close_requests(&recorder), 0, "the logOut closes it");
+    assert!(matches!(
+        driver.session.shutdown,
+        ShutdownPhase::LogoutRequested(_)
+    ));
+    driver.session.shutdown =
+        ShutdownPhase::LogoutRefused(crate::telegram::envelope::TdError::from_code(400));
+    crate::connect::closing::release_close(&mut driver, std::time::Instant::now());
+    assert_eq!(close_requests(&recorder), 1, "refused: closed instead");
+    let _ = std::fs::remove_dir_all(dir);
+}

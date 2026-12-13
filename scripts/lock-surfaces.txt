@@ -107,6 +107,7 @@ src/update_install/macos.rs::unpack | - | the updater unpacks a download
 # <path::fn -> method> | runs-locked | <why it shows and starts nothing>
 src/ui/app_render/frame_upkeep.rs::frame_upkeep -> frame_profile_tick | runs-locked | the frame profiler's counters, a debug build feature
 src/ui/app_render/frame_upkeep.rs::frame_upkeep -> flush_notifications | runs-locked | notification delivery goes on under the lock with the sender hidden; a click only shows the window (`run_notification_action`, `switch_account` refuse), and a call pick answers the call, which stays usable
+src/ui/notifications/mod.rs::poll_live -> after_sign_in | runs-locked | records in accounts.json that the account on screen signed in, or queues a duplicate for the render, which waits for the unlock (`flush_duplicate_sign_in`); it shows nothing
 src/ui/notifications/mod.rs::poll_live -> set_window_scope | runs-locked | puts the main window's state in place for the pass
 src/ui/notifications/mod.rs::poll_live -> looked_at | runs-locked | pure: the `app_active` value, false while locked; starts and shows nothing
 src/ui/notifications/mod.rs::poll_live -> settle_preview_waits | runs-locked | a notification waiting for its photo shows when the photo lands, as `deliver_notifications` shows under the lock; a locked settle shows the generic text with no photo (`settle_preview_wait`) and starts nothing

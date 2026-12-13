@@ -37,6 +37,14 @@ thread_local! {
 /// Prepare the active account's connection on a worker thread. Call once,
 /// on the main thread, before the application starts.
 pub fn begin(credentials: Option<TelegramCredentials>) {
+    // An account the last run was still signing in to goes before anything
+    // reads the startup account or sweeps folders (#1590): Quill opens on
+    // the account it was added from, never on its sign-in.
+    if let Some(root) = quill::settings::safe_app_root()
+        && let Err(err) = quill::settings::abandon_sign_ins(&root)
+    {
+        eprintln!("quill: could not drop unfinished sign-ins: {err}");
+    }
     let (done, early) = oneshot::channel();
     let spawned = quill::thread_guard::spawn_guarded("quill-early-connect", move || {
         let prepared = prepare(credentials);

@@ -618,3 +618,5 @@
 "qll_misc_key_group_controls" = "Кнопки, меню и поля";
 "qll_misc_key_group_chat_list" = "Список чатов";
 "qll_misc_key_group_messages" = "Сообщения";
+"qll_misc_back_to_account" = "Вернуться в {account}";
+"qll_misc_account_already_signed_in" = "В этот аккаунт уже выполнен вход. Выполнено переключение на него.";
