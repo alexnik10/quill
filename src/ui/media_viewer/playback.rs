@@ -297,6 +297,13 @@ impl QuillApp {
             self.players.audio.set_speed(next);
             restarted = was_playing;
         }
+        // A round video message with sound takes the voice speed too
+        // (tdesktop `voicePlaybackSpeed`); muted loops stay at 1×.
+        if self.players.inline_videos.set_sound_rate(next) {
+            restarted = true;
+            // Its pill names the new speed, paused too.
+            self.notify_conversations(cx);
+        }
         // The speed is the app's: every window's viewer clip takes it.
         self.in_every_window(cx, |app, _| {
             if let Some(player) = app.viewer.clip.player().filter(|_| !app.viewer_loops()) {
@@ -315,7 +322,10 @@ impl QuillApp {
     }
 
     /// The speed slider of the speed dial, created on first use.
-    fn ensure_speed_slider(&mut self, cx: &mut Context<Self>) -> Entity<SliderState> {
+    pub(in crate::ui) fn ensure_speed_slider(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Entity<SliderState> {
         if let Some(slider) = self.viewer.controls.speed.clone() {
             return slider;
         }
@@ -355,24 +365,45 @@ impl QuillApp {
         }
     }
 
-    /// Telegram Desktop's speed dial: `trigger` opens a slider from 0.5x
-    /// to 2.5x (sticking to the usual speeds) above the named presets
-    /// (`video_player::controls::SpeedMenu`). Shared by the viewer's
-    /// controller and the audio player bar.
+    /// Telegram Desktop's speed dial: `trigger`, pressed with `button`,
+    /// opens a slider from 0.5x to 2.5x (sticking to the usual speeds)
+    /// above the named presets (`video_player::controls::SpeedMenu`).
+    /// Shared by the viewer's controller, the audio player bar and a round
+    /// video message's speed pill (a right click; its click steps).
     pub(in crate::ui) fn speed_dial(
         &mut self,
         id: &'static str,
         trigger: Button,
+        button: MouseButton,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let slider = self.ensure_speed_slider(cx);
+        let view = cx.entity_id();
+        self.speed_dial_with(slider, id, trigger, button, view, cx)
+    }
+
+    /// [`Self::speed_dial`] over a `slider` made before
+    /// ([`Self::ensure_speed_slider`]), for rows rendered without `&mut`;
+    /// `drawn_in` draws it, and redraws as it opens or closes (Escape too).
+    pub(in crate::ui) fn speed_dial_with(
+        &self,
+        slider: Entity<SliderState>,
+        id: &'static str,
+        trigger: Button,
+        button: MouseButton,
+        drawn_in: EntityId,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         use crate::ui::video_player::controls::SpeedMenu;
-        let slider = self.ensure_speed_slider(cx);
         let dragging = self.viewer.controls.speed_preview().is_some();
         let current = self.players.speed;
         let shown = self.viewer.controls.speed_preview().unwrap_or(current);
         let view = cx.entity().downgrade();
+        let scope = self.windows.scope;
         Popover::new((id, 1usize))
             .anchor(Anchor::BottomRight)
+            .mouse_button(button)
+            .on_open_change(move |_, _, cx| cx.notify(drawn_in))
             .default_open(self.viewer.controls.demo_speed_open)
             .trigger(trigger)
             .content(move |_state, window, cx| {
@@ -386,14 +417,18 @@ impl QuillApp {
                 }
                 let view = view.clone();
                 let popover = cx.entity();
+                // A pick (click or keys) acts on the window the dial is in,
+                // as the slider's events do (`ensure_speed_slider`).
                 SpeedMenu::new(
                     id,
                     slider.clone(),
                     shown,
                     std::rc::Rc::new(move |speed, window, cx| {
                         let _ = view.update(cx, |this, cx| {
-                            this.set_playback_speed(speed, cx);
-                            this.sync_speed_slider(window, cx);
+                            this.in_window_scope(scope, cx, |this, cx| {
+                                this.set_playback_speed(speed, cx);
+                                this.sync_speed_slider(window, cx);
+                            });
                         });
                         popover.update(cx, |state, cx| state.dismiss(window, cx));
                     }),

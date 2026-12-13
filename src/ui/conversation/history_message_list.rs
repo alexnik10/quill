@@ -378,6 +378,7 @@ impl QuillApp {
         // window. Those not painted in view this pass pause once it has
         // painted.
         let target = self.history_redraw_target();
+        self.prepare_speed_pill(cx);
         self.players.inline_videos.begin_render(
             self.windows.scope,
             target,

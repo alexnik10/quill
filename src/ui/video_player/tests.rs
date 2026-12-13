@@ -556,6 +556,14 @@ fn a_kept_picture_leaves_the_atlas_after_the_frame_that_last_painted_it() {
 #[cfg(feature = "demo-capture")]
 mod inline;
 
+/// A round video message's speed pill and the clip's rate.
+#[cfg(feature = "demo-capture")]
+mod round_speed;
+
+/// The speed dial in a chat window, over a window layer.
+#[cfg(feature = "demo-capture")]
+mod round_speed_windows;
+
 /// A chat window's clips while the main window draws another chat.
 #[cfg(feature = "demo-capture")]
 mod inline_windows;

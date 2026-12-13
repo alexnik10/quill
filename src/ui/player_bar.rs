@@ -585,7 +585,7 @@ impl QuillApp {
         let speed_trigger = self
             .speed_label_trigger("player-bar-speed")
             .text_color(text_primary());
-        let speed_dial = self.speed_dial("player-bar-speed", speed_trigger, cx);
+        let speed_dial = self.speed_dial("player-bar-speed", speed_trigger, MouseButton::Left, cx);
 
         let icon_button = |id: &'static str, icon: IconName, label: &'static str| {
             Button::new(id)

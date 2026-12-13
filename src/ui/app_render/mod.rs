@@ -352,7 +352,9 @@ impl Render for QuillApp {
                 this.open_search_ui(window, cx);
             }))
             .on_action(cx.listener(|this, _: &CancelSearch, window, cx| {
-                if this.menu_bar.read(cx).is_active() {
+                if this.menu_bar.read(cx).is_active()
+                    || super::esc_stack::escape_belongs_to_popover(window)
+                {
                     cx.propagate();
                     return;
                 }

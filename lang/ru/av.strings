@@ -283,3 +283,5 @@
 "qll_av_yourself" = "Вы";
 "qll_av_message_the_voice_chat" = "Сообщение в голосовой чат — Enter отправляет";
 "qll_av_the_voice_encoder_stopped" = "Кодировщик голоса остановлен.";
+"qll_av_video_message_speed" = "Скорость видеосообщения {speed_label}";
+"qll_av_video_message_speed_tip" = "Изменить скорость (правый клик — другие скорости)";

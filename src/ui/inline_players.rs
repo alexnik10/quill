@@ -36,6 +36,7 @@
 
 mod demand;
 mod revive;
+mod sound;
 mod stage;
 mod windows;
 
@@ -192,14 +193,18 @@ impl Toggle {
 enum Command {
     Play,
     Pause,
-    /// Leave the play-once-with-sound mode: muted and looping, playing
-    /// only when the slot wants it (on screen, window active).
+    /// Leave the play-once-with-sound mode: muted and looping at 1×,
+    /// playing only when the slot wants it (on screen, window active).
     BackToLoop {
         play: bool,
     },
-    /// Start playing once with sound from the start.
-    PlayWithSound,
+    /// Start playing once with sound from the start, at `rate`.
+    PlayWithSound {
+        rate: f64,
+    },
     Seek(f64),
+    /// Play on at this speed from where it is (sound and picture).
+    Rate(f64),
 }
 
 fn run(commands: Vec<(VideoPlayer, Command)>) {
@@ -210,19 +215,22 @@ fn run(commands: Vec<(VideoPlayer, Command)>) {
             Command::BackToLoop { play } => {
                 player.set_volume(0.0);
                 player.set_looping(true);
+                player.set_rate(1.0);
                 if play {
                     player.play();
                 } else {
                     player.pause();
                 }
             }
-            Command::PlayWithSound => {
+            Command::PlayWithSound { rate } => {
                 player.set_looping(false);
                 player.set_volume(1.0);
+                player.set_rate(rate);
                 player.seek(0.0);
                 player.play();
             }
             Command::Seek(secs) => player.seek(secs),
+            Command::Rate(rate) => player.set_rate(rate),
         }
     }
 }
@@ -300,22 +308,16 @@ impl Slot {
         self.seek_grabbed
             .set(self.audio.is_seeking(), SEEK_GRAB, SEEK_GRAB, false);
         let transport = self.player.transport();
-        let remaining_secs = transport
-            .duration
-            .map(|total| (total - transport.position).max(0.0));
-        let progress = transport
-            .duration
-            .filter(|total| *total > 0.0)
-            .map(|total| (transport.position / total).clamp(0.0, 1.0) as f32);
         InlineFrame {
             player: self.player.clone(),
-            remaining_secs,
+            remaining_secs: transport.remaining(),
             sound: self.audio.has_sound(),
             backdrop: gpui_kit::black(),
-            progress,
+            progress: transport.fraction(),
             seek_shown: self.seek_shown.value(SEEK_SHOW, SEEK_HIDE, true),
             seek_grabbed: self.seek_grabbed.value(SEEK_GRAB, SEEK_GRAB, false),
             live: None,
+            speed_pill: None,
         }
     }
 }
@@ -635,141 +637,6 @@ impl InlineVideos {
         drop(dropped);
     }
 
-    /// A click on a running clip (tdesktop's round video message): a
-    /// muted loop plays once from the start with sound (muting any other),
-    /// a sounding one pauses, a paused one resumes. False when it isn't
-    /// running.
-    pub(super) fn toggle_sound(&self, chat_id: i64, message_id: i64) -> bool {
-        let key = (chat_id, message_id);
-        let Some(commands) = self.with(|state| {
-            let slot = state.players.get_mut(&key)?;
-            match slot.audio {
-                Audio::Sounding { paused } => {
-                    slot.audio = Audio::Sounding { paused: !paused };
-                    let command = if paused {
-                        Command::Play
-                    } else {
-                        Command::Pause
-                    };
-                    return Some(vec![(slot.player.clone(), command)]);
-                }
-                // A drag along the seek ring holds the clip; a click waits.
-                Audio::Seeking { .. } => return Some(Vec::new()),
-                Audio::Muted => {}
-            }
-            let mut commands = Vec::new();
-            let inactive = state.inactive;
-            for (other, slot) in &mut state.players {
-                if *other != key && slot.audio.has_sound() {
-                    slot.audio = Audio::Muted;
-                    let play = slot.wants_play(inactive);
-                    commands.push((slot.player.clone(), Command::BackToLoop { play }));
-                }
-            }
-            if let Some(slot) = state.players.get_mut(&key) {
-                slot.audio = Audio::Sounding { paused: false };
-                commands.push((slot.player.clone(), Command::PlayWithSound));
-            }
-            Some(commands)
-        }) else {
-            return false;
-        };
-        let Some(commands) = commands else {
-            return false;
-        };
-        run(commands);
-        true
-    }
-
-    /// Drag along a sounding clip's seek ring to `fraction` of it: the
-    /// clip holds still while dragged and resumes on release if it was
-    /// playing.
-    pub(super) fn seek_to(&self, chat_id: i64, message_id: i64, fraction: f32) -> bool {
-        let commands = self.with(|state| {
-            let slot = state.players.get_mut(&(chat_id, message_id))?;
-            let mut commands = Vec::new();
-            match slot.audio {
-                Audio::Muted => return None,
-                Audio::Sounding { paused } => {
-                    slot.audio = Audio::Seeking {
-                        was_playing: !paused,
-                    };
-                    commands.push((slot.player.clone(), Command::Pause));
-                }
-                Audio::Seeking { .. } => {}
-            }
-            Some((slot.player.clone(), commands))
-        });
-        let Some((player, mut commands)) = commands.flatten() else {
-            return false;
-        };
-        if let Some(total) = player.transport().duration {
-            commands.push((
-                player,
-                Command::Seek(f64::from(fraction.clamp(0.0, 1.0)) * total),
-            ));
-        }
-        run(commands);
-        true
-    }
-
-    pub(super) fn end_seek(&self, chat_id: i64, message_id: i64) {
-        let command = self.with(|state| {
-            let slot = state.players.get_mut(&(chat_id, message_id))?;
-            let Audio::Seeking { was_playing } = slot.audio else {
-                return None;
-            };
-            slot.audio = Audio::Sounding {
-                paused: !was_playing,
-            };
-            was_playing.then(|| (slot.player.clone(), Command::Play))
-        });
-        if let Some(command) = command.flatten() {
-            run(vec![command]);
-        }
-    }
-
-    /// The mouse button went up somewhere: no drag along any seek ring is
-    /// still going, whether or not its overlay is on screen to hear it
-    /// (the row scrolled away, the chat changed). Every held clip resumes
-    /// as it was.
-    pub(in crate::ui) fn end_all_seeks(&self) -> bool {
-        let ended = self.with(|state| {
-            let mut commands = Vec::new();
-            let mut ended = false;
-            for slot in state.players.values_mut() {
-                let Audio::Seeking { was_playing } = slot.audio else {
-                    continue;
-                };
-                ended = true;
-                slot.audio = Audio::Sounding {
-                    paused: !was_playing,
-                };
-                if was_playing {
-                    commands.push((slot.player.clone(), Command::Play));
-                }
-            }
-            (ended, commands)
-        });
-        let Some((ended, commands)) = ended else {
-            return false;
-        };
-        if !commands.is_empty() {
-            run(commands);
-        }
-        ended
-    }
-
-    pub(super) fn is_seeking(&self, chat_id: i64, message_id: i64) -> bool {
-        self.with(|state| {
-            state
-                .players
-                .get(&(chat_id, message_id))
-                .is_some_and(|slot| slot.audio.is_seeking())
-        })
-        .unwrap_or(false)
-    }
-
     /// Whether a seek ring is still springing in or out.
     pub(super) fn seek_animating(&self) -> bool {
         self.with(|state| {
@@ -944,24 +811,6 @@ impl InlineVideos {
         })?;
         drop(replaced);
         Some(())
-    }
-
-    /// Whether the clip plays with sound now (a round video played once
-    /// with sound, not paused).
-    pub(super) fn is_sounding(&self, key: Key) -> bool {
-        self.with(|state| {
-            state
-                .players
-                .get(&key)
-                .is_some_and(|slot| slot.audio.is_heard())
-        })
-        .unwrap_or(false)
-    }
-
-    /// Whether any clip plays with sound now.
-    pub(super) fn any_sounding(&self) -> bool {
-        self.with(|state| state.players.values().any(|slot| slot.audio.is_heard()))
-            .unwrap_or(false)
     }
 
     /// The slot's player, for tests.

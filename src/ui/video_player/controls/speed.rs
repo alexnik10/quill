@@ -10,7 +10,9 @@
 use super::metrics::SIDE_BUTTON;
 use super::overlay_button;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{
+    Button, ButtonCustomVariant, ButtonRounded, ButtonVariants as _,
+};
 use gpui_kit::component::slider::{Slider, SliderState};
 use gpui_kit::component::{ActiveTheme, Icon, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder;
@@ -78,6 +80,52 @@ pub(crate) fn speed_trigger(
                 .child(text),
         ),
     }
+}
+
+/// Height of the speed pill on a round video message: the duration badge's
+/// (`note_duration_badge`, one `text_xs` line).
+const PILL_HEIGHT: f32 = 18.;
+
+/// The speed pill on a round video message playing with sound: the
+/// speed's face ([`speed_badge`]) on the duration badge's dark pill. A
+/// click steps through `PILL_SPEEDS`; a right click opens the speed dial
+/// (`QuillApp::speed_dial`).
+pub(crate) fn speed_pill_trigger(id: impl Into<ElementId>, speed: f64, cx: &App) -> Button {
+    let shade = gpui_kit::black();
+    let look = ButtonCustomVariant::new(cx)
+        .color(shade.opacity(0.5))
+        .foreground(gpui_kit::white())
+        .hover(shade.opacity(0.65))
+        .active(shade.opacity(0.8));
+    let button = Button::new(id)
+        .custom(look)
+        .xsmall()
+        .compact()
+        .rounded(ButtonRounded::Size(px(PILL_HEIGHT / 2.)))
+        .h(px(PILL_HEIGHT))
+        .tooltip(tr(keys::Q_AV_VIDEO_MESSAGE_SPEED_TIP))
+        .accessibility_label(tr_with(
+            keys::Q_AV_VIDEO_MESSAGE_SPEED,
+            &[("speed_label", &speed_label(speed))],
+        ));
+    match speed_badge(speed, false) {
+        SpeedBadge::Normal => button.icon(IconName::Gauge),
+        SpeedBadge::Rate(text) => button.child(div().px_1().text_xs().font_semibold().child(text)),
+    }
+}
+
+/// Holds the speed pill (its dial wrapping [`speed_pill_trigger`]) apart
+/// from the round video under it: its hitbox blocks the circle's and the
+/// seek ring's, so a press, click, drag or right click on it never toggles
+/// play, opens the viewer or grabs the ring, and its presses go no
+/// further.
+pub(crate) fn speed_pill(id: impl Into<ElementId>, dial: AnyElement) -> Stateful<Div> {
+    div()
+        .id(id)
+        .occlude()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .child(dial)
 }
 
 /// The popover's content: the slider, then one row per preset.

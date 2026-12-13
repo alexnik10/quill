@@ -42,6 +42,9 @@ pub(super) struct InlineFrame {
     /// Set when the conversation's animation layer draws this clip (a
     /// muted loop in the history): where it gets the next frames.
     pub(super) live: Option<LiveSource>,
+    /// A round video message playing with sound: its speed pill
+    /// (`QuillApp::with_speed_pill`). A muted loop has none.
+    pub(super) speed_pill: Option<AnyElement>,
 }
 
 /// A playing clip the history's animation layer redraws every frame
@@ -372,7 +375,7 @@ impl QuillApp {
             if videos.demand_waiting(key) {
                 // Clicked: once from the start with sound, as a click on a
                 // muted loop does. A refused start leaves the click asked.
-                if videos.toggle_sound(key.0, key.1) {
+                if videos.toggle_sound(key.0, key.1, self.players.speed) {
                     videos.demand_started(key);
                     let viewed = viewed.unwrap_or(true);
                     // The history drawing it is the window's.
@@ -487,7 +490,11 @@ impl QuillApp {
             return;
         }
         let key = (chat_id.0, message_id.0);
-        if self.players.inline_videos.toggle_sound(key.0, key.1) {
+        if self
+            .players
+            .inline_videos
+            .toggle_sound(key.0, key.1, self.players.speed)
+        {
             self.round_sound_started(key, cx);
             if !note.is_viewed {
                 self.mark_voice_opened(chat_id, message_id);

@@ -313,7 +313,9 @@ fn a_round_video_playing_with_sound_keeps_going_off_screen(cx: &mut TestAppConte
     scroll_until_playing(&app, vcx, -40.);
     // A click plays it from the start with sound.
     assert!(app.read_with(vcx, |app, _| {
-        app.players.inline_videos.toggle_sound(ROUND.0, ROUND.1)
+        app.players
+            .inline_videos
+            .toggle_sound(ROUND.0, ROUND.1, 1.0)
     }));
     settle(vcx);
     let player = app

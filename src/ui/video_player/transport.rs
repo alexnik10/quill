@@ -135,6 +135,20 @@ impl Transport {
     pub(crate) fn total(&self) -> f64 {
         self.duration.unwrap_or(0.0)
     }
+
+    /// Seconds of the clip left to play, once its duration is known: clip
+    /// time, whatever the rate (tdesktop's round video badge).
+    pub(crate) fn remaining(&self) -> Option<f64> {
+        self.duration.map(|total| (total - self.position).max(0.0))
+    }
+
+    /// How far through the clip the position is, `0.0..=1.0`, once its
+    /// duration is known (a round video's seek ring).
+    pub(crate) fn fraction(&self) -> Option<f32> {
+        self.duration
+            .filter(|total| *total > 0.0)
+            .map(|total| (self.position / total).clamp(0.0, 1.0) as f32)
+    }
 }
 
 /// What a backend's engine reported: one stage, never two at once.
@@ -879,6 +893,55 @@ mod tests {
         assert!((machine.snapshot(t2).position - 4.0).abs() < 1e-6);
         // A bad rate falls back to normal speed.
         assert_eq!(machine.set_rate(0.0, t2), 1.0);
+    }
+
+    #[test]
+    fn the_round_ring_and_badge_follow_the_clip_at_any_rate() {
+        // A 10 s round video played with sound: the ring's fraction and
+        // the badge's seconds left are clip time, so at 2x they run twice
+        // as fast on the wall clock, at 0.5x half as fast, and a seek or a
+        // pause while sped up keeps them on the picture.
+        let t0 = Instant::now();
+        let s = Duration::from_secs;
+        for rate in [0.5, 0.75, 1.0, 1.5, 2.0] {
+            let mut machine = TransportMachine::new(Some(10.0), t0);
+            machine.observe(&ready(0.0), t0);
+            machine.set_rate(rate, t0);
+            machine.play(t0);
+            let at = |machine: &TransportMachine, t| machine.snapshot(t);
+            let one = at(&machine, t0 + s(2));
+            let played = 2.0 * rate;
+            assert!((one.fraction().unwrap() - (played / 10.0) as f32).abs() < 1e-6);
+            assert!((one.remaining().unwrap() - (10.0 - played)).abs() < 1e-6);
+            // A seek ring drag to 60% while sped up.
+            let t1 = t0 + s(2);
+            machine.pause(t1);
+            machine.seek(6.0, t1);
+            let held = at(&machine, t1 + s(5));
+            assert!((held.fraction().unwrap() - 0.6).abs() < 1e-6);
+            assert!((held.remaining().unwrap() - 4.0).abs() < 1e-6);
+            // Released: on from 6 s at the same rate.
+            let t2 = t1 + s(5);
+            machine.play(t2);
+            let on = at(&machine, t2 + s(1));
+            assert!(
+                (on.remaining().unwrap() - (4.0 - rate)).abs() < 1e-6,
+                "{rate}"
+            );
+            // A speed change mid-play keeps the position.
+            let t3 = t2 + s(1);
+            machine.set_rate(1.0, t3);
+            let kept = at(&machine, t3);
+            assert!((kept.remaining().unwrap() - (4.0 - rate)).abs() < 1e-6);
+            // Never past the end, never below nothing left.
+            let end = at(&machine, t3 + s(60));
+            assert_eq!(end.fraction(), Some(1.0));
+            assert_eq!(end.remaining(), Some(0.0));
+        }
+        // No duration yet: neither shows.
+        let machine = TransportMachine::new(None, t0);
+        assert_eq!(machine.snapshot(t0).fraction(), None);
+        assert_eq!(machine.snapshot(t0).remaining(), None);
     }
 
     #[test]

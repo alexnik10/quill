@@ -74,6 +74,22 @@ pub fn speed_label(speed: f64) -> String {
     }
 }
 
+/// The speeds a click on a round video message's speed pill steps
+/// through (the official apps' 1× → 1.5× → 2× toggle).
+pub const PILL_SPEEDS: [f64; 3] = [1.0, 1.5, 2.0];
+
+/// The speed a click on the pill moves to: the next of [`PILL_SPEEDS`]
+/// above `speed` (a speed picked in the dial, such as 0.5× or 1.2×, steps
+/// up to the next one), wrapping to 1× after the last.
+pub fn next_pill_speed(speed: f64) -> f64 {
+    let speed = clamp_speed(speed);
+    PILL_SPEEDS
+        .iter()
+        .copied()
+        .find(|next| *next > speed && !equal_speeds(*next, speed))
+        .unwrap_or(1.0)
+}
+
 /// The preset name for a speed, when it is one of them.
 pub fn preset_name(speed: f64) -> Option<&'static str> {
     SPEED_PRESETS
@@ -267,6 +283,24 @@ mod tests {
                 .iter()
                 .all(|(s, _)| (SPEED_MIN..=SPEED_MAX).contains(s))
         );
+    }
+
+    #[test]
+    fn the_pill_steps_up_through_its_speeds_and_wraps() {
+        assert_eq!(next_pill_speed(1.0), 1.5);
+        assert_eq!(next_pill_speed(1.5), 2.0);
+        assert_eq!(next_pill_speed(2.0), 1.0);
+        // A dial pick below 1× or between the steps goes to the next step.
+        assert_eq!(next_pill_speed(0.5), 1.0);
+        assert_eq!(next_pill_speed(0.8), 1.0);
+        assert_eq!(next_pill_speed(1.2), 1.5);
+        assert_eq!(next_pill_speed(1.7), 2.0);
+        // Past the last step (2.2×, 2.5×) it wraps to normal speed.
+        assert_eq!(next_pill_speed(2.2), 1.0);
+        assert_eq!(next_pill_speed(SPEED_MAX), 1.0);
+        // Rounding noise on a step counts as that step.
+        assert_eq!(next_pill_speed(1.499_999), 2.0);
+        assert_eq!(next_pill_speed(f64::NAN), 1.5);
     }
 
     #[test]
