@@ -115,6 +115,8 @@
 "qll_misc_could_not_save_gif" = "Impossibile salvare la GIF";
 "qll_misc_could_not_save_the_fact" = "Impossibile salvare la verifica dei fatti";
 "qll_misc_could_not_search_gifs" = "Impossibile cercare GIF";
+"qll_misc_disable_notification_sounds" = "Disattiva suoni notifiche";
+"qll_misc_enable_notification_sounds" = "Attiva suoni notifiche";
 "qll_misc_link_inbox_full" = "Troppi link aperti contemporaneamente. Alcuni sono stati ignorati.";
 "qll_misc_could_not_send_video_note" = "Impossibile inviare il videomessaggio";
 "qll_misc_could_not_send_voice_note" = "Impossibile inviare il messaggio vocale";
@@ -268,6 +270,7 @@
 "qll_misc_loading_the_day" = "Caricamento del giorno…";
 "qll_misc_loading_wallpapers" = "Caricamento degli sfondi…";
 "qll_misc_loading_your_emoji_packs" = "Caricamento dei tuoi pacchetti emoji";
+"qll_misc_open_quill" = "Apri Quill";
 "qll_misc_wait_for_the_dictionary_download" = "Attendi il termine del download del dizionario in corso.";
 "qll_misc_you_have_no_emoji_packs" = "Non hai pacchetti emoji";
 "qll_misc_location" = "📍 Posizione";

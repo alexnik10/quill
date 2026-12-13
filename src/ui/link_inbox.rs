@@ -17,6 +17,14 @@ pub fn install_link_inbox(
         }
     })
     .detach();
+    // However Quill quits (the tray's Quit, a close that quits, the menu,
+    // `quill --quit`), the tray icon goes first: a process that ends with
+    // it up leaves a dead icon in the Windows notification area.
+    cx.on_app_quit(|_| {
+        quill::tray::remove_tray();
+        async {}
+    })
+    .detach();
     // screen-scope: a link from the OS goes to the app's own deep-link queue, which
     // waits for whichever account is on screen to take it.
     cx.spawn({
@@ -514,7 +522,7 @@ impl super::QuillApp {
     ) -> bool {
         use quill::tray::{CloseOutcome, WindowAway, close_outcome};
         match close_outcome(
-            self.minimize_to_tray(),
+            self.run_in_background(),
             quill::tray::tray_available(),
             cfg!(target_os = "macos"),
             super::window_control::away(window),

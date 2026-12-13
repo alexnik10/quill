@@ -9,7 +9,8 @@ use crate::ui::screenshot_demo::{DemoSpec, register_demos};
 register_demos![
     DemoSpec::chat_list("ready-tray-behavior")
         .tray()
-        .setup(|app, _, _| app.appearance.minimize_to_tray = true),
+        .setup(|app, _, _| app.appearance.close_behavior =
+            quill::tray::close_behavior::CloseBehavior::RunInBackground),
     DemoSpec::ready(
         "ready-unread",
         seed_ready_unread_session,

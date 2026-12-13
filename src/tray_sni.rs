@@ -22,8 +22,7 @@
 use crate::icon_badge::LatestSlot;
 use crate::locks::LockExt;
 use crate::tray::{
-    TrayAction, TrayToggles, notifications_label, render_tray_icon, rgba_to_argb32, sounds_label,
-    tray_tooltip,
+    TrayAction, TrayMenuTexts, TrayToggles, render_tray_icon, rgba_to_argb32, tray_tooltip,
 };
 use ksni::{Handle, TrayMethods};
 use std::future::Future;
@@ -114,22 +113,19 @@ impl ksni::Tray for SniTray {
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::StandardItem;
+        let texts = TrayMenuTexts::new(self.toggles);
         let mut items: Vec<ksni::MenuItem<Self>> = vec![
             StandardItem {
-                label: "Open Quill".into(),
+                label: texts.open.into(),
                 activate: Box::new(|_| push_action(TrayAction::Open)),
                 ..Default::default()
             }
             .into(),
         ];
-        if let TrayToggles::Shown {
-            notifications,
-            sounds,
-        } = self.toggles
-        {
+        if let Some(toggles) = texts.toggles {
             items.push(
                 StandardItem {
-                    label: notifications_label(notifications).into(),
+                    label: toggles.notifications.into(),
                     activate: Box::new(|_| push_action(TrayAction::ToggleNotifications)),
                     ..Default::default()
                 }
@@ -137,7 +133,7 @@ impl ksni::Tray for SniTray {
             );
             items.push(
                 StandardItem {
-                    label: sounds_label(sounds).into(),
+                    label: toggles.sounds.into(),
                     activate: Box::new(|_| push_action(TrayAction::ToggleSounds)),
                     ..Default::default()
                 }
@@ -146,14 +142,14 @@ impl ksni::Tray for SniTray {
         }
         items.extend([
             StandardItem {
-                label: "Lock Quill".into(),
+                label: texts.lock.into(),
                 activate: Box::new(|_| push_action(TrayAction::Lock)),
                 ..Default::default()
             }
             .into(),
             ksni::MenuItem::Separator,
             StandardItem {
-                label: "Quit Quill".into(),
+                label: texts.quit.into(),
                 activate: Box::new(|_| push_action(TrayAction::Quit)),
                 ..Default::default()
             }
