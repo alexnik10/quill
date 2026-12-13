@@ -203,3 +203,4 @@ update_pill.Ready.from | the update pill's glide start once the update is ready
 update_pill.Ready.to | the update pill's glide end once the update is ready
 update_pill.Ready.since | when that glide began
 update_pill.Ready.swap | when the percentage began to fade into the restart label
+frame.announcer * | the window's screen-reader live-region announcer (polite and assertive channels); each chat window swaps in its own (WindowSlot::announcer)

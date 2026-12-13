@@ -41,6 +41,7 @@ pub struct LiveRegion {
     id: ElementId,
     text: SharedString,
     live: accesskit::Live,
+    accessibility_id: Option<SharedString>,
     base: Div,
 }
 
@@ -51,6 +52,7 @@ impl LiveRegion {
             id: id.into(),
             text: text.into(),
             live: accesskit::Live::Polite,
+            accessibility_id: None,
             base: div(),
         }
     }
@@ -59,6 +61,13 @@ impl LiveRegion {
     /// for urgent status such as an error that blocks the current task.
     pub fn assertive(mut self) -> Self {
         self.live = accesskit::Live::Assertive;
+        self
+    }
+
+    /// Sets an author accessibility identifier (`accesskit::Node::set_author_id`)
+    /// so assistive technology and tests can locate this live region stably.
+    pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.accessibility_id = Some(id.into());
         self
     }
 }
@@ -126,6 +135,9 @@ impl Element for LiveRegion {
 
     fn write_a11y_info(&self, node: &mut accesskit::Node) {
         node.set_live(self.live);
+        if let Some(id) = &self.accessibility_id {
+            node.set_author_id(id.to_string());
+        }
         if !self.text.is_empty() {
             node.set_label(self.text.to_string());
             node.set_value(self.text.to_string());

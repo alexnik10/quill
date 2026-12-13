@@ -121,6 +121,9 @@ pub(crate) struct ToastQueue {
     wake: Wake,
     showing: Option<Showing>,
     waiting: VecDeque<Toast>,
+    /// Bounded FIFO of toast-kind notes awaiting drain into each window's
+    /// screen-reader [`A11yAnnouncer`](super::a11y::A11yAnnouncer).
+    a11y_notes: VecDeque<Toast>,
 }
 
 impl ToastQueue {
@@ -151,6 +154,26 @@ impl ToastQueue {
         if note.kind() == NoteKind::Silent && self.note().is_toast() {
             return;
         }
+        if note.is_toast() {
+            let toast = Toast {
+                note: note.clone(),
+                host,
+            };
+            if self.a11y_notes.back() != Some(&toast) {
+                self.a11y_notes.push_back(toast);
+                while self.a11y_notes.len() > MAX_WAITING + 1 {
+                    let Some(at) = self
+                        .a11y_notes
+                        .iter()
+                        .position(|queued| queued.note.kind() != NoteKind::Error)
+                    else {
+                        self.a11y_notes.pop_front();
+                        continue;
+                    };
+                    self.a11y_notes.remove(at);
+                }
+            }
+        }
         self.push_in(note.clone(), host, now);
         self.footer = if note.is_toast() {
             Footer::Toasted(note)
@@ -168,7 +191,8 @@ impl ToastQueue {
     }
 
     /// Drops queued toasts without touching the current note: the footer
-    /// line shows that note while there is no session.
+    /// line shows that note while there is no session. Queued screen-reader
+    /// notes are kept so pre-session and sign-in errors still announce.
     pub(crate) fn drop_toasts(&mut self) {
         let note = self.note().clone();
         let footer = match (&self.footer, note.is_toast()) {
@@ -176,10 +200,28 @@ impl ToastQueue {
             (_, true) => Footer::Kept(note),
             (_, false) => Footer::Plain(note),
         };
+        let a11y_notes = std::mem::take(&mut self.a11y_notes);
         *self = Self {
             footer,
+            a11y_notes,
             ..Self::default()
         };
+    }
+
+    /// Drains queued screen-reader announcements targeting `host` (`None`:
+    /// the main window), leaving notes for other windows untouched.
+    pub(crate) fn drain_a11y_notes(&mut self, host: Option<ChatId>) -> Vec<StatusNote> {
+        let mut out = Vec::new();
+        let mut keep = VecDeque::with_capacity(self.a11y_notes.len());
+        for toast in self.a11y_notes.drain(..) {
+            if toast.host == host {
+                out.push(toast.note);
+            } else {
+                keep.push_back(toast);
+            }
+        }
+        self.a11y_notes = keep;
+        out
     }
 
     /// Advances the timers to `now`. The current note follows its toast
@@ -312,6 +354,7 @@ impl ToastQueue {
             .iter_mut()
             .map(|showing| &mut showing.toast)
             .chain(self.waiting.iter_mut())
+            .chain(self.a11y_notes.iter_mut())
             .filter(|toast| toast.host == Some(closed))
         {
             toast.host = None;
@@ -686,5 +729,68 @@ mod tests {
         assert!(queue.note().text().is_empty());
         queue.set_note_in(StatusNote::silent("sending"), None, secs(t0, 2));
         assert_eq!(queue.note().text(), "sending");
+    }
+
+    #[test]
+    fn a11y_notes_queue_filters_silent_routes_by_host_and_survives_drop_toasts() {
+        let t0 = Instant::now();
+        let mut queue = ToastQueue::default();
+        let chat_a = quill::ids::ChatId::from_supergroup(101);
+
+        // Silent notes are ignored; Info and Error queue per host.
+        queue.set_note_in(StatusNote::silent("sending"), None, t0);
+        queue.set_note_in(StatusNote::info("Copied"), None, t0);
+        queue.set_note_in(StatusNote::error("Chat error"), Some(chat_a), t0);
+        assert_eq!(
+            queue.drain_a11y_notes(None),
+            vec![StatusNote::info("Copied")]
+        );
+        assert!(queue.drain_a11y_notes(None).is_empty());
+        assert_eq!(
+            queue.drain_a11y_notes(Some(chat_a)),
+            vec![StatusNote::error("Chat error")]
+        );
+
+        // drop_toasts preserves queued announcements for pre-session/auth errors.
+        queue.set_note_in(StatusNote::error("Auth failed"), None, t0);
+        queue.drop_toasts();
+        assert_eq!(
+            queue.drain_a11y_notes(None),
+            vec![StatusNote::error("Auth failed")]
+        );
+
+        // Capacity stays bounded to MAX_WAITING + 1, keeping the newest entries.
+        for i in 0..20 {
+            queue.set_note_in(StatusNote::info(format!("note-{i}")), None, t0);
+        }
+        let drained = queue.drain_a11y_notes(None);
+        assert_eq!(drained.len(), super::MAX_WAITING + 1);
+        assert_eq!(drained.last().map(StatusNote::text), Some("note-19"));
+
+        // Consecutive identical (host, note) entries are deduplicated before drain.
+        queue.set_note_in(StatusNote::info("Copied"), None, t0);
+        queue.set_note_in(StatusNote::info("Copied"), None, t0);
+        assert_eq!(
+            queue.drain_a11y_notes(None),
+            vec![StatusNote::info("Copied")]
+        );
+
+        // An Info burst never evicts a queued Error note from a11y_notes.
+        queue.set_note_in(StatusNote::error("Critical failure"), None, t0);
+        for i in 0..10 {
+            queue.set_note_in(StatusNote::info(format!("info-{i}")), None, t0);
+        }
+        let burst = queue.drain_a11y_notes(None);
+        assert_eq!(burst.len(), super::MAX_WAITING + 1);
+        assert!(
+            burst.contains(&StatusNote::error("Critical failure")),
+            "Info burst must preserve queued Error note in a11y_notes"
+        );
+        assert_eq!(burst.last().map(StatusNote::text), Some("info-9"));
+
+        // clear_note drops queued announcements too.
+        queue.set_note_in(StatusNote::info("Pending"), None, t0);
+        queue.clear_note();
+        assert!(queue.drain_a11y_notes(None).is_empty());
     }
 }

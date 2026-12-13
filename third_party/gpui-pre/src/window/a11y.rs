@@ -517,6 +517,24 @@ impl A11y {
                     hidden: node.is_hidden(),
                     read_only: node.is_read_only(),
                     modal: node.is_modal(),
+                    live: node.live(),
+                    level: node.level(),
+                    position_in_set: node.position_in_set(),
+                    size_of_set: node.size_of_set(),
+                    row_index: node.row_index(),
+                    column_index: node.column_index(),
+                    row_count: node.row_count(),
+                    column_count: node.column_count(),
+                    numeric_value: node.numeric_value(),
+                    min_numeric_value: node.min_numeric_value(),
+                    max_numeric_value: node.max_numeric_value(),
+                    numeric_value_step: node.numeric_value_step(),
+                    orientation: node.orientation(),
+                    keyboard_shortcut: node.keyboard_shortcut().map(str::to_string),
+                    author_id: node.author_id().map(str::to_string),
+                    role_description: node.role_description().map(str::to_string),
+                    busy: node.is_busy(),
+                    invalid: node.invalid().is_some(),
                 }
             })
             .collect();
@@ -568,6 +586,42 @@ pub struct A11yNodeSnapshot {
     pub read_only: bool,
     /// An explicitly modal dialog.
     pub modal: bool,
+    /// Live-region politeness (`Live::Polite` / `Live::Assertive`), if set.
+    pub live: Option<accesskit::Live>,
+    /// Heading or tree-item level, if set.
+    pub level: Option<usize>,
+    /// Position within a set (e.g. list item / radio / tab), if set.
+    pub position_in_set: Option<usize>,
+    /// Total size of a set, if set.
+    pub size_of_set: Option<usize>,
+    /// Table/grid row index, if set.
+    pub row_index: Option<usize>,
+    /// Table/grid column index, if set.
+    pub column_index: Option<usize>,
+    /// Table/grid total row count, if set.
+    pub row_count: Option<usize>,
+    /// Table/grid total column count, if set.
+    pub column_count: Option<usize>,
+    /// Current numeric value (e.g. slider/progress), if set.
+    pub numeric_value: Option<f64>,
+    /// Minimum numeric value, if set.
+    pub min_numeric_value: Option<f64>,
+    /// Maximum numeric value, if set.
+    pub max_numeric_value: Option<f64>,
+    /// Numeric value step increment, if set.
+    pub numeric_value_step: Option<f64>,
+    /// Element orientation (horizontal/vertical), if set.
+    pub orientation: Option<accesskit::Orientation>,
+    /// Keyboard shortcut announced by assistive technology, if set.
+    pub keyboard_shortcut: Option<String>,
+    /// Author-provided accessibility identifier (`accessibility_id`), if set.
+    pub author_id: Option<String>,
+    /// Custom localized role description (`aria-roledescription`), if set.
+    pub role_description: Option<String>,
+    /// Whether the element or region is busy (`aria-busy`).
+    pub busy: bool,
+    /// Whether the element's value is invalid (`aria-invalid`).
+    pub invalid: bool,
 }
 
 /// The accessibility tree of the last frame that built one, as plain data

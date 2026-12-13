@@ -3,8 +3,8 @@ use std::rc::Rc;
 use gpui::{
     Anchor, AnyElement, App, Context, DismissEvent, ElementId, EventEmitter, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton, ParentElement as _,
-    Render, RenderOnce, Role, StatefulInteractiveElement as _, StyleRefinement, Styled,
-    Subscription, Window, div, prelude::FluentBuilder as _,
+    Render, RenderOnce, Role, SharedString, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, Subscription, Window, div, prelude::FluentBuilder as _,
 };
 
 use crate::{
@@ -249,6 +249,7 @@ pub struct Popover {
     content: Option<ContentBuilder>,
     mouse_button: MouseButton,
     overlay_closable: bool,
+    accessibility_label: Option<SharedString>,
     on_open_change: Option<OpenChangeHandler>,
 }
 
@@ -268,12 +269,20 @@ impl Popover {
             content: None,
             mouse_button: MouseButton::Left,
             overlay_closable: true,
+            accessibility_label: None,
             on_open_change: None,
         }
     }
 
     pub fn anchor(mut self, anchor: impl Into<Anchor>) -> Self {
         self.anchor = anchor.into();
+        self
+    }
+
+    /// Sets the label exposed to assistive technology for the open popover
+    /// dialog surface.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -430,6 +439,9 @@ impl RenderOnce for Popover {
             // dismissed with Escape, which is what this role tells assistive
             // technology to expect.
             .role(Role::Dialog)
+            .when_some(self.accessibility_label, |this, label| {
+                this.aria_label(label)
+            })
             .occlude()
             .tab_group()
             .track_focus(&focus_handle)

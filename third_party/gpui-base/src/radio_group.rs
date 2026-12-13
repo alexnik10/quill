@@ -3,8 +3,9 @@ use std::{cell::RefCell, rc::Rc};
 use gpui::{
     AnyElement, App, Axis, Bounds, ClickEvent, Div, Element, ElementId, FocusHandle,
     GlobalElementId, InspectorElementId, InteractiveElement, Interactivity, IntoElement,
-    KeyDownEvent, KeyboardClickEvent, LayoutId, ParentElement, Pixels, RenderOnce, Role, Stateful,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, accesskit, div,
+    KeyDownEvent, KeyboardClickEvent, LayoutId, ParentElement, Pixels, RenderOnce, Role,
+    SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, Window, accesskit,
+    div, prelude::FluentBuilder as _,
 };
 use smallvec::SmallVec;
 
@@ -36,6 +37,7 @@ pub struct RadioGroup {
     base: Stateful<Div>,
     style: StyleRefinement,
     axis: Axis,
+    accessibility_label: Option<SharedString>,
     children: SmallVec<[AnyElement; 4]>,
 }
 
@@ -47,6 +49,7 @@ impl RadioGroup {
             id,
             style: StyleRefinement::default(),
             axis: Axis::Vertical,
+            accessibility_label: None,
             children: SmallVec::new(),
         }
     }
@@ -57,6 +60,12 @@ impl RadioGroup {
     /// same way in both axes, as the radio group pattern asks.
     pub fn axis(mut self, axis: Axis) -> Self {
         self.axis = axis;
+        self
+    }
+
+    /// Sets the label exposed to assistive technology for the radio group.
+    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.accessibility_label = Some(label.into());
         self
     }
 }
@@ -278,6 +287,7 @@ impl RenderOnce for RadioGroup {
             base,
             style,
             axis,
+            accessibility_label,
             children,
         } = self;
 
@@ -297,6 +307,7 @@ impl RenderOnce for RadioGroup {
         RadioGroupScope {
             registry,
             inner: radio_group(base, axis)
+                .when_some(accessibility_label, |this, label| this.aria_label(label))
                 .on_key_down(key_handler)
                 .children(children)
                 .refine_style(&style)

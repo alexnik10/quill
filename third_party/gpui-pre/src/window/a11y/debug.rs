@@ -280,6 +280,9 @@ fn node_to_json(
     if let Some(v) = node.role_description() {
         aria.insert("role_description".into(), json!(v));
     }
+    if let Some(v) = node.author_id() {
+        aria.insert("author_id".into(), json!(v));
+    }
 
     // Boolean / enum states.
     if let Some(v) = node.is_selected() {
@@ -293,6 +296,27 @@ fn node_to_json(
     }
     if let Some(v) = node.orientation() {
         aria.insert("orientation".into(), json!(format!("{v:?}")));
+    }
+    if let Some(v) = node.live() {
+        aria.insert("live".into(), json!(format!("{v:?}")));
+    }
+    if node.is_disabled() {
+        aria.insert("disabled".into(), json!(true));
+    }
+    if node.is_hidden() {
+        aria.insert("hidden".into(), json!(true));
+    }
+    if node.is_read_only() {
+        aria.insert("read_only".into(), json!(true));
+    }
+    if node.is_modal() {
+        aria.insert("modal".into(), json!(true));
+    }
+    if node.is_busy() {
+        aria.insert("busy".into(), json!(true));
+    }
+    if node.invalid().is_some() {
+        aria.insert("invalid".into(), json!(true));
     }
 
     // Numeric properties.

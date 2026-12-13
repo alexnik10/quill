@@ -194,10 +194,14 @@ impl QuillApp {
                                 .text_sm()
                                 .font_semibold()
                                 .text_color(cx.theme().primary)
-                                .child(value),
+                                .child(value.clone()),
                         ),
                 )
-                .child(Slider::new(slider).accessibility_label(title))
+                .child(
+                    Slider::new(slider)
+                        .accessibility_label(title)
+                        .accessibility_value(value),
+                )
                 .into_any_element(),
         )
     }

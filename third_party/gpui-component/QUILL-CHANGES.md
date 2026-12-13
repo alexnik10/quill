@@ -280,3 +280,33 @@ focus to its first control when it opens (`root.rs`,
 `schedule_initial_focus`), so a dialog opened with a click showed a ring on
 its first button; a Tab or any key press brings the ring back. Re-apply when
 re-vendoring.
+
+## Screen-reader accessibility forwarding and semantics (S01 foundation)
+
+Added in 2026 for Quill's screen-reader accessibility foundation:
+
+- `src/alert.rs`: `Alert` adds `.accessibility_label(...)`,
+  `.close_accessibility_label(...)`, and `.live(Option<Live>)` (defaulting to
+  `Live::Assertive` for `Error`/`Warning` and `Live::Polite` for
+  `Default`/`Info`/`Success`). When no explicit label is set, `aria_label` is
+  synthesized from the visible title (omitted in `banner` mode) and message
+  text. The close button now renders via `gpui_base::Button::new("close")` with
+  a per-alert keyed `FocusHandle`, localized fallback label (`Dock.Close`),
+  Enter/Space and `AccessibleAction::Click` activation, and keyboard focus ring
+  via `focus_style(..., FocusLine::Edge, ...)`.
+- `src/live_region.rs`: `LiveRegion::accessibility_id` sets
+  `node.set_author_id(...)` in `write_a11y_info` so always-mounted live
+  channels can be stably addressed by assistive technology and tests.
+- `src/radio.rs`: `RadioGroup::accessibility_label` forwards to
+  `gpui_base::RadioGroup::accessibility_label`.
+- `src/slider.rs`: `Slider::accessibility_value` forwards formatted
+  `aria-valuetext` to `gpui_base::Slider::accessibility_value`.
+- `src/popover.rs`: `Popover::accessibility_label` forwards to
+  `gpui_base::Popover::accessibility_label`.
+- `src/button/button.rs`: private `open` field is now `Option<bool>` (default
+  `None`) so `Button::render` resolves `self.expanded.or(self.open)` for
+  `aria_expanded`. Popup/dropdown triggers that call `Selectable::open` expose
+  expanded state automatically (including chained `.open(false).open(true)`),
+  explicit `.aria_expanded(...)` overrides it, and plain buttons emit no
+  expanded state.
+

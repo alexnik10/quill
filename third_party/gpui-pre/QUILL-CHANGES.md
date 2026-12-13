@@ -904,3 +904,22 @@ for short chats (`src/elements/list.rs`):
 - `StateInner::scroll`: starts from `scroll_max` instead of `total_height` when
   `scroll_top.item_ix >= count` (e.g. `wheel_notch_glides` starting from the end
   of a bottom-aligned list).
+
+## Extended accessibility snapshots and composable synthetic children
+
+Added in 2026 for Quill's screen-reader accessibility foundation:
+
+- `src/window/a11y.rs`: `A11yNodeSnapshot` exposes `live`, `level`,
+  `position_in_set`, `size_of_set`, `row_index`, `column_index`, `row_count`,
+  `column_count`, `numeric_value`, `min_numeric_value`, `max_numeric_value`,
+  `numeric_value_step`, `orientation`, `keyboard_shortcut`, `author_id`,
+  `role_description`, `busy`, and `invalid`, populated from AccessKit's node
+  getters in `A11y::snapshot`.
+- `src/window/a11y/debug.rs`: `node_to_json` emits `author_id` and `live` when
+  present, and emits `disabled`, `hidden`, `read_only`, `modal`, `busy`, and
+  `invalid` compactly when `true`.
+- `src/elements/div.rs`: `StatefulInteractiveElement::a11y_synthetic_children`
+  composes with any previously registered closure instead of overwriting it,
+  so chained accessibility helpers can each mutate the parent AccessKit node
+  without clobbering earlier calls.
+

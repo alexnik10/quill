@@ -335,3 +335,16 @@ Added in PR #1552: `Cargo.toml` enables `ashpd` on `target_os = "freebsd"`
 alongside Linux, `src/reduce_motion.rs` reads the portal setting on FreeBSD,
 and `src/input/base/state.rs` (including its keybinding tests) shares Linux's
 non-macOS word/block-selection bindings on FreeBSD.
+
+## Accessibility label and value forwarding on RadioGroup, Slider, and Popover
+
+Added in 2026 for Quill's screen-reader accessibility foundation:
+
+- `src/radio_group.rs`: `RadioGroup::accessibility_label` forwards to
+  `aria_label` on the `Role::RadioGroup` container.
+- `src/slider.rs`: `Slider::accessibility_value` forwards formatted
+  human-readable value text (`aria-valuetext`) to `aria_value` on the
+  `Role::Slider` node alongside the numeric bounds and value.
+- `src/popover.rs`: `Popover::accessibility_label` forwards to `aria_label`
+  on the open `Role::Dialog` popover surface.
+

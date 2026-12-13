@@ -132,6 +132,9 @@ impl Render for QuillApp {
         // The menus' and layers' focus hand-off runs first in
         // `per_window_upkeep`, so a chat window's frame runs its own.
         // The rest is the app's: no window asked for what it opens.
+        if !self.account.passcode.is_locked() {
+            self.frame.announcer.enter_unlocked();
+        }
         self.unasked(|this| this.frame_upkeep(window, cx));
         // Locked: the lock screen is all this window builds.
         if self.account.passcode.is_locked() {
@@ -643,11 +646,16 @@ impl Render for QuillApp {
         // ends the mode (`ListWidget::mousePressEvent`).
         let root = self.autoscroll_layer(cx).on(root, cx.weak_entity());
         let root = root.children(self.disk_full_cover(&auth, cx));
+        // Drain any main-window notes queued during frame_upkeep or render
+        // while main-window scope is still active, then mount the pre-mounted
+        // polite and assertive live-region channels.
+        self.drain_window_a11y_notes();
         // An agent driving the window: the glow, the ghost cursor and the
         // pill, deferred above everything (`agent_takeover`).
         let root = root
             .children(self.takeover_layer(window, cx))
-            .children(self.slices.app_only());
+            .children(self.slices.app_only())
+            .child(self.frame.announcer.render());
         let root = match image_cache {
             Some(cache) => super::image_budget::CacheScope::new(cache, root).into_any_element(),
             None => root.into_any_element(),

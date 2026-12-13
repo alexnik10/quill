@@ -421,6 +421,7 @@ impl QuillApp {
     pub(super) fn track_layer_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.focus_return_layer_open();
         let focused = window.focused(cx);
+        let base_focus = self.frame.menu.focus_target_outside_menu(window, cx);
         let weak = |handle: Option<FocusHandle>| handle.map(|handle| handle.downgrade());
         let before = std::mem::take(&mut self.frame.menu.layers);
         self.frame.menu.layers = match (open, before) {
@@ -438,11 +439,11 @@ impl QuillApp {
                     window.focus(&base, cx);
                 }
                 LayerFocus::Closed {
-                    base: weak(window.focused(cx)),
+                    base: weak(self.frame.menu.focus_target_outside_menu(window, cx)),
                 }
             }
             (false, LayerFocus::Closed { .. }) => LayerFocus::Closed {
-                base: weak(focused),
+                base: weak(base_focus),
             },
         };
     }
