@@ -1185,8 +1185,8 @@ Telegram's built-in self-custodial Gram wallet (TDLib 1.8.68). Read-only display
 - [ ] VoiceOver support (partial: macOS AccessKit tree and native AX actions verified by #287; spoken VoiceOver navigation across all flows remains unverified) <!-- parity:platform-voiceover -->
 - [x] High-contrast theme/mode <!-- parity:platform-high-contrast -->
 - [x] System tray icon with unread count (src/tray.rs: tray-icon 0.21 crate, programmatic 64x64 RGBA icon + red unread pill capped at "99+", tooltip — no-op on Linux per tray-icon's docs; 1s UI-thread sync from main.rs; silent no-op when the OS has no system tray; badge sums non-archived chats incl. muted — Telegram Desktop's actual default `_includeMutedCounter = true`) <!-- parity:platform-tray-icon -->
-- [x] Minimize/close-to-tray behavior <!-- parity:platform-minimize-to-tray -->
-- [x] System tray menu with Open Quill and Quit Quill, native Mac hide/reopen/quit smoke verified; other hosts compile only <!-- parity:platform-tray-menu -->
+- [x] Minimize/close-to-tray behavior; Windows closes to the tray by default, as the official client does (src/tray/close_behavior.rs) <!-- parity:platform-minimize-to-tray -->
+- [x] System tray menu: Open Quill, Lock Quill, Disable/Enable notifications and notification sounds, Quit Quill, in the interface language (src/tray/menu.rs); the icon leaves the Windows tray on quit; native Mac hide/reopen/quit smoke verified; other hosts compile only <!-- parity:platform-tray-menu -->
 - [x] Start minimized to tray via persisted General setting or --start-minimized; reveal-window fallback when no tray is available; native hidden-start smoke verified <!-- parity:platform-start-minimized -->
 - [x] Autostart on login (OS-level; schema `autostart` is bot-start-only, no TDLib involvement) — Linux XDG Autostart `.desktop` + macOS LaunchAgents plist; Windows unsupported (registry Run key needs a Windows setup to verify; explicit follow-up) <!-- parity:platform-autostart -->
 - [x] Spellcheck in composer (on-device English dictionary, corrections panel and custom words) <!-- parity:platform-spellcheck -->

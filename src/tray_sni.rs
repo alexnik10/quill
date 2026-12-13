@@ -21,10 +21,7 @@
 
 use crate::icon_badge::LatestSlot;
 use crate::locks::LockExt;
-use crate::tray::{
-    TrayAction, TrayToggles, notifications_label, render_tray_icon, rgba_to_argb32, sounds_label,
-    tray_tooltip,
-};
+use crate::tray::{TrayAction, TrayMenuTexts, render_tray_icon, rgba_to_argb32, tray_tooltip};
 use ksni::{Handle, TrayMethods};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -66,8 +63,10 @@ pub fn take_actions() -> Vec<TrayAction> {
 /// The StatusNotifierItem model ksni publishes over D-Bus.
 struct SniTray {
     unread: u32,
-    /// The notification toggles' labels, or none while Quill is locked.
-    toggles: TrayToggles,
+    /// The menu's words, read on the UI thread: ksni builds the menu on
+    /// its own thread, and the texts it holds are the ones last published,
+    /// so a language switch republishes them.
+    texts: TrayMenuTexts,
 }
 
 impl SniTray {
@@ -114,22 +113,19 @@ impl ksni::Tray for SniTray {
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::StandardItem;
+        let texts = self.texts;
         let mut items: Vec<ksni::MenuItem<Self>> = vec![
             StandardItem {
-                label: "Open Quill".into(),
+                label: texts.open.into(),
                 activate: Box::new(|_| push_action(TrayAction::Open)),
                 ..Default::default()
             }
             .into(),
         ];
-        if let TrayToggles::Shown {
-            notifications,
-            sounds,
-        } = self.toggles
-        {
+        if let Some(toggles) = texts.toggles {
             items.push(
                 StandardItem {
-                    label: notifications_label(notifications).into(),
+                    label: toggles.notifications.into(),
                     activate: Box::new(|_| push_action(TrayAction::ToggleNotifications)),
                     ..Default::default()
                 }
@@ -137,7 +133,7 @@ impl ksni::Tray for SniTray {
             );
             items.push(
                 StandardItem {
-                    label: sounds_label(sounds).into(),
+                    label: toggles.sounds.into(),
                     activate: Box::new(|_| push_action(TrayAction::ToggleSounds)),
                     ..Default::default()
                 }
@@ -146,14 +142,14 @@ impl ksni::Tray for SniTray {
         }
         items.extend([
             StandardItem {
-                label: "Lock Quill".into(),
+                label: texts.lock.into(),
                 activate: Box::new(|_| push_action(TrayAction::Lock)),
                 ..Default::default()
             }
             .into(),
             ksni::MenuItem::Separator,
             StandardItem {
-                label: "Quit Quill".into(),
+                label: texts.quit.into(),
                 activate: Box::new(|_| push_action(TrayAction::Quit)),
                 ..Default::default()
             }
@@ -180,7 +176,19 @@ enum Phase {
     },
 }
 
-type Shown = (u32, TrayToggles);
+/// The unread count and the menu's words, as published.
+type Shown = (u32, TrayMenuTexts);
+
+/// What `Ready` publishes for `now`: nothing when the item already shows it
+/// and the color picture is the one shown. Records what it returns.
+fn next_publish(shown: &mut Shown, picture: &mut u64, now: Shown, revision: u64) -> Option<Shown> {
+    if *shown == now && *picture == revision {
+        return None;
+    }
+    *shown = now;
+    *picture = revision;
+    Some(now)
+}
 
 /// Hands tray changes to a worker. `Handle::update` waits for ksni's service
 /// task, which waits on the session bus, so calling it here could hang the
@@ -252,13 +260,13 @@ impl Drop for Publisher {
 
 fn spawn_publisher(handle: &Handle<SniTray>) -> Publisher {
     let handle = handle.clone();
-    Publisher::spawn(DBUS_LIMIT, move |(unread, toggles)| {
+    Publisher::spawn(DBUS_LIMIT, move |(unread, texts)| {
         let handle = handle.clone();
         async move {
             handle
                 .update(|tray| {
                     tray.unread = unread;
-                    tray.toggles = toggles;
+                    tray.texts = texts;
                 })
                 .await
                 .is_some()
@@ -302,15 +310,15 @@ impl TrayState {
         matches!(self.phase, Phase::Connecting(..))
     }
 
-    /// Advance the lifecycle and publish `unread`.
-    pub fn poll(&mut self, unread: u32, toggles: TrayToggles) {
+    /// Advance the lifecycle and publish `unread` and the menu `texts`.
+    pub fn poll(&mut self, unread: u32, texts: TrayMenuTexts) {
         match &mut self.phase {
             Phase::Idle(not_before) => {
                 if Instant::now() >= *not_before {
                     let picture = crate::tray::color_icon::revision();
                     self.phase = Phase::Connecting(
-                        start_registration(unread, toggles),
-                        (unread, toggles),
+                        start_registration(unread, texts),
+                        (unread, texts),
                         picture,
                     );
                 }
@@ -343,12 +351,13 @@ impl TrayState {
                     // The service stopped answering: start a fresh one.
                     drop(handle.shutdown());
                     self.phase = Phase::Idle(Instant::now() + RETRY_EVERY);
-                } else if *shown != (unread, toggles)
-                    || *picture != crate::tray::color_icon::revision()
-                {
-                    publisher.publish((unread, toggles));
-                    *shown = (unread, toggles);
-                    *picture = crate::tray::color_icon::revision();
+                } else if let Some(now) = next_publish(
+                    shown,
+                    picture,
+                    (unread, texts),
+                    crate::tray::color_icon::revision(),
+                ) {
+                    publisher.publish(now);
                 }
             }
         }
@@ -375,12 +384,12 @@ fn hand_over<H>(
     }
 }
 
-fn start_registration(unread: u32, toggles: TrayToggles) -> Receiver<Option<Handle<SniTray>>> {
+fn start_registration(unread: u32, texts: TrayMenuTexts) -> Receiver<Option<Handle<SniTray>>> {
     let (sender, receiver) = channel();
     // If the thread cannot spawn, `sender` is dropped with the closure and
     // the receiver reports `Disconnected`, which schedules a retry.
     let _ = crate::thread_guard::spawn_guarded("quill-tray-sni", move || {
-        let tray = SniTray { unread, toggles } // A Flatpak sandbox cannot own the well-known name ksni would take.
+        let tray = SniTray { unread, texts } // A Flatpak sandbox cannot own the well-known name ksni would take.
             .disable_dbus_name(crate::desktop_app_id::in_flatpak());
         let handle = within(DBUS_LIMIT, tray.spawn()).and_then(Result::ok);
         hand_over(&sender, handle, |orphan| drop(orphan.shutdown()));
@@ -391,16 +400,49 @@ fn start_registration(unread: u32, toggles: TrayToggles) -> Receiver<Option<Hand
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tray::TrayToggles;
     use std::sync::mpsc::sync_channel;
 
-    const SHOWN: TrayToggles = TrayToggles::Shown {
-        notifications: true,
-        sounds: true,
-    };
-    const QUIET: TrayToggles = TrayToggles::Shown {
-        notifications: false,
-        sounds: true,
-    };
+    fn texts(notifications: bool) -> TrayMenuTexts {
+        TrayMenuTexts::new(TrayToggles::Shown {
+            notifications,
+            sounds: true,
+        })
+    }
+
+    /// The registered item republishes when its count, its toggles, its
+    /// picture or the interface language changes, and only then.
+    #[test]
+    fn a_language_switch_republishes_the_menu() {
+        use crate::lang::{Snapshot, install, isolate_thread, parse::parse_strings};
+        isolate_thread();
+        let english = texts(true);
+        let (mut shown, mut picture) = ((1, english), 7);
+        assert_eq!(
+            next_publish(&mut shown, &mut picture, (1, english), 7),
+            None
+        );
+        assert_eq!(
+            next_publish(&mut shown, &mut picture, (1, texts(false)), 7),
+            Some((1, texts(false)))
+        );
+        assert!(next_publish(&mut shown, &mut picture, (1, texts(false)), 8).is_some());
+        let mut pack = Snapshot::new("ru", "ru", false);
+        let overlay = parse_strings(include_str!("../lang/ru/misc.strings")).unwrap();
+        pack.layer_entries(&overlay);
+        install(Some(pack));
+        let russian = texts(false);
+        install(None);
+        assert_eq!(russian.open, "Открыть Quill");
+        assert_eq!(
+            next_publish(&mut shown, &mut picture, (1, russian), 8),
+            Some((1, russian))
+        );
+        assert_eq!(
+            next_publish(&mut shown, &mut picture, (1, russian), 8),
+            None
+        );
+    }
 
     /// A registration that finishes after the tray was hidden shuts its own
     /// icon down; one somebody waits for is handed over.
@@ -426,14 +468,14 @@ mod tests {
             seen_tx.send(shown).unwrap();
             std::future::ready(release_rx.recv().is_ok())
         });
-        publisher.publish((1, SHOWN));
+        publisher.publish((1, texts(true)));
         // The worker is now stuck inside the first update, like ksni on a
         // wedged bus; the UI thread still publishes without waiting.
-        assert_eq!(seen_rx.recv().unwrap(), (1, SHOWN));
-        publisher.publish((2, SHOWN));
-        publisher.publish((3, QUIET));
+        assert_eq!(seen_rx.recv().unwrap(), (1, texts(true)));
+        publisher.publish((2, texts(true)));
+        publisher.publish((3, texts(false)));
         release_tx.send(()).unwrap();
-        assert_eq!(seen_rx.recv().unwrap(), (3, QUIET));
+        assert_eq!(seen_rx.recv().unwrap(), (3, texts(false)));
         release_tx.send(()).unwrap();
         drop(publisher);
         assert!(
@@ -451,8 +493,8 @@ mod tests {
             seen_tx.send(shown).unwrap();
             std::panic::resume_unwind(Box::new("tray service"))
         });
-        publisher.publish((1, SHOWN));
-        assert_eq!(seen_rx.recv().unwrap(), (1, SHOWN));
+        publisher.publish((1, texts(true)));
+        assert_eq!(seen_rx.recv().unwrap(), (1, texts(true)));
         // `apply` is dropped after the flag is set.
         assert!(seen_rx.recv().is_err());
         assert!(publisher.stopped());
@@ -467,8 +509,8 @@ mod tests {
             seen_tx.send(shown).unwrap();
             std::future::pending()
         });
-        publisher.publish((1, SHOWN));
-        assert_eq!(seen_rx.recv().unwrap(), (1, SHOWN));
+        publisher.publish((1, texts(true)));
+        assert_eq!(seen_rx.recv().unwrap(), (1, texts(true)));
         // The worker gave up and dropped `apply` with it.
         assert!(seen_rx.recv().is_err());
         assert!(publisher.stopped());

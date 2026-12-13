@@ -44,7 +44,7 @@ impl QuillApp {
             }))
             .on_action(cx.listener(|this, _: &MinimizeWindow, window, cx| {
                 if quill::tray::minimize_hides_main_window(
-                    this.minimize_to_tray(),
+                    this.run_in_background(),
                     quill::tray::tray_available(),
                     cfg!(target_os = "macos"),
                 ) {

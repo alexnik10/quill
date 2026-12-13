@@ -31,77 +31,23 @@ use crate::state::{ChatSummary, Session};
 use crate::telegram::envelope::ChannelMemberStatus;
 
 pub mod badge_cache;
+pub mod close_behavior;
 pub mod color_icon;
+pub mod menu;
 pub mod monochrome;
+#[cfg_attr(
+    not(all(feature = "ui", any(windows, target_os = "macos"))),
+    allow(dead_code)
+)]
+mod slot;
 pub mod work_mode;
+
+pub use menu::{
+    TrayAction, TrayMenuTexts, TrayToggles, menu_action, notifications_label, sounds_label,
+};
 
 /// Icon edge length in pixels.
 pub const ICON_SIZE: u32 = 64;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrayAction {
-    Open,
-    /// Lock behind the local passcode (opens the passcode settings when
-    /// none is set).
-    Lock,
-    /// tdesktop tray "Disable notifications" / "Enable notifications".
-    ToggleNotifications,
-    /// Quill's "Disable/Enable notification sounds" (tdesktop "Play sound").
-    ToggleSounds,
-    Quit,
-}
-
-/// The tray menu's two notification toggles: shown with the labels of the
-/// settings they flip, or left out while Quill is locked (tdesktop hides
-/// the notifications toggle under the lock; a locked Quill changes no
-/// setting).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrayToggles {
-    Hidden,
-    Shown { notifications: bool, sounds: bool },
-}
-
-impl TrayToggles {
-    /// The toggles for the account on screen: none while `locked`.
-    pub fn for_session(session: Option<&Session>, locked: bool) -> Self {
-        if locked {
-            return TrayToggles::Hidden;
-        }
-        TrayToggles::Shown {
-            notifications: session.is_none_or(|s| s.settings.desktop_notifications),
-            sounds: session.is_none_or(|s| s.settings.inapp_sounds_enabled),
-        }
-    }
-}
-
-/// Tray menu labels for the two notification toggles, tdesktop wording
-/// (`lng_disable_notifications_from_tray` / `lng_enable_…`).
-pub fn notifications_label(enabled: bool) -> &'static str {
-    if enabled {
-        "Disable notifications"
-    } else {
-        "Enable notifications"
-    }
-}
-
-pub fn sounds_label(enabled: bool) -> &'static str {
-    if enabled {
-        "Disable notification sounds"
-    } else {
-        "Enable notification sounds"
-    }
-}
-
-pub fn menu_action(id: &str) -> Option<TrayAction> {
-    match id {
-        "quill-tray-open" => Some(TrayAction::Open),
-        "quill-tray-lock" => Some(TrayAction::Lock),
-        "quill-tray-notifications" => Some(TrayAction::ToggleNotifications),
-        "quill-tray-sounds" => Some(TrayAction::ToggleSounds),
-        "quill-tray-quit" => Some(TrayAction::Quit),
-        _ => None,
-    }
-}
 
 /// Badge count, mirroring Telegram Desktop's `Session::computeUnreadBadge`
 /// (`data/data_session.cpp`) over TDLib's server-side totals.
@@ -585,17 +531,21 @@ mod backend {
 
     pub struct Tray {
         icon: tray_icon::TrayIcon,
+        open_item: tray_icon::menu::MenuItem,
+        lock_item: tray_icon::menu::MenuItem,
         notifications_item: tray_icon::menu::MenuItem,
         sounds_item: tray_icon::menu::MenuItem,
-        /// Last toggles set.
-        toggles_shown: Option<TrayToggles>,
+        quit_item: tray_icon::menu::MenuItem,
+        /// The menu texts last set.
+        texts_shown: Option<TrayMenuTexts>,
         /// Last drawn (unread, all-muted, dark menu bar) — redraw on change.
         /// Unread, muted, dark, and the color picture's `color_icon::revision`.
         last_shown: Option<(u32, bool, Option<bool>, u64)>,
     }
 
     impl Tray {
-        fn new() -> Option<Self> {
+        /// A new tray icon, or what `tray-icon` said went wrong.
+        fn new() -> Result<Self, String> {
             #[cfg(target_os = "macos")]
             use tray_icon::menu::ContextMenu;
             use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -609,24 +559,23 @@ mod backend {
                 native.setAutoenablesItems(false);
             }
             // tdesktop's tray menu: Open / Disable notifications / Quit, plus
-            // Quill's notification-sounds toggle next to it.
-            let notifications_item = MenuItem::with_id(
-                "quill-tray-notifications",
-                notifications_label(true),
-                true,
-                None,
-            );
-            let sounds_item =
-                MenuItem::with_id("quill-tray-sounds", sounds_label(true), true, None);
+            // Quill's lock and notification-sounds rows. The texts go in with
+            // the first `set_texts`.
+            let item = |id: &str| MenuItem::with_id(id, "", true, None);
+            let open_item = item(menu::OPEN_ID);
+            let lock_item = item(menu::LOCK_ID);
+            let notifications_item = item(menu::NOTIFICATIONS_ID);
+            let sounds_item = item(menu::SOUNDS_ID);
+            let quit_item = item(menu::QUIT_ID);
             menu.append_items(&[
-                &MenuItem::with_id("quill-tray-open", "Open Quill", true, None),
-                &MenuItem::with_id("quill-tray-lock", "Lock Quill", true, None),
+                &open_item,
+                &lock_item,
                 &notifications_item,
                 &sounds_item,
                 &PredefinedMenuItem::separator(),
-                &MenuItem::with_id("quill-tray-quit", "Quit Quill", true, None),
+                &quit_item,
             ])
-            .ok()?;
+            .map_err(|error| format!("menu: {error}"))?;
             #[cfg(target_os = "macos")]
             let dark = Some(true);
             #[cfg(not(target_os = "macos"))]
@@ -634,7 +583,8 @@ mod backend {
                 .then(monochrome::dark_taskbar)
                 .flatten();
             let (rgba, w, h, _) = render_platform_icon(0, false, dark);
-            let icon = tray_icon::Icon::from_rgba(rgba, w, h).ok()?;
+            let icon = tray_icon::Icon::from_rgba(rgba, w, h)
+                .map_err(|error| format!("icon {w}x{h}: {error}"))?;
             let builder = tray_icon::TrayIconBuilder::new()
                 .with_menu(Box::new(menu))
                 .with_tooltip("Quill");
@@ -647,7 +597,7 @@ mod backend {
             let builder = builder.with_icon_templated(icon);
             #[cfg(not(target_os = "macos"))]
             let builder = builder.with_icon(icon);
-            let tray = builder.build().ok()?;
+            let tray = builder.build().map_err(|error| format!("build: {error}"))?;
             // Menu clicks wake the UI's tray task, which sleeps between events.
             tray_icon::menu::MenuEvent::set_event_handler(Some(std::sync::Arc::new(
                 |event: tray_icon::menu::MenuEvent| {
@@ -658,36 +608,41 @@ mod backend {
             #[cfg(windows)]
             tray_icon::TrayIconEvent::set_event_handler(Some(|event: tray_icon::TrayIconEvent| {
                 if icon_click_opens(&event) {
-                    crate::locks::lock_or_recover(&MENU_CLICKS).push("quill-tray-open".to_owned());
+                    crate::locks::lock_or_recover(&MENU_CLICKS).push(menu::OPEN_ID.to_owned());
                     crate::wake::CHROME.poke();
                 }
             }));
-            Some(Self {
+            Ok(Self {
                 icon: tray,
+                open_item,
+                lock_item,
                 notifications_item,
                 sounds_item,
-                toggles_shown: None,
+                quit_item,
+                texts_shown: None,
                 last_shown: None,
             })
         }
 
-        /// A menu item cannot be hidden here, so the toggles are disabled while
-        /// locked.
-        fn set_toggles(&mut self, toggles: TrayToggles) {
-            if self.toggles_shown == Some(toggles) {
+        /// A menu item cannot be hidden here, so the toggles are disabled
+        /// while locked, keeping the words they last had.
+        fn set_texts(&mut self, texts: TrayMenuTexts) {
+            if self.texts_shown == Some(texts) {
                 return;
             }
-            self.toggles_shown = Some(toggles);
-            if let TrayToggles::Shown {
-                notifications,
-                sounds,
-            } = toggles
-            {
-                self.notifications_item
-                    .set_text(notifications_label(notifications));
-                self.sounds_item.set_text(sounds_label(sounds));
+            self.texts_shown = Some(texts);
+            self.open_item.set_text(texts.open);
+            self.lock_item.set_text(texts.lock);
+            self.quit_item.set_text(texts.quit);
+            if let Some(toggles) = texts.toggles {
+                self.notifications_item.set_text(toggles.notifications);
+                self.sounds_item.set_text(toggles.sounds);
+            } else if self.notifications_item.text().is_empty() {
+                // Locked from the start: still say what the rows are.
+                self.notifications_item.set_text(notifications_label(true));
+                self.sounds_item.set_text(sounds_label(true));
             }
-            let enabled = matches!(toggles, TrayToggles::Shown { .. });
+            let enabled = texts.toggles.is_some();
             self.notifications_item.set_enabled(enabled);
             self.sounds_item.set_enabled(enabled);
         }
@@ -770,7 +725,8 @@ mod backend {
         /// UI-thread tray handle. `tray_icon::TrayIcon` is `!Send` on some
         /// platforms (macOS), so a process-wide static cannot hold it; every
         /// call to `sync_tray` comes from the GPUI main thread anyway.
-        static TRAY: std::cell::RefCell<Option<Tray>> = const { std::cell::RefCell::new(None) };
+        static TRAY: std::cell::RefCell<slot::TraySlot<Box<Tray>>> =
+            const { std::cell::RefCell::new(slot::TraySlot::Absent) };
     }
 
     /// Ids of the tray menu items clicked since the last drain (the menu
@@ -795,33 +751,51 @@ mod backend {
     pub(super) fn sync_tray(session: Option<&Session>, locked: bool) {
         let total = crate::notify_accounts::total_unread(session);
         let (unread, muted) = (total.count, total.muted);
-        let toggles = TrayToggles::for_session(session, locked);
-        TRAY.with(|cell| {
+        let texts = TrayMenuTexts::new(TrayToggles::for_session(session, locked));
+        let gone = TRAY.with(|cell| {
             let Ok(mut slot) = cell.try_borrow_mut() else {
-                return;
+                return None;
             };
             if !tray_enabled() {
                 // "Show tray icon" is off: dropping the handle removes the icon.
-                *slot = None;
-                return;
+                return slot.turn_off();
             }
             // AppKit can return a status-item handle before its native window
             // exists during launch. Retry on the running event loop instead of
             // treating an invisible handle as a reachable tray.
             #[cfg(target_os = "macos")]
-            if slot.as_ref().is_some_and(|tray| tray.icon.rect().is_none()) {
-                *slot = None;
+            let gone = if slot.shown().is_some_and(|tray| tray.icon.rect().is_none()) {
+                slot.forget_shown()
+            } else {
+                None
+            };
+            #[cfg(not(target_os = "macos"))]
+            let gone = None;
+            // Retried every sync until it succeeds: a system tray that appears
+            // after startup (e.g. the notifier host starting late) is picked up
+            // on the next tick. Only the first failure in a row is logged.
+            if let Some(error) = slot.sync(|| Tray::new().map(Box::new)) {
+                log::warn!("tray: could not create the tray icon: {error}");
             }
-            if slot.is_none() {
-                // Retry until it succeeds: a system tray that appears after startup
-                // (e.g. the notifier host starting late) is picked up on the next tick.
-                *slot = Tray::new();
-            }
-            if let Some(tray) = slot.as_mut() {
+            if let Some(tray) = slot.shown_mut() {
                 tray.set_unread(unread, muted);
-                tray.set_toggles(toggles);
+                tray.set_texts(texts);
             }
+            gone
         });
+        // Dropped outside the borrow, as in `remove_tray`: the native
+        // teardown may call back.
+        drop(gone);
+    }
+
+    /// Takes the icon down for good. The handle's drop deletes the
+    /// notification-area icon (`NIM_DELETE`) and its hidden window; a
+    /// process that ends without it leaves a dead icon in the Windows tray
+    /// until the pointer passes over it.
+    pub(super) fn remove_tray() {
+        let gone = TRAY.with(|cell| cell.try_borrow_mut().map(|mut slot| slot.remove()).ok());
+        // Dropped outside the borrow: the native teardown may call back.
+        drop(gone);
     }
 
     pub(super) fn tray_registering() -> bool {
@@ -829,7 +803,7 @@ mod backend {
     }
 
     pub(super) fn tray_available() -> bool {
-        TRAY.with(|cell| cell.try_borrow().is_ok_and(|slot| slot.is_some()))
+        TRAY.with(|cell| cell.try_borrow().is_ok_and(|slot| slot.shown().is_some()))
     }
 
     pub(super) fn native_tray_actions() -> Vec<TrayAction> {
@@ -853,13 +827,13 @@ mod backend {
 
     pub(super) fn sync_tray(session: Option<&Session>, locked: bool) {
         let unread = crate::notify_accounts::total_unread(session).count;
-        let toggles = TrayToggles::for_session(session, locked);
+        let texts = TrayMenuTexts::new(TrayToggles::for_session(session, locked));
         TRAY.with(|cell| {
             let Ok(mut state) = cell.try_borrow_mut() else {
                 return;
             };
             if tray_enabled() {
-                state.poll(unread, toggles);
+                state.poll(unread, texts);
             } else {
                 state.hide();
             }
@@ -873,6 +847,10 @@ mod backend {
     pub(super) fn tray_available() -> bool {
         TRAY.with(|cell| cell.try_borrow().is_ok_and(|state| state.available()))
     }
+
+    /// Nothing to do: the session bus drops the item with Quill's
+    /// connection when the process ends.
+    pub(super) fn remove_tray() {}
 
     pub(super) fn native_tray_actions() -> Vec<TrayAction> {
         crate::tray_sni::take_actions()
@@ -893,6 +871,7 @@ mod backend {
     use super::*;
 
     pub(super) fn sync_tray(_session: Option<&Session>, _locked: bool) {}
+    pub(super) fn remove_tray() {}
     pub(super) fn tray_registering() -> bool {
         false
     }
@@ -957,6 +936,14 @@ pub fn tray_startup_reveal(available: bool, registering: bool, waited_ms: u64) -
 #[cfg(feature = "ui")]
 pub fn tray_available() -> bool {
     backend::tray_available()
+}
+
+/// Takes the tray icon down for the rest of the run, as Quill quits, so no
+/// dead icon stays behind in the Windows notification area. Later syncs
+/// leave it down.
+#[cfg(feature = "ui")]
+pub fn remove_tray() {
+    backend::remove_tray();
 }
 
 /// What the tray menu asked for since the last call, plus "Quit" when a

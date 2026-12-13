@@ -117,6 +117,8 @@
 "qll_misc_could_not_save_gif" = "Не удалось сохранить GIF";
 "qll_misc_could_not_save_the_fact" = "Не удалось сохранить проверку фактов";
 "qll_misc_could_not_search_gifs" = "Не удалось выполнить поиск GIF";
+"qll_misc_disable_notification_sounds" = "Отключить звук уведомлений";
+"qll_misc_enable_notification_sounds" = "Включить звук уведомлений";
 "qll_misc_link_inbox_full" = "Слишком много ссылок открыто сразу. Некоторые были пропущены.";
 "qll_misc_could_not_send_video_note" = "Не удалось отправить видеосообщение";
 "qll_misc_could_not_send_voice_note" = "Не удалось отправить голосовое сообщение";
@@ -270,6 +272,7 @@
 "qll_misc_loading_the_day" = "Загрузка дня…";
 "qll_misc_loading_wallpapers" = "Загрузка обоев…";
 "qll_misc_loading_your_emoji_packs" = "Загрузка ваших наборов эмодзи";
+"qll_misc_open_quill" = "Открыть Quill";
 "qll_misc_wait_for_the_dictionary_download" = "Дождитесь завершения загрузки текущего словаря.";
 "qll_misc_you_have_no_emoji_packs" = "У вас нет наборов эмодзи";
 "qll_misc_location" = "📍 Местоположение";

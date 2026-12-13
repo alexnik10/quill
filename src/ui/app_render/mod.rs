@@ -222,7 +222,7 @@ impl Render for QuillApp {
                 }
                 this.dismiss_menu_bar_if_active(cx);
                 if quill::tray::minimize_hides_main_window(
-                    this.minimize_to_tray(),
+                    this.run_in_background(),
                     quill::tray::tray_available(),
                     cfg!(target_os = "macos"),
                 ) {

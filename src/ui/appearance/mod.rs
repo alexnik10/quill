@@ -63,8 +63,9 @@ const WALLPAPER_PRESETS: &[(u32, Key)] = &[
 ];
 
 impl QuillApp {
-    pub(crate) fn minimize_to_tray(&self) -> bool {
-        self.appearance.minimize_to_tray
+    /// Closing the window keeps Quill running in the tray.
+    pub(crate) fn run_in_background(&self) -> bool {
+        self.appearance.close_behavior.runs_in_background()
     }
     pub(super) fn open_settings_on(
         &mut self,
@@ -608,14 +609,21 @@ impl QuillApp {
     /// tdesktop "When the window is closed": run in the background or quit.
     fn appearance_close_behavior_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let control = RadioGroup::vertical("appearance-close-behavior")
-            .selected_index(Some(usize::from(!self.appearance.minimize_to_tray)))
+            .selected_index(Some(usize::from(!self.run_in_background())))
             .children([
                 Radio::new("appearance-close-background")
                     .label(tr(keys::SETTINGS_RUN_IN_BACKGROUND)),
                 Radio::new("appearance-close-quit").label(tr(keys::Q_PREFS_QUIT_QUILL)),
             ])
             .on_click(cx.listener(|this, &ix, _, cx| {
-                this.set_appearance(cx, |a| a.minimize_to_tray = ix == 0);
+                use quill::tray::close_behavior::CloseBehavior;
+                this.set_appearance(cx, |a| {
+                    a.close_behavior = if ix == 0 {
+                        CloseBehavior::RunInBackground
+                    } else {
+                        CloseBehavior::Quit
+                    };
+                });
             }));
         let hint = tr(keys::Q_PREFS_QUILL_KEEPS_RUNNING_AND_REOPENS);
         self.appearance_section(

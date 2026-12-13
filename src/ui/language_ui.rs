@@ -135,6 +135,9 @@ fn current_id() -> String {
 /// (`LanguageUi::new`) has no bar on `self` yet.
 pub(super) fn install_pack(snapshot: Option<quill::lang::Snapshot>, cx: &mut Context<QuillApp>) {
     quill::lang::install(snapshot);
+    // The tray menu is in the interface language: resync it now, not on
+    // the chrome loop's next idle pass.
+    quill::wake::CHROME.poke();
     super::refresh_app_menus(cx);
     let app = cx.weak_entity();
     // screen-scope: the pack is app-wide; every signed-in account's titles

@@ -312,11 +312,11 @@ pub struct AppearancePrefs {
     /// tdesktop `startMinimized`: open hidden in the tray.
     #[serde(default)]
     pub start_in_tray: bool,
-    /// tdesktop `CloseBehavior::RunInBackground`: closing the window keeps
-    /// Quill running in the tray. (Stored as `minimize_to_tray` since it
-    /// first only covered the macOS minimize button.)
-    #[serde(default)]
-    pub minimize_to_tray: bool,
+    /// tdesktop `CloseBehavior`: whether closing the window keeps Quill
+    /// running in the tray (the default on Windows) or quits. Saved as
+    /// `close_behavior` next to the older `minimize_to_tray` switch.
+    #[serde(flatten)]
+    pub close_behavior: crate::tray::close_behavior::CloseBehavior,
     /// tdesktop `WorkMode`: "Show tray icon" and "Show taskbar icon" (off
     /// keeps the main window out of the taskbar on Windows and X11; the tray
     /// reopens it). Saved as the two `show_*_icon` keys.
@@ -392,7 +392,7 @@ impl Default for AppearancePrefs {
             folder_tabs_view: crate::folder_icons::FolderTabsView::Top,
             folder_tabs_mode: crate::folder_icons::FolderTabsMode::Default,
             start_in_tray: false,
-            minimize_to_tray: false,
+            close_behavior: crate::tray::close_behavior::CloseBehavior::default(),
             work_mode: crate::tray::work_mode::WorkMode::WindowAndTray,
             tray_icon_monochrome: true,
             native_window_frame: false,
@@ -624,7 +624,7 @@ mod tests {
             folder_tabs_view: crate::folder_icons::FolderTabsView::Left,
             folder_tabs_mode: crate::folder_icons::FolderTabsMode::IconsOnly,
             start_in_tray: true,
-            minimize_to_tray: true,
+            close_behavior: crate::tray::close_behavior::CloseBehavior::RunInBackground,
             work_mode: crate::tray::work_mode::WorkMode::TrayOnly,
             tray_icon_monochrome: false,
             native_window_frame: true,

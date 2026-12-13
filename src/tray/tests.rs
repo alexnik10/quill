@@ -36,6 +36,58 @@ fn tray_menu_routes_only_its_own_actions() {
     assert_eq!(menu_action("quit"), None);
     assert_eq!(menu_action(""), None);
 }
+
+/// The toggles say what a click does: "Disable" while on, "Enable" while
+/// off, each on its own; locked, they are left out and the rest stays.
+#[test]
+fn tray_menu_words_follow_the_toggles() {
+    crate::lang::isolate_thread();
+    let texts = TrayMenuTexts::new(TrayToggles::Shown {
+        notifications: true,
+        sounds: false,
+    });
+    assert_eq!(texts.open, "Open Quill");
+    assert_eq!(texts.quit, "Quit Quill");
+    assert_eq!(
+        texts.toggles,
+        Some(menu::ToggleTexts {
+            notifications: "Disable notifications",
+            sounds: "Enable notification sounds",
+        })
+    );
+    let flipped = TrayMenuTexts::new(TrayToggles::Shown {
+        notifications: false,
+        sounds: true,
+    });
+    assert_eq!(
+        flipped.toggles,
+        Some(menu::ToggleTexts {
+            notifications: "Enable notifications",
+            sounds: "Disable notification sounds",
+        })
+    );
+    let locked = TrayMenuTexts::new(TrayToggles::Hidden);
+    assert_eq!(locked.toggles, None);
+    assert_eq!((locked.open, locked.quit), (texts.open, texts.quit));
+}
+
+/// Windows out of the box: the close button hides to the tray while the
+/// icon is up, and quits once the user turns the icon off or picks "Quit".
+#[test]
+fn a_new_windows_install_closes_to_the_tray() {
+    use CloseOutcome::*;
+    use WindowAway::Hide as H;
+    use close_behavior::CloseBehavior;
+    let background = CloseBehavior::platform_default(true).runs_in_background();
+    assert_eq!(close_outcome(background, true, false, H, true), Away(H));
+    assert_eq!(close_outcome(background, true, false, H, false), Away(H));
+    assert_eq!(close_outcome(background, false, false, H, true), Quit);
+    let quit = CloseBehavior::Quit.runs_in_background();
+    assert_eq!(close_outcome(quit, true, false, H, true), Quit);
+    // Linux keeps quitting by default.
+    let linux = CloseBehavior::platform_default(false).runs_in_background();
+    assert_eq!(close_outcome(linux, true, false, H, true), Quit);
+}
 use crate::diagnostics::MemorySink;
 use crate::ids::{AccountKey, ChatId, MessageId};
 use crate::settings::BadgePrefs;
