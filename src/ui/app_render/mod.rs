@@ -1,6 +1,7 @@
 //! impl Render for QuillApp (root view composition).
 #![deny(clippy::indexing_slicing)]
 
+use super::a11y::A11yExt as _;
 use super::actions::{
     CancelSearch, CloseWindow, FirstChat, FocusSidebar, LastChat, LockApp, MarkChatRead,
     MinimizeWindow, NextChat, NextFolder, OpenArchive, OpenContacts, OpenHelp, OpenPinnedChat,
@@ -156,15 +157,22 @@ impl Render for QuillApp {
             .map(|session| session.connection)
             .and_then(connection_indicator);
         // A focus left on something no longer drawn comes back where the
-        // root's actions reach it: Settings while open, else the chat's
-        // composer, else the chat list.
+        // root's actions reach it: disk-full cover while shown (so focus never
+        // escapes behind the modal cover), Settings while open, else the chat's
+        // composer or history, else the chat list, forum topics, or side panels.
         self.frame.keyboard.watch(window, cx, |app, cx| {
+            if app.shows_disk_screen() {
+                return vec![app.disk.cover_focus.clone()];
+            }
             let settings = app.settings.open().then(|| app.settings.focus.clone());
             settings
                 .into_iter()
                 .chain([
                     app.composer.read(cx).focus_handle(cx),
+                    app.message_ui.history_focus.clone(),
                     app.focus_sidebar.clone(),
+                    app.frame.focus_forum.clone(),
+                    app.frame.focus_panels.clone(),
                 ])
                 .collect()
         });
@@ -387,7 +395,8 @@ impl Render for QuillApp {
             .when(connection == Some(ConnectionIndicator::Offline), |this| {
                 this.child(
                     Alert::warning("connection-indicator", tr(keys::Q_MISC_WAITING_FOR_NETWORK))
-                        .banner(),
+                        .banner()
+                        .live(None),
                 )
             })
             .when_some(
@@ -398,6 +407,10 @@ impl Render for QuillApp {
                 |this, label| {
                     this.child(
                         div()
+                            .id("connection-status")
+                            .role(Role::Status)
+                            .aria_label(label)
+                            .a11y_busy(true)
                             .w_full()
                             .flex_none()
                             .flex()
@@ -645,10 +658,13 @@ impl Render for QuillApp {
         // Middle-click autoscroll: the anchor mark, and any other press
         // ends the mode (`ListWidget::mousePressEvent`).
         let root = self.autoscroll_layer(cx).on(root, cx.weak_entity());
-        let root = root.children(self.disk_full_cover(&auth, cx));
-        // Drain any main-window notes queued during frame_upkeep or render
-        // while main-window scope is still active, then mount the pre-mounted
+        let root = root.children(self.disk_full_cover(&auth, window, cx));
+        // Drive edge-triggered global banner announcements, then drain any
+        // main-window notes queued during frame_upkeep or render while
+        // main-window scope is still active, then mount the pre-mounted
         // polite and assertive live-region channels.
+        let disk_title = self.disk_full_view().map(|view| view.title);
+        self.sync_shell_live_banners(connection, disk_title);
         self.drain_window_a11y_notes();
         // An agent driving the window: the glow, the ghost cursor and the
         // pill, deferred above everything (`agent_takeover`).

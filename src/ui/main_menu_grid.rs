@@ -16,24 +16,34 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use quill::lang::{keys, tr};
+use quill::lang::{keys, tr, tr_with, trn_with};
 use quill::main_menu::{Entry, Step, entries, matches_filter, step};
 
 /// Tiles per grid row.
 const COLUMNS: usize = 3;
+
+/// Whether the current filter query leaves at least one menu tile visible.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FilterMatch {
+    Matching,
+    Empty,
+}
 
 /// Closed, or open with the tile Enter opens (moved with the arrow keys;
 /// `None` until an arrow is pressed or the filter has text).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum MenuStage {
     Closed,
-    Open { highlight: Option<usize> },
+    Open {
+        highlight: Option<usize>,
+        results: FilterMatch,
+    },
 }
 
 impl MenuStage {
     fn highlight(self) -> Option<usize> {
         match self {
-            Self::Open { highlight } => highlight,
+            Self::Open { highlight, .. } => highlight,
             Self::Closed => None,
         }
     }
@@ -53,8 +63,26 @@ impl MainMenuUi {
             |this, state, event: &InputEvent, _window, cx| {
                 if matches!(event, InputEvent::Change) {
                     let typed = !state.read(cx).value().trim().is_empty();
-                    if let MenuStage::Open { highlight } = &mut this.main_menu.stage {
-                        *highlight = typed.then_some(0);
+                    let empty = this.main_menu_tiles(cx).is_empty();
+                    let entered_empty =
+                        if let MenuStage::Open { highlight, results } = &mut this.main_menu.stage {
+                            *highlight = (typed && !empty).then_some(0);
+                            let next = if empty {
+                                FilterMatch::Empty
+                            } else {
+                                FilterMatch::Matching
+                            };
+                            let became_empty =
+                                *results != FilterMatch::Empty && next == FilterMatch::Empty;
+                            *results = next;
+                            became_empty
+                        } else {
+                            false
+                        };
+                    if entered_empty {
+                        this.in_window_scope(None, cx, |this, cx| {
+                            this.announce_polite(tr(keys::Q_MEDIA_NO_RESULTS), cx);
+                        });
                     }
                     cx.notify();
                 }
@@ -129,6 +157,22 @@ impl QuillApp {
         }
     }
 
+    fn main_menu_tile_a11y_label(&self, entry: Entry) -> SharedString {
+        let label = self.main_menu_label(entry);
+        match entry {
+            Entry::Accounts => match self.other_accounts_unread() {
+                Some(unread) => trn_with(
+                    keys::Q_SR_ACCOUNTS_UNREAD,
+                    unread.count,
+                    &[("label", label)],
+                )
+                .into(),
+                None => label.into(),
+            },
+            _ => label.into(),
+        }
+    }
+
     /// The tiles the filter leaves, in grid order.
     fn main_menu_tiles(&self, cx: &App) -> Vec<Entry> {
         let archive_in_menu = quill::chatlist_archive::show_in_main_menu(
@@ -147,7 +191,10 @@ impl QuillApp {
             return;
         }
         self.main_menu.stage = if open {
-            MenuStage::Open { highlight: None }
+            MenuStage::Open {
+                highlight: None,
+                results: FilterMatch::Matching,
+            }
         } else {
             MenuStage::Closed
         };
@@ -165,6 +212,11 @@ impl QuillApp {
     }
 
     fn main_menu_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+            self.set_main_menu_open(false, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         let move_to = match event.keystroke.key.as_str() {
             "left" => Some(Step::Left),
             "right" => Some(Step::Right),
@@ -176,8 +228,27 @@ impl QuillApp {
         let tiles = self.main_menu_tiles(cx);
         match move_to {
             Some(dir) => {
-                if let MenuStage::Open { highlight } = &mut self.main_menu.stage {
+                let next = if let MenuStage::Open { highlight, .. } = &mut self.main_menu.stage {
                     *highlight = step(*highlight, dir, tiles.len(), COLUMNS);
+                    *highlight
+                } else {
+                    None
+                };
+                if let Some(ix) = next
+                    && let Some(&entry) = tiles.get(ix)
+                {
+                    let tile_label = self.main_menu_tile_a11y_label(entry);
+                    let announcement = tr_with(
+                        keys::Q_SR_ITEM_POSITION,
+                        &[
+                            ("label", tile_label.as_ref()),
+                            ("index", &(ix + 1).to_string()),
+                            ("total", &tiles.len().to_string()),
+                        ],
+                    );
+                    self.in_window_scope(None, cx, |this, cx| {
+                        this.announce_polite(announcement, cx);
+                    });
                 }
                 cx.notify();
             }
@@ -201,6 +272,7 @@ impl QuillApp {
         let content_view = view.clone();
         let focus = self.main_menu.filter.focus_handle(cx);
         let popover = Popover::new("main-menu-popover")
+            .accessibility_label(tr(keys::MAIN_MENU))
             .open(matches!(self.main_menu.stage, MenuStage::Open { .. }))
             .on_open_change(move |open, window, cx| {
                 let open = *open;
@@ -234,12 +306,21 @@ impl QuillApp {
     fn main_menu_panel(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tiles = self.main_menu_tiles(cx);
         let highlight = self.main_menu.stage.highlight();
-        let mut grid = div().grid().grid_cols(COLUMNS as u16).gap_1();
+        let mut grid = div()
+            .id("main-menu-grid")
+            .role(Role::Group)
+            .aria_label(tr(keys::MAIN_MENU))
+            .grid()
+            .grid_cols(COLUMNS as u16)
+            .gap_1();
         for (i, entry) in tiles.iter().copied().enumerate() {
             grid = grid.child(self.main_menu_tile(entry, highlight == Some(i), cx));
         }
         let body = if tiles.is_empty() {
             div()
+                .id("main-menu-empty")
+                .role(Role::Status)
+                .aria_label(tr(keys::Q_MEDIA_NO_RESULTS))
                 .py_6()
                 .flex()
                 .justify_center()
@@ -255,11 +336,22 @@ impl QuillApp {
             .flex()
             .flex_col()
             .gap_2()
+            .on_action(
+                cx.listener(|this, _: &super::actions::CancelSearch, window, cx| {
+                    this.set_main_menu_open(false, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::component::input::Escape, window, cx| {
+                    this.set_main_menu_open(false, window, cx);
+                }),
+            )
             .capture_key_down(cx.listener(|this, event, window, cx| {
                 this.main_menu_key(event, window, cx);
             }))
             .child(
                 Input::new(&self.main_menu.filter)
+                    .aria_label(tr(keys::DLG_FILTER))
                     .prefix(IconName::Search)
                     .cleanable(true),
             )
@@ -300,7 +392,7 @@ impl QuillApp {
             .rounded(theme.radius_lg)
             .cursor_pointer()
             .role(gpui_kit::Role::Button)
-            .aria_label(label)
+            .aria_label(self.main_menu_tile_a11y_label(entry))
             .tab_index(0)
             .pressable_lit(theme, glass)
             .when(highlighted, |tile| {

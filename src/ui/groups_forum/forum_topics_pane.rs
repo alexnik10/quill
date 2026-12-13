@@ -1,10 +1,11 @@
 //! Methods moved out of `groups_forum.rs` to keep files under 1000 lines.
 
 use super::*;
+use crate::ui::a11y::A11yExt as _;
 use crate::ui::history_state::ForumPeek;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::menu::PopupMenu;
-use quill::lang::{keys, tr, trn};
+use quill::lang::{keys, tr, tr_with, trn};
 
 impl QuillApp {
     /// Phase 5.1: the topic list for a forum supergroup, one chat-list row
@@ -144,9 +145,15 @@ impl QuillApp {
             .unwrap_or(0);
         let chrome = self.chrome();
         let gutter = chrome.metrics.gutter;
+        let forum_label: SharedString = if title.trim().is_empty() {
+            tr(keys::Q_MISC_TOPICS).into()
+        } else {
+            tr_with(keys::Q_SR_TOPICS_NAMED, &[("forum", title.trim())]).into()
+        };
         let slot = div()
             .id("forum-column")
-            .role(gpui_kit::Role::Group)
+            .a11y_landmark(gpui_kit::Role::Region, forum_label)
+            .track_focus(&self.frame.focus_forum)
             .a11y_tag(quill::agent::ui_driver::redact::REGION_FORUM)
             .flex()
             .map(|this| {

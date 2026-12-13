@@ -28,6 +28,10 @@ impl QuillApp {
         if self.lock_waits() {
             return;
         }
+        // main-only: main-window global banner epoch tracking clears stale
+        // prior-account live text after `flush_notifications` (which can switch
+        // accounts) and before `per_window_upkeep` drains the new account's notes.
+        self.sync_shell_live_account_epoch();
         // What every window's frame runs, here with the main window's
         // state in place (`window_upkeep`), as the window that asks.
         self.asked_in_place(|this| this.per_window_upkeep(window, cx));

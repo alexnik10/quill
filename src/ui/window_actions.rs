@@ -14,14 +14,14 @@
 use super::actions::{
     AttachFile, ChatSearchNewer, ChatSearchOlder, ComposerEditCodeLanguage, ComposerEditDate,
     ComposerEditLink, ComposerInsertControlChar, ComposerPastePlain, DeleteSelection,
-    EmojiWordBlock, EmojiWordSuggest, EmojiWordsOff, FocusComposer, FormatBlockQuote, FormatBold,
-    FormatClear, FormatItalic, FormatMonospace, FormatSpoiler, FormatStrikethrough,
-    FormatUnderline, HistoryPageDown, HistoryPageUp, HistoryToBottom, HistoryToTop, LoadOlder,
-    OpenChatSearch, ReplyToNext, ReplyToPrevious, SelectionExtendNewer, SelectionExtendOlder,
-    SelectionFocusNewer, SelectionFocusOlder, SpellingIgnore, SpellingLearn, SpellingReplace,
-    SpellingUnlearn, ToggleMessageSelection, ViewerCopy, ViewerFlipHorizontal, ViewerFlipVertical,
-    ViewerNext, ViewerPrev, ViewerQuickLook, ViewerSave, ViewerZoomIn, ViewerZoomOut,
-    ViewerZoomReset,
+    EmojiWordBlock, EmojiWordSuggest, EmojiWordsOff, FocusComposer, FocusNextPane, FocusPrevPane,
+    FormatBlockQuote, FormatBold, FormatClear, FormatItalic, FormatMonospace, FormatSpoiler,
+    FormatStrikethrough, FormatUnderline, HistoryPageDown, HistoryPageUp, HistoryToBottom,
+    HistoryToTop, LoadOlder, OpenChatSearch, ReplyToNext, ReplyToPrevious, SelectionExtendNewer,
+    SelectionExtendOlder, SelectionFocusNewer, SelectionFocusOlder, SpellingIgnore, SpellingLearn,
+    SpellingReplace, SpellingUnlearn, ToggleMessageSelection, ViewerCopy, ViewerFlipHorizontal,
+    ViewerFlipVertical, ViewerNext, ViewerPrev, ViewerQuickLook, ViewerSave, ViewerZoomIn,
+    ViewerZoomOut, ViewerZoomReset,
 };
 use super::actions::{
     LockApp, MinimizeWindow, OpenHelp, OpenSettings, OpenShortcuts, QuitApp, ToggleFullscreen,
@@ -136,6 +136,12 @@ pub(super) trait WindowActions: InteractiveElement + Sized {
         let el = on::<_, FocusComposer>(el, o, scope, |app, _, window, cx| {
             app.composer.update(cx, |input, cx| input.focus(window, cx));
             true
+        });
+        let el = on::<_, FocusNextPane>(el, o, scope, |app, _, window, cx| {
+            app.cycle_pane(super::a11y::PaneStep::Next, window, cx)
+        });
+        let el = on::<_, FocusPrevPane>(el, o, scope, |app, _, window, cx| {
+            app.cycle_pane(super::a11y::PaneStep::Prev, window, cx)
         });
         // Shortcut pack (`shortcut_pack.rs`): a handler that has no use for
         // the key propagates it to the focused input.

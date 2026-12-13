@@ -3,7 +3,10 @@
 //! and the reply field), its `HideAllButton`, and the settings' sample
 //! (`NotificationsCount::SampleWidget`).
 
+use super::super::a11y::A11yExt as _;
 use super::super::app::QuillApp;
+use super::super::pressable::PressableDiv;
+use gpui_kit::accesskit::Live;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -264,6 +267,7 @@ impl NotifyView {
                         .xsmall()
                         .icon(gpui_kit::assets::IconName::X)
                         .tooltip(tr(keys::CLOSE))
+                        .accessibility_label(tr(keys::Q_SR_DISMISS_NOTIFICATION))
                         .on_click(cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
                             this.send(ViewEvent::Close, cx);
@@ -303,13 +307,20 @@ impl NotifyView {
             .pb_1()
             .border_t_1()
             .border_color(cx.theme().border)
-            .child(div().flex_1().child(Textarea::new(state).appearance(false)))
+            .child(
+                div().flex_1().child(
+                    Textarea::new(state)
+                        .aria_label(tr(keys::Q_MISC_WRITE_A_MESSAGE))
+                        .appearance(false),
+                ),
+            )
             .child(
                 Button::new("notify-send")
                     .ghost()
                     .small()
                     .icon(gpui_kit::assets::IconName::Send)
                     .tooltip(tr(keys::Q_MISC_SEND))
+                    .accessibility_label(tr(keys::Q_MISC_SEND))
                     .on_click(cx.listener(|this, _, _, cx| {
                         cx.stop_propagation();
                         this.send_reply(cx);
@@ -336,6 +347,15 @@ impl NotifyView {
                 .absolute()
                 .inset_0(),
             )
+    }
+}
+
+fn notify_message_label(visible_title: &str, body: &str) -> SharedString {
+    let body = body.trim();
+    if body.is_empty() {
+        SharedString::from(visible_title.to_string())
+    } else {
+        SharedString::from(format!("{visible_title}: {body}"))
     }
 }
 
@@ -371,12 +391,21 @@ impl Render for NotifyView {
                 hide_sender,
                 ..
             } => {
+                let visible_title = if hide_sender {
+                    tr(keys::Q_MISC_QUILL)
+                } else {
+                    title.as_ref()
+                };
+                let alert_label = notify_message_label(visible_title, body.as_ref());
                 let message = self.render_message(title, body, photo, media, hide_sender, cx);
                 let reply = self
                     .reply
                     .clone()
                     .map(|state| self.render_reply(&state, cx));
-                root.cursor_pointer()
+                root.role(Role::Alert)
+                    .aria_label(alert_label)
+                    .a11y_live(Live::Polite)
+                    .cursor_pointer()
                     .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                         this.set_hovered(*hovered, cx);
                     }))
@@ -390,7 +419,7 @@ impl Render for NotifyView {
                         }
                     }))
                     .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                        if event.keystroke.key == "escape" && this.reply.is_some() {
+                        if event.keystroke.key == "escape" {
                             this.send(ViewEvent::Close, cx);
                         }
                     }))
@@ -399,6 +428,10 @@ impl Render for NotifyView {
                     .into_any_element()
             }
             Content::HideAll => root
+                .role(Role::Button)
+                .aria_label(tr(keys::Q_MISC_HIDE_ALL))
+                .tab_index(0)
+                .focus_ring_visible(theme)
                 .cursor_pointer()
                 .items_center()
                 .justify_center()
@@ -409,6 +442,11 @@ impl Render for NotifyView {
                 .on_click(cx.listener(|this, _, _, cx| this.send(ViewEvent::HideAll, cx)))
                 .into_any_element(),
             Content::Sample => root
+                .role(Role::Status)
+                .aria_label(notify_message_label(
+                    tr(keys::Q_MISC_QUILL),
+                    tr(keys::NOTIFICATION_SAMPLE),
+                ))
                 .child(self.render_message(
                     tr(keys::Q_MISC_QUILL).into(),
                     tr(keys::NOTIFICATION_SAMPLE).into(),

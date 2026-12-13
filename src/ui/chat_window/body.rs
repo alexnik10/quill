@@ -7,6 +7,7 @@
 //! `SeparateType::Chat`; a `Forum` window shows the topic list where the
 //! chat list was).
 
+use super::super::a11y::A11yExt as _;
 use super::super::app::QuillApp;
 use crate::ui::dismiss_layer::DismissLayer;
 use gpui_kit::TestSupportExt;
@@ -79,6 +80,7 @@ impl QuillApp {
         let conversation = (!topics_only).then(|| {
             let history = div()
                 .id("chat-window-history")
+                .a11y_landmark(Role::Main, self.conversation_landmark_label())
                 .relative()
                 .flex()
                 .flex_1()

@@ -56,10 +56,14 @@ impl QuillApp {
             return None;
         }
         let muted = cx.theme().muted_foreground;
+        let label = strip_label(&agents);
         let tip = SharedString::from(tooltip_text(&agents));
         Some(
             div()
                 .id("agent-connected")
+                .role(Role::Status)
+                .aria_label(label.clone())
+                .aria_description(tip.clone())
                 .debug_selector(|| "agent-connected".to_string())
                 .flex_none()
                 .flex()
@@ -86,7 +90,7 @@ impl QuillApp {
                         .text_xs()
                         .text_color(muted)
                         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                        .child(strip_label(&agents)),
+                        .child(label),
                 )
                 .child(
                     Button::new("agent-revoke")

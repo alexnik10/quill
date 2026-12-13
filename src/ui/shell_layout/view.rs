@@ -7,6 +7,7 @@ use super::{
     SHARED_MEDIA_PANEL_WIDTH, ShellInput, ShellLayout, chat_pane_width, max_list_width,
     shell_layout,
 };
+use crate::ui::a11y::A11yExt as _;
 use crate::ui::app::{PaneMode, QuillApp};
 use crate::ui::navigation::SidebarResize;
 use crate::ui::panel_reveal::PanelSet;
@@ -90,7 +91,7 @@ impl QuillApp {
     }
 
     /// The panels open in the side column, from state.
-    fn open_panels(&self) -> PanelSet {
+    pub(in crate::ui) fn open_panels(&self) -> PanelSet {
         PanelSet {
             info: self
                 .info_panel_open()
@@ -178,7 +179,11 @@ impl QuillApp {
         .collect();
         let row = div()
             .id("side-panels")
-            .role(gpui_kit::Role::Group)
+            .a11y_landmark(
+                gpui_kit::Role::Complementary,
+                self.side_panels_landmark_label(),
+            )
+            .track_focus(&self.frame.focus_panels)
             .a11y_tag(quill::agent::ui_driver::redact::REGION_PANELS)
             .flex()
             .h_full()

@@ -12,7 +12,7 @@
 
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::notification::Notification;
+use gpui_kit::component::notification::{Notification, NotificationType};
 use gpui_kit::{App, AppContext as _, Window};
 use quill::crash_log::PendingCrash;
 use quill::lang::{keys, tr};
@@ -108,10 +108,11 @@ fn show_crash(root: &Path, crash: &PendingCrash, window: &mut Window, cx: &mut A
     window.push_notification(notice(crash), cx);
 }
 
-fn notice(crash: &PendingCrash) -> Notification {
+pub(in crate::ui) fn notice(crash: &PendingCrash) -> Notification {
     let report = crash.path.clone();
     Notification::new()
         .id::<CrashNotice>()
+        .with_type(NotificationType::Warning)
         .title(tr(keys::Q_MISC_QUILL_CLOSED_UNEXPECTEDLY_LAST_TIME))
         .message(tr(if crash.disk_full {
             keys::Q_DISK_FULL_LAST_TIME

@@ -9,6 +9,7 @@
 //! (docs/decisions/main-thread-stack.md).
 
 use super::*;
+use crate::ui::a11y::A11yExt as _;
 use crate::ui::chat_list_state::SidebarTab;
 use crate::ui::empty_state::EmptyState;
 use gpui_kit::assets::IconName;
@@ -70,6 +71,17 @@ impl QuillApp {
         )
     }
 
+    fn sidebar_landmark_label(&self, mode: PaneMode) -> &'static str {
+        if mode != PaneMode::Ready {
+            return tr(keys::Q_MISC_QUILL);
+        }
+        match self.chat_list.tab {
+            SidebarTab::Chats => tr(keys::Q_MISC_KEY_GROUP_CHAT_LIST),
+            SidebarTab::Contacts => tr(keys::MENU_CONTACTS),
+            SidebarTab::Calls => tr(keys::MENU_CALLS),
+        }
+    }
+
     /// The column itself: its frame, the header and the list caption.
     #[inline(never)]
     fn sidebar_column(&self, mode: PaneMode, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -77,6 +89,7 @@ impl QuillApp {
         let chrome = self.chrome();
         div()
             .id("sidebar")
+            .a11y_landmark(Role::Region, self.sidebar_landmark_label(mode))
             .when(mode != PaneMode::Ready, |this| this.overflow_y_scroll())
             .track_focus(&self.focus_sidebar)
             .map(|this| self.chat_list_key_handlers(this, cx))

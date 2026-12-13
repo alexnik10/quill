@@ -53,7 +53,33 @@ impl ChatWindowView {
         let shell = cx.new(|_| QuillShell::new(owner.clone()));
         let observe = follow_app_unless_held(&owner, window.window_handle().window_id(), cx);
         let mut keyboard = KeyboardHome::new(cx);
-        keyboard.watch(window, cx, |_, _| Vec::new());
+        keyboard.watch(window, cx, |this, cx| {
+            let Some(owner) = this.owner.upgrade() else {
+                return Vec::new();
+            };
+            let app = owner.read(cx);
+            if app.account.passcode.is_locked() {
+                return Vec::new();
+            }
+            if app.windows.scope == Some(this.chat_id) {
+                return vec![
+                    app.composer.read(cx).focus_handle(cx),
+                    app.message_ui.history_focus.clone(),
+                    app.frame.focus_forum.clone(),
+                ];
+            }
+            this.slot
+                .try_borrow()
+                .ok()
+                .map(|slot| {
+                    vec![
+                        slot.composer_focus(cx),
+                        slot.history_focus(),
+                        slot.forum_focus(),
+                    ]
+                })
+                .unwrap_or_default()
+        });
         let placed = [
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {

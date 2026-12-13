@@ -199,10 +199,23 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let agent = agent_label(phase.agent().unwrap_or_default());
+        let status_label: SharedString = match phase {
+            Phase::Paused { .. } => format!(
+                "{}: {}",
+                tr(keys::Q_AGENT_TAKEOVER_PAUSED),
+                tr_with(keys::Q_AGENT_TAKEOVER_PAUSED_LINE, &[("agent", &agent)]),
+            )
+            .into(),
+            Phase::Driving { .. } | Phase::FadingOut { .. } | Phase::Idle => {
+                tr_with(keys::Q_AGENT_TAKEOVER_DRIVING, &[("agent", &agent)]).into()
+            }
+        };
         let theme = cx.theme();
         let muted = theme.muted_foreground;
         let pill = div()
             .id("agent-takeover-pill")
+            .role(Role::Status)
+            .aria_label(status_label)
             .debug_selector(|| "agent-takeover-pill".to_string())
             .occlude()
             .flex()

@@ -1,6 +1,7 @@
 //! Methods moved out of `search_ui.rs` to keep files under 1000 lines.
 
 use super::*;
+use crate::ui::a11y::A11yExt as _;
 use crate::ui::chrome::bars::BarLine;
 use crate::ui::status_note::StatusNote;
 use quill::lang::{keys, tr, tr_with};
@@ -519,7 +520,7 @@ impl QuillApp {
     ) -> impl IntoElement {
         div()
             .id("sidebar-search")
-            .role(gpui_kit::Role::Group)
+            .a11y_landmark(gpui_kit::Role::Search, tr(keys::Q_CHAT_SEARCH))
             .a11y_tag(quill::agent::ui_driver::redact::PART_SEARCH)
             .flex()
             .items_center()

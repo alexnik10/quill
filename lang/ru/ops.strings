@@ -445,7 +445,6 @@
 "qll_ops_netherlands" = "Нидерланды";
 "qll_ops_network_usage" = "Использование сети";
 "qll_ops_new_link" = "Новая ссылка";
-"qll_ops_new_login" = "Новый вход";
 "qll_ops_new_login_allowed_you_can" = "Новый вход разрешён. Список активных входов можно посмотреть в разделе «Активные устройства».";
 "qll_ops_new_login_prevented" = "Новый вход предотвращён";
 "qll_ops_new_logins_prevented" = "Новые входы предотвращены";
@@ -658,7 +657,6 @@
 "qll_ops_starting_video_call" = "Начинаем видеозвонок…";
 "qll_ops_sticker" = "Стикер";
 "qll_ops_stop" = "Остановить";
-"qll_ops_stop_sharing_live_location" = "Остановить передачу геопозиции";
 "qll_ops_stop_test" = "Остановить тест";
 "qll_ops_stopped_the_poll" = "остановил(а) опрос";
 "qll_ops_stopped_the_quiz" = "остановил(а) викторину";

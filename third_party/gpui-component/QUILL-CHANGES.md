@@ -310,3 +310,19 @@ Added in 2026 for Quill's screen-reader accessibility foundation:
   explicit `.aria_expanded(...)` overrides it, and plain buttons emit no
   expanded state.
 
+## Screen-reader accessibility for title-bar window controls and notifications (S02)
+
+Added in 2026 for Quill's shell and secondary-window screen-reader accessibility:
+
+- `src/title_bar.rs` (`WindowControl::render` & `ControlIcon::a11y_label`):
+  Linux/Windows client-side-decoration minimize, maximize, restore, and close
+  buttons now expose `Role::Button` and localized `aria_label`s via
+  `TitleBar.{Minimize,Maximize,Restore}` and `Dock.Close`.
+- `locales/ui.yml`: added `TitleBar.Minimize`, `TitleBar.Maximize`, and
+  `TitleBar.Restore` (`en` and `ru`, falling back to `en` for other locales).
+- `src/notification.rs` (`Notification::render`): `BaseToast::new("notification")`
+  now synthesizes an `aria_label` from `title` and `message`, sets
+  `Live::Assertive` for `NotificationType::Error` / `NotificationType::Warning`
+  and `Live::Polite` otherwise, and localizes its close button via
+  `rust_i18n::t!("Dock.Close")`.
+

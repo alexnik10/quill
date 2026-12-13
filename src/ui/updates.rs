@@ -7,6 +7,7 @@
 //! restarts itself.
 #![deny(clippy::indexing_slicing)]
 use super::QuillApp;
+use super::a11y::A11yExt as _;
 use crate::ui::settings_window::rows::{group, icon_row};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
@@ -614,6 +615,8 @@ impl QuillApp {
         }
         let label = self.preferences.update_state.label();
         div()
+            .id("quill-update-banner")
+            .a11y_landmark(Role::Region, label.clone())
             .flex()
             .items_center()
             .justify_between()

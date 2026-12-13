@@ -78,6 +78,7 @@ pub(super) fn main_title_bar(
                             .with_size(control)
                             .tooltip(label)
                             .accessibility_label(label)
+                            .aria_expanded(search_open)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if this.search_is_open() {
                                     this.close_search_ui(window, cx);
