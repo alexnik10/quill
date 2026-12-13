@@ -2650,7 +2650,10 @@ impl Window {
                 // send from inside an App update. It asks nothing of the
                 // platform, so it is delivered once the update has ended,
                 // with the modifiers as they are then. Other input has to be
-                // answered now and only comes from the message loop.
+                // answered now; platforms must not dispatch it from inside
+                // an update (gpui-pre-windows draws from `WM_PAINT`, not
+                // `WM_SHOWWINDOW`, since a draw feeds Direct Manipulation
+                // input).
                 if matches!(event, PlatformInput::ModifiersChanged(_)) && cx.app_is_borrowed() {
                     after_borrow::now_or_after_app_borrow(&mut cx, move |cx| {
                         handle

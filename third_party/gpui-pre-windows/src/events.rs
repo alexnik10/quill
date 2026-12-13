@@ -1397,9 +1397,15 @@ impl WindowsWindowInner {
         self.report_visibility();
         if wparam.0 == 1 {
             // Quill: shown again (e.g. from the tray), so frames are wanted.
-            // Not yet visible while this message is handled.
+            // Not yet visible while this message is handled. `ShowWindow`
+            // sends this message before it returns, often from inside a GPUI
+            // update, where a draw could not reach GPUI and would drop the
+            // Direct Manipulation input it drains: invalidate instead, so the
+            // message loop draws the window with its next `WM_PAINT`.
             self.resume_frames();
-            self.draw_window(handle, false);
+            unsafe {
+                let _ = RedrawWindow(Some(handle), None, None, RDW_INVALIDATE);
+            }
         } else {
             // Quill: a hidden window gets no WM_PAINT, so the idle decision
             // would never run; park it until it is shown.
