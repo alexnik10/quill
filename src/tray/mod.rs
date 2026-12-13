@@ -752,28 +752,40 @@ mod backend {
         let total = crate::notify_accounts::total_unread(session);
         let (unread, muted) = (total.count, total.muted);
         let texts = TrayMenuTexts::new(TrayToggles::for_session(session, locked));
-        TRAY.with(|cell| {
+        let gone = TRAY.with(|cell| {
             let Ok(mut slot) = cell.try_borrow_mut() else {
-                return;
+                return None;
             };
+            if !tray_enabled() {
+                // "Show tray icon" is off: dropping the handle removes the icon.
+                return slot.turn_off();
+            }
             // AppKit can return a status-item handle before its native window
             // exists during launch. Retry on the running event loop instead of
             // treating an invisible handle as a reachable tray.
             #[cfg(target_os = "macos")]
-            if slot.shown().is_some_and(|tray| tray.icon.rect().is_none()) {
-                slot.forget_shown();
-            }
+            let gone = if slot.shown().is_some_and(|tray| tray.icon.rect().is_none()) {
+                slot.forget_shown()
+            } else {
+                None
+            };
+            #[cfg(not(target_os = "macos"))]
+            let gone = None;
             // Retried every sync until it succeeds: a system tray that appears
             // after startup (e.g. the notifier host starting late) is picked up
             // on the next tick. Only the first failure in a row is logged.
-            if let Some(error) = slot.sync(tray_enabled(), || Tray::new().map(Box::new)) {
+            if let Some(error) = slot.sync(|| Tray::new().map(Box::new)) {
                 log::warn!("tray: could not create the tray icon: {error}");
             }
             if let Some(tray) = slot.shown_mut() {
                 tray.set_unread(unread, muted);
                 tray.set_texts(texts);
             }
+            gone
         });
+        // Dropped outside the borrow, as in `remove_tray`: the native
+        // teardown may call back.
+        drop(gone);
     }
 
     /// Takes the icon down for good. The handle's drop deletes the
@@ -815,13 +827,13 @@ mod backend {
 
     pub(super) fn sync_tray(session: Option<&Session>, locked: bool) {
         let unread = crate::notify_accounts::total_unread(session).count;
-        let toggles = TrayToggles::for_session(session, locked);
+        let texts = TrayMenuTexts::new(TrayToggles::for_session(session, locked));
         TRAY.with(|cell| {
             let Ok(mut state) = cell.try_borrow_mut() else {
                 return;
             };
             if tray_enabled() {
-                state.poll(unread, toggles);
+                state.poll(unread, texts);
             } else {
                 state.hide();
             }
