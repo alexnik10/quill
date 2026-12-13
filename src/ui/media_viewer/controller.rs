@@ -51,7 +51,7 @@ impl QuillApp {
             boosted,
             cx,
         );
-        let speed_dial = self.speed_dial("media-viewer-speed", trigger, cx);
+        let speed_dial = self.speed_dial("media-viewer-speed", trigger, MouseButton::Left, cx);
         let quality = self.viewer_quality_picker(item, row_id, cx);
         let view = cx.entity().downgrade();
         let handler = |run: fn(&mut QuillApp, &mut Window, &mut Context<QuillApp>)| {

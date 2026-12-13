@@ -43,7 +43,7 @@ pub(crate) use live::{
 pub(crate) use live_overlay::{LiveInput, LiveOverlayClock};
 pub(crate) use overlay::{LiveOverlayParts, PictureOverlay, PictureState, stream_label_box};
 pub(crate) use scrubber::{HoverHandler, VideoScrubber, elapsed_label, remaining_label};
-pub(crate) use speed::{SpeedMenu, speed_trigger};
+pub(crate) use speed::{SpeedMenu, speed_pill, speed_pill_trigger, speed_trigger};
 
 use super::Transport;
 use crate::ui::glass::{GlassRole, GlassSurface as _};

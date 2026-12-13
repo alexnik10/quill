@@ -281,3 +281,5 @@
 "qll_av_yourself" = "Te stesso";
 "qll_av_message_the_voice_chat" = "Scrivi nella chat vocale — Invio per inviare";
 "qll_av_the_voice_encoder_stopped" = "Il codificatore vocale si è fermato.";
+"qll_av_video_message_speed" = "Velocità del videomessaggio {speed_label}";
+"qll_av_video_message_speed_tip" = "Cambia velocità (clic destro per altre velocità)";

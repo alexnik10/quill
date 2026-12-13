@@ -16,10 +16,14 @@ pub(in crate::ui) fn video_note_attachment(
     files: &quill::state::FileMap,
     downloading: &quill::state::DownloadIntents,
     media_roots: &[PathBuf],
-    inline: Option<crate::ui::inline_video::InlineFrame>,
+    mut inline: Option<crate::ui::inline_video::InlineFrame>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let row_id = message_id.0 as u64;
+    // Playing with sound: the speed pill beside the time left
+    // (`QuillApp::with_speed_pill`); before it in a right-to-left layout.
+    let speed_pill = inline.as_mut().and_then(|inline| inline.speed_pill.take());
+    let rtl = quill::lang::is_rtl();
     let play_id = note.play_file_id().unwrap_or(FileId(0));
     let thumb_id = note.thumb_file_id().unwrap_or(FileId(0));
     // Playing with sound: the time left (Telegram Desktop).
@@ -144,6 +148,7 @@ pub(in crate::ui) fn video_note_attachment(
         .child(
             div()
                 .id(("video-note-circle", row_id))
+                .debug_selector(move || format!("video-note-{row_id}"))
                 .relative()
                 .size(diameter)
                 .rounded_full()
@@ -181,7 +186,12 @@ pub(in crate::ui) fn video_note_attachment(
                     )
                 })
                 .when(!layered, |this| {
-                    this.child(note_duration_badge(duration, unseen))
+                    this.child(
+                        note_duration_badge(duration, unseen)
+                            .gap_1()
+                            .when(rtl, |row| row.flex_row_reverse())
+                            .children(speed_pill),
+                    )
                 }),
         )
         // MED2: transcription under the play button (schema 1.8.67

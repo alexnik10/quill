@@ -384,3 +384,5 @@
 "qll_av_yourself" = "Yourself";
 "qll_av_message_the_voice_chat" = "Message the voice chat — Enter sends";
 "qll_av_the_voice_encoder_stopped" = "The voice encoder stopped.";
+"qll_av_video_message_speed" = "Video message speed {speed_label}";
+"qll_av_video_message_speed_tip" = "Change speed (right-click for more speeds)";
