@@ -511,7 +511,8 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.account.passcode.is_locked() {
+        // A popover's Escape is its own (`escape_belongs_to_popover`).
+        if self.account.passcode.is_locked() || escape_belongs_to_popover(window) {
             return false;
         }
         let Some(layer) = ESC_LAYERS
