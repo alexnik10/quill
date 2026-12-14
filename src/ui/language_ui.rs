@@ -163,10 +163,7 @@ pub(super) fn install_pack(snapshot: Option<quill::lang::Snapshot>, cx: &mut Con
         }
     });
     let current = quill::lang::current();
-    let (pack, language) = current
-        .as_deref()
-        .map_or(("en", "en"), |s| (s.pack_id(), s.plural_code()));
-    gpui_kit::component::set_locale(kit_locale(pack, language));
+    gpui_kit::component::set_locale(current.as_deref().map_or("en", kit_locale));
 }
 
 impl QuillApp {
@@ -184,12 +181,22 @@ impl QuillApp {
     }
 }
 
-/// The kit's locale for a pack and its language. Chinese is told from the
-/// pack id, else the language ([`quill::lang::pack_id::chinese`]). The kit
-/// falls back to English key by key, and has nothing for other languages.
-fn kit_locale(pack_id: &str, language: &str) -> &'static str {
+/// The kit's locale for the installed strings. Chinese follows the Quill
+/// overlay layered under the pack, so the kit and Quill's own strings show
+/// the same script; without one it is told from the pack id, else the
+/// language ([`quill::lang::pack_id::chinese`]). The kit falls back to
+/// English key by key, and has nothing for other languages.
+fn kit_locale(snapshot: &quill::lang::Snapshot) -> &'static str {
     use quill::lang::pack_id::{Chinese, chinese};
-    match chinese(pack_id).or_else(|| chinese(language)) {
+    let script = chinese(snapshot.pack_id());
+    match snapshot.overlay() {
+        Some("zh-hans") => return "zh-CN",
+        Some("zh-hant") if script == Some(Chinese::HongKong) => return "zh-HK",
+        Some("zh-hant") => return "zh-TW",
+        _ => {}
+    }
+    let language = snapshot.plural_code();
+    match script.or_else(|| chinese(language)) {
         Some(Chinese::Simplified) => return "zh-CN",
         Some(Chinese::Traditional) => return "zh-TW",
         Some(Chinese::HongKong) => return "zh-HK",

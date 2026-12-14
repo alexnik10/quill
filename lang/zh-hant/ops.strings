@@ -516,7 +516,7 @@
 "qll_ops_preset_message" = "預設訊息";
 "qll_ops_previous_month" = "上個月";
 "qll_ops_promoted_to_administrator" = "把 {name} 升為管理員";
-"qll_ops_purchase_refused_review_the_quote" = "購買被拒絕。看一下引用的內容和留言長度，再試一次。";
+"qll_ops_purchase_refused_review_the_quote" = "購買被拒絕。看一下報價和留言長度，再試一次。";
 "qll_ops_quick_replies_are_a_telegram" = "快速回覆是 Telegram Premium 的功能。";
 "qll_ops_quick_replies_need_a_live" = "快速回覆需要連上 Telegram。";
 "qll_ops_quick_reply_message" = "快速回覆訊息";
