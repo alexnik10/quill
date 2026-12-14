@@ -408,6 +408,9 @@ gpui_renderer_wgpu = { path = "third_party/gpui-renderer-wgpu" }
 gpui_platform_apple = { path = "third_party/gpui-platform-apple" }
 # GPUI's core (official gpui 0.3.0).
 gpui = { path = "third_party/gpui" }
+# The wasm platform: only its `unicode-properties` pin is relaxed, so the
+# graph keeps unicode-properties 0.1.5 (third_party/gpui-platform-web/QUILL-CHANGES.md).
+gpui_platform_web = { path = "third_party/gpui-platform-web" }
 # Opus voice-note CPU (docs/decisions/opus-decode-cpu.md): opus-decoder 0.1.1
 # with the CELT inverse MDCT on a mixed-radix FFT instead of a direct DFT.
 opus-decoder = { path = "third_party/opus-decoder" }

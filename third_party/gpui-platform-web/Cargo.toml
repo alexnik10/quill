@@ -41,8 +41,10 @@ name = "gpui_platform_web"
 path = "src/gpui_platform_web.rs"
 doctest = false
 
+# Quill: was `=0.1.3`, which held the whole graph (Quill and its other
+# crates) on Unicode 16 data. See QUILL-CHANGES.md.
 [dependencies.unicode-properties]
-version = "=0.1.3"
+version = "0.1.3"
 
 [dependencies.unicode-script]
 version = "0.5.7"
