@@ -1,7 +1,7 @@
 use crate::{ActiveTheme, Disableable, StyledExt, h_flex};
 use gpui::{
-    AnyElement, App, Background, ClickEvent, ElementId, InteractiveElement, IntoElement,
-    MouseButton, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
+    AnyElement, App, ClickEvent, ElementId, InteractiveElement, IntoElement, MouseButton,
+    MouseMoveEvent, ParentElement, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
     StyleRefinement, Styled, Window, accesskit::Toggled, prelude::FluentBuilder as _,
 };
 use gpui_base::{A11yDisabledExt as _, LogicalStyledExt as _, TestSupportExt as _};
@@ -13,8 +13,11 @@ pub(crate) struct MenuItemElement {
     /// `None` leaves the row out of the accessibility tree.
     role: Option<Role>,
     aria_label: Option<SharedString>,
-    /// The item's 1-based position among its menu's items, and their count.
-    position: Option<(usize, usize)>,
+    keyshortcuts: Option<SharedString>,
+    /// The item's 1-based position among its menu's items.
+    position: Option<usize>,
+    has_popup: Option<gpui::accesskit::HasPopup>,
+    expanded: Option<bool>,
     style: StyleRefinement,
     disabled: bool,
     danger: bool,
@@ -22,6 +25,10 @@ pub(crate) struct MenuItemElement {
     checked: Option<bool>,
     on_click: Option<Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
     on_hover: Option<Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
+    on_mouse_move: Option<Box<dyn Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static>>,
+    /// Whether the pointer over the item lights it. Off while the menu's
+    /// pointer heads for an open submenu across this item (`SubmenuAim`).
+    lit_by_pointer: bool,
     children: SmallVec<[AnyElement; 2]>,
 }
 
@@ -33,7 +40,10 @@ impl MenuItemElement {
             id,
             role: Some(Role::MenuItem),
             aria_label: None,
+            keyshortcuts: None,
             position: None,
+            has_popup: None,
+            expanded: None,
             style: StyleRefinement::default(),
             disabled: false,
             danger: false,
@@ -41,6 +51,8 @@ impl MenuItemElement {
             checked: None,
             on_click: None,
             on_hover: None,
+            on_mouse_move: None,
+            lit_by_pointer: true,
             children: SmallVec::new(),
         }
     }
@@ -71,6 +83,24 @@ impl MenuItemElement {
         self
     }
 
+    /// Set the keyboard shortcut exposed to assistive technology for this item.
+    pub(crate) fn aria_keyshortcuts(mut self, keyshortcuts: impl Into<SharedString>) -> Self {
+        self.keyshortcuts = Some(keyshortcuts.into());
+        self
+    }
+
+    /// Set the popup type controlled by this menu item (e.g. a submenu).
+    pub(crate) fn aria_has_popup(mut self, has_popup: gpui::accesskit::HasPopup) -> Self {
+        self.has_popup = Some(has_popup);
+        self
+    }
+
+    /// Set the expanded state exposed to assistive technology for this item (e.g. a submenu).
+    pub(crate) fn aria_expanded(mut self, expanded: bool) -> Self {
+        self.expanded = Some(expanded);
+        self
+    }
+
     /// Leave the row out of the accessibility tree, as for a separator, which
     /// only draws a line.
     pub(crate) fn presentational(mut self) -> Self {
@@ -78,10 +108,9 @@ impl MenuItemElement {
         self
     }
 
-    /// Set the item's 1-based position among its menu's items, and how many
-    /// there are, so assistive technology can say "2 of 5".
-    pub(crate) fn position_in_set(mut self, position: usize, size: usize) -> Self {
-        self.position = Some((position, size));
+    /// Set the item's 1-based position among its menu's items.
+    pub(crate) fn position_in_set(mut self, position: usize) -> Self {
+        self.position = Some(position);
         self
     }
 
@@ -108,6 +137,23 @@ impl MenuItemElement {
     }
 }
 
+impl MenuItemElement {
+    /// Set a handler for each pointer move over the MenuItem.
+    pub(crate) fn on_mouse_move(
+        mut self,
+        handler: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_mouse_move = Some(Box::new(handler));
+        self
+    }
+
+    /// Whether the pointer over the item lights it (on by default).
+    pub(crate) fn lit_by_pointer(mut self, lit: bool) -> Self {
+        self.lit_by_pointer = lit;
+        self
+    }
+}
+
 impl Disableable for MenuItemElement {
     fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
@@ -129,14 +175,31 @@ impl ParentElement for MenuItemElement {
 
 impl RenderOnce for MenuItemElement {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let role = match (self.role, self.checked) {
+            (Some(Role::MenuItem), Some(_)) => Some(Role::MenuItemCheckBox),
+            (role, _) => role,
+        };
+
         h_flex()
             .flex_row_dir(cx)
             .id(self.id)
             .test_support()
-            .when_some(self.role, |this, role| this.role(role))
+            .when_some(role, |this, role| this.role(role))
+            .when(self.selected && role.is_some(), |this| {
+                this.aria_active_descendant()
+            })
             .when_some(self.aria_label, |this, label| this.aria_label(label))
-            .when_some(self.position, |this, (position, size)| {
-                this.aria_position_in_set(position).aria_size_of_set(size)
+            .when_some(self.keyshortcuts, |this, shortcuts| {
+                this.aria_keyshortcuts(shortcuts)
+            })
+            .when_some(self.position, |this, position| {
+                this.aria_position_in_set(position)
+            })
+            .when_some(self.has_popup, |this, has_popup| {
+                this.aria_has_popup(has_popup)
+            })
+            .when_some(self.expanded, |this, expanded| {
+                this.aria_expanded(expanded)
             })
             .aria_selected(self.selected)
             .when_some(self.checked, |this, checked| {
@@ -158,22 +221,22 @@ impl RenderOnce for MenuItemElement {
             .when_some(self.on_hover, |this, on_hover| {
                 this.on_hover(move |hovered, window, cx| (on_hover)(hovered, window, cx))
             })
+            .when_some(self.on_mouse_move, |this, on_mouse_move| {
+                this.on_mouse_move(move |event, window, cx| (on_mouse_move)(event, window, cx))
+            })
             .when(!self.disabled, |this| {
-                let (highlight_bg, highlight_fg): (Background, _) = if self.danger {
-                    (cx.theme().danger.opacity(0.12).into(), cx.theme().danger)
-                } else {
-                    (
-                        cx.theme().tokens.accent.into(),
-                        cx.theme().accent_foreground,
-                    )
-                };
                 // Not `group_hover` on the item's own group: GPUI styles an
                 // element before registering its group, and that fallback keeps
                 // the pointer's item lit after a key moves the highlight away.
-                this.when(self.danger, |this| this.text_color(cx.theme().danger))
-                    .hover(|this| this.bg(highlight_bg).text_color(highlight_fg))
+                // QUILL (glass effects): the lit row is glass in a glass menu, in
+                // upstream's danger colors for a destructive item.
+                let danger = self.danger;
+                this.when(danger, |this| this.text_color(cx.theme().danger))
+                    .when(self.lit_by_pointer, |this| {
+                        this.hover(|this| crate::popover_glass::highlight_item(this, danger, cx))
+                    })
                     .when(self.selected, |this| {
-                        this.bg(highlight_bg).text_color(highlight_fg)
+                        crate::popover_glass::highlight_item(this, danger, cx)
                     })
                     .when_some(self.on_click, |this, on_click| {
                         this.on_mouse_down(MouseButton::Left, move |_, _, cx| {

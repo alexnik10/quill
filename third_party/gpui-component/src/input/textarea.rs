@@ -19,6 +19,8 @@ pub struct Textarea {
     style: StyleRefinement,
     size: Size,
     height: Option<DefiniteLength>,
+    center_line: bool,
+    focus_shown: Option<f32>,
     appearance: bool,
     bordered: bool,
     disabled: bool,
@@ -73,6 +75,8 @@ impl Textarea {
             style: StyleRefinement::default(),
             size: Size::default(),
             height: None,
+            center_line: false,
+            focus_shown: None,
             appearance: true,
             bordered: true,
             disabled: false,
@@ -91,6 +95,19 @@ impl Textarea {
 
     pub fn h(mut self, height: impl Into<DefiniteLength>) -> Self {
         self.height = Some(height.into());
+        self
+    }
+
+    /// QUILL: centre the one line in the fixed [`Self::h`]; see
+    /// [`Input::center_line`].
+    pub fn center_line(mut self, center: bool) -> Self {
+        self.center_line = center;
+        self
+    }
+
+    /// QUILL: how far the focus look shows; see [`Input::focus_shown`].
+    pub fn focus_shown(mut self, degree: f32) -> Self {
+        self.focus_shown = Some(degree);
         self
     }
 
@@ -204,6 +221,8 @@ impl Textarea {
             .role(self.role)
             .with_size(self.size)
             .when_some(self.height, |this, height| this.h(height))
+            .center_line(self.center_line)
+            .when_some(self.focus_shown, |this, degree| this.focus_shown(degree))
             .when_some(self.accessibility_id, |this, id| this.accessibility_id(id))
             .when_some(self.aria_label, |this, label| this.aria_label(label))
             .when_some(self.context_menu_builder, |this, build| {

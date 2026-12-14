@@ -12,9 +12,9 @@
 //! `add_fonts`, and Windows lists families under their localized names, so an
 //! English name for a CJK font would look missing when it is not.
 
-use gpui::{App, SharedString, font};
+use gpui::{App, BackgroundExecutor, SharedString, TextSystem, font};
 use gpui_base::TypographyTokens;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// Monospace families tried, in order, when the platform default is missing.
 const MONO_FONT_ALTERNATES: &[&str] = if cfg!(target_os = "macos") {
@@ -67,6 +67,8 @@ fn installed_default_mono_font_family(cx: &App) -> SharedString {
         .clone()
 }
 
+static INSTALLED_FONT_NAMES: OnceLock<Vec<String>> = OnceLock::new();
+
 /// Whether `family` is installed, answered by resolving it — one lookup —
 /// rather than by enumerating every font on the machine, which costs a
 /// third of a second or more on a desktop with many system fonts and is
@@ -110,11 +112,22 @@ pub(super) fn no_fonts_installed(cx: &App) -> bool {
 ///
 /// Enumerating fonts costs around a hundred milliseconds on macOS, so the
 /// desktop probes resolve single families instead
-/// ([`family_is_installed`]); this list is only read where the web
-/// start-up needs to know whether any font exists at all.
-pub(super) fn installed_font_names(cx: &App) -> &'static [String] {
-    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
-    NAMES.get_or_init(|| cx.text_system().all_font_names())
+/// ([`family_is_installed`]); this list is exposed for pickers and web
+/// startup.
+pub fn installed_font_names(cx: &App) -> &'static [String] {
+    INSTALLED_FONT_NAMES.get_or_init(|| cx.text_system().all_font_names())
+}
+
+/// Lists the installed families on a background thread, so the first caller
+/// of [`installed_font_names`] (e.g. a font picker) finds the list ready, or
+/// waits only for the rest of it, instead of enumerating fonts on the main
+/// thread.
+pub fn prefetch_installed_font_names(text_system: Arc<TextSystem>, executor: &BackgroundExecutor) {
+    executor
+        .spawn(async move {
+            INSTALLED_FONT_NAMES.get_or_init(|| text_system.all_font_names());
+        })
+        .detach();
 }
 
 /// `default` when it is installed, else the first installed alternate, else

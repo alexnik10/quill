@@ -84,12 +84,13 @@ pub(crate) fn menu_popup(
     bounds: Bounds<Pixels>,
     items: ItemsHeight,
     surface: Div,
+    window: &Window,
     cx: &App,
 ) -> Positioner {
     let side = menu_side.clone();
     let fit = menu_side.clone();
     let surface = surface.on_prepaint(move |_, window, _| fit.fit(bounds, &items, window));
-    crate::popover::dropdown_popup(id, bounds, surface, cx)
+    crate::popover::dropdown_popup(id, bounds, surface, window, cx)
         .when_some(side.side.get(), |popup, placement| {
             popup.placement(placement)
         })

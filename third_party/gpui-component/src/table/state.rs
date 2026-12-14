@@ -261,7 +261,8 @@ impl<D: TableDelegate> Element for TableRowCells<D> {
             return;
         }
 
-        let content_mask = ContentMask { bounds };
+        // QUILL (rounded masks): `ContentMask` carries a rounded shape too.
+        let content_mask = ContentMask::rect(bounds);
         window.with_content_mask(Some(content_mask), |window| {
             for (mut cell, rel_origin, col_width) in pending {
                 let item_origin = bounds.origin + point(rel_origin + scroll_offset_x, px(0.));
