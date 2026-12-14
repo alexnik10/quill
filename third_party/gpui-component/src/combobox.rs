@@ -382,6 +382,7 @@ where
 
         if removed {
             self.state.sync_snapshot(cx);
+            cx.notify();
         }
 
         removed
@@ -396,10 +397,9 @@ where
     }
 
     /// Replace the underlying delegate (item data source).
-    pub fn set_items(&mut self, items: D, _: &mut Window, cx: &mut Context<Self>) {
-        self.state.list.update(cx, |list, _| {
-            list.delegate_mut().delegate = items;
-        });
+    pub fn set_items(&mut self, items: D, window: &mut Window, cx: &mut Context<Self>) {
+        self.state.replace_items(items, window, cx);
+        cx.notify();
     }
 
     /// Focus the trigger.
@@ -738,11 +738,10 @@ where
                             bounds,
                             footer_el,
                             dismiss_handler,
-                            window,
                             cx,
                         ))
                         .with_priority(gpui_base::POPUP_PRIORITY)
-                        .extend_beyond_window(),
+                        .extend_beyond_window(cx),
                     )
                 }),
         )
@@ -1089,7 +1088,6 @@ fn render_popup_shell<D: SearchableListDelegate + 'static>(
     bounds: Bounds<Pixels>,
     footer_el: Option<AnyElement>,
     dismiss_handler: Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>,
-    window: &Window,
     cx: &mut App,
 ) -> AnyElement {
     let has_footer = footer_el.is_some();
@@ -1105,7 +1103,7 @@ fn render_popup_shell<D: SearchableListDelegate + 'static>(
                 Length::Auto => this.w(bounds.size.width),
                 Length::Definite(w) => this.w(w),
             })
-            .popover_style(window, cx)
+            .popover_style(cx)
             .child(
                 List::new(list)
                     .when_some(search_placeholder, |this, placeholder| {
@@ -1126,7 +1124,6 @@ fn render_popup_shell<D: SearchableListDelegate + 'static>(
                 )
             })
             .on_mouse_down_out(dismiss_handler),
-        window,
         cx,
     )
     .into_any_element()
@@ -1246,7 +1243,7 @@ mod tests {
                 },
             )
         });
-        let window = cx.executor().block_test(window).unwrap();
+        let window = cx.foreground_executor().block_test(window).unwrap();
         let combobox = combobox_slot.take();
         let state = combobox.unwrap();
         let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
@@ -1524,6 +1521,87 @@ mod tests {
     }
 
     #[gpui::test]
+    fn replacing_items_reconciles_the_selection_and_snapshot(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let state = cx.new(|cx| {
+                ComboboxState::new(
+                    SearchableVec::new(vec!["main", "topic", "release"]),
+                    vec![IndexPath::new(1)],
+                    window,
+                    cx,
+                )
+                .multiple(true)
+            });
+            let list = state.read(cx).state.list.clone();
+
+            state.update(cx, |state, cx| {
+                state.set_items(
+                    SearchableVec::new(vec!["release", "main", "topic"]),
+                    window,
+                    cx,
+                );
+            });
+
+            // "topic" moved from row 1 to row 2: cursor and selection follow it.
+            assert_eq!(state.read(cx).selected_values(), vec!["topic"]);
+            assert_eq!(state.read(cx).selection()[0].0, IndexPath::new(2));
+            assert_eq!(list.read(cx).selected_index(), Some(IndexPath::new(2)));
+            assert_eq!(
+                list.read(cx).delegate().selection_snapshot[0].0,
+                IndexPath::new(2)
+            );
+
+            // A selected value the new items no longer have is dropped.
+            state.update(cx, |state, cx| {
+                state.set_items(SearchableVec::new(vec!["other"]), window, cx);
+            });
+            assert!(state.read(cx).selected_values().is_empty());
+            assert!(state.read(cx).selection().is_empty());
+            assert!(list.read(cx).delegate().selection_snapshot.is_empty());
+        });
+    }
+
+    /// Removing a selected index repaints the combobox, so its trigger stops
+    /// showing the removed item.
+    #[gpui::test]
+    fn test_remove_selected_index_notifies(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        let state = cx.update(|window, cx| {
+            let items = SearchableVec::new(vec!["React", "Vue", "Angular"]);
+            cx.new(|cx| {
+                ComboboxState::new(
+                    items,
+                    vec![IndexPath::new(0), IndexPath::new(1)],
+                    window,
+                    cx,
+                )
+                .multiple(true)
+            })
+        });
+
+        let notified = Rc::new(Cell::new(0));
+        let _subscription = cx.update(|_, cx| {
+            let notified = notified.clone();
+            cx.observe(&state, move |_, _| notified.set(notified.get() + 1))
+        });
+
+        cx.update(|_, cx| {
+            state.update(cx, |state, cx| {
+                assert!(state.remove_selected_index(IndexPath::new(0), cx));
+            });
+        });
+
+        assert_eq!(
+            notified.get(),
+            1,
+            "removing a selected index must repaint the combobox"
+        );
+    }
+
+    #[gpui::test]
     fn test_multi_combo_box_search_selection_uses_value_identity(cx: &mut TestAppContext) {
         cx.update(crate::init);
         let cx = cx.add_empty_window();
@@ -1559,6 +1637,40 @@ mod tests {
 
             state.update(cx, |s, cx| {
                 s.handle_item_select(IndexPath::new(0), window, cx);
+            });
+            assert_eq!(state.read(cx).selected_values(), &["React", "Vue"]);
+        });
+    }
+
+    /// Adding a visible item must not be refused because a *different*
+    /// selected value used to occupy the same row index before the search.
+    #[gpui::test]
+    fn test_add_selected_index_uses_value_identity_after_filtering(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let items = SearchableVec::new(vec!["React", "Vue"]);
+            let state = cx.new(|cx| ComboboxState::new(items, vec![], window, cx).multiple(true));
+
+            state.update(cx, |s, cx| {
+                assert!(s.add_selected_index(IndexPath::new(0), cx));
+            });
+            assert_eq!(state.read(cx).selected_values(), &["React"]);
+
+            state.update(cx, |s, cx| {
+                s.state.list.update(cx, |list, cx| {
+                    let _ = list
+                        .delegate_mut()
+                        .delegate
+                        .perform_search("Vue", window, cx);
+                });
+            });
+
+            state.update(cx, |s, cx| {
+                assert!(
+                    s.add_selected_index(IndexPath::new(0), cx),
+                    "row 0 is Vue now, and Vue is not selected",
+                );
             });
             assert_eq!(state.read(cx).selected_values(), &["React", "Vue"]);
         });

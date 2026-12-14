@@ -310,13 +310,18 @@ impl ListPopup {
         }
     }
 
+    /// Whether the popup shows in this frame.
+    pub(super) fn is_visible(&self) -> bool {
+        self.visible
+    }
+
     /// Add the keys, bounds observer and popup to the input's root.
     ///
     /// The keys are captured, so they reach the list before the input's own
     /// handlers, and only while they have something to do: otherwise Up and
     /// Down move the caret, Escape and Enter reach the input as usual. The
     /// list never takes focus, so its own key bindings do not run.
-    pub(super) fn attach<E>(self, element: E, window: &Window, cx: &App) -> E
+    pub(super) fn attach<E>(self, element: E, cx: &App) -> E
     where
         E: InteractiveElement + ParentElement,
     {
@@ -398,7 +403,7 @@ impl ListPopup {
                 }
             });
         if visible {
-            element.extend([popup(&menu, &input, &*list, size, field, window, cx)]);
+            element.extend([popup(&menu, &input, &*list, size, field, cx)]);
         }
         element
     }
@@ -412,7 +417,6 @@ fn popup(
     list: &dyn InputList,
     size: Size,
     field: Bounds<Pixels>,
-    window: &Window,
     cx: &App,
 ) -> AnyElement {
     let side = menu.read(cx).side.clone();
@@ -424,7 +428,7 @@ fn popup(
         v_flex()
             .occlude()
             .w(field.size.width)
-            .popover_style(window, cx)
+            .popover_style(cx)
             // Claimed in the capture phase, before the list's focus handle
             // would take focus from the input.
             .capture_any_mouse_down(|_, window, _| window.prevent_default())
@@ -440,11 +444,10 @@ fn popup(
                 }
             })
             .child(list.render(size, side.items_max_h(rems(20.).into()))),
-        window,
         cx,
     ))
     .with_priority(gpui_base::POPUP_PRIORITY)
-    .extend_beyond_window()
+    .extend_beyond_window(cx)
     .into_any_element()
 }
 
@@ -739,6 +742,27 @@ mod tests {
         f.keys("backspace down up enter");
         assert_eq!(f.value(), "cpu.temperature");
         assert_eq!(f.entered.get(), 2);
+    }
+
+    #[cfg(feature = "test-support")]
+    #[gpui::test]
+    fn the_input_is_a_combo_box_that_reports_the_open_popup(cx: &mut TestAppContext) {
+        let mut f = mount(cx, Mode::default());
+        let expanded = |f: &mut Fixture| {
+            f.cx.update(|window, _| {
+                let combo_boxes = gpui_base::test_support::snapshots(window)
+                    .into_iter()
+                    .filter(|node| node.role() == Some(gpui::Role::ComboBox))
+                    .collect::<Vec<_>>();
+                assert_eq!(combo_boxes.len(), 1, "{combo_boxes:?}");
+                combo_boxes[0].expanded()
+            })
+        };
+        assert_eq!(expanded(&mut f), Some(false));
+        f.typed("cpu");
+        assert_eq!(expanded(&mut f), Some(true));
+        f.keys("escape");
+        assert_eq!(expanded(&mut f), Some(false));
     }
 
     #[gpui::test]

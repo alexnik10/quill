@@ -29,6 +29,16 @@ pub struct MessageScrollerState {
     /// The hint still has to reach the list. GPUI's list drops every height
     /// hint on its first layout, so a hint is applied once it has laid out.
     uniform_item_height_pending: bool,
+    /// What a scroll last reported to observers, see
+    /// [`Self::notify_if_scrolled_changed`].
+    reported: std::cell::Cell<Option<ScrolledState>>,
+}
+
+/// What a scroll can change of what the state reports to its observers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ScrolledState {
+    scrolled_up: bool,
+    following_tail: bool,
 }
 
 impl MessageScrollerState {
@@ -44,6 +54,7 @@ impl MessageScrollerState {
             entity,
             uniform_item_height: None,
             uniform_item_height_pending: false,
+            reported: std::cell::Cell::new(None),
         }
     }
 
@@ -59,12 +70,35 @@ impl MessageScrollerState {
         list_state.set_scroll_handler(move |_, _, cx| {
             let weak_state = weak_state.clone();
 
-            cx.defer(move |cx| {
-                let _ = weak_state.update(cx, |_, cx| cx.notify());
-            });
+            cx.defer(move |cx| Self::notify_if_scrolled_changed(&weak_state, cx));
         });
 
         list_state
+    }
+
+    /// Notify observers after a scroll only when it changed whether the list
+    /// is scrolled up or following its tail.
+    ///
+    /// The list already redraws the view holding it on every scroll. A
+    /// notification on every scroll event would make that view count as
+    /// changed, so a scroll layer (GPUI Fast) renders all its rows again each
+    /// frame. Observers that need the exact position read
+    /// [`Self::logical_scroll_top`] when they render.
+    fn notify_if_scrolled_changed(state: &gpui::WeakEntity<Self>, cx: &mut App) {
+        let Some(state) = state.upgrade() else {
+            return;
+        };
+        let changed = {
+            let state = state.read(cx);
+            let now = ScrolledState {
+                scrolled_up: state.is_scrolled_up(),
+                following_tail: state.is_following_tail(),
+            };
+            state.reported.replace(Some(now)) != Some(now)
+        };
+        if changed {
+            state.update(cx, |_, cx| cx.notify());
+        }
     }
 
     /// Estimate every row not yet measured at `height`, so the scrollbar is
@@ -127,28 +161,6 @@ impl MessageScrollerState {
     /// shows its end ([`Self::with_alignment`]).
     pub fn logical_scroll_top(&self) -> ListOffset {
         self.list_state.logical_scroll_top()
-    }
-
-    /// QUILL: the row at the top of the viewport and how far into it the list
-    /// is scrolled, resolved even while a bottom-aligned list shows its end
-    /// (where [`Self::logical_scroll_top`] reports [`Self::item_count`]).
-    /// Always returns an offset accepted by [`Self::scroll_to_offset`] and
-    /// [`Self::hold_offset`], or `None` when empty or not laid out yet.
-    pub fn visible_scroll_top(&self) -> Option<ListOffset> {
-        self.list_state.visible_scroll_top()
-    }
-
-    /// How far the viewport is from the first row's top and from the last
-    /// row's bottom, with rows not measured yet counted at the mean row
-    /// height, and the viewport's height. `None` until a row is laid out.
-    pub fn distance_to_edges(&self) -> Option<(Pixels, Pixels, Pixels)> {
-        self.list_state.estimated_distance_to_edges()
-    }
-
-    /// QUILL: the height of each row in `range`, rows not measured yet at
-    /// the mean height of the measured ones. `None` until a row is laid out.
-    pub fn estimated_row_heights(&self, range: Range<usize>) -> Option<Vec<Pixels>> {
-        self.list_state.estimated_item_heights(range)
     }
 
     /// Reset the list to `item_count` rows.
@@ -276,43 +288,6 @@ impl MessageScrollerState {
         true
     }
 
-    /// QUILL: [`Self::scroll_to_offset`] for keeping the reader's place
-    /// after rows changed around it: a mouse wheel glide in progress goes
-    /// on from there instead of stopping.
-    pub fn hold_offset(&mut self, offset: ListOffset, cx: &mut Context<Self>) -> bool {
-        if offset.item_ix >= self.list_state.item_count() {
-            return false;
-        }
-
-        self.list_state.keep_scroll_top(offset);
-        cx.notify();
-        true
-    }
-
-    /// The row at the top of the viewport and how many pixels of it are
-    /// scrolled above the viewport. `None` while the list follows its
-    /// tail, so callers keep a position only for a reader who moved away.
-    pub fn top_anchor(&self) -> Option<(usize, f32)> {
-        // Not `is_scrolled_up`: that reads the previous layout's extent, which
-        // right after a reset or a scroll_to still describes the old content.
-        // The follow state is set by the scroll itself and re-engaged by the
-        // layout when the list rests at its end.
-        if self.list_state.is_following_tail() {
-            return None;
-        }
-        let top = self.list_state.logical_scroll_top();
-        (top.item_ix < self.list_state.item_count())
-            .then(|| (top.item_ix, f32::from(top.offset_in_item)))
-    }
-
-    /// QUILL: scroll the rows by `distance` pixels (positive: toward the
-    /// latest row) from where they are, measured over the rows laid out so
-    /// far.
-    pub fn scroll_by(&mut self, distance: Pixels, cx: &mut Context<Self>) {
-        self.list_state.scroll_by(distance);
-        cx.notify();
-    }
-
     /// Resume tail following and scroll to the latest row.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.list_state.set_follow_mode(FollowMode::Tail);
@@ -404,15 +379,11 @@ pub struct MessageScroller {
     row_style: StyleRefinement,
     jump_button_style: StyleRefinement,
     jump_button_renderer: Option<Box<dyn FnOnce(Button) -> Button>>,
-    /// QUILL: see [`MessageScroller::wrap_jump_button`].
-    jump_button_wrap: Option<Box<dyn FnOnce(AnyElement) -> AnyElement>>,
     jump_button_transition: Duration,
     bottom_fade: Option<Hsla>,
     scrollbar: bool,
     jump_button: bool,
     jump_button_label: SharedString,
-    jump_button_shown_after: Pixels,
-    jump_button_always: bool,
 }
 
 impl MessageScroller {
@@ -438,14 +409,11 @@ impl MessageScroller {
             row_style: StyleRefinement::default(),
             jump_button_style: StyleRefinement::default(),
             jump_button_renderer: None,
-            jump_button_wrap: None,
             jump_button_transition: JUMP_BUTTON_TRANSITION,
             bottom_fade: None,
             scrollbar: true,
             jump_button: true,
             jump_button_label: "Jump to latest".into(),
-            jump_button_shown_after: px(0.),
-            jump_button_always: false,
         }
     }
 
@@ -458,20 +426,6 @@ impl MessageScroller {
     /// Enable or disable the built-in jump-to-latest button.
     pub fn jump_button(mut self, jump_button: bool) -> Self {
         self.jump_button = jump_button;
-        self
-    }
-
-    /// Show the jump button only once the viewport is more than `distance`
-    /// above the last row's bottom (zero: as soon as it is scrolled up).
-    pub fn with_jump_button_shown_after(mut self, distance: Pixels) -> Self {
-        self.jump_button_shown_after = distance;
-        self
-    }
-
-    /// Show the jump button wherever the list is scrolled, for content that
-    /// continues past the last loaded row.
-    pub fn jump_button_always(mut self, always: bool) -> Self {
-        self.jump_button_always = always;
         self
     }
 
@@ -517,17 +471,6 @@ impl MessageScroller {
         self
     }
 
-    /// QUILL: wraps the built-in jump button, while it is drawn, in an
-    /// element the caller passes (Quill marks it as covering the rows'
-    /// animations).
-    pub fn wrap_jump_button(
-        mut self,
-        wrap: impl FnOnce(AnyElement) -> AnyElement + 'static,
-    ) -> Self {
-        self.jump_button_wrap = Some(Box::new(wrap));
-        self
-    }
-
     /// Set how long the built-in jump button takes to enter or leave.
     ///
     /// A zero duration disables its transition. Reduced-motion preferences
@@ -559,12 +502,11 @@ impl Styled for MessageScroller {
 impl RenderOnce for MessageScroller {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let root_id = self.id.clone();
-        let (list_state, scrolled_up, below, hint_pending) = {
+        let (list_state, scrolled_up, hint_pending) = {
             let state = self.state.read(cx);
             (
                 state.list_state.clone(),
                 state.is_scrolled_up(),
-                state.distance_to_edges().map(|(_, below, _)| below),
                 state.uniform_item_height_pending,
             )
         };
@@ -575,9 +517,7 @@ impl RenderOnce for MessageScroller {
                 state.update(cx, |state, cx| state.apply_pending_uniform_item_height(cx));
             });
         }
-        let far_enough = below.is_none_or(|below| below > self.jump_button_shown_after);
-        let show_jump_button =
-            self.jump_button && (self.jump_button_always || (scrolled_up && far_enough));
+        let show_jump_button = self.jump_button && scrolled_up;
         let jump_button_visibility = if self.jump_button {
             transition(
                 (root_id.clone(), "jump-button-visibility"),
@@ -606,10 +546,6 @@ impl RenderOnce for MessageScroller {
         let row_style = self.row_style;
         let jump_button_style = self.jump_button_style;
         let jump_button_renderer = self.jump_button_renderer;
-        let wrap_jump_button = move |button: AnyElement| match self.jump_button_wrap {
-            Some(wrap) => wrap(button),
-            None => button,
-        };
         let mut renderer = self.renderer;
 
         // GPUI's `list` lays rows out at the full list width and offsets them
@@ -675,9 +611,7 @@ impl RenderOnce for MessageScroller {
                 gpui_base::ScrollBounce::new((root_id.clone(), "bounce"), &list_state, list)
                     .on_scroll({
                         let state = self.state.downgrade();
-                        move |_, cx| {
-                            let _ = state.update(cx, |_, cx| cx.notify());
-                        }
+                        move |_, cx| MessageScrollerState::notify_if_scrolled_changed(&state, cx)
                     }),
             )
             // The fade sits above the rows but below the scrollbar and the
@@ -723,7 +657,7 @@ impl RenderOnce for MessageScroller {
                         .flex()
                         .justify_center()
                         .opacity(jump_button_visibility)
-                        .child(wrap_jump_button(
+                        .child(
                             // No explicit width or height: Button sizes an
                             // icon-only button as a square on its own, and a
                             // renderer that adds a label or another semantic
@@ -738,20 +672,14 @@ impl RenderOnce for MessageScroller {
                                 .bg(tokens.colors.background)
                                 .text_color(tokens.colors.foreground)
                                 .refine_style(&jump_button_style)
-                                // QUILL: it floats over the rows, so it takes
-                                // the pointer from what is under it (a click
-                                // would reach a row's media too); the wheel
-                                // still scrolls the list.
-                                .block_mouse_except_scroll()
                                 .on_click(move |_, _, cx| {
                                     state.update(cx, |state, cx| state.scroll_to_end(cx));
                                 })
                                 .when_some(jump_button_renderer, |button, renderer| {
                                     renderer(button)
                                 })
-                                .when(!show_jump_button, |button| button.disabled(true))
-                                .into_any_element(),
-                        )),
+                                .when(!show_jump_button, |button| button.disabled(true)),
+                        ),
                 )
             })
             .refine_style(&self.style)
@@ -772,7 +700,6 @@ mod tests {
             assert_eq!(state.read(cx).item_count(), 3);
             assert!(!state.read(cx).is_scrolled_up());
             assert!(state.read(cx).is_following_tail());
-            assert_eq!(state.read(cx).top_anchor(), None);
 
             state.update(cx, |state, cx| {
                 assert!(!state.scroll_to_item(3, cx));
@@ -1448,29 +1375,6 @@ mod tests {
     }
 
     #[gpui::test]
-    fn top_anchor_reads_a_restored_position_before_any_layout(cx: &mut gpui::TestAppContext) {
-        let state = cx.new(|cx| MessageScrollerState::new(6, cx));
-        cx.update(|cx| {
-            state.update(cx, |state, cx| {
-                state.reset(6, cx);
-                assert!(state.scroll_to_offset(
-                    ListOffset {
-                        item_ix: 2,
-                        offset_in_item: px(12.),
-                    },
-                    cx
-                ));
-                // No layout ran: `is_scrolled_up` still reads the old extent,
-                // the restored position must not look like the tail.
-                assert!(!state.is_scrolled_up());
-                assert_eq!(state.top_anchor(), Some((2, 12.)));
-                state.scroll_to_end(cx);
-                assert_eq!(state.top_anchor(), None);
-            });
-        });
-    }
-
-    #[gpui::test]
     fn test_message_scroller_builder(cx: &mut gpui::TestAppContext) {
         let state = cx.new(|cx| MessageScrollerState::new(0, cx));
         let scroller = MessageScroller::new("message-scroller", state, |_, _, _| div())
@@ -1491,5 +1395,50 @@ mod tests {
         assert!(scroller.jump_button_renderer.is_some());
         assert_eq!(scroller.jump_button_transition, Duration::from_millis(300));
         assert_eq!(scroller.bottom_fade, Some(gpui::white()));
+    }
+
+    /// A wheel scroll notifies the state's observers only when it changes
+    /// whether the list is scrolled up or following its tail, not once per
+    /// scroll event: the list already redraws its holder on every scroll.
+    #[gpui::test]
+    fn scrolling_notifies_observers_only_when_the_scrolled_state_changes(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init);
+        let state = cx.new(|cx| MessageScrollerState::new(300, cx));
+        let notified = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        let _observer = cx.update({
+            let notified = notified.clone();
+            let state = state.clone();
+            move |cx| cx.observe(&state, move |_, _| notified.set(notified.get() + 1))
+        });
+        let (_, cx) = cx.add_window_view({
+            let state = state.clone();
+            move |_, _| ScrollerHarness { state }
+        });
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                _ = window.draw(cx);
+            });
+        };
+        draw(cx);
+        cx.update(|_, cx| assert!(state.read(cx).is_following_tail()));
+        let before = notified.get();
+
+        for _ in 0..20 {
+            cx.simulate_event(gpui::ScrollEvent {
+                position: gpui::point(px(200.), px(200.)),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(30.))),
+                ..Default::default()
+            });
+            draw(cx);
+        }
+        cx.update(|_, cx| assert!(state.read(cx).is_scrolled_up()));
+        let during = notified.get() - before;
+        assert!(
+            (1..=2).contains(&during),
+            "20 wheel steps away from the tail notified {during} times"
+        );
     }
 }
