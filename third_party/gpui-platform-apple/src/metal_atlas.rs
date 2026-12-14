@@ -1,11 +1,8 @@
-// Modified by the Quill project (2026) from gpui-pre-apple 0.3.9 (Apache-2.0):
-// images in textures of their own; `MetalAtlas::removals` for backdrop glass.
-// See QUILL-CHANGES.md.
 use anyhow::{Context as _, Result, ensure};
 use etagere::AtlasAllocator;
 use gpui::{
-    AtlasBackend, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind, AtlasTextureList,
-    AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size, TileId,
+    AtlasBackend, AtlasInvalidationFlag, AtlasKey, AtlasState, AtlasTextureId, AtlasTextureKind,
+    AtlasTextureList, AtlasTile, Bounds, DevicePixels, PlatformAtlas, Point, Size, TileId,
 };
 use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_metal::{
@@ -43,19 +40,17 @@ impl Drop for MetalAtlasFrameGuard {
     }
 }
 
-pub struct MetalAtlas(Mutex<AtlasState<MetalAtlasTextures>>);
+pub struct MetalAtlas {
+    state: Mutex<AtlasState<MetalAtlasTextures>>,
+    glyphs_invalidated: AtlasInvalidationFlag,
+}
 
 impl MetalAtlas {
-    /// QUILL (glass stage 5): tiles freed so far (`AtlasState::removals`).
-    pub(crate) fn removals(&self) -> u64 {
-        self.0.lock().removals()
-    }
-
     pub(crate) fn new(
         device: Retained<ProtocolObject<dyn MTLDevice>>,
         supports_shared_storage: bool,
     ) -> Self {
-        MetalAtlas(Mutex::new(AtlasState::new(MetalAtlasTextures {
+        let state = AtlasState::new(MetalAtlasTextures {
             device,
             supports_shared_storage,
             monochrome_textures: AtlasTextureList::default(),
@@ -64,12 +59,17 @@ impl MetalAtlas {
             next_frame_id: 0,
             in_flight_frames: Vec::new(),
             pending_deallocations: Vec::new(),
-        })))
+        });
+        let glyphs_invalidated = state.glyphs_invalidated_flag();
+        MetalAtlas {
+            state: Mutex::new(state),
+            glyphs_invalidated,
+        }
     }
 
     pub(crate) fn begin_frame(self: &Arc<Self>) -> MetalAtlasFrameGuard {
         let frame = {
-            let mut lock = self.0.lock();
+            let mut lock = self.state.lock();
             lock.backend.next_frame_id = lock.backend.next_frame_id.saturating_add(1);
             let frame = lock.backend.next_frame_id;
             lock.backend.in_flight_frames.push(frame);
@@ -82,7 +82,7 @@ impl MetalAtlas {
     }
 
     pub(crate) fn finish_frame(&self, frame: u64) {
-        self.0.lock().backend.finish_frame(frame);
+        self.state.lock().backend.finish_frame(frame);
     }
 
     /// Returns the GPU texture backing `id`, or `None` once every tile in it
@@ -93,7 +93,7 @@ impl MetalAtlas {
         &self,
         id: AtlasTextureId,
     ) -> Option<Retained<ProtocolObject<dyn MTLTexture>>> {
-        Some(self.0.lock().backend.texture(id)?.metal_texture.clone())
+        Some(self.state.lock().backend.texture(id)?.metal_texture.clone())
     }
 }
 
@@ -121,39 +121,23 @@ impl PlatformAtlas for MetalAtlas {
         key: AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>> {
-        self.0.lock().get_or_insert_with(key, build)
+        self.state.lock().get_or_insert_with(key, build)
     }
 
     fn remove(&self, key: &AtlasKey) {
-        self.0.lock().remove(key);
+        self.state.lock().remove(key);
     }
 
     fn remove_where(&self, predicate: &mut dyn FnMut(&AtlasKey) -> bool) {
-        self.0.lock().remove_where(predicate);
+        self.state.lock().remove_where(predicate);
     }
 
     fn texture_bytes(&self, texture_id: AtlasTextureId) -> usize {
-        self.0.lock().texture_bytes(texture_id)
+        self.state.lock().texture_bytes(texture_id)
     }
 
-    fn next_use_mark(&self) -> u64 {
-        self.0.lock().next_use_mark()
-    }
-
-    fn emoji_glyph_count(&self) -> usize {
-        self.0.lock().emoji_glyph_count()
-    }
-
-    fn remove_emoji_glyphs_unused_since(&self, mark: u64) -> usize {
-        self.0.lock().remove_emoji_glyphs_unused_since(mark)
-    }
-
-    fn text_glyph_count(&self) -> usize {
-        self.0.lock().text_glyph_count()
-    }
-
-    fn remove_text_glyphs_unused_since(&self, mark: u64) -> usize {
-        self.0.lock().remove_text_glyphs_unused_since(mark)
+    fn take_glyphs_invalidated(&self) -> bool {
+        self.glyphs_invalidated.take()
     }
 }
 
@@ -284,7 +268,6 @@ impl MetalAtlasTextures {
             "atlas tile dimensions {size:?} exceed maximum texture size {MAX_ATLAS_SIZE:?}"
         );
         let dedicated = is_dedicated_size(size);
-        let small_image = is_small_image(is_image, size);
         if !dedicated {
             let textures = match texture_kind {
                 AtlasTextureKind::Monochrome => &mut self.monochrome_textures,
@@ -295,18 +278,14 @@ impl MetalAtlasTextures {
             if let Some(tile) = textures
                 .iter_mut()
                 .rev()
-                .filter(|texture| {
-                    !texture.dedicated
-                        && texture.is_image == is_image
-                        && texture.small_image == small_image
-                })
+                .filter(|texture| !texture.dedicated && texture.is_image == is_image)
                 .find_map(|texture| texture.allocate(size))
             {
                 return Ok(tile);
             }
         }
 
-        let texture = self.push_texture(size, texture_kind, dedicated, is_image, small_image)?;
+        let texture = self.push_texture(size, texture_kind, dedicated, is_image)?;
         texture.allocate(size).context("allocating atlas tile")
     }
 
@@ -316,23 +295,14 @@ impl MetalAtlasTextures {
         kind: AtlasTextureKind,
         dedicated: bool,
         is_image: bool,
-        small_image: bool,
     ) -> Result<&mut MetalAtlasTexture> {
-        // QUILL: small images (<= 128 px) get 512² textures so thumbnails and
-        // avatars do not hold onto 4 MB slabs.
-        const SMALL_IMAGE_ATLAS_SIZE: Size<DevicePixels> = Size {
-            width: DevicePixels(512),
-            height: DevicePixels(512),
-        };
         let size = if dedicated {
             min_size.min(&MAX_ATLAS_SIZE)
-        } else if small_image {
-            min_size.max(&SMALL_IMAGE_ATLAS_SIZE)
         } else {
             DEFAULT_ATLAS_SIZE
         };
         let texture_descriptor = MTLTextureDescriptor::new();
-        // SAFETY: Both dimensions are clamped to the 512..=16384 atlas size limits.
+        // SAFETY: Both dimensions are clamped to the existing 1024..=16384 atlas size limits.
         unsafe {
             texture_descriptor.setWidth(size.width.0 as usize);
             texture_descriptor.setHeight(size.height.0 as usize);
@@ -394,7 +364,6 @@ impl MetalAtlasTextures {
             generation,
             dedicated,
             is_image,
-            small_image,
             byte_size,
             allocator: AtlasAllocator::new(size_to_etagere(size)),
             metal_texture,
@@ -420,7 +389,6 @@ struct MetalAtlasTexture {
     generation: u64,
     dedicated: bool,
     is_image: bool,
-    small_image: bool,
     byte_size: usize,
     allocator: AtlasAllocator,
     metal_texture: Retained<ProtocolObject<dyn MTLTexture>>,
@@ -553,13 +521,6 @@ fn point_from_etagere(value: etagere::Point) -> Point<DevicePixels> {
     }
 }
 
-/// QUILL: which tiles share a texture. Images never share one with glyphs
-/// QUILL: small images (<= 128 px) share 512² textures so avatars/emoji do
-/// not keep 1024² textures alive, while 129..=512 px animation frames keep 1024².
-fn is_small_image(is_image: bool, size: Size<DevicePixels>) -> bool {
-    is_image && size.width.0 <= 128 && size.height.0 <= 128
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -637,11 +598,9 @@ mod tests {
             return;
         };
 
-        // QUILL: larger than a small image (<= 128 px), so it shares the
-        // 1024² image texture.
         let small = Size {
-            width: DevicePixels(200),
-            height: DevicePixels(200),
+            width: DevicePixels(64),
+            height: DevicePixels(64),
         };
         let medium = Size {
             width: DevicePixels(500),
@@ -664,75 +623,6 @@ mod tests {
         assert_eq!(tile_c.texture_id, keeper_tile.texture_id);
     }
 
-    fn make_emoji_key(glyph: u32) -> AtlasKey {
-        AtlasKey::Glyph(gpui::RenderGlyphParams {
-            font_id: gpui::FontId(0),
-            glyph_id: gpui::GlyphId(glyph),
-            font_size: gpui::px(16.),
-            subpixel_variant: Point::default(),
-            scale_factor: 2.,
-            is_emoji: true,
-            subpixel_rendering: false,
-            dilation: 0,
-        })
-    }
-
-    /// QUILL: a color emoji drawn while a photo was on screen landed in the
-    /// photo's texture and kept it alive after the photo left.
-    #[test]
-    fn test_glyphs_never_keep_an_image_texture_alive() {
-        let Some(atlas) = create_atlas() else {
-            return;
-        };
-        let photo = make_image_key(1, 0);
-        let emoji = make_emoji_key(7);
-        let photo_tile = insert_tile(
-            &atlas,
-            photo.clone(),
-            Size {
-                width: DevicePixels(720),
-                height: DevicePixels(540),
-            },
-        );
-        let emoji_tile = insert_tile(
-            &atlas,
-            emoji,
-            Size {
-                width: DevicePixels(64),
-                height: DevicePixels(64),
-            },
-        );
-        assert_eq!(emoji_tile.texture_id.kind, photo_tile.texture_id.kind);
-        assert_ne!(emoji_tile.texture_id, photo_tile.texture_id);
-        atlas.remove(&photo);
-        assert!(atlas.metal_texture(photo_tile.texture_id).is_none());
-        assert!(atlas.metal_texture(emoji_tile.texture_id).is_some());
-    }
-
-    /// QUILL: an avatar left on screen kept the 4 MB texture larger
-    /// pictures had come and gone in.
-    #[test]
-    fn test_small_pictures_get_small_textures() {
-        let Some(atlas) = create_atlas() else {
-            return;
-        };
-        let side = |tile: &AtlasTile| {
-            let texture = atlas.metal_texture(tile.texture_id).unwrap();
-            (texture.width(), texture.height())
-        };
-        let size = |width, height| Size {
-            width: DevicePixels(width),
-            height: DevicePixels(height),
-        };
-        let avatar = insert_tile(&atlas, make_image_key(1, 0), size(92, 92));
-        assert_eq!(side(&avatar), (512, 512));
-        let photo = insert_tile(&atlas, make_image_key(2, 0), size(720, 540));
-        assert_ne!(photo.texture_id, avatar.texture_id);
-        assert_eq!(side(&photo), (720, 540));
-        let emoji = insert_tile(&atlas, make_emoji_key(7), size(64, 64));
-        assert_eq!(side(&emoji), (1024, 1024));
-    }
-
     #[test]
     fn test_remove_nonexistent_key_is_noop() {
         let Some(atlas) = create_atlas() else {
@@ -747,7 +637,7 @@ mod tests {
         let Some(atlas) = create_atlas() else {
             return;
         };
-        let mut state = atlas.0.lock();
+        let mut state = atlas.state.lock();
         for (kind, short_bytes, short_error) in [
             (
                 AtlasTextureKind::Monochrome,
@@ -795,7 +685,7 @@ mod tests {
         let Some(atlas) = create_atlas() else {
             return Ok(());
         };
-        let mut state = atlas.0.lock();
+        let mut state = atlas.state.lock();
         for (kind, bytes_per_pixel) in [
             (AtlasTextureKind::Monochrome, 1),
             (AtlasTextureKind::Polychrome, 4),
@@ -804,7 +694,6 @@ mod tests {
                 size(DevicePixels(8), DevicePixels(8)),
                 kind,
                 false,
-                true,
                 true,
             )?;
             texture.upload(
@@ -889,9 +778,7 @@ mod tests {
             return;
         };
 
-        // QUILL: small_image packs <= 128 px into 512^2 textures; use 160x160 so
-        // the keeper shares the 1024^2 packed slab with medium 500x500 tiles.
-        let small = size(DevicePixels(160), DevicePixels(160));
+        let small = size(DevicePixels(64), DevicePixels(64));
         let medium = size(DevicePixels(500), DevicePixels(500));
 
         let keeper_tile = insert_tile(&atlas, make_image_key(1, 0), small);
@@ -921,9 +808,7 @@ mod tests {
             return;
         };
 
-        // QUILL: small_image packs <= 128 px into 512^2 textures; use 160x160 so
-        // the keeper shares the 1024^2 packed slab with medium 500x500 tiles.
-        let small = size(DevicePixels(160), DevicePixels(160));
+        let small = size(DevicePixels(64), DevicePixels(64));
         let medium = size(DevicePixels(500), DevicePixels(500));
 
         let keeper_tile = insert_tile(&atlas, make_image_key(1, 0), small);
@@ -1031,7 +916,7 @@ mod tests {
         }
 
         let live_polychrome_textures = atlas
-            .0
+            .state
             .lock()
             .backend
             .polychrome_textures

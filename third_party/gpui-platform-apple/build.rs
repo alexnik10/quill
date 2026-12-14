@@ -1,5 +1,3 @@
-// Modified for gpui-pre (snapshot of zed@344bcda): the gpui sources it reads are vendored under `vendor/gpui`.
-// QUILL: exports the backdrop glass types (third_party/gpui-pre-apple/QUILL-CHANGES.md).
 #![allow(clippy::disallowed_methods, reason = "build scripts are exempt")]
 
 fn main() {
@@ -9,6 +7,7 @@ fn main() {
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod apple_build {
+    #[cfg(not(feature = "runtime_shaders"))]
     use std::ffi::OsString;
     use std::{
         env,
@@ -22,23 +21,8 @@ mod apple_build {
 
         #[cfg(feature = "runtime_shaders")]
         emit_stitched_shaders(&header_path);
-        // Quill: gpui-kit turns `runtime_shaders` on for every build, which
-        // cost a new user half a second of main thread at first launch. So
-        // the metallib is tried whatever the feature says. A machine without
-        // the Metal toolchain falls back to compiling the source at run time,
-        // and the release build sets QUILL_REQUIRE_METALLIB to rule that out.
-        println!("cargo:rerun-if-env-changed=QUILL_REQUIRE_METALLIB");
-        println!("cargo::rustc-check-cfg=cfg(quill_metallib)");
-        let required = cfg!(not(feature = "runtime_shaders"))
-            || env::var_os("QUILL_REQUIRE_METALLIB").is_some();
-        match compile_metal_shaders(&header_path) {
-            Ok(()) => println!("cargo:rustc-cfg=quill_metallib"),
-            Err(error) if required => {
-                println!("cargo::error={error}");
-                std::process::exit(1);
-            }
-            Err(_) => {}
-        }
+        #[cfg(not(feature = "runtime_shaders"))]
+        compile_metal_shaders(&header_path);
     }
 
     fn generate_shader_bindings() -> PathBuf {
@@ -60,8 +44,6 @@ mod apple_build {
             "Pixels".into(),
             "Hsla".into(),
             "ContentMask".into(),
-            // QUILL: rounded content masks.
-            "RoundedMask".into(),
             "Uniforms".into(),
             "AtlasTile".into(),
             "GlobalInputIndex".into(),
@@ -82,14 +64,6 @@ mod apple_build {
             "SurfaceInputIndex".into(),
             "SurfaceBounds".into(),
             "TransformationMatrix".into(),
-            // QUILL: backdrop glass.
-            "BackdropLens".into(),
-            "LensInputIndex".into(),
-            "LensSlot".into(),
-            "LensDownsampleIndex".into(),
-            "LensDownsampleSlot".into(),
-            // QUILL (glass stage 5): inked labels.
-            "LensInkInstance".into(),
         ]);
         config.no_includes = true;
         config.enumeration.prefix_with_name = true;
@@ -108,10 +82,7 @@ mod apple_build {
         ];
 
         // Source files from this crate
-        let local_src_paths = [
-            crate_dir.join("src/metal_renderer.rs"),
-            crate_dir.join("src/metal_renderer/lens.rs"),
-        ];
+        let local_src_paths = [crate_dir.join("src/metal_renderer.rs")];
 
         for src_path in gpui_src_paths.iter().chain(local_src_paths.iter()) {
             println!("cargo:rerun-if-changed={}", src_path.display());
@@ -131,7 +102,36 @@ mod apple_build {
     /// build-script runtime against this crate's manifest dir, so no checkout
     /// path is baked into a compiled artifact (which corgi rejects).
     fn find_gpui_crate_dir() -> PathBuf {
-        PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("vendor/gpui")
+        let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+        let sibling = manifest_dir.join("../gpui");
+        if sibling.join("src/gpui.rs").is_file() {
+            return sibling;
+        }
+
+        let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let output = std::process::Command::new(cargo)
+            .args(["metadata", "--format-version", "1"])
+            .current_dir(&manifest_dir)
+            .output()
+            .expect("failed to run cargo metadata to locate gpui");
+        assert!(
+            output.status.success(),
+            "cargo metadata failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let metadata: serde_json::Value =
+            serde_json::from_slice(&output.stdout).expect("failed to parse cargo metadata");
+        let manifest_path = metadata["packages"]
+            .as_array()
+            .expect("missing packages in cargo metadata")
+            .iter()
+            .find(|package| package["name"].as_str() == Some("gpui"))
+            .and_then(|package| package["manifest_path"].as_str())
+            .expect("failed to find gpui package in cargo metadata");
+        Path::new(manifest_path)
+            .parent()
+            .expect("gpui manifest_path has no parent directory")
+            .to_path_buf()
     }
 
     /// To enable runtime compilation, we need to "stitch" the shaders file with the generated header
@@ -153,8 +153,9 @@ mod apple_build {
         println!("cargo:rerun-if-changed={shader_source_path}");
     }
 
-    fn compile_metal_shaders(header_path: &Path) -> Result<(), String> {
-        use std::process::Command;
+    #[cfg(not(feature = "runtime_shaders"))]
+    fn compile_metal_shaders(header_path: &Path) {
+        use std::process::{self, Command};
 
         println!("cargo:rerun-if-env-changed=SDKROOT");
         println!("cargo:rerun-if-env-changed=DEVELOPER_DIR");
@@ -171,9 +172,10 @@ mod apple_build {
             ("ios", "sim") => ("iphonesimulator", "-mios-simulator-version-min=15.0"),
             ("ios", "") => ("iphoneos", "-mios-version-min=15.0"),
             _ => {
-                return Err(format!(
-                    "unsupported Metal shader target: target_os={target_os}, target_env={target_env}"
-                ));
+                println!(
+                    "cargo::error=unsupported Metal shader target: target_os={target_os}, target_env={target_env}"
+                );
+                process::exit(1);
             }
         };
 
@@ -214,13 +216,14 @@ mod apple_build {
             .args(["-include", header_path.to_str().unwrap(), "-o"])
             .arg(&air_output_path)
             .output()
-            .map_err(|error| format!("could not run xcrun metal: {error}"))?;
+            .unwrap();
 
         if !output.status.success() {
-            return Err(format!(
-                "metal shader compilation failed:\n{}",
+            println!(
+                "cargo::error=metal shader compilation failed:\n{}",
                 String::from_utf8_lossy(&output.stderr)
-            ));
+            );
+            process::exit(1);
         }
 
         let output = Command::new("xcrun")
@@ -232,17 +235,17 @@ mod apple_build {
             .arg("-o")
             .arg(metallib_output_path)
             .output()
-            .map_err(|error| format!("could not run xcrun metallib: {error}"))?;
+            .unwrap();
 
         if !output.status.success() {
-            return Err(format!(
-                "metallib compilation failed:\n{}",
+            println!(
+                "cargo::error=metallib compilation failed:\n{}",
                 String::from_utf8_lossy(&output.stderr)
-            ));
+            );
+            process::exit(1);
         }
 
         // Nothing reads the .air intermediate after this point.
         std::fs::remove_file(&air_output_path).unwrap();
-        Ok(())
     }
 }

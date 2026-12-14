@@ -5,17 +5,6 @@ using namespace metal;
 
 constant uint SIMPLE_PRIMITIVE_FLAG = 1u << 31;
 
-// QUILL: instance layouts, in bytes: each struct's size and the offset of
-// its `content_mask`. src/ui/rounded_mask_tests.rs checks these lines
-// against the Rust structs, so a struct changed on one side fails a test.
-// QUILL-LAYOUT Quad size=192 mask=24
-// QUILL-LAYOUT Shadow size=144 mask=40
-// QUILL-LAYOUT Underline size=96 mask=24
-// QUILL-LAYOUT MonochromeSprite size=144 mask=56
-// QUILL-LAYOUT PolychromeSprite size=128 mask=64
-// QUILL-LAYOUT PathPaint size=144 mask=16
-// QUILL-LAYOUT BackdropLens size=328 mask=24
-
 float4 hsla_to_rgba(Hsla hsla);
 float3 srgb_to_linear(float3 color);
 float3 linear_to_srgb(float3 color);
@@ -66,8 +55,6 @@ float4 background_color(PreparedBackground prepared, Background background,
 bool has_rounded_corners(Corners_ScaledPixels corner_radii);
 bool has_border(Edges_ScaledPixels border_widths);
 bool is_shaped(Quad quad);
-float rounded_mask_coverage(float2 position, RoundedMask_ScaledPixels mask);
-bool has_rounded_mask(ContentMask_ScaledPixels mask);
 
 struct QuadFragmentInput {
   uint quad_id [[flat]];
@@ -86,8 +73,7 @@ float quad_depth(uint quad_id, float depth_scale) {
 bool is_opaque_rectangle(Quad quad) {
   return quad.background.tag == 0u && quad.background.solid.a >= 1.0 &&
          !has_rounded_corners(quad.corner_radii) &&
-         !has_border(quad.border_widths) &&
-         !has_rounded_mask(quad.content_mask);
+         !has_border(quad.border_widths);
 }
 
 vertex QuadFragmentInput quad_vertex(
@@ -97,9 +83,7 @@ vertex QuadFragmentInput quad_vertex(
     [[buffer(GlobalInputIndex_ViewportSize)]],
     constant float *depth_scale [[buffer(GlobalInputIndex_DepthScale)]]) {
   Quad quad = quads[quad_id];
-  // QUILL: a zero depth scale is a frame drawn without the opaque pre-pass
-  // (a frame with glass), so this pass draws every quad.
-  if (*depth_scale > 0.0 && is_opaque_rectangle(quad)) {
+  if (is_opaque_rectangle(quad)) {
     QuadFragmentInput culled = {};
     culled.position = CULLED_POSITION;
     return culled;
@@ -112,8 +96,7 @@ vertex QuadFragmentInput quad_vertex(
       to_device_position_impl(clipped.position, viewport_size);
   device_position.z = quad_depth(quad_id, *depth_scale);
   float4 border_color = hsla_to_rgba(quad.border_color);
-  bool simple = !is_shaped(quad) && quad.background.tag == 0u &&
-                !has_rounded_mask(quad.content_mask);
+  bool simple = !is_shaped(quad) && quad.background.tag == 0u;
   PreparedBackground background = prepare_background(quad.background);
 
   return QuadFragmentInput{
@@ -131,8 +114,6 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
   }
 
   Quad quad = quads[input.quad_id];
-  float mask_coverage =
-      rounded_mask_coverage(input.position.xy, quad.content_mask.rounded);
   float4 background = background_color(input.background, quad.background,
                                        quad.bounds, input.position.xy);
   bool unrounded = !has_rounded_corners(quad.corner_radii);
@@ -194,7 +175,7 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
 
   // Fast path for points that must be part of the background
   if (is_within_inner_straight_border && !is_near_rounded_corner) {
-    return background * float4(1.0, 1.0, 1.0, mask_coverage);
+    return background;
   }
 
   // Signed distance of the point to the outside edge of the quad's border
@@ -409,8 +390,7 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
     color = over(background, border_color);
   }
 
-  return color * float4(1.0, 1.0, 1.0,
-                        saturate(antialias_threshold - outer_sdf) * mask_coverage);
+  return color * float4(1.0, 1.0, 1.0, saturate(antialias_threshold - outer_sdf));
 }
 
 // Returns the dash velocity of a corner given the dash velocity of the two
@@ -626,7 +606,6 @@ fragment float4 shadow_fragment(ShadowFragmentInput input [[stage_in]],
     alpha *= saturate(0.5 - element_distance);
   }
 
-  alpha *= rounded_mask_coverage(input.position.xy, shadow.content_mask.rounded);
   return input.color * float4(1., 1., 1., alpha);
 }
 
@@ -651,9 +630,7 @@ vertex UnderlineFragmentInput underline_vertex(
   return UnderlineFragmentInput{
       device_position,
       color,
-      underline_id | (underline.wavy == 0u && !has_rounded_mask(underline.content_mask)
-                          ? SIMPLE_PRIMITIVE_FLAG
-                          : 0u)};
+      underline_id | (underline.wavy == 0u ? SIMPLE_PRIMITIVE_FLAG : 0u)};
 }
 
 fragment float4 underline_fragment(UnderlineFragmentInput input [[stage_in]],
@@ -684,10 +661,6 @@ fragment float4 underline_fragment(UnderlineFragmentInput input [[stage_in]],
   float distance_from_bottom_border = distance_in_pixels + half_thickness;
   float alpha = saturate(
       0.5 - max(-distance_from_bottom_border, distance_from_top_border));
-  if (underline.wavy == 0u) {
-    alpha = 1.0;
-  }
-  alpha *= rounded_mask_coverage(input.position.xy, underline.content_mask.rounded);
   return input.color * float4(1., 1., 1., alpha);
 }
 
@@ -696,10 +669,6 @@ struct MonochromeSpriteFragmentInput {
   float2 tile_position;
   float4 color [[flat]];
   float4 clip_distance;
-  uint sprite_id [[flat]];
-  // QUILL: 1 when the sprite's mask has a rounded shape, so the fragment
-  // reads the instance only then (docs/decisions/rounded-content-masks.md).
-  uint rounded [[flat]];
 };
 
 vertex MonochromeSpriteFragmentInput monochrome_sprite_vertex(
@@ -708,9 +677,7 @@ vertex MonochromeSpriteFragmentInput monochrome_sprite_vertex(
     constant Size_DevicePixels *viewport_size
     [[buffer(GlobalInputIndex_ViewportSize)]],
     constant Size_DevicePixels *atlas_size
-    [[buffer(SpriteInputIndex_AtlasTextureSize)]],
-    constant LensInkInstance *inks [[buffer(SpriteInputIndex_Inks)]],
-    texture2d<float> lens_atlas [[texture(SpriteInputIndex_LensAtlas)]]) {
+    [[buffer(SpriteInputIndex_AtlasTextureSize)]]) {
   float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
   MonochromeSprite sprite = sprites[sprite_id];
   float4 device_position =
@@ -719,48 +686,11 @@ vertex MonochromeSpriteFragmentInput monochrome_sprite_vertex(
                                                  sprite.content_mask.bounds, sprite.transformation);
   float2 tile_position = to_tile_position(unit_vertex, sprite.tile, atlas_size);
   float4 color = hsla_to_rgba(sprite.color);
-  // QUILL (glass stage 5): an inked label takes the ink that reads on the glass
-  // under its centre, judged from the glass's colour over the backdrop the
-  // lens bends (the lens atlas, blurred), in this frame.
-  if (sprite.animation > 0) {
-    LensInkInstance ink = inks[sprite.animation - 1];
-    if (ink.active > 0.5) {
-      float luma = ink.glass_luma;
-      if (ink.sampled > 0.5) {
-        constexpr sampler ink_sampler(mag_filter::linear, min_filter::linear,
-                                      mip_filter::linear,
-                                      address::clamp_to_edge);
-        float2 centre =
-            float2(sprite.bounds.origin.x + sprite.bounds.size.width * 0.5,
-                   sprite.bounds.origin.y + sprite.bounds.size.height * 0.5);
-        float2 copy_size = float2(ink.copy_w, ink.copy_h);
-        float2 local =
-            clamp(centre - float2(ink.copy_x, ink.copy_y), float2(8.0),
-                  max(copy_size - 8.0, float2(8.0)));
-        float2 lens_atlas_size =
-            float2(lens_atlas.get_width(), lens_atlas.get_height());
-        float2 uv = (float2(ink.slot_x, ink.slot_y) + local * ink.density) /
-                    lens_atlas_size;
-        float lod = min(4.0 + log2(max(ink.density, 1.0)),
-                        float(lens_atlas.get_num_mip_levels() - 1));
-        float3 back = lens_atlas.sample(ink_sampler, uv, level(lod)).rgb;
-        float back_luma = dot(back, float3(0.2126, 0.7152, 0.0722));
-        luma = mix(back_luma, ink.glass_luma, clamp(ink.cover, 0.0, 1.0));
-      }
-      float light = smoothstep(0.44, 0.56, luma);
-      // The ink's colour at the label's own alpha (its opacity included).
-      float alpha = color.a;
-      color = mix(hsla_to_rgba(ink.on_dark), hsla_to_rgba(ink.on_light), light);
-      color.a = alpha;
-    }
-  }
   return MonochromeSpriteFragmentInput{
       device_position,
       tile_position,
       color,
-      {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w},
-      sprite_id,
-      has_rounded_mask(sprite.content_mask) ? 1u : 0u};
+      {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w}};
 }
 
 fragment float4 monochrome_sprite_fragment(
@@ -777,10 +707,6 @@ fragment float4 monochrome_sprite_fragment(
       atlas_texture.sample(atlas_texture_sampler, input.tile_position);
   float4 color = input.color;
   color.a *= sample.a;
-  if (input.rounded != 0u) {
-    color.a *= rounded_mask_coverage(
-        input.position.xy, sprites[input.sprite_id].content_mask.rounded);
-  }
   return color;
 }
 
@@ -806,11 +732,8 @@ vertex PolychromeSpriteFragmentInput polychrome_sprite_vertex(
       to_device_position_impl(clipped.position, viewport_size);
   float2 tile_position =
       to_tile_position(clipped.unit_vertex, sprite.tile, atlas_size);
-  // QUILL: `flags` (`SpriteFlags`): 1 grayscale, 2 premultiplied (a
-  // snapshot's texture); either takes the full path.
-  bool simple = !has_rounded_corners(sprite.corner_radii) &&
-                sprite.flags == 0u &&
-                !has_rounded_mask(sprite.content_mask);
+  bool simple =
+      !has_rounded_corners(sprite.corner_radii) && sprite.grayscale == 0u;
   return PolychromeSpriteFragmentInput{
       device_position,
       tile_position,
@@ -831,12 +754,7 @@ fragment float4 polychrome_sprite_fragment(
   }
 
   PolychromeSprite sprite = sprites[input.sprite_id];
-  // QUILL: a snapshot's texels are premultiplied; the blend wants them
-  // straight.
-  if ((sprite.flags & 2u) != 0u && color.a > 0.0) {
-    color.rgb /= color.a;
-  }
-  if ((sprite.flags & 1u) != 0u) {
+  if (sprite.grayscale) {
     float grayscale = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
     color.r = grayscale;
     color.g = grayscale;
@@ -844,8 +762,7 @@ fragment float4 polychrome_sprite_fragment(
   }
   float distance =
       quad_sdf(input.position.xy, sprite.bounds, sprite.corner_radii);
-  color.a *= input.opacity * saturate(0.5 - distance) *
-             rounded_mask_coverage(input.position.xy, sprite.content_mask.rounded);
+  color.a *= input.opacity * saturate(0.5 - distance);
   return color;
 }
 
@@ -854,7 +771,6 @@ struct PathTileFragmentInput {
   uint tile_id [[flat]];
   float4 curve_box [[flat]];
   PreparedBackground background;
-  uint rounded [[flat]];
 };
 
 vertex PathTileFragmentInput path_tile_vertex(
@@ -884,8 +800,7 @@ vertex PathTileFragmentInput path_tile_vertex(
       tile_id,
       float4(tile.curves_top_left.x, tile.curves_top_left.y,
              tile.curves_bottom_right.x, tile.curves_bottom_right.y),
-      prepare_background(paint.color),
-      has_rounded_mask(paint.content_mask) ? 1u : 0u};
+      prepare_background(paint.color)};
 }
 
 // Solves a*t^2 + b*t + c = 0 for the root in [0, 1] on a monotone piece.
@@ -962,18 +877,12 @@ fragment float4 path_tile_fragment(
     constant PathCurve *curves [[buffer(PathTileInputIndex_Curves)]],
     constant PathPaint *paints [[buffer(PathTileInputIndex_Paints)]]) {
   float2 center = floor(input.position.xy) + 0.5;
-  if (input.background.tag == 0u && input.rounded == 0u &&
+  if (input.background.tag == 0u &&
       (any(center < input.curve_box.xy) || any(center > input.curve_box.zw))) {
     return input.background.color0;
   }
   PathTile tile = tiles[input.tile_id];
   PathPaint paint = paints[tile.paint];
-  float mask_coverage =
-      rounded_mask_coverage(input.position.xy, paint.content_mask.rounded);
-  if (input.background.tag == 0u &&
-      (any(center < input.curve_box.xy) || any(center > input.curve_box.zw))) {
-    return input.background.color0 * float4(1.0, 1.0, 1.0, mask_coverage);
-  }
   float2 reference = float2(tile.reference.x, tile.reference.y);
 
   float2 winding = float2(float(tile.backdrop));
@@ -1007,36 +916,18 @@ fragment float4 path_tile_fragment(
 
   float4 color = background_color(input.background, paint.color,
                                   paint.bounds, input.position.xy);
-  return float4(color.rgb, color.a * coverage * mask_coverage);
+  return float4(color.rgb, color.a * coverage);
 }
 
 struct SurfaceVertexOutput {
   float4 position [[position]];
   float2 texture_position;
-  float4 mask_bounds [[flat]];
-  float4 mask_radii [[flat]];
 };
 
 struct SurfaceFragmentInput {
   float4 position [[position]];
   float2 texture_position;
-  float4 mask_bounds [[flat]];
-  float4 mask_radii [[flat]];
 };
-
-// QUILL: a surface's rounded mask, carried to the fragment as flat values.
-float surface_mask_coverage(SurfaceFragmentInput input) {
-  RoundedMask_ScaledPixels mask;
-  mask.bounds.origin.x = input.mask_bounds.x;
-  mask.bounds.origin.y = input.mask_bounds.y;
-  mask.bounds.size.width = input.mask_bounds.z;
-  mask.bounds.size.height = input.mask_bounds.w;
-  mask.radii.top_left = input.mask_radii.x;
-  mask.radii.top_right = input.mask_radii.y;
-  mask.radii.bottom_right = input.mask_radii.z;
-  mask.radii.bottom_left = input.mask_radii.w;
-  return rounded_mask_coverage(input.position.xy, mask);
-}
 
 vertex SurfaceVertexOutput surface_vertex(
     uint vertex_id [[vertex_id]], uint surface_id [[instance_id]],
@@ -1054,14 +945,9 @@ vertex SurfaceVertexOutput surface_vertex(
   // We are going to copy the whole texture, so the texture position corresponds
   // to the vertex's position within the unclipped surface bounds.
   float2 texture_position = clipped.unit_vertex;
-  RoundedMask_ScaledPixels rounded = surface.content_mask.rounded;
   return SurfaceVertexOutput{
       device_position,
-      texture_position,
-      float4(rounded.bounds.origin.x, rounded.bounds.origin.y,
-             rounded.bounds.size.width, rounded.bounds.size.height),
-      float4(rounded.radii.top_left, rounded.radii.top_right,
-             rounded.radii.bottom_right, rounded.radii.bottom_left)};
+      texture_position};
 }
 
 fragment float4 surface_fragment(SurfaceFragmentInput input [[stage_in]],
@@ -1079,9 +965,7 @@ fragment float4 surface_fragment(SurfaceFragmentInput input [[stage_in]],
       y_texture.sample(texture_sampler, input.texture_position).r,
       cb_cr_texture.sample(texture_sampler, input.texture_position).rg, 1.0);
 
-  float4 rgba = ycbcrToRGBTransform * ycbcr;
-  rgba.a *= surface_mask_coverage(input);
-  return rgba;
+  return ycbcrToRGBTransform * ycbcr;
 }
 
 struct NativeViewVertexOutput {
@@ -1104,60 +988,6 @@ vertex NativeViewVertexOutput native_view_vertex(
 // The pipeline does not blend, so this erases what was drawn beneath the view.
 fragment float4 native_view_fragment(NativeViewVertexOutput input [[stage_in]]) {
   return float4(0.);
-}
-
-// QUILL: HDR still images (`kCVPixelFormatType_64RGBAHalf`, linear extended
-// sRGB, premultiplied alpha). `headroom` is the display's EDR headroom (1 on
-// an SDR target); `extended_output` is set when the drawable is a float
-// layer in extended sRGB.
-struct HdrSurfaceParams {
-  float headroom;
-  uint extended_output;
-};
-
-// Identity up to 80% of the headroom, then a smooth roll-off that reaches
-// the headroom only at infinity (slope 1 at the knee). Twin of
-// `hdr_tone_map` in Quill's `src/ui/hdr_image/tone_map.rs`.
-float hdr_tone_map(float x, float headroom) {
-  float knee = 0.8 * headroom;
-  if (x <= knee) {
-    return x;
-  }
-  float span = headroom - knee;
-  float over = x - knee;
-  return knee + span * (over / (over + span));
-}
-
-// The sRGB transfer function, mirrored for negative values (extended sRGB
-// keeps out-of-gamut colors as negatives).
-float srgb_encode(float value) {
-  float magnitude = fabs(value);
-  float encoded = magnitude <= 0.0031308 ? magnitude * 12.92
-                                         : 1.055 * pow(magnitude, 1.0 / 2.4) - 0.055;
-  return copysign(encoded, value);
-}
-
-fragment float4 hdr_surface_fragment(
-    SurfaceFragmentInput input [[stage_in]],
-    texture2d<half> image [[texture(SurfaceInputIndex_YTexture)]],
-    constant HdrSurfaceParams *params [[buffer(0)]]) {
-  constexpr sampler texture_sampler(mag_filter::linear, min_filter::linear);
-  float4 color = float4(image.sample(texture_sampler, input.texture_position));
-  float alpha = color.a;
-  float3 rgb = alpha > 0.0 ? color.rgb / alpha : float3(0.0);
-  bool extended = params->extended_output != 0;
-  float headroom = max(params->headroom, 1.0);
-  float peak = max(max(rgb.r, rgb.g), rgb.b);
-  // An 8-bit drawable is a passing frame (EDR switching on or off): clip
-  // rather than dim SDR white with the knee.
-  if (extended && peak > 0.0) {
-    rgb *= hdr_tone_map(peak, headroom) / peak;
-  }
-  if (!extended) {
-    rgb = clamp(rgb, 0.0, 1.0);
-  }
-  return float4(srgb_encode(rgb.r), srgb_encode(rgb.g), srgb_encode(rgb.b),
-                alpha * surface_mask_coverage(input));
 }
 
 float4 hsla_to_rgba(Hsla hsla) {
@@ -1335,19 +1165,6 @@ float quad_sdf(float2 point, Bounds_ScaledPixels bounds,
     float2 corner_to_point = fabs(center_to_point) - half_size;
     float2 corner_center_to_point = corner_to_point + corner_radius;
     return quad_sdf_impl(corner_center_to_point, corner_radius);
-}
-
-// QUILL: the coverage of a rounded content mask at a device position, 1 when
-// the mask has no rounded shape (docs/decisions/rounded-content-masks.md).
-float rounded_mask_coverage(float2 position, RoundedMask_ScaledPixels mask) {
-  if (!has_rounded_corners(mask.radii)) {
-    return 1.0;
-  }
-  return saturate(0.5 - quad_sdf(position, mask.bounds, mask.radii));
-}
-
-bool has_rounded_mask(ContentMask_ScaledPixels mask) {
-  return has_rounded_corners(mask.rounded.radii);
 }
 
 // Implementation of quad signed distance field
@@ -1534,499 +1351,4 @@ bool has_border(Edges_ScaledPixels border_widths) {
 
 bool is_shaped(Quad quad) {
   return has_rounded_corners(quad.corner_radii) || has_border(quad.border_widths);
-}
-
-// QUILL: backdrop glass (`BackdropLens`). The renderer copies each lens's
-// footprint out of the target into a slot of a mip-chained atlas, blurs the
-// chain with dual-Kawase downsamples, and draws the lens from it. The optics
-// are gpui-liquid-glass's CPU reference (`optics.rs`, after
-// bilalgursen/liquid-glass, MIT), in design units of a lens 120 units tall.
-// See third_party/gpui-pre-apple/QUILL-CHANGES.md.
-
-constant int LENS_LEVELS = 5;
-
-struct LensVertexOutput {
-  uint lens_id [[flat]];
-  float4 position [[position]];
-  float clip_distance [[clip_distance]][4];
-};
-
-struct LensFragmentInput {
-  uint lens_id [[flat]];
-  float4 position [[position]];
-};
-
-// The vertex's distance inside each edge of the clip rect, for an
-// untransformed quad (0.3.14 dropped this helper from upstream's shaders).
-float4 distance_from_clip_rect(float2 unit_vertex, Bounds_ScaledPixels bounds,
-                               Bounds_ScaledPixels clip_bounds) {
-  float2 position =
-      unit_vertex * float2(bounds.size.width, bounds.size.height) +
-      float2(bounds.origin.x, bounds.origin.y);
-  return float4(position.x - clip_bounds.origin.x,
-                clip_bounds.origin.x + clip_bounds.size.width - position.x,
-                position.y - clip_bounds.origin.y,
-                clip_bounds.origin.y + clip_bounds.size.height - position.y);
-}
-
-vertex LensVertexOutput lens_vertex(uint vertex_id [[vertex_id]],
-                                    uint lens_id [[instance_id]],
-                                    constant BackdropLens *lenses
-                                    [[buffer(LensInputIndex_Lenses)]],
-                                    constant Size_DevicePixels *viewport_size
-                                    [[buffer(GlobalInputIndex_ViewportSize)]]) {
-  float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
-  BackdropLens lens = lenses[lens_id];
-  float4 device_position =
-      to_device_position(unit_vertex, lens.bounds, viewport_size);
-  float4 clip_distance = distance_from_clip_rect(unit_vertex, lens.bounds,
-                                                 lens.content_mask.bounds);
-  return LensVertexOutput{
-      lens_id,
-      device_position,
-      {clip_distance.x, clip_distance.y, clip_distance.z, clip_distance.w}};
-}
-
-// `smoothstep` as optics.rs has it: either edge may be the larger one.
-float lens_step(float a, float b, float v) {
-  float t = clamp((v - a) / (b - a), 0.0, 1.0);
-  return t * t * (3.0 - 2.0 * t);
-}
-
-float lens_dim(float k) { return pow(clamp(k, 0.0, 1.0), 1.0 / 2.2); }
-
-float lens_round_rect(float2 p, float2 b, float r) {
-  float2 q = abs(p) - b + r;
-  return length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - r;
-}
-
-float3 lens_saturate(float3 c, float s) {
-  if (abs(s - 1.0) < 1e-4) {
-    return c;
-  }
-  float l = dot(c, float3(0.2126, 0.7152, 0.0722));
-  return max(mix(float3(l), c, s), float3(0.0));
-}
-
-// Everything per lens the pixels share, from `BackdropLens` (optics.rs
-// `Prepared`). Lengths are units.
-struct LensShape {
-  float2 center;   // device pixels
-  float unit_dev;  // device pixels per unit
-  float device_px; // a device pixel, in units
-  float css_px;    // a logical pixel, in units
-  float2 half_size;
-  float radius;
-  float field_radius;
-  float bevel;
-  float band;
-  float edge_band;
-  float blur_shift;
-  // QUILL (glass stage 5): gooey shapes, units from the body's centre (see
-  // `lens_sdf`), and the frost's multiplier at the rim.
-  float3 drop;       // x, radius, bridge softness; radius 0 = none
-  float4 blob;       // centre x, y, half width, half height; 0 = none
-  float2 blob_shape; // corner radius, bridge softness
-  float2 blob_neck;  // x, falloff width; 0 = no neck
-  float frost_edge;
-};
-
-LensShape lens_shape(BackdropLens lens) {
-  LensShape s;
-  float scale = max(lens.scale_factor, 1e-3);
-  float unit = max(lens.unit, 1e-3);
-  s.unit_dev = unit * scale;
-  s.device_px = 1.0 / s.unit_dev;
-  s.css_px = 1.0 / unit;
-  float2 body_origin = float2(lens.body.origin.x, lens.body.origin.y);
-  float2 body_size = float2(lens.body.size.width, lens.body.size.height);
-  s.center = body_origin + body_size * 0.5;
-  float2 half_logical = body_size * 0.5 / scale;
-  s.half_size = max(half_logical / unit, float2(0.5));
-  float radius = min(lens.corner_radius / scale,
-                     min(half_logical.x - 0.5, half_logical.y - 0.5));
-  s.radius = max(radius, 0.0) / unit;
-  s.band = lens.material == 0 ? lens.band : 0.0;
-  float min_half = max(min(half_logical.x, half_logical.y) - 0.5, 0.0) / unit;
-  s.field_radius = min(max(s.radius, s.band), min_half);
-  s.bevel = max(lens.bevel, 2.0);
-  s.edge_band = 0.35 * max(lens.tune_bend_depth, 0.05);
-  s.blur_shift = log2(max(s.unit_dev / 2.27, 1e-3));
-  s.drop = float3(lens.drop_x, lens.drop_r, lens.drop_k) / unit;
-  s.blob = float4(lens.blob_x, lens.blob_y, lens.blob_hx, lens.blob_hy) / unit;
-  s.blob_shape = float2(lens.blob_r, lens.blob_k) / unit;
-  s.blob_neck = float2(lens.neck_x, lens.neck_w) / unit;
-  s.frost_edge = max(lens.tune_frost_edge, 0.05);
-  return s;
-}
-
-// QUILL (glass stage 5): the source kit's smooth union (`melt`).
-float lens_melt(float a, float b, float k) {
-  float h = clamp(0.5 + 0.5 * (a - b) / k, 0.0, 1.0);
-  return mix(a, b, h) - k * h * (1.0 - h);
-}
-
-// The blob's bridge softness at `p`: with a neck it peaks there and falls
-// off, so a thinning bridge narrows into a thread before it breaks.
-float lens_blob_soft(LensShape s, float2 p) {
-  float k = s.blob_shape.y;
-  if (s.blob_neck.y > 0.0) {
-    float n = (p.x - s.blob_neck.x) / s.blob_neck.y;
-    k *= exp(0.2 - sqrt(n * n + 0.04));
-  }
-  return max(k, 1e-3);
-}
-
-float lens_with_blob(LensShape s, float2 p, float body) {
-  if (s.blob.z <= 0.0 || s.blob.w <= 0.0) {
-    return body;
-  }
-  float blob = lens_round_rect(p - s.blob.xy, s.blob.zw, s.blob_shape.x);
-  return lens_melt(blob, body, lens_blob_soft(s, p));
-}
-
-// The glass: the body, melted with its droplet and its blob.
-float lens_sdf(LensShape s, float2 p) {
-  float body = lens_round_rect(p, s.half_size, s.radius);
-  if (s.drop.y > 0.0) {
-    float d = length(p - float2(s.drop.x, 0.0)) - s.drop.y;
-    body = lens_melt(d, body, max(s.drop.z, 1e-3));
-  }
-  return lens_with_blob(s, p, body);
-}
-
-// The body with corners as round as the bend is deep, and its blob (the
-// droplet bends on its own rim only, as in the source kit).
-float lens_field(LensShape s, float2 p) {
-  return lens_with_blob(s, p, lens_round_rect(p, s.half_size, s.field_radius));
-}
-
-float lens_height(LensShape s, float2 p) {
-  float t = pow(clamp(-lens_sdf(s, p) / s.bevel, 0.0, 1.0), 1.0 / 1.4);
-  return sqrt(max(1.0 - (1.0 - t) * (1.0 - t), 0.0));
-}
-
-// What is behind the glass at `p` (units from the lens centre), blurred to
-// mip level `lod`. Taps stay half a texel of that level inside the copied
-// footprint, so the gutter between slots never shows.
-float3 lens_back(LensShape s, LensSlot slot, texture2d<float> atlas,
-                 float2 atlas_size, float2 p, float lod) {
-  constexpr sampler back_sampler(mag_filter::linear, min_filter::linear,
-                                 mip_filter::linear, address::clamp_to_edge);
-  // A re-rendered slot holds `density` texels per device pixel: the same
-  // blur is that many levels further down.
-  float density = max(slot.density, 1.0);
-  float mip = clamp(lod + log2(density), 0.0, float(LENS_LEVELS - 1));
-  // Its levels below the sharpest are blurred, not just smaller: a sharp
-  // read stays on whole levels (supersampled level 0 for a magnifier).
-  if (density > 1.0) {
-    mip = floor(mip);
-  }
-  float2 window = s.center + p * s.unit_dev;
-  float2 copy_origin = float2(slot.copy_x, slot.copy_y);
-  float2 copy_size = float2(slot.copy_w, slot.copy_h);
-  float inset = 0.5 * exp2(ceil(mip)) / density;
-  float2 lo = float2(inset);
-  float2 hi = max(copy_size - inset, lo);
-  float2 local = clamp(window - copy_origin, lo, hi);
-  float2 uv = (float2(slot.slot_x, slot.slot_y) + local * density) / atlas_size;
-  return atlas.sample(back_sampler, uv, level(mip)).rgb;
-}
-
-// A gaussian of `sigma` device pixels, from the mip chain: level k holds
-// about sigma 0.87 * 2^k, eight taps around the point widen it.
-float3 lens_frosted(LensShape s, LensSlot slot, texture2d<float> atlas,
-                    float2 atlas_size, float2 p, float sigma) {
-  float lod = log2(max(sigma, 0.5) / 0.87);
-  float mip = clamp(lod, 0.0, float(LENS_LEVELS - 1));
-  float reach = 0.75 * exp2(mip) * max(exp2(lod - mip), 1.0) / s.unit_dev;
-  float3 sum = float3(0.0);
-  for (int i = 0; i < 8; i++) {
-    float angle = float(i) * (M_PI_F / 4.0) + 0.3;
-    float r = (i % 2 == 0) ? reach : reach * 0.55;
-    sum += lens_back(s, slot, atlas, atlas_size,
-                     p + float2(cos(angle), sin(angle)) * r, mip);
-  }
-  return sum / 8.0;
-}
-
-float3 lens_bent(LensShape s, LensSlot slot, texture2d<float> atlas,
-                 float2 atlas_size, float2 p, float2 bend, float split,
-                 float lod) {
-  float r = lens_back(s, slot, atlas, atlas_size, p + bend * (1.0 + split), lod).r;
-  float g = lens_back(s, slot, atlas, atlas_size, p + bend, lod).g;
-  float b = lens_back(s, slot, atlas, atlas_size, p + bend * (1.0 - split), lod).b;
-  return float3(r, g, b);
-}
-
-float2 lens_radial_bend(LensShape s, BackdropLens lens, float2 q,
-                        float amount) {
-  float d = lens_sdf(s, q);
-  float len = max(length(q), 1e-4);
-  float ratio = clamp(1.0 - abs(d) / (min(s.half_size.x, s.half_size.y) *
-                                      s.edge_band / 0.35),
-                      0.0, 1.0);
-  float k = pow(ratio, lens.tune_bend_curve) *
-            lens_step(1.5 * s.css_px, -0.5 * s.css_px, d);
-  return -q / len * k * amount;
-}
-
-fragment float4 lens_fragment(LensFragmentInput input [[stage_in]],
-                              constant BackdropLens *lenses
-                              [[buffer(LensInputIndex_Lenses)]],
-                              constant LensSlot *slots
-                              [[buffer(LensInputIndex_Slots)]],
-                              constant Size_DevicePixels *atlas_size_px
-                              [[buffer(LensInputIndex_AtlasSize)]],
-                              texture2d<float> atlas
-                              [[texture(LensInputIndex_Atlas)]]) {
-  BackdropLens lens = lenses[input.lens_id];
-  LensSlot slot = slots[input.lens_id];
-  float mask_coverage =
-      rounded_mask_coverage(input.position.xy, lens.content_mask.rounded);
-  float2 atlas_size =
-      float2((float)atlas_size_px->width, (float)atlas_size_px->height);
-  LensShape s = lens_shape(lens);
-  float strength = lens.strength;
-  bool clear = lens.material == 0;
-
-  float2 local = (input.position.xy - s.center) / s.unit_dev;
-  float dist = lens_sdf(s, local);
-
-  // Drop shadow: tight + ambient, faded before the footprint's edge.
-  float v_fade = lens_step(-0.1, 0.9, local.y / s.half_size.y) * 0.92 + 0.08;
-  float outside = lens_step(-4.0, 14.0, dist);
-  float aa = max(s.device_px * 1.2, 1e-4);
-  float mask = 1.0 - lens_step(-aa, aa, dist);
-  // QUILL: deeper than 4 units inside the rim `outside` is 0, and so is the
-  // shadow: its two distance fields are skipped there (the same pixels).
-  float sh = 0.0;
-  if (outside > 0.0) {
-    float soft = lens.shadow_softness;
-    float off = lens.shadow_offset;
-    float near =
-        1.0 - lens_step(-6.0, soft, lens_sdf(s, local - float2(0.0, off)));
-    float far = 1.0 - lens_step(-10.0, soft * 1.5,
-                                lens_sdf(s, local - float2(0.0, off * 1.6)));
-    float2 in_footprint =
-        input.position.xy - float2(lens.bounds.origin.x, lens.bounds.origin.y);
-    float border = min(min(in_footprint.x, in_footprint.y),
-                       min(lens.bounds.size.width - in_footprint.x,
-                           lens.bounds.size.height - in_footprint.y));
-    sh = clamp((near + far) * lens.shadow * strength * v_fade * outside, 0.0,
-               0.85) *
-         lens_step(0.0, 14.0, border);
-  }
-  float shadow_alpha = 1.0 - lens_dim(1.0 - sh);
-  if (mask <= 0.0) {
-    if (shadow_alpha <= 0.0) {
-      discard_fragment();
-    }
-    return float4(0.0, 0.0, 0.0, shadow_alpha * lens.opacity * mask_coverage);
-  }
-
-  // Surface normal from the bevel height field.
-  float e = 1.25;
-  float h = lens_height(s, local);
-  float hx = lens_height(s, local + float2(e, 0.0));
-  float hy = lens_height(s, local + float2(0.0, e));
-  float3 n = float3(-(hx - h) / e * 42.0, -(hy - h) / e * 42.0, 1.0);
-  float normal_z = n.z / length(n);
-  float depth = clamp(1.0 - h, 0.0, 1.0);
-  float edge = 1.0 - lens_step(0.0, s.bevel * s.edge_band, -dist);
-  float2 dxy = float2(lens_sdf(s, local + float2(e, 0.0)) - dist,
-                      lens_sdf(s, local + float2(0.0, e)) - dist);
-  float2 dir = dxy / max(length(dxy), 1e-6);
-
-  float4 color = hsla_to_rgba(lens.color);
-  float4 surface = hsla_to_rgba(lens.surface);
-  float frost_sigma = clear ? max(lens.blur, 0.0) * lens.scale_factor : 0.0;
-  // QUILL: a frost mixed in whole (every slab's) replaces the sharp bent
-  // backdrop, so its three taps are skipped (the same pixels, to the
-  // rounding of `mix(bent, frost, 1.0)`).
-  bool frosted_through = frost_sigma > 0.0 && lens.blur_mix == 1.0;
-  float3 glass = float3(0.0);
-  if (!clear) {
-    glass = mix(surface.rgb, color.rgb, 1.0 - edge * lens.edge_clear);
-  } else if (lens.bend == 1) {
-    float amount = lens.radial_amount / max(lens.unit, 1e-3);
-    float2 bend = lens_radial_bend(s, lens, local, amount);
-    if (!frosted_through) {
-      glass = lens_bent(s, slot, atlas, atlas_size, local, bend, 0.0,
-                        max(s.blur_shift, 0.0));
-    }
-    if (frost_sigma > 0.0) {
-      float ratio = clamp(1.0 - abs(dist) / (min(s.half_size.x, s.half_size.y) *
-                                             s.edge_band / 0.35),
-                          0.0, 1.0);
-      float sigma = frost_sigma * mix(1.0, s.frost_edge, pow(ratio, 1.3));
-      float3 frost = lens_frosted(s, slot, atlas, atlas_size, local + bend,
-                                  max(sigma, 0.5));
-      glass = frosted_through ? frost : mix(glass, frost, lens.blur_mix);
-    }
-    glass = lens_saturate(glass, lens.tune_saturation);
-  } else {
-    float bend_edge = edge;
-    float2 bend_dir = dir;
-    if (s.band > 0.0) {
-      float fd = lens_field(s, local);
-      float2 fxy = float2(lens_field(s, local + float2(e, 0.0)) - fd,
-                          lens_field(s, local + float2(0.0, e)) - fd);
-      bend_edge = 1.0 - lens_step(0.0, s.band, -fd);
-      bend_dir = fxy / max(length(fxy), 1e-6);
-    }
-    float mag = lens.magnify * h + 1.0;
-    float2 at = local / mag;
-    float k = lens.refract * pow(bend_edge, lens.tune_bend_curve);
-    float2 bend = -bend_dir * k;
-    float split = lens.dispersion * 0.35;
-    // QUILL (glass stage 5): the blur is measured where it shows, so a
-    // magnified middle reads its backdrop that much finer (a re-rendered
-    // backdrop has the detail for it).
-    float lod = max(mix(lens.blur_center, lens.blur_edge, pow(bend_edge, 1.3)) +
-                        s.blur_shift,
-                    0.0) -
-                log2(mag);
-    if (!frosted_through) {
-      glass = lens_bent(s, slot, atlas, atlas_size, at, bend, split, lod);
-    }
-    if (frost_sigma > 0.0) {
-      float sigma =
-          frost_sigma * mix(1.0, s.frost_edge, pow(bend_edge, 1.3));
-      float3 frost = lens_frosted(s, slot, atlas, atlas_size, at + bend,
-                                  max(sigma, 0.5));
-      glass = frosted_through ? frost : mix(glass, frost, lens.blur_mix);
-    }
-    glass = lens_saturate(glass, lens.tune_saturation);
-  }
-
-  // Top reflection.
-  float ny = local.y / s.half_size.y;
-  float nx = local.x / s.half_size.x;
-  float top_refl = 0.3 * strength * lens.tune_reflection;
-  float top_base = 0.02 * strength * lens.tune_reflection;
-  float top = (1.0 - lens_step(-0.05, 0.75, ny)) * (1.0 - nx * 0.12) *
-                  top_refl * 0.6 +
-              top_base;
-  glass *= float3(lens_dim(1.0 - top), lens_dim(1.0 - top),
-                  lens_dim(1.0 - 0.72 * top));
-
-  // Frosted resting state. QUILL (glass effects): `edge_clear` thins the
-  // frost across the rim band (`LensTune::rim_frost`), so the rim shows
-  // the bent backdrop while the middle keeps its tint.
-  if (clear) {
-    glass = mix(glass, color.rgb, lens.frost * (1.0 - edge * lens.edge_clear));
-  }
-
-  // Inner shading: just inside the rim, a wide band on the left, a deep ring.
-  float inner = 0.1 * strength * lens.tune_inner;
-  float up = clamp(-dir.y, 0.0, 1.0);
-  float right = clamp(dir.x, 0.0, 1.0);
-  float left = clamp(-dir.x, 0.0, 1.0);
-  float down = clamp(dir.y, 0.0, 1.0);
-  float inner_band = lens_step(s.bevel * -0.19, s.bevel * -0.024, dist);
-  float k1 = lens_dim(1.0 - inner_band *
-                                (up + left * 0.6 + right * 0.3 + down * 0.15) *
-                                inner * 2.2);
-  float deep_band = lens_step(s.bevel * -0.73, s.bevel * -0.13, dist);
-  float k2 = lens_dim(1.0 - deep_band * left * inner * 2.0);
-  float hxr = (dist + s.bevel * 0.45) / (s.bevel * 0.26);
-  float ring = exp(-hxr * hxr);
-  float k3 = lens_dim(1.0 - ring *
-                                (right * 0.9 + up * 0.5 + left * 0.4 +
-                                 down * 0.3) *
-                                inner * 1.5);
-  glass *= k1 * k2 * k3;
-
-  // Rim light + fresnel, leaning towards the pointer.
-  float rim = 0.55 * strength * lens.tune_rim;
-  float fresnel = pow(clamp(1.0 - normal_z, 0.0, 1.0), 6.0);
-  float rim_w = max(s.device_px * 1.1, 1.0) * max(lens.tune_rim_width, 0.05);
-  float rim_line = 1.0 - lens_step(0.0, rim_w * 1.6, abs(dist + rim_w * 1.8));
-  float fall = exp(-(local.y / 30.0) * (local.y / 30.0));
-  float studio = right * right * fall * 0.9 + down * down * 0.2 +
-                 left * left * 0.55;
-  float2 light = float2(lens.light_x, lens.light_y);
-  float2 light_dir =
-      length(light) > 1e-3 ? normalize(light) : float2(0.0, -1.0);
-  float light_cos = dot(dir, light_dir);
-  float facing = clamp(light_cos, 0.0, 1.0);
-  float away = clamp(-light_cos, 0.0, 1.0);
-  float lit = facing * facing * 0.9 + away * away * 0.55;
-  float lean = lens.light_mix * 0.4;
-  float rim_dir = mix(studio, lit, lean);
-  float front = mix(right, facing, lean);
-  float back_side = mix(left, away, lean);
-  float warm = 1.0 - lens_step(-0.5, 0.1, nx);
-  float3 warm_cool = mix(float3(0.82, 0.9, 1.08), float3(1.2, 0.95, 0.78), warm);
-  float3 rim_col = mix(float3(1.0), warm_cool, down * 0.6);
-  rim_col = mix(rim_col, float3(0.12, 0.6, 1.2), back_side * 0.85);
-  float lit_on = rim > 0.001 ? 1.0 : 0.0;
-  float add = rim_line * rim_dir * rim +
-              fresnel * front * 0.02 * lens.tune_fresnel * lit_on;
-  // Caustic: warm light gathering inside the bottom edge.
-  float caustic = lens_step(0.72, 0.98, depth) * down * 0.08 * strength *
-                  lens.tune_caustic;
-  glass += rim_col * add + float3(1.0, 0.92, 0.86) * caustic;
-
-  float4 border_color = hsla_to_rgba(lens.border_color);
-  float border_w = lens.border_width / max(lens.unit, 1e-3);
-  if (border_w > 1e-4 && border_color.a > 0.0) {
-    float t = lens_step(-border_w - aa, -border_w + aa, dist) * border_color.a;
-    glass = mix(glass, border_color.rgb, t);
-  }
-
-  // The glass over its shadow, straight alpha.
-  float3 g = clamp(glass, float3(0.0), float3(1.0));
-  float a = mask + shadow_alpha * (1.0 - mask);
-  if (a <= 1e-5) {
-    discard_fragment();
-  }
-  return float4(g * mask / a, a * lens.opacity * mask_coverage);
-}
-
-struct LensDownsampleVertexOutput {
-  uint slot_id [[flat]];
-  float4 position [[position]];
-};
-
-struct LensDownsampleFragmentInput {
-  uint slot_id [[flat]];
-  float4 position [[position]];
-};
-
-vertex LensDownsampleVertexOutput lens_downsample_vertex(
-    uint vertex_id [[vertex_id]], uint slot_id [[instance_id]],
-    constant LensDownsampleSlot *slots [[buffer(LensDownsampleIndex_Slots)]],
-    constant Size_DevicePixels *target_size
-    [[buffer(LensDownsampleIndex_TargetSize)]]) {
-  float2 unit_vertex = float2(float(vertex_id & 1u), 0.5 * float(vertex_id & 2u));
-  LensDownsampleSlot slot = slots[slot_id];
-  float2 position = float2(slot.dst_x, slot.dst_y) +
-                    unit_vertex * float2(slot.dst_w, slot.dst_h);
-  float2 size = float2((float)target_size->width, (float)target_size->height);
-  float2 ndc = position / size * float2(2.0, -2.0) + float2(-1.0, 1.0);
-  return LensDownsampleVertexOutput{slot_id, float4(ndc, 0.0, 1.0)};
-}
-
-// Dual-Kawase downsample: the centre and four diagonal taps one source
-// texel away, each a bilinear average of four source texels, kept inside
-// the slot's part of the source level.
-fragment float4 lens_downsample_fragment(
-    LensDownsampleFragmentInput input [[stage_in]],
-    constant LensDownsampleSlot *slots [[buffer(LensDownsampleIndex_Slots)]],
-    texture2d<float> source [[texture(LensDownsampleIndex_Source)]]) {
-  constexpr sampler down_sampler(mag_filter::linear, min_filter::linear,
-                                 address::clamp_to_edge);
-  LensDownsampleSlot slot = slots[input.slot_id];
-  float2 source_size = float2(source.get_width(), source.get_height());
-  float2 lo = float2(slot.src_x0, slot.src_y0) + 0.5;
-  float2 hi = max(float2(slot.src_x1, slot.src_y1) - 0.5, lo);
-  float2 c = input.position.xy * 2.0;
-  float4 sum = source.sample(down_sampler, clamp(c, lo, hi) / source_size) * 4.0;
-  sum += source.sample(down_sampler, clamp(c + float2(1.0, 1.0), lo, hi) / source_size);
-  sum += source.sample(down_sampler, clamp(c + float2(-1.0, 1.0), lo, hi) / source_size);
-  sum += source.sample(down_sampler, clamp(c + float2(1.0, -1.0), lo, hi) / source_size);
-  sum += source.sample(down_sampler, clamp(c + float2(-1.0, -1.0), lo, hi) / source_size);
-  return sum / 8.0;
 }
