@@ -1,0 +1,16 @@
+// First-run onboarding: the experimental notice and the highlights
+// (src/ui/first_run_ui.rs). 简体中文 · zh-hans
+"qll_first_run_notice_title" = "Quill 还在实验阶段";
+"qll_first_run_notice_early" = "Quill 处于早期开发阶段。会有 bug，会有缺的功能，版本之间也会有变化。";
+"qll_first_run_notice_risk" = "它按现状提供，不附带任何形式的担保。使用风险由你承担，开发者不为任何损失或损坏负责。";
+"qll_first_run_welcome" = "欢迎使用 Quill";
+"qll_first_run_open_title" = "开源";
+"qll_first_run_open_body" = "Quill 的全部代码公开，采用 MIT 许可证。";
+"qll_first_run_native_title" = "每个桌面平台都是原生";
+"qll_first_run_native_body" = "用 Rust 写成，直接画在 GPU 上，覆盖 macOS、Windows 和 Linux。";
+"qll_first_run_telegram_title" = "聊天、通话与动态";
+"qll_first_run_telegram_body" = "群组、频道、语音与视频通话、动态，还能多个账号并排使用。";
+"qll_first_run_replay" = "再看一次欢迎介绍";
+"qll_first_run_style_title" = "选个布局";
+"qll_first_run_style_later" = "以后可以在「设置 › 外观」里改。";
+"qll_first_run_style_wallpaper_later" = "登录之后才会出现。";

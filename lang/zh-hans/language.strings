@@ -1,0 +1,14 @@
+// Settings → Language (tdesktop boxes/language_box.cpp).
+// 简体中文 · zh-hans（lng_* 键由 Telegram 语言包提供，这里只收 qll_*）
+"qll_translate_chats_hint" = "在聊天上方显示一条横栏，提议整段对话一起翻译。";
+"qll_language_beta_title" = "测试版";
+"qll_language_beta_about" = "Telegram 社区还在翻译中的语言包。还没翻的部分保持英文。";
+"qll_language_translated_percent" = "已翻译 {percent}%";
+"qll_translate_chats_premium" = "整段对话翻译需要 Telegram Premium。";
+// The t.me/setlanguage box (tdesktop lang/lang_cloud_manager.cpp).
+"qll_language_link_looking_up" = "正在查找这个语言…";
+"qll_language_link_progress" = "进度";
+"qll_language_link_status" = "状态";
+"qll_language_link_beta" = "测试版";
+"qll_language_link_about" = "Quill 的界面会切换成{lang_name}。还没翻译的条目保持英文。你随时可以在「设置 → 语言」里换回来。";
+"qll_language_link_already" = "Quill 已经在用这个语言。你随时可以在「设置 → 语言」里换别的。";
