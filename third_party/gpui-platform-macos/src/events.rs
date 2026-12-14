@@ -270,6 +270,8 @@ pub(crate) unsafe fn platform_input_from_native(
                 let phase = match native_event.phase() {
                     NSEventPhase::MayBegin | NSEventPhase::Began => TouchPhase::Started,
                     NSEventPhase::Ended => TouchPhase::Ended,
+                    // Quill: the system took the gesture (QUILL-CHANGES.md).
+                    NSEventPhase::Cancelled => TouchPhase::Cancelled,
                     _ => TouchPhase::Moved,
                 };
 
