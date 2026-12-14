@@ -268,8 +268,8 @@ impl QuillApp {
         }
         quill::tray::set_tray_enabled(self.appearance.work_mode.has_tray());
         quill::tray::monochrome::set_monochrome(self.appearance.tray_icon_monochrome);
-        if !self.appearance.show_menu_bar {
-            self.menu_bar.update(cx, |bar, cx| bar.dismiss(cx));
+        if !self.appearance.show_menu_bar && self.menu_bar.read(cx).is_active() {
+            self.close_hidden_menu_bar(cx);
         }
         self.appearance.font_size_px = clamp_font_size(self.appearance.font_size_px);
         save_appearance_prefs(&Self::appearance_paths(), &self.appearance);
@@ -278,6 +278,27 @@ impl QuillApp {
             self.appearance_layout_changed(cx);
         }
         cx.notify();
+    }
+
+    /// "Show menu bar" turned off while the bar is focused or a menu is
+    /// open: the bar steps down and focus goes back to what had it before
+    /// (the composer, say) instead of staying on a menu no longer drawn.
+    /// Deferred: the switch's click runs inside a window update.
+    fn close_hidden_menu_bar(&mut self, cx: &mut Context<Self>) {
+        let bar = self.menu_bar.clone();
+        let main = self.main_window.handle;
+        cx.defer(move |cx| {
+            // window-scope: the bar is the main window's; focus returns there.
+            let in_main = main.is_some_and(|main| {
+                main.update(cx, |_, window, cx| {
+                    bar.update(cx, |bar, cx| bar.reload(Some(window), cx));
+                })
+                .is_ok()
+            });
+            if !in_main {
+                bar.update(cx, |bar, cx| bar.dismiss(cx));
+            }
+        });
     }
 
     /// Load persisted chat prefs (defaults when the file is missing/corrupt).
