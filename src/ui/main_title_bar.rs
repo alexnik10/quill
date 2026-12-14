@@ -29,6 +29,9 @@ pub(super) fn main_title_bar(
 ) -> impl IntoElement {
     let title = "Quill";
     let show_cycle = mode == PaneMode::Synthetic;
+    // Floating's pill around the actions takes them a size down
+    // (`frames::strip_action_fit`).
+    let button = actions.button_size(control);
     // kit Phase 7: kit `TitleBar` — native-feel chrome (drag, double-click
     // zoom, Linux min/max/close, macOS traffic-light inset) in theme tokens.
     // The caption + action buttons ride as its children.
@@ -56,9 +59,10 @@ pub(super) fn main_title_bar(
                 .gap_2()
                 .items_center()
                 .flex_none()
+                .debug_selector(|| "title-strip-actions".into())
                 .when(
                     update.is_some() || mode == PaneMode::Ready || show_cycle,
-                    |row| actions.frame(row, cx.theme()),
+                    |row| actions.frame(row, control, cx.theme()),
                 )
                 .children(update)
                 .when(mode == PaneMode::Ready, |this| {
@@ -75,7 +79,7 @@ pub(super) fn main_title_bar(
                                 IconName::Search
                             })
                             .ghost()
-                            .with_size(control)
+                            .with_size(button)
                             .tooltip(label)
                             .accessibility_label(label)
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -92,7 +96,7 @@ pub(super) fn main_title_bar(
                         Button::new("cycle-auth")
                             .icon(IconName::RotateCcw)
                             .ghost()
-                            .with_size(control)
+                            .with_size(button)
                             .tooltip(tr(keys::Q_MISC_CYCLE_AUTH_STATE))
                             .accessibility_label(tr(keys::Q_MISC_CYCLE_AUTH_STATE))
                             .on_click(cx.listener(|this, _, _, cx| this.cycle_auth(cx))),

@@ -3311,7 +3311,18 @@ impl Interactivity {
                         // propagation.
                         DispatchPhase::Capture => {
                             let mut pending_mouse_down = pending_mouse_down.borrow_mut();
-                            if pending_mouse_down.is_some() && hitbox.is_hovered(window) {
+                            // QUILL: a click is one button's press and release.
+                            // Another button's release ends the press without a
+                            // click: a press whose release the platform swallowed
+                            // (Windows' move loop) must not turn the next right
+                            // click into a left click.
+                            if pending_mouse_down
+                                .as_ref()
+                                .is_some_and(|down| down.button != event.button)
+                            {
+                                pending_mouse_down.take();
+                                window.refresh();
+                            } else if pending_mouse_down.is_some() && hitbox.is_hovered(window) {
                                 captured_mouse_down = pending_mouse_down.take();
                                 window.refresh();
                             } else if pending_mouse_down.is_some() {

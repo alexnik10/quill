@@ -362,6 +362,14 @@ impl RenderOnce for FrameTitleBar {
         // click and window menu) without a callback to wrap: the bar's tag
         // keeps agents' points off all of it, and the app's own parts of it
         // carry the content tag (`redact::point_allowed`).
+        //
+        // The actions are controls, not part of the drag area, so they
+        // occlude it (issue #1601). The drag area's window control hitbox
+        // counts wherever it is hit, even under a child: on Windows a press
+        // there is answered `HTCAPTION`, the system move loop swallows the
+        // release so no click completes, and a right click opens the system
+        // window menu. On macOS and Linux the bar starts a window move on the
+        // smallest drift of a press that no control took.
         let actions = (!self.children.is_empty()).then(|| {
             div()
                 .flex()
@@ -369,6 +377,7 @@ impl RenderOnce for FrameTitleBar {
                 .items_center()
                 .id("window-chrome-actions")
                 .a11y_tag(WINDOW_CHROME_CONTENT)
+                .occlude()
                 .children(self.children)
         });
         div()
