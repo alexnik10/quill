@@ -36,6 +36,8 @@ pub struct Snapshot {
     pack_id: String,
     plural_code: String,
     is_rtl: bool,
+    /// The code of the Quill overlay layered last (`lang/<code>/`), if any.
+    overlay: Option<&'static str>,
     plural: PluralRules,
     values: Vec<Option<Value>>,
 }
@@ -48,6 +50,7 @@ impl Snapshot {
             pack_id: pack_id.to_string(),
             plural_code: plural_code.to_string(),
             is_rtl,
+            overlay: None,
             plural: PluralRules::for_code(plural_code),
             values: vec![None; KEY_COUNT],
         }
@@ -64,6 +67,17 @@ impl Snapshot {
 
     pub fn is_rtl(&self) -> bool {
         self.is_rtl
+    }
+
+    /// The Quill overlay these strings sit on (`zh-hant` for a custom pack
+    /// based on `zh-hant-raw`), or `None` when there is none.
+    pub fn overlay(&self) -> Option<&'static str> {
+        self.overlay
+    }
+
+    /// Records `code` as the overlay layered last.
+    pub(super) fn set_overlay(&mut self, code: &'static str) {
+        self.overlay = Some(code);
     }
 
     /// Writes `strings` over the current values: later layers win, a
@@ -83,6 +97,7 @@ impl Snapshot {
             pack_id: self.pack_id.clone(),
             plural_code: self.plural_code.clone(),
             is_rtl: self.is_rtl,
+            overlay: self.overlay,
             plural: self.plural.clone(),
             values: self.values.clone(),
         };

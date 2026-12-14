@@ -1,0 +1,7 @@
+// group_type: the group and channel Type box (tdesktop edit_peer_type_box.cpp, edit_peer_usernames_list.cpp).
+// 繁体中文 · zh-hant
+"qll_group_type_link_check_failed" = "沒辦法檢查這個連結。按「儲存」再試一次。";
+"qll_group_type_revoke_failed" = "沒辦法撤銷這個連結";
+"qll_group_upgraded_link_not_saved" = "群組已升級，但它的連結沒能儲存";
+"qll_group_ownership_check_failed" = "沒辦法確認你能不能轉移擁有權：{reason}";
+"qll_group_setting_change_failed" = "沒辦法變更群組設定（錯誤 {code}）";

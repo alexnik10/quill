@@ -1,0 +1,10 @@
+// story editor (Telegram Desktop editor/ and media/stories/ strings, plus Quill's own).
+// 简体中文 · zh-hans
+"qll_story_editor_pen" = "画笔";
+"qll_story_editor_marker" = "马克笔";
+"qll_story_editor_blur" = "模糊";
+"qll_story_editor_eraser" = "橡皮擦";
+"qll_story_editor_brush_size" = "笔刷大小";
+"qll_story_editor_color" = "颜色 {number}";
+"qll_story_editor_story_period" = "动态有效期";
+"qll_story_editor_photo_failed" = "这张图片打不开。";

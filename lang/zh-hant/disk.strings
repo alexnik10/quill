@@ -1,0 +1,15 @@
+// 繁体中文 · zh-hant
+"qll_disk_almost_full" = "磁碟快滿了。自動下載已暫停。";
+"qll_disk_full_title" = "磁碟已滿";
+"qll_disk_full_body" = "為了保護你的資料，Quill 已關閉連線，等騰出足夠空間後會自己連回來。\n\nQuill 斷線時沒辦法清除快取檔案，所以請先在 Quill 外面騰出空間。等它連回來之後，你就能在設定 › 資料與儲存裡清掉它們。";
+"qll_disk_full_sizes" = "可用空間：{free}\n需要空間：{needed}";
+"qll_disk_full_needed" = "需要空間：{needed}";
+"qll_disk_full_last_time" = "磁碟曾經滿了。騰出空間，Quill 才能繼續運作。";
+"qll_disk_unwritable_title" = "沒辦法寫入 Quill 的資料";
+"qll_disk_unwritable_body" = "為了保護你的資料，Quill 已關閉連線，因為存放資料的磁碟不見了，或只能讀取。\n\n把磁碟接回來，或檢查一下有沒有錯誤。等它能寫入那裡，Quill 會自己連回來。";
+"qll_disk_full_in_call" = "磁碟已滿。通話結束後，Quill 就會斷線。";
+"qll_disk_full_notice" = "為了保護你的資料，Quill 已斷開連線。騰出空間後它會自己連回來。";
+"qll_disk_unwritable_notice" = "為了保護你的資料，Quill 已斷開連線。存放資料的磁碟不見了，或只能讀取。";
+"qll_disk_show_cached_files" = "顯示快取檔案";
+"qll_disk_download_no_room" = "磁碟空間不夠，這次下載沒做完。騰出空間後它會自己續傳。";
+"qll_disk_database_size" = "訊息資料庫：{size}。留著它，沒網路時聊天也打得開；清空快取不會動到它。";

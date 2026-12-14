@@ -1,0 +1,3 @@
+// 简体中文 · zh-hans
+"qll_sharing_answer_failed" = "没法回复这个请求";
+"qll_start_files_dropped#other" = "有 {count} 个文件没加上：一次发的文件太多了。";

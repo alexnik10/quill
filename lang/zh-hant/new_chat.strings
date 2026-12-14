@@ -1,0 +1,4 @@
+// new_chat: the New Group / New Channel flow (tdesktop add_contact_box.cpp GroupInfoBox and SetupChannelBox, add_participants_box.cpp, menu_ttl.cpp).
+// 繁体中文 · zh-hant
+"qll_new_chat_failed" = "沒辦法建立聊天：{reason}";
+"qll_new_chat_photo_failed" = "聊天建立了，但大頭貼沒能設定。";

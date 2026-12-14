@@ -1,0 +1,9 @@
+// The Edit box's manage rows, their counts and toggles, and the history
+// visibility box (tdesktop edit_peer_info_box.cpp,
+// edit_peer_history_visibility_box.cpp, edit_peer_reactions.cpp).
+// 繁体中文 · zh-hant
+"qll_people_upgrade_supergroup_sure" = "要把「{title}」升級成超級群組嗎？舊群組會停用，成員會搬到新的那個。這不能復原。";
+"qll_people_secret_passcode_about" = "設定了額外的解鎖碼之後，每次開啟 {name} 都要輸入一次。聊天頁面上不會顯示訊息預覽。\n\n注意：如果忘了這組解鎖碼，這個聊天的內容就會全部遺失。\n\n如果你需要全域的解鎖碼，請用設定 › 隱私和安全 › 解鎖碼鎖定。";
+"qll_people_set_photo_button" = "設定大頭貼";
+"qll_people_photo_suggested" = "已推薦大頭貼";
+"qll_people_photo_reset_done" = "大頭貼已重設";

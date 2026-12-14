@@ -1,0 +1,4 @@
+// 简体中文 · zh-hans
+"qll_stealth_enabled_tip" = "你最近 **{past}** 看过的动态、以及接下来 **{future}** 会看的动态，作者在浏览者列表里都看不到你。";
+"qll_stealth_next_about" = "接下来 {duration} 内隐藏我的浏览记录。";
+"qll_stealth_past_about" = "隐藏过去 {duration} 内的浏览记录。";

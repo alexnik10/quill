@@ -1,0 +1,25 @@
+// service (generated from Telegram Desktop's lang.strings, then reviewed).
+// 繁体中文 · zh-hant
+"qll_service_upgraded_to" = "這個群組已升級成超級群組";
+"qll_service_upgraded_from" = "群組「{title}」已升級成超級群組";
+"qll_service_topic_icon_changed" = "{from} 換了話題圖示";
+"qll_service_topic_edited" = "話題已編輯";
+"qll_service_users_shared" = "你把 {users} 分享給 {chat}";
+"qll_service_web_app" = "App";
+"qll_service_suggested_birthday_me" = "你建議 {user} 加上生日：{date}";
+"qll_service_suggested_birthday" = "{user} 建議你加上生日：{date}";
+"qll_service_passport_received" = "已收到 Telegram Passport 資料";
+"qll_service_webapp_data_received" = "已收到「{text}」按鈕送來的資料。";
+"qll_service_paid_media" = "付費媒體 · {stars}";
+"qll_service_pinned_message" = "一則訊息";
+"qll_service_a_chat" = "一個聊天";
+"qll_service_gift_upgrade_for" = "你送出價值 {cost} 的升級，用在 {name} 的禮物上。";
+"qll_service_gift_sold_named" = "你以 {cost} 的價格賣出了 {name}。";
+"qll_service_gift_sold_named_other" = "{user} 以 {cost} 的價格賣出了 {name}。";
+"qll_service_offer_declined_me" = "有人出價 {cost} 要買你的 {name}，你拒絕了。";
+"qll_service_giveaway_stars#other" = "抽獎：{amount}，{count} 位得獎者";
+"qll_service_giveaway_premium#other" = "抽獎：{count} 份 Telegram Premium 訂閱，為期 {months}";
+"qll_service_todo_marked_both" = "{from} 把 {done} 標成完成，把 {not_done} 標成未完成。";
+"qll_service_todo_marked_both_self" = "你把 {done} 標成完成，把 {not_done} 標成未完成。";
+"qll_service_stake_nothing" = "{from} 什麼都沒贏到";
+"qll_service_stake_nothing_you" = "你什麼都沒贏到";

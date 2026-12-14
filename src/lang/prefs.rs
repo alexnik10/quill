@@ -110,6 +110,7 @@ pub fn build_snapshot(
     for code in [base_code, pack_code].into_iter().flatten() {
         if let Some(entries) = overlay_entries(code) {
             snapshot.layer_entries(&entries);
+            snapshot.set_overlay(code);
         }
     }
     snapshot.layer(base.iter().map(|(k, v)| (k.as_str(), v)));
