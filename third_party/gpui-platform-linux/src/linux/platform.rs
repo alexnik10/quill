@@ -1,6 +1,3 @@
-// Modified by the Quill project (2026) from gpui-pre-linux 0.3.9 (Apache-2.0):
-// the event loop drains xcb's event queue before it sleeps.
-// See third_party/gpui-pre-linux/QUILL-CHANGES.md.
 use std::{
     cell::RefCell,
     env,
@@ -9,13 +6,9 @@ use std::{
     sync::Arc,
 };
 #[cfg(any(feature = "wayland", feature = "x11"))]
-use std::{
-    ffi::OsString,
-    fs::File,
-    io::Read as _,
-    os::fd::{AsFd, AsRawFd},
-    time::Duration,
-};
+use std::{ffi::OsString, fs::File, os::fd::AsFd, time::Duration};
+#[cfg(feature = "wayland")]
+use std::{io::Read as _, os::fd::AsRawFd};
 
 #[cfg(any(feature = "wayland", feature = "x11"))]
 use anyhow::ensure;
@@ -82,10 +75,7 @@ pub(crate) struct PlatformHandlers {
 /// A system power change, forwarded from D-Bus to the client's event loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
-    not(all(
-        any(target_os = "linux", target_os = "freebsd"),
-        any(feature = "wayland", feature = "x11")
-    )),
+    not(all(target_os = "linux", any(feature = "wayland", feature = "x11"))),
     allow(dead_code)
 )]
 pub(crate) enum SystemPowerEvent {
@@ -108,10 +98,7 @@ pub(crate) struct LinuxCommon {
     app_name: Option<String>,
     system_notifications: crate::linux::system_notifications::SystemNotificationState,
     #[cfg_attr(
-        not(all(
-            any(target_os = "linux", target_os = "freebsd"),
-            any(feature = "wayland", feature = "x11")
-        )),
+        not(all(target_os = "linux", any(feature = "wayland", feature = "x11"))),
         allow(dead_code)
     )]
     power_sender: Sender<SystemPowerEvent>,
@@ -175,10 +162,7 @@ impl LinuxCommon {
 
     pub(crate) fn start_power_listener(&mut self) {
         if !self.power_listener_started {
-            #[cfg(all(
-                any(target_os = "linux", target_os = "freebsd"),
-                any(feature = "wayland", feature = "x11")
-            ))]
+            #[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
             smol::spawn({
                 let power_sender = self.power_sender.clone();
                 async move {
@@ -271,10 +255,7 @@ impl LinuxCommon {
     }
 }
 
-#[cfg(all(
-    any(target_os = "linux", target_os = "freebsd"),
-    any(feature = "wayland", feature = "x11")
-))]
+#[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
 async fn listen_for_system_power_events(
     power_sender: Sender<SystemPowerEvent>,
 ) -> anyhow::Result<()> {
@@ -687,18 +668,7 @@ impl Platform for LinuxPlatform {
             .take()
             .expect("App is already running");
         event_loop
-            .run(None, &mut (), |_| {
-                self.apply_pending_mode();
-                // Quill: X11 requests made by any callback, not only by a
-                // runnable, can read events into xcb's queue, where they don't
-                // wake the loop. Drain it once per round, before the loop
-                // sleeps: an idle X11 window has no periodic timer that would
-                // pick them up (third_party/gpui-pre-linux/QUILL-CHANGES.md).
-                let drain = self.with_common(|common| common.after_runnable.clone());
-                if let Some(drain) = drain {
-                    drain();
-                }
-            })
+            .run(None, &mut (), |_| self.apply_pending_mode())
             .log_err();
 
         let quit = self.with_common(|common| common.callbacks.quit.take());
@@ -1355,10 +1325,10 @@ pub(super) fn get_xkb_compose_state(cx: &xkb::Context) -> Option<xkb::compose::S
     state
 }
 
-#[cfg(any(feature = "wayland", feature = "x11"))]
+#[cfg(feature = "wayland")]
 pub(super) const PIPE_READ_TIMEOUT: Duration = Duration::from_secs(4);
 
-#[cfg(any(feature = "wayland", feature = "x11"))]
+#[cfg(feature = "wayland")]
 pub(super) fn read_fd_with_timeout(
     mut fd: filedescriptor::FileDescriptor,
     timeout: Duration,
@@ -1700,28 +1670,13 @@ pub(super) fn capslock_from_xkb(keymap_state: &State) -> gpui::Capslock {
     gpui::Capslock { on }
 }
 
-#[cfg(any(feature = "wayland", feature = "x11"))]
-pub(super) fn is_gpui_modifier_keysym(keysym: Keysym) -> bool {
-    matches!(
-        keysym,
-        Keysym::Shift_L
-            | Keysym::Shift_R
-            | Keysym::Control_L
-            | Keysym::Control_R
-            | Keysym::Alt_L
-            | Keysym::Alt_R
-            | Keysym::Meta_L
-            | Keysym::Meta_R
-            | Keysym::Super_L
-            | Keysym::Super_R
-    )
-}
-
 /// Resolve a Linux `dev_t` to PCI vendor/device IDs via sysfs, returning a
 /// [`CompositorGpuHint`] that the GPU adapter selection code can use to
 /// prioritize the compositor's rendering device.
 #[cfg(any(feature = "wayland", feature = "x11"))]
-pub(super) fn compositor_gpu_hint_from_dev_t(dev: u64) -> Option<gpui_wgpu::CompositorGpuHint> {
+pub(super) fn compositor_gpu_hint_from_dev_t(
+    dev: u64,
+) -> Option<gpui_renderer_wgpu::CompositorGpuHint> {
     fn dev_major(dev: u64) -> u32 {
         ((dev >> 8) & 0xfff) as u32 | (((dev >> 32) & !0xfff) as u32)
     }
@@ -1751,7 +1706,7 @@ pub(super) fn compositor_gpu_hint_from_dev_t(dev: u64) -> Option<gpui_wgpu::Comp
         device_id,
     );
 
-    Some(gpui_wgpu::CompositorGpuHint {
+    Some(gpui_renderer_wgpu::CompositorGpuHint {
         vendor_id,
         device_id,
     })
@@ -1866,40 +1821,6 @@ mod tests {
         );
     }
 
-    #[cfg(any(feature = "wayland", feature = "x11"))]
-    #[test]
-    fn is_gpui_modifier_keysym_tracks_gpui_modifiers_only() {
-        for keysym in [
-            Keysym::Shift_L,
-            Keysym::Shift_R,
-            Keysym::Control_L,
-            Keysym::Control_R,
-            Keysym::Alt_L,
-            Keysym::Alt_R,
-            Keysym::Meta_L,
-            Keysym::Meta_R,
-            Keysym::Super_L,
-            Keysym::Super_R,
-        ] {
-            assert!(
-                is_gpui_modifier_keysym(keysym),
-                "expected tracked modifier keysym: {keysym:?}"
-            );
-        }
-
-        for keysym in [
-            Keysym::Caps_Lock,
-            Keysym::Num_Lock,
-            Keysym::ISO_Level3_Shift,
-            Keysym::a,
-        ] {
-            assert!(
-                !is_gpui_modifier_keysym(keysym),
-                "expected untracked keysym: {keysym:?}"
-            );
-        }
-    }
-
     #[test]
     fn test_is_within_click_distance() {
         let zero = Point::new(px(0.0), px(0.0));
@@ -2010,7 +1931,7 @@ mod tests {
         }
     }
 
-    #[cfg(any(feature = "wayland", feature = "x11"))]
+    #[cfg(feature = "wayland")]
     mod read_fd_with_timeout {
         use super::super::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
         use std::io::Write as _;
