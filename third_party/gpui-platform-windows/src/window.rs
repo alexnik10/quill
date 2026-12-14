@@ -1,3 +1,5 @@
+// Modified by the Quill project (2026) from gpui-pre-windows 0.3.9 (Apache-2.0):
+// windows stop receiving vsync frames while idle; `capture_image`. See third_party/gpui-platform-windows/QUILL-CHANGES.md.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use std::{
@@ -21,7 +23,12 @@ use windows::{
         Graphics::Dwm::*,
         Graphics::Gdi::*,
         System::{
-            Com::*, Diagnostics::Debug::MessageBeep, LibraryLoader::*, Ole::*, SystemServices::*,
+            Com::*,
+            Diagnostics::Debug::MessageBeep,
+            LibraryLoader::*,
+            Ole::*,
+            Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy},
+            SystemServices::*,
         },
         UI::{Controls::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
     },
@@ -32,6 +39,8 @@ use crate::direct_manipulation::DirectManipulationHandler;
 use crate::graphics::{GraphicsRenderer, GraphicsSession};
 use crate::*;
 use gpui::*;
+
+pub(crate) const SYNTHETIC_ACTIVATE_ALT_EXTRA_INFO: usize = 0x5155_494C;
 
 pub(crate) struct WindowsWindow {
     inner: Rc<WindowsWindowInner>,
@@ -58,6 +67,8 @@ pub struct WindowsWindowState {
 
     pub callbacks: Callbacks,
     pub frame_signal: Arc<PlatformFrameSignal>,
+    /// Quill: the window list reads this (see `TrackedWindow`).
+    pub destroyed: Arc<AtomicBool>,
     pub input_handler: Cell<Option<PlatformInputHandler>>,
     pub ime_enabled: Cell<bool>,
     pub pending_surrogate: Cell<Option<u16>>,
@@ -68,6 +79,7 @@ pub struct WindowsWindowState {
     pub direct_manipulation: DirectManipulationHandler,
 
     pub(crate) renderer: RefCell<GraphicsRenderer>,
+    pub(crate) graphics: GraphicsSession,
     /// Set when the next `draw_window` call must be treated as a forced
     /// render. Used after a GPU device-lost recovery, where the next frame
     /// must both re-enable drawing (via `mark_drawable`) and bypass the GPUI
@@ -91,6 +103,13 @@ pub struct WindowsWindowState {
     hwnd: HWND,
     pub(crate) a11y: RefCell<Option<A11yState>>,
     pub mouse_position: Cell<Point<Pixels>>,
+    /// Quill: something drew or presented since the last `draw_window` (see
+    /// `WindowsWindowInner::frames_after_draw`).
+    frame_drew: Cell<bool>,
+    /// Quill: GPUI asked for another frame since the last `draw_window`.
+    frame_asked: Cell<bool>,
+    /// Quill: whether this window's vsync invalidations are parked.
+    frame_idle: Cell<FrameIdle>,
 }
 
 pub(crate) struct WindowsWindowInner {
@@ -102,12 +121,12 @@ pub(crate) struct WindowsWindowInner {
     pub(crate) state: WindowsWindowState,
     system_settings: WindowsSystemSettings,
     pub(crate) handle: AnyWindowHandle,
-    pub(crate) hide_title_bar: bool,
+    pub(crate) hide_title_bar: Cell<bool>,
     pub(crate) is_movable: bool,
     pub(crate) is_resizable: bool,
     pub(crate) is_minimizable: bool,
     pub(crate) executor: ForegroundExecutor,
-    pub(crate) validation_number: usize,
+    pub(crate) validation_number: ValidationNumber,
     pub(crate) main_receiver: PriorityQueueReceiver<RunnableVariant>,
     pub(crate) platform_window_handle: HWND,
     pub(crate) parent_hwnd: Option<HWND>,
@@ -174,6 +193,7 @@ impl WindowsWindowState {
             min_size,
             callbacks,
             frame_signal: Arc::new(PlatformFrameSignal::new()),
+            destroyed: Arc::new(AtomicBool::new(false)),
             input_handler: Cell::new(input_handler),
             ime_enabled: Cell::new(true),
             pending_surrogate: Cell::new(pending_surrogate),
@@ -182,6 +202,7 @@ impl WindowsWindowState {
             hovered: Cell::new(hovered),
             last_visibility: Cell::new(None),
             renderer: RefCell::new(renderer),
+            graphics: graphics.clone(),
             force_render_pending: Cell::new(false),
             click_state,
             current_cursor: Cell::new(current_cursor),
@@ -195,6 +216,9 @@ impl WindowsWindowState {
             direct_manipulation,
             a11y: RefCell::new(None),
             mouse_position: Cell::new(Point::default()),
+            frame_drew: Cell::new(false),
+            frame_asked: Cell::new(false),
+            frame_idle: Cell::new(FrameIdle::new(Instant::now())),
         })
     }
 
@@ -264,6 +288,95 @@ impl WindowsWindowInner {
         }
     }
 
+    /// Quill: the frame waker. GPUI has a frame to draw (the window became
+    /// dirty or queued a next-frame callback). While this window is parked,
+    /// unpark it (which wakes the vsync thread) and invalidate it now, so the
+    /// frame is drawn without waiting for the next vblank; otherwise only
+    /// restart the idle grace period. `RDW_INVALIDATE` alone sends nothing
+    /// synchronously, so this is safe to call from inside GPUI updates.
+    pub(crate) fn demand_frames(&self) {
+        // A hidden or minimized window stays parked: it gets no `WM_PAINT`,
+        // so nothing would park it again, and the vsync thread would
+        // invalidate it every vblank. Showing (`WM_SHOWWINDOW`) and
+        // restoring (`WM_SIZE`) resume it.
+        if !is_window_shown(self.hwnd) {
+            return;
+        }
+        self.resume_frames();
+    }
+
+    /// Quill: `demand_frames` without the visibility check, for a window
+    /// that is being shown (`WM_SHOWWINDOW` arrives before it is visible).
+    /// A parked window gets one `WM_PAINT` and stays parked;
+    /// `frames_after_draw` unparks it if that frame asks for more.
+    pub(crate) fn resume_frames(&self) {
+        let mut idle = self.state.frame_idle.get();
+        let woken = idle.demand(Instant::now());
+        self.state.frame_idle.set(idle);
+        if woken {
+            unsafe {
+                let _ = RedrawWindow(Some(self.hwnd), None, None, RDW_INVALIDATE);
+            }
+        }
+    }
+
+    /// Quill: a draw was deferred and validated away, so only the vsync
+    /// thread's next invalidation retries it: unpark the window's frames.
+    pub(crate) fn keep_frames_running(&self) {
+        // Hidden, it gets no `WM_PAINT`, as in `demand_frames`.
+        if !is_window_shown(self.hwnd) {
+            return;
+        }
+        let mut idle = self.state.frame_idle.get();
+        let resume = idle.keep_running(Instant::now());
+        self.state.frame_idle.set(idle);
+        if resume {
+            FRAME_GATE.unpark(self.hwnd);
+        }
+    }
+
+    /// Quill: before GPUI handles a frame request in `draw_window`. A woken
+    /// frame counts only what GPUI asks for during it, not the request that
+    /// woke it.
+    pub(crate) fn frames_before_draw(&self) {
+        if self.state.frame_idle.get().awaits_woken_frame() {
+            self.state.frame_asked.set(false);
+        }
+    }
+
+    /// Quill: the window was hidden or minimized, so it gets no `WM_PAINT`
+    /// and the idle decision can't run: park its vsync invalidations. The
+    /// idle state parks too, so the first frame demand once it is back
+    /// unparks it (and invalidates it at once).
+    pub(crate) fn park_frames(&self) {
+        let mut idle = self.state.frame_idle.get();
+        idle.park();
+        self.state.frame_idle.set(idle);
+        FRAME_GATE.park(self.hwnd);
+    }
+
+    /// Quill: after GPUI handled a frame request in `draw_window`. Frames
+    /// that neither drew, presented nor asked for another frame for
+    /// `FRAME_IDLE_AFTER` park the window's vsync invalidations; a frame
+    /// drawn while parked (woken by a demand, or `WM_PAINT` from the system)
+    /// unparks them if it asks for another frame or follows the last one
+    /// closely. `keep_running`: the platform has its own reason to keep
+    /// frames coming.
+    pub(crate) fn frames_after_draw(&self, keep_running: bool) {
+        // The kill switch (`QUILL_IDLE_FRAMES=0`) asks for every frame.
+        let frame = Frame {
+            drew: self.state.frame_drew.take(),
+            asked: self.state.frame_asked.take() || keep_running || !idle_frames_enabled(),
+        };
+        let mut idle = self.state.frame_idle.get();
+        match idle.frame(frame, Instant::now()) {
+            Transition::Park => FRAME_GATE.park(self.hwnd),
+            Transition::Resume => FRAME_GATE.unpark(self.hwnd),
+            Transition::Keep => {}
+        }
+        self.state.frame_idle.set(idle);
+    }
+
     /// Whether the window is being presented: shown and not minimized. Windows
     /// has no notification for a window fully covered by other windows, so
     /// that case reports `Visible`.
@@ -296,7 +409,7 @@ impl WindowsWindowInner {
             drop_target_helper: context.drop_target_helper.clone(),
             state,
             handle: context.handle,
-            hide_title_bar: context.hide_title_bar,
+            hide_title_bar: Cell::new(context.hide_title_bar),
             is_movable: context.is_movable,
             is_resizable: context.is_resizable,
             is_minimizable: context.is_minimizable,
@@ -432,7 +545,7 @@ struct WindowCreateContext {
     current_cursor: Option<HCURSOR>,
     cursor_visible: Arc<AtomicBool>,
     drop_target_helper: IDropTargetHelper,
-    validation_number: usize,
+    validation_number: ValidationNumber,
     main_receiver: PriorityQueueReceiver<RunnableVariant>,
     platform_window_handle: HWND,
     platform: Weak<WindowsPlatformInner>,
@@ -850,34 +963,42 @@ impl PlatformWindow for WindowsWindow {
                     SetFocus(Some(hwnd)).ok();
                 }
 
-                // premium ragebait by windows, this is needed because the window
-                // must have received an input event to be able to set itself to foreground
-                // so let's just simulate user input as that seems to be the most reliable way
-                // some more info: https://gist.github.com/Aetopia/1581b40f00cc0cadc93a0e8ccb65dc8c
-                // bonus: this bug also doesn't manifest if you have vs attached to the process
-                let inputs = [
-                    INPUT {
-                        r#type: INPUT_KEYBOARD,
-                        Anonymous: INPUT_0 {
-                            ki: KEYBDINPUT {
-                                wVk: VK_MENU,
-                                dwFlags: KEYBD_EVENT_FLAGS(0),
-                                ..Default::default()
+                // Only inject the synthetic VK_MENU wake-up when another window currently owns
+                // foreground activation; tag both events so `events.rs` drops them cleanly.
+                // SAFETY: GetForegroundWindow takes no arguments and only returns a handle,
+                // compared here and never dereferenced.
+                if unsafe { GetForegroundWindow() } != hwnd {
+                    // premium ragebait by windows, this is needed because the window
+                    // must have received an input event to be able to set itself to foreground
+                    // so let's just simulate user input as that seems to be the most reliable way
+                    // some more info: https://gist.github.com/Aetopia/1581b40f00cc0cadc93a0e8ccb65dc8c
+                    // bonus: this bug also doesn't manifest if you have vs attached to the process
+                    let inputs = [
+                        INPUT {
+                            r#type: INPUT_KEYBOARD,
+                            Anonymous: INPUT_0 {
+                                ki: KEYBDINPUT {
+                                    wVk: VK_MENU,
+                                    dwFlags: KEYBD_EVENT_FLAGS(0),
+                                    dwExtraInfo: SYNTHETIC_ACTIVATE_ALT_EXTRA_INFO,
+                                    ..Default::default()
+                                },
                             },
                         },
-                    },
-                    INPUT {
-                        r#type: INPUT_KEYBOARD,
-                        Anonymous: INPUT_0 {
-                            ki: KEYBDINPUT {
-                                wVk: VK_MENU,
-                                dwFlags: KEYEVENTF_KEYUP,
-                                ..Default::default()
+                        INPUT {
+                            r#type: INPUT_KEYBOARD,
+                            Anonymous: INPUT_0 {
+                                ki: KEYBDINPUT {
+                                    wVk: VK_MENU,
+                                    dwFlags: KEYEVENTF_KEYUP,
+                                    dwExtraInfo: SYNTHETIC_ACTIVATE_ALT_EXTRA_INFO,
+                                    ..Default::default()
+                                },
                             },
                         },
-                    },
-                ];
-                unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+                    ];
+                    unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+                }
 
                 // todo(windows)
                 // crate `windows 0.56` reports true as Err
@@ -931,6 +1052,16 @@ impl PlatformWindow for WindowsWindow {
         unsafe { SetWindowTextW(self.inner.hwnd, &HSTRING::from(title)) }
             .inspect_err(|e| log::error!("Set title failed: {e}"))
             .ok();
+    }
+
+    fn set_shutdown_block_reason(&self, reason: Option<&str>) {
+        let hwnd = self.inner.hwnd;
+        match reason {
+            Some(reason) => unsafe { ShutdownBlockReasonCreate(hwnd, &HSTRING::from(reason)) },
+            None => unsafe { ShutdownBlockReasonDestroy(hwnd) },
+        }
+        .inspect_err(|e| log::error!("Shutdown block reason failed: {e}"))
+        .ok();
     }
 
     fn set_background_appearance(&self, background_appearance: WindowBackgroundAppearance) {
@@ -991,6 +1122,23 @@ impl PlatformWindow for WindowsWindow {
 
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         self.state.callbacks.request_frame.set(Some(callback));
+    }
+
+    // Quill: GPUI asks for another frame (the window is still dirty, or
+    // next-frame callbacks are queued): keep the vsync frames coming.
+    fn schedule_frame(&self) {
+        self.state.frame_asked.set(true);
+    }
+
+    // Quill: see `WindowsWindowInner::demand_frames`. Holds the window
+    // weakly: a waker that outlives the window does nothing.
+    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
+        let inner = Rc::downgrade(&self.inner);
+        Some(Rc::new(move || {
+            if let Some(inner) = inner.upgrade() {
+                inner.demand_frames();
+            }
+        }))
     }
 
     fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>) {
@@ -1062,6 +1210,8 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn draw(&self, scene: &Scene) {
+        // Quill: a drawn (or presented) frame keeps the vsync frames coming.
+        self.state.frame_drew.set(true);
         self.state
             .renderer
             .borrow_mut()
@@ -1077,6 +1227,15 @@ impl PlatformWindow for WindowsWindow {
             .render_to_image(scene, self.state.background_appearance.get())
     }
 
+    // Quill: `Window::capture_frame`, offscreen with this window's renderer.
+    fn capture_image(&self, scene: &Scene) -> anyhow::Result<image::RgbaImage> {
+        self.state
+            .renderer
+            .try_borrow_mut()
+            .map_err(|_| anyhow::anyhow!("the renderer is busy drawing"))?
+            .render_to_image(scene, self.state.background_appearance.get())
+    }
+
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
         self.state.renderer.borrow().sprite_atlas()
     }
@@ -1087,6 +1246,29 @@ impl PlatformWindow for WindowsWindow {
 
     fn gpu_specs(&self) -> Option<GpuSpecs> {
         self.state.renderer.borrow().gpu_specs().log_err()
+    }
+
+    // QUILL: snapshots (docs/decisions/snapshot-transitions.md). A busy
+    // renderer reads as no support and nothing drawn; its losses wait in
+    // it for the next frame.
+    fn snapshot_max_side(&self) -> Option<u32> {
+        self.state.renderer.try_borrow().ok()?.snapshot_max_side()
+    }
+
+    fn draw_snapshot(&self, snapshot: &gpui::SnapshotScene) -> bool {
+        self.state
+            .renderer
+            .try_borrow_mut()
+            .is_ok_and(|mut renderer| renderer.draw_snapshot(snapshot))
+    }
+
+    fn take_snapshot_losses(&self) -> gpui::SnapshotLosses {
+        self.state
+            .renderer
+            .try_borrow_mut()
+            .map_or(gpui::SnapshotLosses::None, |mut renderer| {
+                renderer.take_snapshot_losses()
+            })
     }
 
     fn update_ime_position(&self, bounds: Bounds<Pixels>) {
@@ -1734,7 +1916,15 @@ fn set_non_rude_hwnd(hwnd: HWND, non_rude: bool) {
 /// minimized, and not cloaked by DWM, which hides windows on other virtual
 /// desktops without changing their visible state.
 pub(crate) fn is_window_presentable(hwnd: HWND) -> bool {
-    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() && !is_cloaked(hwnd) }
+    is_window_shown(hwnd) && !is_cloaked(hwnd)
+}
+
+/// Quill: shown and not minimized, cloaked or not. Frame parking keeps this
+/// 0.3.14 test (a hidden or minimized window gets no `WM_PAINT`), so a cloaked
+/// window is parked and woken as before and a frame asked for while it is on
+/// another virtual desktop is not dropped.
+pub(crate) fn is_window_shown(hwnd: HWND) -> bool {
+    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() }
 }
 
 fn is_cloaked(hwnd: HWND) -> bool {

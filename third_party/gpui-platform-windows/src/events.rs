@@ -1,3 +1,8 @@
+// Modified by the Quill project (2026) from gpui-pre-windows 0.3.9 (Apache-2.0):
+// windows stop receiving vsync frames while idle, and a renderer that can't
+// recover from a lost device closes its window instead of panicking, and
+// message ids and sends go through `gpui_message`.
+// See third_party/gpui-platform-windows/QUILL-CHANGES.md.
 use std::{cell::Cell, rc::Rc, sync::atomic::Ordering};
 
 use anyhow::Context as _;
@@ -17,21 +22,63 @@ use windows::{
     core::PCWSTR,
 };
 
-#[cfg(feature = "d3d11")]
 use crate::graphics::GraphicsSession;
 use crate::*;
 use gpui::*;
 
-pub(crate) const WM_GPUI_CURSOR_STYLE_CHANGED: u32 = WM_USER + 1;
-pub(crate) const WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD: u32 = WM_GPUI_CURSOR_STYLE_CHANGED + 1;
-pub(crate) const WM_GPUI_DOCK_MENU_ACTION: u32 = WM_GPUI_TASK_DISPATCHED_ON_MAIN_THREAD + 1;
-pub(crate) const WM_GPUI_FORCE_UPDATE_WINDOW: u32 = WM_GPUI_DOCK_MENU_ACTION + 1;
-pub(crate) const WM_GPUI_KEYBOARD_LAYOUT_CHANGED: u32 = WM_GPUI_FORCE_UPDATE_WINDOW + 1;
-pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_GPUI_KEYBOARD_LAYOUT_CHANGED + 1;
-pub(crate) const WM_GPUI_DISPLAYS_CHANGED: u32 = WM_GPUI_GPU_DEVICE_LOST + 1;
-pub(crate) const WM_GPUI_PRESENTABILITY_CHANGED: u32 = WM_GPUI_DISPLAYS_CHANGED + 1;
+/// Quill: waits before each extra round of renderer recovery after a device loss. Short, since
+/// this runs on the window's thread while the vsync thread waits for it.
+const RENDERER_RECOVERY_BACKOFF: [std::time::Duration; 2] = [
+    std::time::Duration::from_millis(200),
+    std::time::Duration::from_millis(500),
+];
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
+/// Quill: polls a resting touchpad contact (`poll_touchpad_contact`).
+const DM_CONTACT_TIMER_ID: usize = 2;
+
+fn is_synthetic_activate_alt(wparam: WPARAM) -> bool {
+    let virtual_key = VIRTUAL_KEY(wparam.loword());
+    if !matches!(virtual_key, VK_MENU | VK_LMENU | VK_RMENU) {
+        return false;
+    }
+    // SAFETY: GetMessageExtraInfo takes no arguments and only reads the calling thread's
+    // last-message extra info; this runs on the window thread while that message is handled.
+    unsafe { GetMessageExtraInfo().0 as usize == SYNTHETIC_ACTIVATE_ALT_EXTRA_INFO }
+}
+
+fn is_gpui_modifier_vkey(vkey: VIRTUAL_KEY) -> bool {
+    matches!(
+        vkey,
+        VK_SHIFT
+            | VK_LSHIFT
+            | VK_RSHIFT
+            | VK_CONTROL
+            | VK_LCONTROL
+            | VK_RCONTROL
+            | VK_MENU
+            | VK_LMENU
+            | VK_RMENU
+            | VK_LWIN
+            | VK_RWIN
+    )
+}
+
+fn should_suppress_syschar(wparam: WPARAM, is_iconic: bool) -> bool {
+    let ch = wparam.0;
+    if ch == VK_SPACE.0 as usize {
+        return false;
+    }
+    if ch == VK_RETURN.0 as usize && is_iconic {
+        return false;
+    }
+    true
+}
+
+fn should_suppress_syscommand(wparam: WPARAM, lparam: LPARAM) -> bool {
+    let cmd = (wparam.0 & 0xFFF0) as u32;
+    cmd == SC_KEYMENU && lparam.0 != VK_SPACE.0 as isize
+}
 
 /// Coordinates window draws on the UI thread. Owned by the platform and
 /// shared with every window (like `WindowsPlatformState::cursor_visible`),
@@ -151,21 +198,17 @@ impl WindowsWindowInner {
             WM_SYSKEYUP => self.handle_syskeyup_msg(wparam, lparam),
             WM_KEYUP => self.handle_keyup_msg(wparam, lparam),
             WM_CHAR => self.handle_char_msg(wparam),
+            WM_SYSCHAR => self.handle_syschar_msg(handle, wparam),
+            WM_SYSCOMMAND => self.handle_syscommand_msg(wparam, lparam),
             WM_IME_STARTCOMPOSITION => self.handle_ime_position(handle),
             WM_IME_COMPOSITION => self.handle_ime_composition(handle, lparam),
             WM_SETCURSOR => self.handle_set_cursor(handle, lparam),
             WM_SETTINGCHANGE => self.handle_system_settings_changed(handle, wparam, lparam),
             WM_INPUTLANGCHANGE => self.handle_input_language_changed(),
             WM_SHOWWINDOW => self.handle_window_visibility_changed(handle, wparam),
-            DM_POINTERHITTEST => self.handle_dm_pointer_hit_test(wparam),
+            DM_POINTERHITTEST => self.handle_dm_pointer_hit_test(handle, wparam),
             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
-            WM_GPUI_PRESENTABILITY_CHANGED => self.handle_presentability_changed(wparam),
-            WM_GPUI_CURSOR_STYLE_CHANGED | WM_GPUI_FORCE_UPDATE_WINDOW => {
-                self.handle_gpui_events(handle, msg, wparam, lparam)
-            }
-            #[cfg(feature = "d3d11")]
-            WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(handle, msg, wparam, lparam),
-            _ => None,
+            _ => self.handle_gpui_events(handle, msg, wparam, lparam),
         };
         if let Some(n) = handled {
             LRESULT(n)
@@ -234,6 +277,9 @@ impl WindowsWindowInner {
             self.state
                 .restore_from_minimized
                 .set(self.state.callbacks.request_frame.take());
+            // Quill: without its frame callback a minimized window never runs
+            // the idle decision, so park its vsync invalidations here.
+            self.park_frames();
             return Some(0);
         }
 
@@ -253,6 +299,9 @@ impl WindowsWindowInner {
         }
 
         self.handle_size_change(new_size, scale_factor, should_resize_renderer);
+        // Quill: restored or resized, so frames are wanted (this unparks a
+        // window parked while minimized).
+        self.demand_frames();
         Some(0)
     }
 
@@ -267,6 +316,10 @@ impl WindowsWindowInner {
         self.state.logical_size.set(new_logical_size);
         if should_resize_renderer {
             self.state.renderer.borrow_mut().resize(device_size);
+            // Quill: the vsync thread may be asleep with every window parked.
+            if self.state.graphics.is_invalidated() {
+                FRAME_GATE.wake();
+            }
         }
         if let Some(mut callback) = self.state.callbacks.resize.take() {
             callback(new_logical_size, scale_factor);
@@ -306,6 +359,9 @@ impl WindowsWindowInner {
                 WindowsDispatcher::execute_runnable(runnable);
             }
             self.handle_paint_msg(handle)
+        } else if wparam.0 == DM_CONTACT_TIMER_ID {
+            self.poll_touchpad_contact(handle);
+            Some(0)
         } else {
             None
         }
@@ -334,6 +390,7 @@ impl WindowsWindowInner {
 
     fn handle_destroy_msg(&self) -> Option<isize> {
         self.destroyed.set(true);
+        self.state.destroyed.store(true, Ordering::Relaxed);
         // Windows also destroys owned windows when their owner is destroyed.
         self.unregister();
         let callback = { self.state.callbacks.close.take() };
@@ -413,10 +470,25 @@ impl WindowsWindowInner {
     }
 
     fn handle_syskeyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
-        let input = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
+        if is_synthetic_activate_alt(wparam) {
+            return Some(0);
+        }
+
+        let virtual_key = VIRTUAL_KEY(wparam.loword());
+        let suppress_system_menu =
+            matches!(virtual_key, VK_MENU | VK_LMENU | VK_RMENU | VK_F10);
+
+        let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
             PlatformInput::KeyUp(KeyUpEvent { keystroke })
-        })?;
-        let mut func = self.state.callbacks.input.take()?;
+        }) else {
+            if !is_gpui_modifier_vkey(virtual_key) {
+                self.dispatch_cancel_pending_modifier();
+            }
+            return suppress_system_menu.then_some(0);
+        };
+        let Some(mut func) = self.state.callbacks.input.take() else {
+            return suppress_system_menu.then_some(0);
+        };
 
         func(input);
         self.state.callbacks.input.set(Some(func));
@@ -428,6 +500,11 @@ impl WindowsWindowInner {
     // It's a known bug that you can't trigger `ctrl-shift-0`. See:
     // https://superuser.com/questions/1455762/ctrl-shift-number-key-combination-has-stopped-working-for-a-few-numbers
     pub(crate) fn handle_keydown_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        if is_synthetic_activate_alt(wparam) {
+            return Some(0);
+        }
+
+        let virtual_key = VIRTUAL_KEY(wparam.loword());
         let Some(input) = handle_key_event(
             wparam,
             lparam,
@@ -440,6 +517,9 @@ impl WindowsWindowInner {
                 })
             },
         ) else {
+            if !is_gpui_modifier_vkey(virtual_key) {
+                self.dispatch_cancel_pending_modifier();
+            }
             return Some(1);
         };
 
@@ -455,11 +535,25 @@ impl WindowsWindowInner {
     }
 
     fn handle_keyup_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        if is_synthetic_activate_alt(wparam) {
+            return Some(0);
+        }
+
+        let virtual_key = VIRTUAL_KEY(wparam.loword());
         let Some(input) = handle_key_event(wparam, lparam, &self.state, |keystroke, _| {
             PlatformInput::KeyUp(KeyUpEvent { keystroke })
         }) else {
+            if !is_gpui_modifier_vkey(virtual_key) {
+                self.dispatch_cancel_pending_modifier();
+            }
             return Some(1);
         };
+
+        // Windows delivers `WM_SYSKEYUP` for uninterrupted standalone `Alt` releases and `WM_KEYUP`
+        // when `Alt` was interrupted by another key, NVDA's `VK_NONE`, or `RegisterHotKey`.
+        if matches!(virtual_key, VK_MENU | VK_LMENU | VK_RMENU) {
+            self.dispatch_cancel_pending_modifier();
+        }
 
         let Some(mut func) = self.state.callbacks.input.take() else {
             return Some(1);
@@ -478,6 +572,24 @@ impl WindowsWindowInner {
         });
 
         Some(0)
+    }
+
+    fn handle_syschar_msg(&self, handle: HWND, wparam: WPARAM) -> Option<isize> {
+        // SAFETY: `handle` is this window, live while its own message is dispatched; IsIconic
+        // only reads its state.
+        let is_iconic = unsafe { IsIconic(handle).as_bool() };
+        should_suppress_syschar(wparam, is_iconic).then_some(0)
+    }
+
+    fn handle_syscommand_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+        should_suppress_syscommand(wparam, lparam).then_some(0)
+    }
+
+    fn dispatch_cancel_pending_modifier(&self) {
+        if let Some(mut func) = self.state.callbacks.input.take() {
+            let _ = func(PlatformInput::CancelPendingModifier);
+            self.state.callbacks.input.set(Some(func));
+        }
     }
 
     fn handle_mouse_down_msg(
@@ -782,7 +894,7 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
-        if !self.hide_title_bar || self.state.is_fullscreen() || wparam.0 == 0 {
+        if !self.hide_title_bar.get() || self.state.is_fullscreen() || wparam.0 == 0 {
             return None;
         }
 
@@ -866,7 +978,7 @@ impl WindowsWindowInner {
     }
 
     fn handle_create_msg(&self, handle: HWND) -> Option<isize> {
-        if self.hide_title_bar {
+        if self.hide_title_bar.get() {
             notify_frame_changed(handle);
             Some(0)
         } else {
@@ -1002,7 +1114,7 @@ impl WindowsWindowInner {
             None
         };
 
-        if !self.hide_title_bar {
+        if !self.hide_title_bar.get() {
             // If the OS draws the title bar, we don't need to handle hit test messages.
             return drag_area;
         }
@@ -1269,13 +1381,10 @@ impl WindowsWindowInner {
 
     fn handle_input_language_changed(&self) -> Option<isize> {
         unsafe {
-            PostMessageW(
-                Some(self.platform_window_handle),
-                WM_GPUI_KEYBOARD_LAYOUT_CHANGED,
-                WPARAM(self.validation_number),
-                LPARAM(0),
-            )
-            .log_err();
+            self.validation_number
+                .message(WM_GPUI_KEYBOARD_LAYOUT_CHANGED, 0)
+                .post(self.platform_window_handle)
+                .log_err();
         }
         Some(0)
     }
@@ -1287,7 +1396,20 @@ impl WindowsWindowInner {
     ) -> Option<isize> {
         self.report_visibility();
         if wparam.0 == 1 {
-            self.draw_window(handle, false);
+            // Quill: shown again (e.g. from the tray), so frames are wanted.
+            // Not yet visible while this message is handled. `ShowWindow`
+            // sends this message before it returns, often from inside a GPUI
+            // update, where a draw could not reach GPUI and would drop the
+            // Direct Manipulation input it drains: invalidate instead, so the
+            // message loop draws the window with its next `WM_PAINT`.
+            self.resume_frames();
+            unsafe {
+                let _ = RedrawWindow(Some(handle), None, None, RDW_INVALIDATE);
+            }
+        } else {
+            // Quill: a hidden window gets no WM_PAINT, so the idle decision
+            // would never run; park it until it is shown.
+            self.park_frames();
         }
         None
     }
@@ -1295,10 +1417,8 @@ impl WindowsWindowInner {
     /// The vsync thread saw the window become presentable or stop being so.
     /// Cloaking, e.g. switching virtual desktops, sends the window no message
     /// of its own.
-    fn handle_presentability_changed(self: &Rc<Self>, wparam: WPARAM) -> Option<isize> {
-        if wparam.0 != self.validation_number {
-            return None;
-        }
+    /// Quill: `handle_gpui_events` checked the validation number.
+    fn handle_presentability_changed(self: &Rc<Self>) -> Option<isize> {
         self.report_visibility();
         Some(0)
     }
@@ -1328,34 +1448,58 @@ impl WindowsWindowInner {
     }
 
     fn handle_gpui_events(
-        &self,
+        self: &Rc<Self>,
         handle: HWND,
         message: u32,
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
-        if wparam.0 != self.validation_number {
+        let message = GpuiMessageId::from_raw(message)?;
+        if !self.validation_number.accepts(wparam.0) {
+            log::error!("Wrong validation number while processing message: {message:?}");
             return None;
         }
         match message {
             WM_GPUI_CURSOR_STYLE_CHANGED => self.handle_cursor_changed(lparam),
             WM_GPUI_FORCE_UPDATE_WINDOW => self.draw_window(handle, true),
-            #[cfg(feature = "d3d11")]
-            WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(lparam),
-            _ => unreachable!(),
+            WM_GPUI_GPU_DEVICE_LOST => self.handle_device_lost(handle, lparam),
+            WM_GPUI_DESTROY_AFTER_DEVICE_LOST => self.handle_destroy_after_device_lost(handle),
+            WM_GPUI_PRESENTABILITY_CHANGED => self.handle_presentability_changed(),
+            // Quill: never panics on a message id (upstream: `unreachable!()`).
+            _ => None,
         }
     }
 
-    #[cfg(feature = "d3d11")]
-    fn handle_device_lost(&self, lparam: LPARAM) -> Option<isize> {
+    fn handle_device_lost(&self, handle: HWND, lparam: LPARAM) -> Option<isize> {
         if lparam.0 == 0 {
             return None;
         }
         let graphics = lparam.0 as *const GraphicsSession;
         // The sender keeps the graphics handle alive for the synchronous message.
         let graphics = unsafe { &*graphics };
-        if let Err(err) = graphics.recover_renderer(&mut self.state.renderer.borrow_mut()) {
-            panic!("Device lost: {err}");
+        // Quill: retry with backoff, then close the window instead of panicking (upstream
+        // panics here). Each renderer borrow ends within its statement.
+        let mut result = graphics.recover_renderer(&mut self.state.renderer.borrow_mut());
+        for delay in RENDERER_RECOVERY_BACKOFF {
+            let Err(err) = &result else {
+                break;
+            };
+            log::warn!("DirectX renderer recovery failed, retrying in {delay:?}: {err:#}");
+            std::thread::sleep(delay);
+            result = graphics.recover_renderer(&mut self.state.renderer.borrow_mut());
+        }
+        if let Err(err) = result {
+            log::error!(
+                "DirectX renderer could not recover from a lost device, closing the window: {err:#}"
+            );
+            // SAFETY: PostMessageW only queues the message for this window's own thread.
+            unsafe {
+                self.validation_number
+                    .message(WM_GPUI_DESTROY_AFTER_DEVICE_LOST, 0)
+                    .post(handle)
+                    .log_err();
+            }
+            return Some(0);
         }
         // Make sure the first `draw_window` after recovery (whether it comes
         // from the forced WM_GPUI_FORCE_UPDATE_WINDOW or a stray WM_PAINT in
@@ -1365,9 +1509,60 @@ impl WindowsWindowInner {
         Some(0)
     }
 
-    fn handle_dm_pointer_hit_test(&self, wparam: WPARAM) -> Option<isize> {
+    /// Quill: the window's GPU device is gone for good (see `handle_device_lost` and the vsync
+    /// thread). Destroying it runs the normal close path (`WM_DESTROY`).
+    fn handle_destroy_after_device_lost(&self, handle: HWND) -> Option<isize> {
+        // SAFETY: `handle` is this window, and this runs on the thread that created it.
+        unsafe { DestroyWindow(handle) }.log_err();
+        Some(0)
+    }
+
+    fn handle_dm_pointer_hit_test(&self, handle: HWND, wparam: WPARAM) -> Option<isize> {
         self.state.direct_manipulation.on_pointer_hit_test(wparam);
+        // Quill: the gesture advances only in `draw_window`; resume vsync
+        // frames if they were parked.
+        self.demand_frames();
+        // Quill: once those frames stop, keep polling a resting contact for a
+        // while (`poll_touchpad_contact`). Re-arming replaces the timer.
+        let interval =
+            u32::try_from(CONTACT_POLL_INTERVAL.as_millis()).unwrap_or(USER_TIMER_MINIMUM);
+        // SAFETY: a timer on this window, posted to this thread's queue.
+        if unsafe { SetTimer(Some(handle), DM_CONTACT_TIMER_ID, interval, None) } == 0 {
+            log::warn!(
+                "touchpad contact poll timer: {}",
+                std::io::Error::last_os_error()
+            );
+        }
         None
+    }
+
+    /// Quill: the touchpad contact timer. While the contact is fresh the
+    /// window's frames update the viewport; after that it is updated here
+    /// every `CONTACT_POLL_INTERVAL`, and frames resume as soon as a gesture
+    /// starts or input is waiting. An old contact stops the timer, so an idle
+    /// window has none.
+    fn poll_touchpad_contact(&self, handle: HWND) {
+        let direct_manipulation = &self.state.direct_manipulation;
+        match direct_manipulation.contact_frames() {
+            ContactFrames::Frames => {}
+            ContactFrames::Poll => {
+                // Never inside a draw (a nested message loop can deliver this).
+                let Some(guard) = self.state.draw_coordinator.try_begin_draw() else {
+                    return;
+                };
+                direct_manipulation.update();
+                let wanted = direct_manipulation.keeps_frames_running()
+                    || direct_manipulation.has_pending_events();
+                drop(guard);
+                if wanted {
+                    self.demand_frames();
+                }
+            }
+            ContactFrames::Idle => {
+                // SAFETY: the timer was set on this window by this thread.
+                unsafe { KillTimer(Some(handle), DM_CONTACT_TIMER_ID) }.log_err();
+            }
+        }
     }
 
     #[inline]
@@ -1383,6 +1578,9 @@ impl WindowsWindowInner {
             // re-invalidates every window on each vsync (see
             // `begin_vsync_thread`), so the deferred frame still gets drawn,
             // at most one vsync late.
+            // Quill: unpark the window if its vsync frames were parked, so
+            // that re-invalidation happens.
+            self.keep_frames_running();
             unsafe { ValidateRect(Some(handle), None).ok().log_err() };
             return Some(0);
         };
@@ -1410,6 +1608,7 @@ impl WindowsWindowInner {
             (None, FrameRequestSource::NativeCallback),
             |(at, source)| (Some(at), source),
         );
+        self.frames_before_draw();
         request_frame(RequestFrameOptions {
             require_presentation: false,
             force_render,
@@ -1418,6 +1617,14 @@ impl WindowsWindowInner {
         });
 
         self.state.callbacks.request_frame.set(Some(request_frame));
+        // Quill: idle frames park this window's vsync invalidations. A forced
+        // render still pending (device-loss recovery) and a touchpad gesture
+        // (Direct Manipulation advances only in `update` above) keep them
+        // coming.
+        self.frames_after_draw(
+            self.state.force_render_pending.get()
+                || self.state.direct_manipulation.keeps_frames_running(),
+        );
         self.update_ime_enabled(handle);
         unsafe { ValidateRect(Some(handle), None).ok().log_err() };
 
@@ -1553,7 +1760,7 @@ where
     let modifiers = current_modifiers();
 
     match virtual_key {
-        VK_SHIFT | VK_CONTROL | VK_MENU | VK_LMENU | VK_RMENU | VK_LWIN | VK_RWIN => {
+        vkey if is_gpui_modifier_vkey(vkey) => {
             if state
                 .last_reported_modifiers
                 .get()
@@ -1833,7 +2040,7 @@ fn get_frame_thicknessy(dpi: u32) -> i32 {
     resize_frame_thickness + padding_thickness
 }
 
-fn notify_frame_changed(handle: HWND) {
+pub(crate) fn notify_frame_changed(handle: HWND) {
     unsafe {
         SetWindowPos(
             handle,
@@ -1853,5 +2060,98 @@ fn notify_frame_changed(handle: HWND) {
                 | SWP_NOZORDER,
         )
         .log_err();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_gpui_modifier_vkey, should_suppress_syschar, should_suppress_syscommand};
+    use windows::Win32::{
+        Foundation::{LPARAM, WPARAM},
+        UI::{
+            Input::KeyboardAndMouse::{
+                VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+                VK_MENU, VK_NONAME, VK_PROCESSKEY, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT,
+                VK_RWIN, VK_SHIFT, VK_SPACE,
+            },
+            WindowsAndMessaging::{SC_CLOSE, SC_KEYMENU, SC_MINIMIZE, SC_MOUSEMENU},
+        },
+    };
+
+    #[test]
+    fn syschar_suppression_keeps_alt_space_and_minimized_alt_enter() {
+        assert!(should_suppress_syschar(WPARAM('v' as usize), false));
+        assert!(should_suppress_syschar(WPARAM('c' as usize), false));
+        assert!(should_suppress_syschar(WPARAM('V' as usize), false));
+        assert!(should_suppress_syschar(WPARAM(VK_RETURN.0 as usize), false));
+
+        assert!(!should_suppress_syschar(WPARAM(VK_SPACE.0 as usize), false));
+        assert!(!should_suppress_syschar(WPARAM(VK_SPACE.0 as usize), true));
+        assert!(!should_suppress_syschar(WPARAM(VK_RETURN.0 as usize), true));
+    }
+
+    #[test]
+    fn syscommand_suppression_masks_sc_keymenu_except_alt_space() {
+        assert!(should_suppress_syscommand(
+            WPARAM(SC_KEYMENU as usize),
+            LPARAM('v' as isize)
+        ));
+        assert!(should_suppress_syscommand(
+            WPARAM(SC_KEYMENU as usize),
+            LPARAM(0)
+        ));
+        assert!(should_suppress_syscommand(
+            WPARAM((SC_KEYMENU as usize) | 0x0002),
+            LPARAM('v' as isize)
+        ));
+
+        assert!(!should_suppress_syscommand(
+            WPARAM(SC_KEYMENU as usize),
+            LPARAM(VK_SPACE.0 as isize)
+        ));
+        assert!(!should_suppress_syscommand(
+            WPARAM(SC_CLOSE as usize),
+            LPARAM(0)
+        ));
+        assert!(!should_suppress_syscommand(
+            WPARAM(SC_MINIMIZE as usize),
+            LPARAM(0)
+        ));
+        assert!(!should_suppress_syscommand(
+            WPARAM(SC_MOUSEMENU as usize),
+            LPARAM(0)
+        ));
+    }
+
+    #[test]
+    fn gpui_modifier_vkey_matches_tracked_modifiers_only() {
+        for vkey in [
+            VK_SHIFT,
+            VK_LSHIFT,
+            VK_RSHIFT,
+            VK_CONTROL,
+            VK_LCONTROL,
+            VK_RCONTROL,
+            VK_MENU,
+            VK_LMENU,
+            VK_RMENU,
+            VK_LWIN,
+            VK_RWIN,
+        ] {
+            assert!(is_gpui_modifier_vkey(vkey), "expected modifier: {vkey:?}");
+        }
+
+        for vkey in [
+            VIRTUAL_KEY(0xFF),
+            VK_NONAME,
+            VK_CAPITAL,
+            VK_PROCESSKEY,
+            VK_SPACE,
+        ] {
+            assert!(
+                !is_gpui_modifier_vkey(vkey),
+                "expected non-tracked vkey: {vkey:?}"
+            );
+        }
     }
 }
