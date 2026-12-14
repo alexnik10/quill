@@ -1,5 +1,7 @@
 #[cfg(feature = "d3d11")]
-pub(crate) use gpui_d3d11::{D3D11Renderer as GraphicsRenderer, D3D11Session as GraphicsSession};
+pub(crate) use gpui_renderer_d3d11::{
+    D3D11Renderer as GraphicsRenderer, D3D11Session as GraphicsSession,
+};
 
 #[cfg(not(feature = "d3d11"))]
 pub(crate) use unavailable::{GraphicsRenderer, GraphicsSession};
@@ -38,34 +40,6 @@ mod unavailable {
         ) -> Result<GraphicsRenderer> {
             match *self {}
         }
-
-        pub(crate) fn recover_renderer(&self, _renderer: &mut GraphicsRenderer) -> Result<()> {
-            match *self {}
-        }
-
-        pub(crate) fn same_session(&self, _other: &Self) -> bool {
-            match *self {}
-        }
-
-        pub(crate) fn is_device_lost(&self) -> bool {
-            match *self {}
-        }
-
-        pub(crate) fn is_invalidated(&self) -> bool {
-            match *self {}
-        }
-
-        pub(crate) fn take_invalidated(&self) -> bool {
-            match *self {}
-        }
-
-        pub(crate) fn same_device(&self, _other: &Self) -> bool {
-            match *self {}
-        }
-
-        pub(crate) fn recreate_devices(&mut self) -> Result<()> {
-            match *self {}
-        }
     }
 
     pub(crate) enum GraphicsRenderer {}
@@ -87,23 +61,12 @@ mod unavailable {
             match *self {}
         }
 
+        #[cfg(feature = "test-support")]
         pub(crate) fn render_to_image(
             &mut self,
             _scene: &Scene,
             _background_appearance: WindowBackgroundAppearance,
         ) -> Result<image::RgbaImage> {
-            match *self {}
-        }
-
-        pub(crate) fn snapshot_max_side(&self) -> Option<u32> {
-            match *self {}
-        }
-
-        pub(crate) fn draw_snapshot(&mut self, _snapshot: &gpui::SnapshotScene) -> bool {
-            match *self {}
-        }
-
-        pub(crate) fn take_snapshot_losses(&mut self) -> gpui::SnapshotLosses {
             match *self {}
         }
 
