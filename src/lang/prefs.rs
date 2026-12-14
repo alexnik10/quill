@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use super::pack_id::overlay_code;
 use super::parse::parse_strings;
 use super::store::{PackValue, Snapshot};
 
@@ -104,7 +105,9 @@ pub fn build_snapshot(
     pack: &[(String, PackValue)],
 ) -> Snapshot {
     let mut snapshot = Snapshot::new(&choice.pack_id, &choice.plural_code, choice.is_rtl);
-    for code in [&choice.base_pack_id, &choice.pack_id] {
+    let base_code = overlay_code(&choice.base_pack_id);
+    let pack_code = overlay_code(&choice.pack_id).filter(|code| Some(*code) != base_code);
+    for code in [base_code, pack_code].into_iter().flatten() {
         if let Some(entries) = overlay_entries(code) {
             snapshot.layer_entries(&entries);
         }
@@ -114,13 +117,9 @@ pub fn build_snapshot(
     snapshot
 }
 
-/// The community overlay of a pack (`lang/<code>/*.strings`), if Quill
-/// ships one.
+/// The entries of a shipped overlay (`lang/<code>/*.strings`), `code` as
+/// [`overlay_code`] gives it.
 fn overlay_entries(code: &str) -> Option<Vec<super::parse::Entry>> {
-    if code.is_empty() {
-        return None;
-    }
-    let code = code.to_ascii_lowercase();
     let mut out = Vec::new();
     for (lang, text) in super::key_table::OVERLAYS {
         if *lang == code

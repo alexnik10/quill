@@ -1,0 +1,15 @@
+// 简体中文 · zh-hans
+"qll_disk_almost_full" = "磁盘快满了，自动下载已暂停。";
+"qll_disk_full_title" = "磁盘已满";
+"qll_disk_full_body" = "为了保护你的数据，Quill 已断开连接，等空间足够时会自己连回来。\n\n断开状态下 Quill 清不了缓存，请先在 Quill 之外腾出空间。等它重连之后，可以在「设置 › 数据与存储」里清理。";
+"qll_disk_full_sizes" = "可用：{free}\n需要：{needed}";
+"qll_disk_full_needed" = "需要：{needed}";
+"qll_disk_full_last_time" = "之前磁盘满过。腾出空间，Quill 才能继续运行。";
+"qll_disk_unwritable_title" = "写不进 Quill 的数据目录";
+"qll_disk_unwritable_body" = "存放数据的磁盘不见了，或者只能读取，为了保护你的数据，Quill 已断开连接。\n\n把磁盘接回来，或者检查一下它有没有错误。等它能重新写入，Quill 会自己连回来。";
+"qll_disk_full_in_call" = "磁盘已满。通话结束后 Quill 会断开连接。";
+"qll_disk_full_notice" = "为了保护你的数据，Quill 已断开连接。腾出空间后它会自己连回来。";
+"qll_disk_unwritable_notice" = "为了保护你的数据，Quill 已断开连接。存放数据的磁盘不见了，或只能读取。";
+"qll_disk_show_cached_files" = "显示缓存文件";
+"qll_disk_download_no_room" = "磁盘空间不够，这次下载没做完。腾出空间后它会自己续传。";
+"qll_disk_database_size" = "消息数据库：{size}。留着它，聊天不连网也能打开；清理缓存不会动它。";

@@ -11,6 +11,7 @@
 pub mod format;
 mod intern;
 mod key_table;
+pub mod pack_id;
 pub mod parse;
 mod plural;
 pub mod prefs;
