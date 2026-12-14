@@ -428,3 +428,83 @@ fn reloading_a_custom_theme_updates_palette_live(cx: &mut TestAppContext) {
 
     let _ = store::delete(&dir, &name);
 }
+
+/// A live reload that lands while the theme's first read is still in flight
+/// drops that read, so the older file contents never replace the reload.
+#[gpui_kit::test]
+fn live_reload_drops_an_in_flight_read_of_the_same_theme(cx: &mut TestAppContext) {
+    use quill::app_theme::{ThemeFile, store};
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    let dir = QuillApp::themes_dir();
+    let name = "quill-test-reload-beats-read".to_string();
+
+    let mut old = ThemeFile::from_palette(&BuiltinTheme::Night.palette());
+    old.set_color(PaletteKey::WindowBg, 0x1020_30ff);
+    store::save(&dir, &name, &old).expect("saved old");
+
+    app.update_in(vcx, |app, _, cx| {
+        app.appearance.auto_night = quill::settings::AutoNight::Off;
+        app.appearance.theme = quill::settings::ThemeChoice::Dark;
+        app.appearance.night_theme = ThemeId::Builtin(BuiltinTheme::Night);
+        reapply(app, cx);
+    });
+    vcx.run_until_parked();
+
+    let mut fresh = ThemeFile::from_palette(&BuiltinTheme::Night.palette());
+    fresh.set_color(PaletteKey::WindowBg, 0x4050_60ff);
+    let reloaded = super::file_palette(&fresh);
+    app.update_in(vcx, |app, _, cx| {
+        app.appearance.night_theme = ThemeId::Custom(name.clone());
+        reapply(app, cx);
+        assert!(
+            app.preferences
+                .app_theme
+                .palette_read
+                .as_ref()
+                .is_some_and(|(reading, _)| reading == &name)
+        );
+        app.apply_reloaded_custom_theme(&name, reloaded, cx);
+        assert!(app.preferences.app_theme.palette_read.is_none());
+    });
+    vcx.run_until_parked();
+
+    app.read_with(vcx, |app, _| {
+        assert_eq!(applied_id(app), Some(&ThemeId::Custom(name.clone())));
+        assert_eq!(installed(PaletteKey::WindowBg), Some(0x4050_60ff));
+    });
+    let _ = store::delete(&dir, &name);
+}
+
+/// A watch whose directory went away goes back to `Idle`; a stale end for
+/// another watch leaves the current one in place.
+#[gpui_kit::test]
+fn an_invalidated_theme_watch_goes_back_to_idle(cx: &mut TestAppContext) {
+    use super::file_watch::{ThemeFileWatch, WatchEnd};
+    use std::path::{Path, PathBuf};
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    let path = PathBuf::from("/tmp/wal.tdesktop-theme");
+    app.update_in(vcx, |app, _, cx| {
+        app.preferences.app_theme.file_watch = ThemeFileWatch::Watching {
+            name: "wal".into(),
+            path: path.clone(),
+            _task: gpui_kit::Task::ready(()),
+        };
+        app.end_custom_theme_watch(
+            "wal",
+            Path::new("/tmp/old.tdesktop-theme"),
+            WatchEnd::Invalidated,
+            cx,
+        );
+        assert!(matches!(
+            app.preferences.app_theme.file_watch,
+            ThemeFileWatch::Watching { .. }
+        ));
+        app.end_custom_theme_watch("wal", &path, WatchEnd::Invalidated, cx);
+        assert!(matches!(
+            app.preferences.app_theme.file_watch,
+            ThemeFileWatch::Idle
+        ));
+    });
+}

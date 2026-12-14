@@ -435,10 +435,18 @@ impl QuillApp {
                     this.preferences
                         .app_theme
                         .cache_palette(name.clone(), Some(palette));
-                    if source.is_absolute() && !source.starts_with(Self::themes_dir()) {
-                        this.appearance
-                            .custom_theme_sources
-                            .insert(name.clone(), source.to_string_lossy().into_owned());
+                    // Only an external file that round-trips as a path is
+                    // recorded; anything else clears a stale entry.
+                    let sources = &mut this.appearance.custom_theme_sources;
+                    match source.to_str() {
+                        Some(s)
+                            if source.is_absolute() && !source.starts_with(Self::themes_dir()) =>
+                        {
+                            sources.insert(name.clone(), s.to_string());
+                        }
+                        _ => {
+                            sources.remove(&name);
+                        }
                     }
                     this.choose_app_theme(ThemeId::Custom(name), night, cx);
                 }

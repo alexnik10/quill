@@ -3,6 +3,7 @@
 //! While a custom theme is active (imported from an external path or stored /
 //! symlinked in the themes folder), Quill watches its file and re-applies the
 //! palette whenever the file is updated.
+#![deny(clippy::indexing_slicing)]
 
 use super::{CustomThemes, QuillApp};
 use gpui_kit::*;
@@ -39,6 +40,16 @@ impl ThemeFileWatch {
 
     fn stop(&mut self) {
         *self = Self::Idle;
+    }
+
+    /// Back to `Idle` if `(name, path)` is the watch in place; `false` when
+    /// a newer watch (or none) has taken over.
+    fn end(&mut self, name: &str, path: &Path) -> bool {
+        let current = self.is_watching(name, path);
+        if current {
+            self.stop();
+        }
+        current
     }
 
     fn start(&mut self, name: String, path: PathBuf, task: Task<()>) {
@@ -109,10 +120,17 @@ impl QuillApp {
         palette: Palette,
         cx: &mut Context<Self>,
     ) {
-        self.preferences
-            .app_theme
-            .cache_palette(name.to_string(), Some(palette));
-        self.preferences.app_theme.custom = CustomThemes::Unread;
+        let themes = &mut self.preferences.app_theme;
+        // A read of the old file still in flight would put the old palette back.
+        if themes
+            .palette_read
+            .as_ref()
+            .is_some_and(|(reading, _)| reading == name)
+        {
+            themes.palette_read = None;
+        }
+        themes.cache_palette(name.to_string(), Some(palette));
+        themes.custom = CustomThemes::Unread;
         self.apply_appearance(cx);
     }
 
@@ -161,84 +179,120 @@ impl QuillApp {
         }
     }
 
+    /// The watch task for `(name, path)` has ended. Back to `Idle` when it
+    /// is still the watch in place; a watch whose directory went away is
+    /// placed again at once (a directory recreated at the same path is
+    /// watched again, a missing one leaves it `Idle` until the next pass).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(super) fn end_custom_theme_watch(
+        &mut self,
+        name: &str,
+        path: &Path,
+        end: WatchEnd,
+        cx: &mut Context<Self>,
+    ) {
+        if self.preferences.app_theme.file_watch.end(name, path) && end == WatchEnd::Invalidated {
+            self.sync_custom_theme_watch(cx);
+        }
+    }
+
     #[cfg(target_os = "linux")]
     fn start_linux_theme_watch(&mut self, name: String, path: PathBuf, cx: &mut Context<Self>) {
-        use quill::app_theme::watch::FileWatcher;
-        use std::os::fd::AsFd;
-        let Ok(watcher) = FileWatcher::new(&path) else {
-            self.preferences.app_theme.file_watch.stop();
-            return;
-        };
-        let (fd, mut targets) = watcher.into_parts();
-        let Ok(async_fd) = async_io::Async::new(fd) else {
-            self.preferences.app_theme.file_watch.stop();
-            return;
-        };
         let watch_name = name.clone();
         let watch_path = path.clone();
         // screen-scope: the theme file watcher re-applies the app's appearance for whichever account is on screen.
         let task = cx.spawn(async move |this, cx| {
-            // The file may have changed while unwatched (for example while another theme was active).
-            let initial_path = watch_path.clone();
-            let initial = cx
-                .background_executor()
-                .spawn(async move { read_watched_palette(&initial_path) })
-                .await;
-            if let Some(palette) = initial
-                && this
-                    .update(cx, |app, cx| {
-                        if app
-                            .preferences
-                            .app_theme
-                            .file_watch
-                            .is_watching(&watch_name, &watch_path)
-                        {
-                            app.apply_reloaded_custom_theme(&watch_name, palette, cx);
-                        }
-                    })
-                    .is_err()
-            {
-                return;
-            }
-            loop {
-                if async_fd.readable().await.is_err() {
-                    return;
-                }
-                let matched = match targets.drain_matching(async_fd.get_ref().as_fd(), &watch_path)
-                {
-                    Ok(matched) => matched,
-                    Err(_) => return,
-                };
-                if !matched {
-                    continue;
-                }
-                let read_path = watch_path.clone();
-                let reloaded = cx
-                    .background_executor()
-                    .spawn(async move { read_watched_palette(&read_path) })
-                    .await;
-                if let Some(palette) = reloaded
-                    && this
-                        .update(cx, |app, cx| {
-                            if app
-                                .preferences
-                                .app_theme
-                                .file_watch
-                                .is_watching(&watch_name, &watch_path)
-                            {
-                                app.apply_reloaded_custom_theme(&watch_name, palette, cx);
-                            }
-                        })
-                        .is_err()
-                {
-                    return;
-                }
-            }
+            let end = watch_theme_file(&this, &watch_name, &watch_path, cx).await;
+            let _ = this.update(cx, |app, cx| {
+                app.end_custom_theme_watch(&watch_name, &watch_path, end, cx);
+            });
         });
         self.preferences
             .app_theme
             .file_watch
             .start(name, path, task);
+    }
+}
+
+/// How a watch task ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(super) enum WatchEnd {
+    /// The watch could not be placed or read; the next pass tries again.
+    Failed,
+    /// The watched directory was deleted or moved away.
+    Invalidated,
+    /// Quill went away.
+    Closed,
+}
+
+/// Read `path` off the UI thread and apply it to `name` while that is still
+/// the watch in place.
+#[cfg(target_os = "linux")]
+async fn reload_watched(
+    this: &WeakEntity<QuillApp>,
+    name: &str,
+    path: &Path,
+    cx: &mut AsyncApp,
+) -> Result<(), WatchEnd> {
+    let read_path = path.to_path_buf();
+    let Some(palette) = cx
+        .background_executor()
+        .spawn(async move { read_watched_palette(&read_path) })
+        .await
+    else {
+        return Ok(());
+    };
+    this.update(cx, |app, cx| {
+        if app.preferences.app_theme.file_watch.is_watching(name, path) {
+            app.apply_reloaded_custom_theme(name, palette, cx);
+        }
+    })
+    .map_err(|_| WatchEnd::Closed)
+}
+
+/// Watch `path` until the watch fails, its directory goes away or Quill
+/// closes, re-applying `name` on every change.
+#[cfg(target_os = "linux")]
+async fn watch_theme_file(
+    this: &WeakEntity<QuillApp>,
+    name: &str,
+    path: &Path,
+    cx: &mut AsyncApp,
+) -> WatchEnd {
+    use quill::app_theme::watch::{FileWatcher, WatchEvent};
+    use std::os::fd::AsFd;
+    // Placing the watch resolves symlinks: off the UI thread.
+    let open_path = path.to_path_buf();
+    let Ok(watcher) = cx
+        .background_executor()
+        .spawn(async move { FileWatcher::new(&open_path) })
+        .await
+    else {
+        return WatchEnd::Failed;
+    };
+    let (fd, mut targets) = watcher.into_parts();
+    let Ok(async_fd) = async_io::Async::new(fd) else {
+        return WatchEnd::Failed;
+    };
+    // The file may have changed while unwatched (for example while another theme was active).
+    if let Err(end) = reload_watched(this, name, path, cx).await {
+        return end;
+    }
+    loop {
+        if async_fd.readable().await.is_err() {
+            return WatchEnd::Failed;
+        }
+        match targets.drain(async_fd.get_ref().as_fd(), path) {
+            Ok(WatchEvent::Unchanged) => {}
+            Ok(WatchEvent::Changed) => {
+                if let Err(end) = reload_watched(this, name, path, cx).await {
+                    return end;
+                }
+            }
+            Ok(WatchEvent::Invalidated) => return WatchEnd::Invalidated,
+            Err(_) => return WatchEnd::Failed,
+        }
     }
 }
 
@@ -260,6 +314,21 @@ mod tests {
         assert!(!watch.is_watching("wal", Path::new("/tmp/other.tdesktop-theme")));
         watch.stop();
         assert!(matches!(watch, ThemeFileWatch::Idle));
+    }
+
+    #[test]
+    fn ending_a_watch_only_stops_the_watch_in_place() {
+        let mut watch = ThemeFileWatch::default();
+        let path = PathBuf::from("/tmp/wal.tdesktop-theme");
+        watch.start("wal".into(), path.clone(), Task::ready(()));
+        // A stale task for another theme or file leaves the current watch alone.
+        assert!(!watch.end("other", &path));
+        assert!(!watch.end("wal", Path::new("/tmp/old.tdesktop-theme")));
+        assert!(watch.is_watching("wal", &path));
+        // The current watch's own end (for example its directory was deleted) goes back to Idle.
+        assert!(watch.end("wal", &path));
+        assert!(matches!(watch, ThemeFileWatch::Idle));
+        assert!(!watch.end("wal", &path));
     }
 
     #[test]
