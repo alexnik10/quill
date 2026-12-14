@@ -185,11 +185,11 @@ impl QuillApp {
 }
 
 /// The kit's locale for a pack and its language. Chinese is told from the
-/// pack id ([`quill::lang::pack_id::chinese`]). The kit falls back to
-/// English key by key, and has nothing for other languages.
+/// pack id, else the language ([`quill::lang::pack_id::chinese`]). The kit
+/// falls back to English key by key, and has nothing for other languages.
 fn kit_locale(pack_id: &str, language: &str) -> &'static str {
     use quill::lang::pack_id::{Chinese, chinese};
-    match chinese(pack_id) {
+    match chinese(pack_id).or_else(|| chinese(language)) {
         Some(Chinese::Simplified) => return "zh-CN",
         Some(Chinese::Traditional) => return "zh-TW",
         Some(Chinese::HongKong) => return "zh-HK",
@@ -201,7 +201,6 @@ fn kit_locale(pack_id: &str, language: &str) -> &'static str {
         "it" => "it",
         "ja" => "ja",
         "pt" => "pt-BR",
-        "zh" => "zh-CN",
         _ => "en",
     }
 }

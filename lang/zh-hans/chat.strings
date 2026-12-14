@@ -318,7 +318,7 @@
 "qll_chat_widgets_off_text" = "这条消息带一个小部件，也就是机器人给的一小段程序。除非你打开，Quill 不会运行小部件。";
 "qll_chat_widgets_turn_on" = "打开小部件…";
 "qll_chat_widgets_warning_title" = "要运行机器人给的小部件吗？";
-"qll_chat_widgets_warning_what" = "小部件是运营这个机器人的人写的程序。打开以后，每个聊天里的每个小部件都能在这台电脑上、在你所有账号下运行。";
+"qll_chat_widgets_warning_what" = "小部件是运营这个机器人的人写的程序。打开以后，每个聊天里的每个小部件都能在 Quill 里、在这台电脑上、在你所有账号下运行。";
 "qll_chat_widgets_warning_risk" = "Quill 把小部件关在沙箱里，但沙箱会有漏洞。能让人钻出去、跑自己代码的漏洞，以前就出现过，也已经修好了。要是再来一个，小部件只要被你在聊天里划过，就能读你的聊天、接管你的 Telegram 账号、偷走你的文件，或者装上恶意软件。";
 "qll_chat_widgets_warning_advice" = "除非你信任每一个机器人和每一个能给你发消息的人，否则就让小部件一直关着。你可以在设置 › 隐私和安全里再关掉。";
 "qll_chat_widgets_warning_understand" = "我明白小部件可能接管这台电脑和我的账号";

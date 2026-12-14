@@ -16,23 +16,58 @@ pub enum Chinese {
     HongKong,
 }
 
-/// The script of `pack_id` when it names a Chinese pack. Traditional ids
-/// (`zh-hant*`, `zh-tw`, `zh-hk`, `zh-mo`) are checked before the generic
-/// `zh` that every Chinese id contains.
+/// The script and region tags a Chinese id may carry after its `zh`.
+const CHINESE_TAGS: [&str; 7] = ["hans", "hant", "cn", "sg", "tw", "hk", "mo"];
+
+/// The script of `pack_id` when it names a Chinese pack: one of its
+/// `-`/`_` separated tokens is `zh` (the tokens after it are its tags:
+/// `zh-hant-raw`, `classic-zh-tw`) or `zh` run together with a tag
+/// (`zhcncc`, `zhtw`, `zhhant`). A token that merely starts with `zh`
+/// (`zhuk`) or holds it inside (`kozhanov`) is not Chinese.
 pub fn chinese(pack_id: &str) -> Option<Chinese> {
     let id = pack_id.to_ascii_lowercase().replace('_', "-");
-    let has = |part: &str| id.contains(part);
-    if has("zh-hant") || has("zh-tw") || has("zh-hk") || has("zh-mo") {
-        let hong_kong = id
-            .split('-')
-            .any(|segment| segment == "hk" || segment == "mo");
-        return Some(if hong_kong {
-            Chinese::HongKong
-        } else {
-            Chinese::Traditional
-        });
+    let mut tokens = id.split('-');
+    while let Some(token) = tokens.next() {
+        let Some(rest) = token.strip_prefix("zh") else {
+            continue;
+        };
+        if rest.is_empty() {
+            return Some(script_of(tokens));
+        }
+        let mut tags = run_together_tags(rest).peekable();
+        if tags.peek().is_some() {
+            return Some(script_of(tags.chain(tokens)));
+        }
     }
-    has("zh").then_some(Chinese::Simplified)
+    None
+}
+
+/// The tags that open `rest`, the part of a token after its `zh`: `cncc`
+/// gives `cn`, `hanthk` gives `hant` and `hk`.
+fn run_together_tags<'a>(mut rest: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+    std::iter::from_fn(move || {
+        let tag = CHINESE_TAGS
+            .into_iter()
+            .find(|tag| rest.starts_with(tag))?;
+        rest = rest.strip_prefix(tag).unwrap_or_default();
+        Some(tag)
+    })
+}
+
+/// The script the tags after a `zh` name: Simplified unless they say
+/// Traditional (`hant`, `tw`) or Hong Kong and Macau (`hk`, `mo`);
+/// `hans` wins over a region.
+fn script_of<'a>(tags: impl Iterator<Item = &'a str>) -> Chinese {
+    let mut script = Chinese::Simplified;
+    for tag in tags {
+        match tag {
+            "hans" => return Chinese::Simplified,
+            "hk" | "mo" => script = Chinese::HongKong,
+            "hant" | "tw" if script == Chinese::Simplified => script = Chinese::Traditional,
+            _ => {}
+        }
+    }
+    script
 }
 
 /// The shipped overlay (`lang/<code>/`) for `pack_id`: the pack's own code
@@ -60,8 +95,7 @@ fn language_of(id: &str) -> &str {
     // Traditional overlay too: one set of Traditional wording beats English.
     match chinese(id) {
         Some(Chinese::Simplified) => return "zh-hans",
-        Some(Chinese::Traditional) => return "zh-hant",
-        Some(Chinese::HongKong) => return "zh-hant",
+        Some(Chinese::Traditional | Chinese::HongKong) => return "zh-hant",
         None => {}
     }
     id.strip_suffix("-raw")
@@ -152,6 +186,10 @@ mod tests {
             ("zh-HK", ""),
             ("zh-mo", ""),
             ("zh-hant-hk", ""),
+            ("zhtw", ""),
+            ("zhhant-raw", ""),
+            ("classic-zh-tw", ""),
+            ("zhtwcc", "zh-hant-raw"),
         ] {
             assert_eq!(overlay_code(pack), Some("zh-hant"), "{pack}");
             assert_eq!(
@@ -193,16 +231,54 @@ mod tests {
 
     #[test]
     fn chinese_scripts_follow_the_pack_id() {
-        for (pack, script) in [
-            ("zhcncc", Some(Chinese::Simplified)),
-            ("zh_CN", Some(Chinese::Simplified)),
-            ("zh-hant-raw", Some(Chinese::Traditional)),
-            ("zh-tw", Some(Chinese::Traditional)),
-            ("zh-hant-hk", Some(Chinese::HongKong)),
-            ("zh-mo", Some(Chinese::HongKong)),
-            ("ru", None),
+        use Chinese::{HongKong, Simplified, Traditional};
+        for (pack, script, overlay) in [
+            ("zh-hans", Some(Simplified), Some("zh-hans")),
+            ("zh-hans-raw", Some(Simplified), Some("zh-hans")),
+            ("zh-hans-beta", Some(Simplified), Some("zh-hans")),
+            ("zh", Some(Simplified), Some("zh-hans")),
+            ("zh-cn", Some(Simplified), Some("zh-hans")),
+            ("zh_CN", Some(Simplified), Some("zh-hans")),
+            ("zh-sg", Some(Simplified), Some("zh-hans")),
+            ("zhcn", Some(Simplified), Some("zh-hans")),
+            ("zhcncc", Some(Simplified), Some("zh-hans")),
+            ("zhhans", Some(Simplified), Some("zh-hans")),
+            ("classic-zh-cn", Some(Simplified), Some("zh-hans")),
+            ("zh-hans-hk", Some(Simplified), Some("zh-hans")),
+            ("zh-hant", Some(Traditional), Some("zh-hant")),
+            ("zh-hant-raw", Some(Traditional), Some("zh-hant")),
+            ("zh-hant-beta", Some(Traditional), Some("zh-hant")),
+            ("zh-tw", Some(Traditional), Some("zh-hant")),
+            ("zh_TW", Some(Traditional), Some("zh-hant")),
+            ("zh-hant-tw", Some(Traditional), Some("zh-hant")),
+            ("zhtw", Some(Traditional), Some("zh-hant")),
+            ("zhtw-raw", Some(Traditional), Some("zh-hant")),
+            ("zhhant", Some(Traditional), Some("zh-hant")),
+            ("zhhant-beta", Some(Traditional), Some("zh-hant")),
+            ("classic-zh-tw", Some(Traditional), Some("zh-hant")),
+            ("classic-zh-hant", Some(Traditional), Some("zh-hant")),
+            ("zh-hk", Some(HongKong), Some("zh-hant")),
+            ("zh-mo", Some(HongKong), Some("zh-hant")),
+            ("zh-hant-hk", Some(HongKong), Some("zh-hant")),
+            ("zh-hant-mo-raw", Some(HongKong), Some("zh-hant")),
+            ("zhhk", Some(HongKong), Some("zh-hant")),
+            ("zhhanthk", Some(HongKong), Some("zh-hant")),
+            ("zhhantcc", Some(Traditional), Some("zh-hant")),
+            ("zhtwcc", Some(Traditional), Some("zh-hant")),
+            ("zh-hans-tw", Some(Simplified), Some("zh-hans")),
+            ("classic-zh-hk", Some(HongKong), Some("zh-hant")),
+            ("ru", None, Some("ru")),
+            ("zhuk", None, None),
+            ("kozhanov", None, None),
+            ("druzhba", None, None),
+            ("kozhemyaka", None, None),
+            ("my-zhukovsky-pack", None, None),
+            ("kazakh-hk", None, None),
+            ("ozh-tw", None, None),
+            ("", None, None),
         ] {
             assert_eq!(chinese(pack), script, "{pack}");
+            assert_eq!(overlay_code(pack), overlay, "{pack}");
         }
     }
 }
