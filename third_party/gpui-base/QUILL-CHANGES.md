@@ -53,6 +53,24 @@ and the `text_wrapper/` width-cache submodules), 2 dropped.
   and `wrap_map.rs` keep both upstream's `on_text_changed_batch` and Quill's
   span-font staging; the dev-dependency on `gpui` is the official 0.3.0.
 
+New in the 1.0.0 bump (Quill's own, not ports of the 0.13.0 patch):
+
+- `src/tabs.rs`: when a tab list's Tab stop moves (every tab switch), 1.0
+  refreshes the whole window on the next frame so the tabs pick up the
+  flag. Quill notifies only the view that draws the tab list
+  (`window.current_view()`), so a folder switch does not redraw every
+  cached view.
+- `src/radio.rs`, `src/tabs.rs` (`set_position`) and
+  `src/questionnaire/control.rs`: 1.0 converts the 1-based position to
+  AccessKit's 0-based value itself. Quill's `gpui` converts in
+  `aria_position_in_set` (which gpui-component's lists, menus, carousel and
+  stepper rely on), so these pass the 1-based position and each value is
+  converted once.
+- Tests: upstream's wheel-chaining tests (`virtual_list`, the textarea and
+  text view ones) step the wheel glide's frames; the mixed-direction half of
+  `test_rtl_layout_keeps_arrows_logical_in_ltr_runs` is left out (Quill's
+  carets step visually).
+
 0.13.0 note: drops Quill's macOS `ctrl-f`/`ctrl-b`/`ctrl-h`/`ctrl-k` patch in
 `src/input/base/state.rs` (upstreamed in gpui-kit #4355), keeping `ctrl-n`/`ctrl-p`/`ctrl-d`
 and FreeBSD bindings plus `0.13.0`'s `undo_group_interval`. `src/text_boundary.rs`

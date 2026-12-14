@@ -2829,6 +2829,13 @@ impl App {
         self.kept_windows.remove(&id)
     }
 
+    /// Quill: the window `id` became: itself, or the window that took it
+    /// over ([`Window::take_over`]), so state filed under a closed window's id
+    /// reaches the window that replaced it.
+    pub fn replacing_window_id(&self, id: WindowId) -> WindowId {
+        self.replaced_windows.get(&id).copied().unwrap_or(id)
+    }
+
     pub(crate) fn note_window_replaced(&mut self, old: WindowId, new: WindowId) {
         for target in self.replaced_windows.values_mut() {
             if *target == old {

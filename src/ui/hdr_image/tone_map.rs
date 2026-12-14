@@ -1,6 +1,6 @@
 //! The headroom handed to the HDR still tone map, which runs in the vendored
 //! Metal and DirectX shaders (`third_party/gpui-platform-apple/src/shaders.metal`,
-//! `third_party/gpui-platform-windows/src/shaders.hlsl`).
+//! `third_party/gpui-renderer-d3d11/src/shaders.hlsl`).
 
 /// The headroom to hand the shader for content peaking at `peak` on a
 /// display with `display` headroom. Content that fits under the display

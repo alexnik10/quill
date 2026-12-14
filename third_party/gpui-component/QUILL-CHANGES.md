@@ -36,6 +36,26 @@ patch: 185 applied verbatim, 4 ported; none dropped.
 - `src/input/popovers/{hover_popover,mod}.rs`: Quill's window-aware
   `popover_style(window, cx)` with its shadow.
 
+New in the 1.0.0 bump (Quill's own, not ports of the 0.13.0 patch):
+
+- `src/root.rs`: 1.0 finds a window's component state through
+  `WindowStates`, keyed by window id. Quill's GPU reset reopens a window
+  around the kept root (`Window::take_over`), under a new id.
+  `WindowStateHost` remembers the id it filed the state under and files it
+  again in `RootPlugin::prepare`; until that first draw,
+  `WindowState::entity` also finds state filed under a window the current
+  one replaced (`App::replacing_window_id`, Quill's gpui), so nothing that
+  runs before the first draw finds the window without its state.
+- `src/message_scroller.rs`: 1.0 notifies observers only when the list
+  starts or stops following its tail, to spare redraws. Every scroll now
+  also emits `MessageScrolled`, an event that redraws nothing, for
+  subscribers that act on each scroll (Quill's history: saved position,
+  preload, date pill, link tooltip).
+- `src/menu/popup_menu.rs`: the disabled-row hover branch ported from
+  upstream does nothing while the menu aims at an open submenu
+  (`aim.holds()`), so crossing a disabled row, separator or label on the
+  way to the submenu keeps it open.
+
 0.13.0 note: drops Quill's `src/button/button.rs` keyboard-only focus ring patch
 (upstreamed in gpui-kit #4294 via `is_focus_visible`), drops `src/root.rs` and
 `src/window_ext.rs` custom `last_dialog_id` / `close_dialog_by_id` patches

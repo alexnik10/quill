@@ -45,6 +45,9 @@ verbatim and 10 were ported by hand; none was dropped.
 - `src/window/backdrop_glass.rs`: `WindowTextSystem::rasterize_glyph` is gone;
   re-rasterized glass glyphs call `rasterize_glyph_with_bounds` with the
   raster bounds they already have.
+- `src/app.rs`: `App::replacing_window_id` names the window that took over
+  a closed one, for state filed under the closed window's id
+  (gpui-component's `WindowStates`).
 - Moved, not changed: `InputRateTracker` stays in `src/input_rate.rs`,
   `Window::display_id` stays upstream's, the hoisted `now` in the frame
   pacer, `bounds_tree.rs` ordering and the `surface.rs` cfg all carry over.

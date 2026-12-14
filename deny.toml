@@ -21,8 +21,6 @@ targets = [
 # listed here only when the crate comes in through a dependency Quill does not
 # control; each one leaves this list when that dependency moves.
 ignore = [
-  # Through gpui-base (GPUI Kit).
-  { id = "RUSTSEC-2024-0384", reason = "instant: only via gpui-base" },
   # Through gpui-component (GPUI Kit).
   { id = "RUSTSEC-2024-0436", reason = "paste: only via gpui-component" },
   # Through resvg/usvg 0.45 and cosmic-text (GPUI's text and SVG stack).

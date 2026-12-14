@@ -1,4 +1,5 @@
-// Added by the Quill project (2026) to gpui_platform_linux / gpui-pre-windows 0.3.7
+// Added by the Quill project (2026) to gpui-pre-linux / gpui-pre-windows 0.3.7, now
+// gpui_platform_linux / gpui_platform_windows
 // (Apache-2.0). See QUILL-CHANGES.md next to this crate's Cargo.toml. The file
 // is identical in both crates; scripts/test-frame-idle.sh runs its tests.
 

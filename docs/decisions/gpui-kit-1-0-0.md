@@ -15,6 +15,7 @@ directory (the old `third_party/gpui-pre*` directories are gone):
 | `gpui-pre-windows` | `gpui_platform_windows` | `third_party/gpui-platform-windows` |
 | `gpui-pre-wgpu` | `gpui_renderer_wgpu` | `third_party/gpui-renderer-wgpu` |
 | `gpui-pre-d3d11` | `gpui_renderer_d3d11` | `third_party/gpui-renderer-d3d11` |
+| (unpatched before) | `gpui_platform_web` | `third_party/gpui-platform-web` |
 
 `gpui_shared_string` replaces `gpui-pre-shared-string` as a direct
 dependency. Quill's code names the official library crates
@@ -74,8 +75,25 @@ the counts); each crate's `QUILL-CHANGES.md` carries the new pristine SHA and a
   (`Window::take_over`), which gives it a new id, so the reopened window
   panicked on its first dialog ("component window state is missing"). The
   host plugin now remembers the id it filed the state under and files it
-  again in `RootPlugin::prepare` when the id changed. Covered by
+  again in `RootPlugin::prepare` when the id changed; before that first
+  draw, `WindowState::entity` also finds state filed under the window the
+  current one replaced (`App::replacing_window_id`). Covered by
   `a_reset_keeps_the_open_chat_the_dialog_and_the_session`.
+- **Per-scroll history signal** (`gpui-component/src/message_scroller.rs`):
+  1.0's `MessageScrollerState` notifies only when the list starts or stops
+  following its tail; the history's saved position, page preload, date pill
+  and link tooltip need every scroll. The scroller now also emits
+  `MessageScrolled` on each scroll (an event, so nothing redraws), and
+  `history_fx` subscribes to it. Covered by
+  `a_scroll_that_stays_scrolled_up_still_drives_the_date_and_saved_place`
+  and `each_scroll_emits_an_event_but_notifies_only_on_a_flip`.
+- **Submenu aim over disabled rows** (`gpui-component/src/menu/popup_menu.rs`):
+  the ported disabled-row hover branch waits while the menu aims at an open
+  submenu. Covered by `crossing_a_disabled_row_toward_a_submenu_keeps_it_open`.
+- **unicode-properties 0.1.5** (`third_party/gpui-platform-web`): the
+  wasm-only `gpui_platform_web` pinned `=0.1.3`, which pulled Quill's own
+  emoji and category checks back to Unicode 16 tables. It is vendored with
+  the pin relaxed, so the graph keeps 0.1.5.
 - **AccessKit set positions** (`gpui-base` `radio.rs`, `tabs.rs`,
   `questionnaire/control.rs`): 1.0 converts the 1-based position to AccessKit's
   0-based value in these three places, while Quill's `gpui` patch converts in

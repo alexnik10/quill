@@ -1084,9 +1084,37 @@ impl PopupMenu {
             |wait| Self::aim_wake(wait, window, cx),
         );
         if let Some(ix) = row {
-            self.select_by_pointer(ix, window, cx);
+            self.take_pointer(ix, window, cx);
         }
         cx.notify();
+    }
+
+    /// The pointer settled on item `ix` (the aim let it take the hover).
+    ///
+    /// A disabled row is not an interaction target: selecting it would open
+    /// its submenu and let the arrow keys enter it. Pointing at one leaves
+    /// no row selected, so Enter cannot activate a row the pointer has left.
+    /// QUILL: upstream does this on hover; here it goes through the aim, so
+    /// crossing such a row on the way to an open submenu keeps it open.
+    fn take_pointer(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .menu_items
+            .get(ix)
+            .is_some_and(PopupMenuItem::is_clickable)
+        {
+            self.select_by_pointer(ix, window, cx);
+            return;
+        }
+        if self
+            .active_submenu()
+            .is_some_and(|submenu| submenu.focus_handle(cx).contains_focused(window, cx))
+        {
+            self.focus_handle.focus(window, cx);
+        }
+        self.selected_index = None;
+        if self.cancel_mode == PopupCancelMode::StepBackToBar {
+            self.open_submenu_index = None;
+        }
     }
 
     /// The pointer moved over item `ix`: it takes the selection unless the
@@ -1119,15 +1147,22 @@ impl PopupMenu {
         let now = cx.background_executor().now();
         let takes = self.aim.pointer_moved(owner, pointer, geometry, now, |wait| {
             Self::aim_wake(wait, window, cx)
-        }) && self
+        });
+        let clickable = self
             .menu_items
             .get(ix)
             .is_some_and(PopupMenuItem::is_clickable);
         let reopen_collapsed_submenu = self.cancel_mode == PopupCancelMode::StepBackToBar
             && self.is_enabled_submenu(ix)
             && !self.is_submenu_open(ix);
-        if takes && (self.selected_index != Some(ix) || reopen_collapsed_submenu) {
-            self.select_by_pointer(ix, window, cx);
+        if takes && !clickable && self.selected_index.is_some() {
+            self.take_pointer(ix, window, cx);
+            cx.notify();
+        } else if takes
+            && clickable
+            && (self.selected_index != Some(ix) || reopen_collapsed_submenu)
+        {
+            self.take_pointer(ix, window, cx);
             cx.notify();
         } else if held != self.aim.holds() {
             cx.notify();
@@ -1775,7 +1810,6 @@ impl PopupMenu {
         const INNER_PADDING: Rems = rems(0.5);
 
         let is_submenu = matches!(item, PopupMenuItem::Submenu { .. });
-        let clickable = item.is_clickable();
 
         let item_height = match self.size {
             Size::Small => rems(1.25),
@@ -1798,20 +1832,8 @@ impl PopupMenu {
                 this.item_pointer_moved(ix, event, window, cx);
             }))
             .on_hover(cx.listener(move |this, hovered, window, cx| {
-                // A disabled row is not an interaction target: selecting it
-                // would open its submenu and let the arrow keys enter it.
-                // Pointing at it leaves no row selected, so Enter cannot
-                // activate a row the pointer has left.
-                if *hovered && !clickable {
-                    if this.active_submenu().is_some_and(|submenu| {
-                        submenu.focus_handle(cx).contains_focused(window, cx)
-                    }) {
-                        this.focus_handle.focus(window, cx);
-                    }
-                    this.selected_index = None;
-                    cx.notify();
-                    return;
-                }
+                // Taking the hover is the move's, disabled rows included
+                // (`item_pointer_moved`, `take_pointer`).
                 if *hovered {
                     return;
                 }

@@ -89,14 +89,33 @@ class Cargo(unittest.TestCase):
             "packages": [
                 {"id": "root", "name": "quill", "version": "0.1.0", "source": None,
                  "manifest_path": "/w/quill/Cargo.toml"},
-                {"id": "vendored", "name": "gpui-pre", "version": "0.3.14", "source": None,
-                 "manifest_path": "/w/quill/third_party/gpui-pre/Cargo.toml"},
+                {"id": "vendored", "name": "gpui_platform_macos", "version": "0.3.0", "source": None,
+                 "manifest_path": "/w/quill/third_party/gpui-platform-macos/Cargo.toml"},
                 {"id": "serde1", "name": "serde", "version": "1.0.1", "source": reg},
                 {"id": "html5ever", "name": "html5ever", "version": "0.27.0", "source": reg},
             ],
         }
-        # gpui-pre's own html5ever follows upstream; only Quill's crates are listed.
+        # The vendored crate's own html5ever follows upstream; only Quill's crates are listed.
         self.assertEqual(dw.direct_registry_deps(meta), {"serde": "1.0.1"})
+
+    def test_vendored_versions_name_crates_by_package(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            def vendor(directory, toml):
+                os.makedirs(os.path.join(root, "third_party", directory))
+                with open(os.path.join(root, "third_party", directory, "Cargo.toml"), "w") as f:
+                    f.write(toml)
+            # A directory named after the package with dashes, as Quill keeps them.
+            vendor("gpui-platform-macos", '[package]\nedition = "2024"\nname = "gpui_platform_macos"\n'
+                   'version = "0.3.0"\nkeywords = ["gpui"]\n\n[lib]\nname = "gpui_platform_macos"\n')
+            # No name line: the directory names the crate.
+            vendor("blocking", '[package]\nversion = "1.7.0"\n')
+            # Not a crate.
+            os.makedirs(os.path.join(root, "third_party", "thorvg"))
+            self.assertEqual(
+                dw.vendored_versions(root),
+                {"gpui_platform_macos": "0.3.0", "blocking": "1.7.0"},
+            )
 
     def test_held_majors_split_out(self):
         held = {"zbus": ("6", "waits"), "x11rb": ("0.14", "waits")}

@@ -365,6 +365,15 @@ impl QuillApp {
             this.note_history_scroll(window, cx);
         })
         .detach();
+        // The scroller notifies only when it starts or stops following the
+        // tail; each scroll in between arrives as `MessageScrolled`.
+        cx.subscribe(
+            &history.scroller,
+            move |this, _, _: &gpui_kit::component::message_scroller::MessageScrolled, cx| {
+                this.note_history_scroll(window, cx);
+            },
+        )
+        .detach();
     }
 
     /// The history list of the window `window` (`None`: the main window)

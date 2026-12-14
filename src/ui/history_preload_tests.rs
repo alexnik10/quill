@@ -4,7 +4,9 @@
 //! (tdesktop `kPreloadHeightsCount`), measured on the kit scroller.
 
 use super::history_fx::preload_due;
-use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
+use gpui_kit::component::message_scroller::{
+    MessageScrolled, MessageScroller, MessageScrollerState,
+};
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ListAlignment, ListOffset, ParentElement as _,
     Render, Styled as _, TestAppContext, VisualTestContext, Window, div, px,

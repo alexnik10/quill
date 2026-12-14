@@ -41,6 +41,13 @@ struct ScrolledState {
     following_tail: bool,
 }
 
+/// QUILL: emitted by [`MessageScrollerState`] after every scroll of its list.
+/// Unlike a notification, it does not redraw the views that read the state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MessageScrolled;
+
+impl gpui::EventEmitter<MessageScrolled> for MessageScrollerState {}
+
 impl MessageScrollerState {
     /// Create a state for `item_count` rows and enable tail following.
     ///
@@ -96,9 +103,15 @@ impl MessageScrollerState {
             };
             state.reported.replace(Some(now)) != Some(now)
         };
-        if changed {
-            state.update(cx, |_, cx| cx.notify());
-        }
+        // QUILL: every scroll is reported as an event, which does not count as
+        // a change to the state (no redraw), for subscribers that act on each
+        // scroll (a saved position, a preload, a date pill).
+        state.update(cx, |_, cx| {
+            cx.emit(MessageScrolled);
+            if changed {
+                cx.notify();
+            }
+        });
     }
 
     /// Estimate every row not yet measured at `height`, so the scrollbar is

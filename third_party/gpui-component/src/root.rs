@@ -234,10 +234,18 @@ impl WindowState {
     }
 
     pub(crate) fn entity(window: &Window, cx: &App) -> Option<Entity<Self>> {
-        cx.try_global::<WindowStates>()?
-            .0
-            .get(&window.window_handle().window_id())?
-            .upgrade()
+        let states = &cx.try_global::<WindowStates>()?.0;
+        let window_id = window.window_handle().window_id();
+        match states.get(&window_id) {
+            Some(state) => state.upgrade(),
+            // QUILL: a window that took over a closed one (`Window::take_over`)
+            // finds the state still filed under the closed window's id until
+            // its first draw files it again (`WindowStateHost::prepare`).
+            None => states
+                .iter()
+                .find(|(id, _)| cx.replacing_window_id(**id) == window_id)
+                .and_then(|(_, state)| state.upgrade()),
+        }
     }
 
     fn allocate_text_selection_scope(&mut self) -> TextSelectionScopeId {
