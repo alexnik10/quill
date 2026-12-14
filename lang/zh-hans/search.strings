@@ -1,0 +1,19 @@
+// search filters and tabs (hand-written; tdesktop keys in misc and the other files).
+// 简体中文 · zh-hans
+"qll_search_voice" = "语音";
+"qll_search_date_any" = "不限时间";
+"qll_search_date_week" = "最近一周";
+"qll_search_date_month" = "最近一个月";
+"qll_search_date_year" = "最近一年";
+"qll_search_date_older" = "更早";
+"qll_search_hint_chats" = "输入文字即可搜索聊天和消息。";
+"qll_search_hint_channels" = "输入文字即可搜索频道。";
+"qll_search_hint_posts" = "输入文字即可搜索公开频道的帖子。";
+"qll_search_none_photos" = "没有可显示的图片。";
+"qll_search_none_videos" = "没有可显示的视频。";
+"qll_search_none_downloads" = "还没有下载。";
+"qll_search_none_links" = "没有可显示的链接。";
+"qll_search_none_files" = "没有可显示的文件。";
+"qll_search_none_music" = "没有可显示的音乐。";
+"qll_search_none_voice" = "没有可显示的语音消息。";
+"qll_business_start_page_how" = "怎么做？";

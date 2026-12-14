@@ -1,0 +1,6 @@
+// Passkeys: creating one on a security key and signing in with it (tdesktop
+// webauthn/webauthn_common.cpp, webauthn/cable_box.cpp,
+// settings/sections/settings_passkeys.cpp, intro/intro_qr.cpp).
+// 繁体中文 · zh-hant
+"qll_passkey_error_access_denied" = "Quill 沒有權限使用你的安全金鑰。加入安全金鑰的 udev 規則，拔掉金鑰再插回去。";
+"qll_passkey_windows_waiting" = "正在等待 Windows 安全性…";

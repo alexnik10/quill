@@ -1,0 +1,5 @@
+// communities (TDLib 1.8.70 community features; English text from tdesktop lang.strings).
+// 简体中文 · zh-hans
+"qll_community_ban_unavailable" = "没法封禁：这个社群已经不在了。";
+"qll_community_create_busy" = "另一个社群还在创建中。";
+"qll_community_step_unavailable" = "那个聊天或社群已经不在了。";

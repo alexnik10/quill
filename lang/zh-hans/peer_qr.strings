@@ -1,0 +1,4 @@
+// The QR code box (tdesktop ui/boxes/peer_qr_box.cpp, ui/effects/peer_qr_*.cpp).
+// 简体中文 · zh-hans
+"qll_qr_box_changed_try_again" = "生成图片的时候二维码变了。请再试一次。";
+"qll_qr_box_gifts_failed" = "没法加载礼物";

@@ -1,0 +1,5 @@
+// tone upload (tdesktop RingtonesBox "Upload Sound").
+// 简体中文 · zh-hans
+"qll_tone_delete_failed" = "没法删除这个铃声。再试一次。";
+"qll_tone_upload_failed" = "没法添加这个铃声。再试一次。";
+"qll_tone_uploading" = "正在上传…";

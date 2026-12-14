@@ -1,0 +1,7 @@
+// 繁体中文 · zh-hant
+"qll_summarize_post" = "摘要";
+"qll_summarize_failed" = "沒辦法為這則貼文做摘要。";
+"qll_story_music_reading" = "正在讀取音訊檔案…";
+"qll_story_music_about" = "跟動態一起播放，最多播到第一分鐘。";
+"qll_story_music_could_not_read" = "讀不到這個音訊檔案。";
+"qll_story_music_could_not_mix" = "沒辦法把音樂加到動態裡。";

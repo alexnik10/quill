@@ -1,0 +1,16 @@
+// Send Location's map picker (tdesktop ui/controls/location_picker.cpp).
+// 繁体中文 · zh-hant
+"qll_location_venues_failed" = "沒辦法載入地點。";
+"qll_location_venues_retry" = "重試";
+"qll_location_denied" = "Quill 沒有權限使用你的位置。到系統的隱私設定裡打開，或把地圖拖到你要的地方。";
+"qll_location_unavailable" = "現在拿不到你的位置。把地圖拖到你要的地方。";
+"qll_location_my_location" = "顯示我的位置";
+"qll_location_map" = "地圖。拖動它來移動標記。";
+"qll_location_close_search" = "關閉搜尋";
+"qll_location_request_title" = "分享你的位置";
+"qll_location_request_text" = "要把你現在的位置分享給 {bot_name} 嗎？";
+"qll_location_request_locating" = "正在找你的位置…";
+"qll_location_request_denied" = "Quill 沒有權限使用你的位置。到系統的隱私設定裡打開，然後再試一次。";
+"qll_location_request_unavailable" = "現在拿不到你的位置。等一下再試。";
+"qll_location_request_retry" = "再試一次";
+"qll_location_request_bot_only" = "只有機器人才能跟你要位置";

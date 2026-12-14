@@ -1,0 +1,7 @@
+// 简体中文 · zh-hans
+"qll_summarize_post" = "生成摘要";
+"qll_summarize_failed" = "没法给这条帖子生成摘要。";
+"qll_story_music_reading" = "正在读取音频文件…";
+"qll_story_music_about" = "会和动态一起播放，最长到第一分钟。";
+"qll_story_music_could_not_read" = "没法读取这个音频文件。";
+"qll_story_music_could_not_mix" = "没法把音乐加到动态里。";

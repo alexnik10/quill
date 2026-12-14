@@ -1,0 +1,11 @@
+// Recent actions (tdesktop history/admin_log wording).
+// 简体中文 · zh-hans
+"qll_admin_log_edited_message" = "已编辑消息：";
+"qll_admin_log_deleted_message" = "已删除消息：";
+"qll_admin_log_pinned_message" = "已置顶消息：";
+"qll_admin_log_unpinned_message" = "已取消置顶消息";
+"qll_admin_log_invited" = "邀请了 {name}";
+"qll_admin_log_banned" = "封禁了 {name}";
+"qll_admin_log_unbanned" = "解除了 {name} 的封禁";
+"qll_admin_log_restricted" = "限制了 {name}";
+"qll_admin_log_loading_older" = "正在加载更早的操作…";

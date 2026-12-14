@@ -1,0 +1,6 @@
+// emoji_status: the emoji status selector and its "Set Status for..." box (tdesktop English).
+// 简体中文 · zh-hans
+"qll_emoji_status_collectibles" = "收藏品";
+"qll_emoji_status_search" = "搜索表情状态";
+"qll_emoji_status_selector" = "表情状态";
+"qll_emoji_status_time_picker" = "状态时长";

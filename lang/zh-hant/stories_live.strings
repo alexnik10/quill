@@ -1,0 +1,23 @@
+// stories_live: the live story in the story viewer (tdesktop English).
+// 繁体中文 · zh-hant
+"qll_live_story_failed" = "訊息傳送失敗。";
+"qll_live_story_hide_comments" = "隱藏留言";
+"qll_live_story_show_comments" = "顯示留言";
+"qll_stories_link_url_placeholder" = "https://…（選填，Premium）";
+"qll_stories_live_adding_stories_to_album" = "正在把動態加入相簿";
+"qll_stories_live_creating_album" = "正在建立相簿";
+"qll_stories_live_deleting_album" = "正在刪除相簿";
+"qll_stories_live_loading_album_stories" = "正在載入相簿動態";
+"qll_stories_live_loading_albums" = "正在載入相簿";
+"qll_stories_live_loading_archived_stories" = "正在載入封存的動態";
+"qll_stories_live_loading_chat_page_stories" = "正在載入聊天頁面的動態";
+"qll_stories_live_loading_close_friends" = "正在載入親密好友";
+"qll_stories_live_moving_stories" = "正在搬移動態";
+"qll_stories_live_pinning_stories" = "正在置頂動態";
+"qll_stories_live_removing_stories_from_album" = "正在把動態移出相簿";
+"qll_stories_live_renaming_album" = "正在重新命名相簿";
+"qll_stories_live_reordering_album_stories" = "正在調整相簿動態順序";
+"qll_stories_live_reordering_albums" = "正在調整相簿順序";
+"qll_stories_live_saving_close_friends" = "正在儲存親密好友";
+"qll_stories_live_story_request" = "動態請求";
+"qll_stories_live_updating_profile_stories" = "正在更新個人資料的動態";

@@ -1,0 +1,9 @@
+// The Edit box's manage rows, their counts and toggles, and the history
+// visibility box (tdesktop edit_peer_info_box.cpp,
+// edit_peer_history_visibility_box.cpp, edit_peer_reactions.cpp).
+// 简体中文 · zh-hans
+"qll_people_upgrade_supergroup_sure" = "把「{title}」升级成超级群组？旧群组会被停用，成员会搬到新群组。这个操作没法撤销。";
+"qll_people_secret_passcode_about" = "设了额外的密码后，每次打开 {name} 都要输一遍。聊天页上不会显示消息预览。\n\n注意：忘了它，这个聊天里的内容就没了。\n\n要是想要全局密码，用 设置 › 隐私和安全 › 密码锁。";
+"qll_people_set_photo_button" = "设置头像";
+"qll_people_photo_suggested" = "已推荐头像";
+"qll_people_photo_reset_done" = "头像已重置";

@@ -1,0 +1,4 @@
+// The QR code box (tdesktop ui/boxes/peer_qr_box.cpp, ui/effects/peer_qr_*.cpp).
+// 繁体中文 · zh-hant
+"qll_qr_box_changed_try_again" = "做圖的時候 QR code 變了。請再試一次。";
+"qll_qr_box_gifts_failed" = "沒辦法載入禮物";

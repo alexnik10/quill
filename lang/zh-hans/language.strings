@@ -10,5 +10,5 @@
 "qll_language_link_progress" = "进度";
 "qll_language_link_status" = "状态";
 "qll_language_link_beta" = "测试版";
-"qll_language_link_about" = "Quill 的界面会切换成{lang_name}。还没翻译的条目保持英文。你随时可以在「设置 → 语言」里换回来。";
-"qll_language_link_already" = "Quill 已经在用这个语言。你随时可以在「设置 → 语言」里换别的。";
+"qll_language_link_about" = "Quill 的界面会切换成{lang_name}。还没翻译的条目保持英文。你随时可以在「设置 › 语言」里换回来。";
+"qll_language_link_already" = "Quill 已经在用这个语言。你随时可以在「设置 › 语言」里换别的。";

@@ -54,7 +54,7 @@
 "qll_agent_request_write_later" = "Quill 会问，是因为「发送前确认」开着。可以在「设置 › 智能体访问」里关掉。";
 "qll_agent_request_raw" = "{agent} 想执行 {method}";
 "qll_agent_request_raw_account" = "这会改动你的 Telegram 账号、资料或登录方式。只有在你确实要求过的情况下才允许。";
-"qll_agent_request_raw_money" = "这可能会花掉你账号里的 Stars、TON 或钱。只有在你确实要求过的情况下才允许。";
+"qll_agent_request_raw_money" = "这可能会花掉你账号里的星星、TON 或钱。只有在你确实要求过的情况下才允许。";
 "qll_agent_request_raw_preview" = "请求内容：";
 "qll_agent_request_raw_later" = "只要智能体要改账号或花钱，Quill 一律先问。这次允许只管这一条请求。";
 "qll_agent_confirm_sends" = "发送前确认";
