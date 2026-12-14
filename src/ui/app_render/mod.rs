@@ -390,7 +390,8 @@ impl Render for QuillApp {
                 // kit Phase 7: the in-window menu bar on Linux/Windows leads
                 // the title row (macOS uses the native menu bar installed by
                 // `setup_app_menus`).
-                cfg!(not(target_os = "macos")).then(|| self.menu_bar.clone()),
+                (cfg!(not(target_os = "macos")) && self.appearance.show_menu_bar)
+                    .then(|| self.menu_bar.clone()),
                 self.look(),
                 crate::ui::chrome::frames::StripActions::new(self.chrome(), self.card_glass(cx)),
                 cx,

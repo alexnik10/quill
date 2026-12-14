@@ -268,6 +268,9 @@ impl QuillApp {
         }
         quill::tray::set_tray_enabled(self.appearance.work_mode.has_tray());
         quill::tray::monochrome::set_monochrome(self.appearance.tray_icon_monochrome);
+        if !self.appearance.show_menu_bar {
+            self.menu_bar.update(cx, |bar, cx| bar.dismiss(cx));
+        }
         self.appearance.font_size_px = clamp_font_size(self.appearance.font_size_px);
         save_appearance_prefs(&Self::appearance_paths(), &self.appearance);
         self.apply_appearance(cx);
@@ -579,6 +582,7 @@ impl QuillApp {
             ));
         }
         body.extend(this.native_frame_section(super::window_frame::supported(), cx));
+        body.extend(this.menu_bar_section(super::window_frame::supported(), cx));
         body
     }
 
@@ -603,6 +607,30 @@ impl QuillApp {
                     .into_any_element(),
             );
             self.setting_spot(&["system.window_frame"], row, cx)
+        })
+    }
+
+    /// "Show menu bar" (Linux and Windows only); `supported` is a parameter
+    /// so tests can show it on any platform.
+    pub(crate) fn menu_bar_section(
+        &self,
+        supported: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        supported.then(|| {
+            let row = self.appearance_toggle_section(
+                cx,
+                tr(keys::Q_PREFS_SHOW_MENU_BAR),
+                tr(keys::Q_PREFS_SHOW_THE_MENU_BAR_IN),
+                Switch::new("general-show-menu-bar")
+                    .checked(self.appearance.show_menu_bar)
+                    .accessibility_label(tr(keys::Q_PREFS_SHOW_MENU_BAR))
+                    .on_click(cx.listener(|this, &on, _, cx| {
+                        this.set_appearance(cx, |a| a.show_menu_bar = on)
+                    }))
+                    .into_any_element(),
+            );
+            self.setting_spot(&["system.menu_bar"], row, cx)
         })
     }
 
