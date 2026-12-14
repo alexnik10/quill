@@ -472,3 +472,23 @@ fn closing_the_pip_while_parked_keeps_the_app(cx: &mut TestAppContext) {
         "still running, still parked"
     );
 }
+
+/// Root's keyboard hooks (Tab with nothing focused, focus scrolled into
+/// view) were set up for the closed window; they answer in its replacement.
+#[gpui_kit::test]
+fn tab_with_nothing_focused_still_moves_focus_after_a_reset(cx: &mut TestAppContext) {
+    let opened = open(cx);
+    let mut new = reset(&opened, cx);
+    new.update(|window, cx| {
+        window.blur(cx);
+        let _ = window.draw(cx);
+    });
+    new.run_until_parked();
+    assert!(new.update(|window, cx| window.focused(cx).is_none()));
+    new.simulate_keystrokes("tab");
+    new.run_until_parked();
+    assert!(
+        new.update(|window, cx| window.focused(cx).is_some()),
+        "Tab reached the first control"
+    );
+}

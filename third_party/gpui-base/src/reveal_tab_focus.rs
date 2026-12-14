@@ -17,7 +17,9 @@ pub(crate) fn observe_navigation(window: &Window, cx: &mut App) -> Subscription 
     let handle = window.window_handle();
     let generation = Rc::new(Cell::new(0_u64));
     cx.intercept_keystrokes(move |event, window, cx| {
-        if window.window_handle() != handle {
+        // QUILL: a window that took this one over (`Window::take_over`, a
+        // GPU reset) keeps the root and these subscriptions under a new id.
+        if cx.replacing_window_id(handle.window_id()) != window.window_handle().window_id() {
             return;
         }
         // More than one key can be dispatched before deferred effects run.
