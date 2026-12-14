@@ -158,3 +158,60 @@ fn a_page_is_due_three_screens_before_either_end() {
     assert_eq!(preload_due(px(4000.), px(4000.), screen), (false, false));
     assert_eq!(preload_due(px(0.), px(0.), screen), (true, true));
 }
+
+/// Every scroll of the list emits `MessageScrolled`, while observers are
+/// notified only when it starts or stops following the tail.
+#[gpui_kit::test]
+fn each_scroll_emits_an_event_but_notifies_only_on_a_flip(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let state = cx.new(|cx| MessageScrollerState::new(60, cx));
+    let (_, cx) = cx.add_window_view({
+        let state = state.clone();
+        move |_, _| Harness { state }
+    });
+    let events = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let notifies = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let _subscriptions = cx.update(|_, cx| {
+        let events = events.clone();
+        let notifies = notifies.clone();
+        (
+            cx.subscribe(&state, move |_, _: &MessageScrolled, _| {
+                events.set(events.get() + 1)
+            }),
+            cx.observe(&state, move |_, _| notifies.set(notifies.get() + 1)),
+        )
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
+        cx.run_until_parked();
+    };
+    draw(cx);
+    let wheel = |cx: &mut VisualTestContext, dy: f32| {
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: gpui_kit::point(px(200.), px(200.)),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(dy))),
+            ..Default::default()
+        });
+        draw(cx);
+    };
+    wheel(cx, 300.);
+    let (events_after_flip, notifies_after_flip) = (events.get(), notifies.get());
+    assert!(events_after_flip >= 1, "the first scroll is reported");
+    assert!(notifies_after_flip >= 1, "leaving the tail notifies");
+    for _ in 0..3 {
+        wheel(cx, 40.);
+    }
+    assert!(
+        events.get() >= events_after_flip + 3,
+        "each scroll is reported: {}",
+        events.get()
+    );
+    assert_eq!(
+        notifies.get(),
+        notifies_after_flip,
+        "scrolls that stay scrolled up do not notify"
+    );
+}
