@@ -144,12 +144,12 @@ fn the_drawer_opens_from_the_button_and_closes_every_way(cx: &mut TestAppContext
     assert!(app.read_with(vcx, |app, _| !app.frame.sidebar.hidden()));
 }
 
-/// The title strip's actions with an update ready to restart: the update
-/// button and Search, inside the strip at every width. In Floating their
-/// pill keeps a margin in the strip and an inset around the update button
-/// instead of filling the strip edge to edge.
+/// The title strip with an update ready to restart: the update button sits
+/// beside Search, inside the strip, never under or inside Search's frame.
+/// In Floating, Search's pill keeps a margin in the strip and an inset
+/// instead of filling it edge to edge, and the update button is not in it.
 #[gpui_kit::test]
-fn the_update_button_sits_inside_the_strip_actions(cx: &mut TestAppContext) {
+fn the_update_button_sits_beside_the_strip_buttons(cx: &mut TestAppContext) {
     use gpui_kit::component::ActiveTheme;
     use quill::density::Density;
     for (layout, width, density) in [
@@ -168,23 +168,19 @@ fn the_update_button_sits_inside_the_strip_actions(cx: &mut TestAppContext) {
         });
         frames(&mut vcx);
         let strip = vcx.update(|_, cx| cx.theme().title_bar_height);
-        let actions = vcx
-            .debug_bounds("title-strip-actions")
-            .expect("strip actions");
+        let buttons = vcx
+            .debug_bounds("title-strip-buttons")
+            .expect("strip buttons");
         let update = vcx.update(|window, _| window.find("title-bar-update").bounds());
         let case = format!("{layout:?} {density:?} at {width}");
-        assert!(actions.top() >= px(0.), "{case}");
-        assert!(actions.bottom() <= strip, "{case}");
-        assert!(actions.contains(&update.origin), "{case}");
-        // Room for Search after the update button.
-        assert!(update.right() + px(24.) <= actions.right(), "{case}");
+        for (name, bounds) in [("buttons", buttons), ("update", update)] {
+            assert!(bounds.top() >= px(0.), "{case}: {name}");
+            assert!(bounds.bottom() <= strip, "{case}: {name}");
+        }
+        assert!(update.right() <= buttons.left(), "{case}: beside, not in");
         if layout == LayoutStyle::Floating {
-            assert!(actions.top() >= px(2.), "{case}: a margin above");
-            assert!(actions.bottom() <= strip - px(2.), "{case}: a margin below");
-            assert!(update.left() >= actions.left() + px(3.), "{case}: an inset");
-            if density == Density::Standard {
-                assert!(update.top() >= actions.top() + px(3.), "{case}: an inset");
-            }
+            assert!(buttons.top() >= px(2.), "{case}: a margin above");
+            assert!(buttons.bottom() <= strip - px(2.), "{case}: a margin below");
         }
     }
 }

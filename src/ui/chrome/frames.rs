@@ -392,10 +392,11 @@ pub(in crate::ui) fn app_caption(label: AnyElement, strip: Look) -> AnyElement {
     }
 }
 
-/// How the title strip's own buttons (Search, the update pill) sit over
-/// the window: bare on Classic's strip; in Floating, where the wallpaper
-/// runs under the strip, on a pill of the cards' fill or glass, so they
-/// read over any wallpaper.
+/// How the title strip's own buttons (Search) sit over the window: bare
+/// on Classic's strip; in Floating, where the wallpaper runs under the
+/// strip, on a pill of the cards' fill or glass, so they read over any
+/// wallpaper. The update button beside them is a pill of its own and
+/// stays outside.
 #[derive(Clone, Copy)]
 pub(in crate::ui) struct StripActions {
     chrome: Chrome,
@@ -444,13 +445,11 @@ pub(in crate::ui) struct StripActionFit {
 
 /// The strip's buttons at the density's `control` size, which is as tall
 /// as the strip less its line (32 px in a 34 px strip, 24 in 26). Classic
-/// draws them bare at that size. Floating's pill adds an inset and a 1 px
-/// edge, so at that size the pill filled the strip edge to edge and the
-/// update button sat flush on its end: the buttons go one size down and
-/// the pill keeps a margin in the strip and an inset around the update
-/// button (30 px in 34; 22 px in the compact 26 px strip, where the 20 px
-/// update button is as tall as the extra-small buttons and only the sides
-/// have room for an inset).
+/// draws them bare at that size. Floating's pill adds a 1 px edge, so at
+/// that size the pill filled the strip edge to edge: the buttons go one
+/// size down and the pill keeps a margin in the strip and an inset around
+/// them (30 px in 34; 22 px in the compact 26 px strip, where only the
+/// sides have room for an inset).
 pub(in crate::ui) fn strip_action_fit(look: Look, control: Size) -> StripActionFit {
     match (look, control) {
         (Look::Lines, control) => StripActionFit {
