@@ -100,6 +100,11 @@ pub struct ChatPrefs {
     /// brings it back.
     #[serde(default)]
     pub add_story_button_hidden: bool,
+    /// The "Add your birthday" chat-list suggestion was dismissed: keep it
+    /// hidden locally even if Telegram's servers re-offer
+    /// `suggestedActionSetBirthdate`.
+    #[serde(default)]
+    pub birthday_suggestion_hidden: bool,
 }
 
 impl Default for ChatPrefs {
@@ -118,6 +123,7 @@ impl Default for ChatPrefs {
             rich_paste_toast_hidden: false,
             message_widgets: crate::message_widget::Permission::Off,
             add_story_button_hidden: false,
+            birthday_suggestion_hidden: false,
         }
     }
 }
@@ -339,6 +345,16 @@ mod tests {
         assert_eq!(old.message_widgets, crate::message_widget::Permission::Off);
         let on: ChatPrefs = serde_json::from_str(r#"{"message_widgets":"on"}"#).expect("reads");
         assert_eq!(on.message_widgets, crate::message_widget::Permission::On);
+    }
+
+    #[test]
+    fn birthday_suggestion_hidden_defaults_off_and_roundtrips() {
+        assert!(!ChatPrefs::default().birthday_suggestion_hidden);
+        let old: ChatPrefs = serde_json::from_str("{}").expect("older file reads");
+        assert!(!old.birthday_suggestion_hidden);
+        let hidden: ChatPrefs =
+            serde_json::from_str(r#"{"birthday_suggestion_hidden":true}"#).expect("reads");
+        assert!(hidden.birthday_suggestion_hidden);
     }
 
     #[test]

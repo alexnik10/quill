@@ -22,6 +22,7 @@ impl QuillApp {
             today.month,
             today.day,
             session.premium_possible(),
+            self.chat_prefs.birthday_suggestion_hidden,
         )
     }
 
@@ -48,6 +49,9 @@ impl QuillApp {
                     }
                 }
             }
+        }
+        if matches!(suggestion, Suggestion::SetBirthdate) {
+            self.set_chat_prefs(cx, |prefs| prefs.birthday_suggestion_hidden = true);
         }
         if matches!(suggestion, Suggestion::Birthdays(_)) {
             self.set_note(StatusNote::info(tr(
@@ -252,5 +256,58 @@ impl QuillApp {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod tests {
+    use crate::ui::app::QuillApp;
+    use crate::ui::appearance::own_appearance_prefs;
+    use crate::ui::keybindings::bind_keys;
+    use crate::ui::screenshot_demo::ScreenshotDemo;
+    use crate::ui::shell::QuillShell;
+    use gpui_kit::component::Root;
+    use gpui_kit::{AppContext, Entity, TestAppContext, VisualTestContext, px, size};
+    use quill::chatlist_suggestions::{ACTION_BIRTHDATE, Suggestion};
+
+    fn new_app(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
+        cx.update(gpui_kit::init);
+        cx.update(bind_keys);
+        let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let slot_in = slot.clone();
+        let demo = ScreenshotDemo::named("ready-chats");
+        let handle = cx.open_window(size(px(1100.), px(700.)), move |window, cx| {
+            let view = cx.new(|cx| QuillApp::new_with_demo(window, cx, None, Some(demo)));
+            *slot_in.borrow_mut() = Some(view.clone());
+            let shell = cx.new(|_| QuillShell::new(view));
+            Root::new(shell, window, cx)
+        });
+        let app: Entity<QuillApp> = slot.borrow().clone().unwrap();
+        let vcx = VisualTestContext::from_window(handle.into(), cx);
+        (app, vcx)
+    }
+
+    #[gpui_kit::test]
+    fn dismissing_birthday_suggestion_stays_hidden_when_reoffered(cx: &mut TestAppContext) {
+        let _prefs = own_appearance_prefs("quill-birthday-suggestion-hidden");
+        let (app, mut vcx) = new_app(cx);
+        app.update(&mut vcx, |app, cx| {
+            app.chat_prefs.birthday_suggestion_hidden = false;
+            if let Some(session) = app.demo_session.as_mut() {
+                session.chat_list.suggestions.add_action(ACTION_BIRTHDATE);
+            }
+            assert_eq!(app.current_suggestion(), Some(Suggestion::SetBirthdate));
+
+            app.dismiss_suggestion(&Suggestion::SetBirthdate, cx);
+            assert!(app.chat_prefs.birthday_suggestion_hidden);
+            assert_eq!(app.current_suggestion(), None);
+
+            // Telegram re-offering the suggested action keeps it suppressed locally.
+            if let Some(session) = app.demo_session.as_mut() {
+                session.chat_list.suggestions.add_action(ACTION_BIRTHDATE);
+            }
+            assert_eq!(app.current_suggestion(), None);
+        });
     }
 }
