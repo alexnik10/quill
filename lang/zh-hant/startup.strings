@@ -1,0 +1,12 @@
+// 繁体中文 · zh-hant
+"qll_startup_failed_title" = "沒辦法開啟這個帳號";
+"qll_startup_wrong_key" = "儲存的金鑰打不開你的本機資料。如果你重設了這台電腦，或搬動過資料，請把金鑰也一起還原，然後再試一次。";
+"qll_startup_data_folder" = "Quill 沒辦法讀寫它的資料夾。請確認磁碟有接好、還有空間，而且你有權限使用這個資料夾。";
+"qll_startup_key_locked" = "Quill 拿不到保護本機資料的金鑰。系統詢問時請允許存取，然後再試一次。";
+"qll_startup_key_unreadable" = "Quill 讀不到保護本機資料的金鑰。";
+"qll_startup_key_missing" = "保護本機資料的金鑰不見了。如果你重設了這台電腦，或搬動過資料，請把金鑰也一起還原，然後再試一次。";
+"qll_startup_library" = "Quill 有部分元件不見了或壞了。請重新安裝 Quill。";
+"qll_startup_no_thread" = "你的電腦不肯啟動 Quill 需要的背景工作。關掉一些應用程式再試一次。";
+"qll_startup_close_unconfirmed" = "Quill 沒辦法確認這個帳號上次的連線已經關閉。請結束 Quill 再重新開啟，才能使用這個帳號。";
+"qll_startup_owner_stuck_title" = "Quill 沒有回應";
+"qll_startup_owner_stuck_body" = "Quill 已經在執行，但沒有回應。強制結束它，然後再開啟 Quill。";

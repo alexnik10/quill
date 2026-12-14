@@ -37,7 +37,7 @@ pub fn chinese(pack_id: &str) -> Option<Chinese> {
 
 /// The shipped overlay (`lang/<code>/`) for `pack_id`: the pack's own code
 /// when Quill has one, else the language it translates (`ru-raw` → `ru`,
-/// `zhcncc` → `zh-hans`).
+/// `zhcncc` → `zh-hans`, `zh-tw` → `zh-hant`).
 pub(super) fn overlay_code(pack_id: &str) -> Option<&'static str> {
     if pack_id.is_empty() {
         return None;
@@ -54,8 +54,15 @@ pub(super) fn overlay_code(pack_id: &str) -> Option<&'static str> {
 
 /// The language a lowercase pack id translates.
 fn language_of(id: &str) -> &str {
-    if chinese(id) == Some(Chinese::Simplified) {
-        return "zh-hans";
+    // Every Chinese id that names a script gets that script's overlay, so a
+    // community pack (`zhcncc`, `zh-tw`, `zh-hant-raw`) is translated even
+    // when its own id is not one Quill ships. Hong Kong and Macau read the
+    // Traditional overlay too: one set of Traditional wording beats English.
+    match chinese(id) {
+        Some(Chinese::Simplified) => return "zh-hans",
+        Some(Chinese::Traditional) => return "zh-hant",
+        Some(Chinese::HongKong) => return "zh-hant",
+        None => {}
     }
     id.strip_suffix("-raw")
         .or_else(|| id.strip_suffix("-beta"))
@@ -80,6 +87,21 @@ mod tests {
             .into_iter()
             .find(|entry| parse::split_plural(&entry.key).1.is_none())
             .expect("the zh-hans overlay has an ordinary key");
+        (entry.key, entry.value)
+    }
+
+    /// A `qll_*` key of the zh-hant overlay and its translation.
+    fn zh_hant_sample() -> (String, String) {
+        let text = OVERLAYS
+            .iter()
+            .find(|(lang, _)| *lang == "zh-hant")
+            .map(|(_, text)| *text)
+            .expect("the zh-hant overlay ships");
+        let entry = parse::parse_strings(text)
+            .expect("the zh-hant overlay parses")
+            .into_iter()
+            .find(|entry| parse::split_plural(&entry.key).1.is_none())
+            .expect("the zh-hant overlay has an ordinary key");
         (entry.key, entry.value)
     }
 
@@ -120,20 +142,37 @@ mod tests {
     }
 
     #[test]
-    fn traditional_chinese_packs_keep_english() {
-        let (key, _) = zh_hans_sample();
-        for pack in [
-            "zh-hant",
-            "zh-hant-raw",
-            "zh-hant-beta",
-            "zh-hant-hk",
-            "zh-hant-tw",
-            "zh-tw",
-            "zh-hk",
-            "zh-mo",
+    fn traditional_chinese_packs_load_the_zh_hant_overlay() {
+        let (key, value) = zh_hant_sample();
+        for (pack, base) in [
+            ("zh-hant", ""),
+            ("zh-hant-raw", ""),
+            ("zh-hant-beta", "zh-hant-raw"),
+            ("zh-tw", ""),
+            ("zh-HK", ""),
+            ("zh-mo", ""),
+            ("zh-hant-hk", ""),
         ] {
-            assert_eq!(overlay_code(pack), None, "{pack}");
-            assert_eq!(value_in(pack, "", &key), None, "{pack}");
+            assert_eq!(overlay_code(pack), Some("zh-hant"), "{pack}");
+            assert_eq!(
+                value_in(pack, base, &key),
+                Some(PackValue::Ordinary(value.clone())),
+                "{pack}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_traditional_pack_never_takes_the_simplified_overlay() {
+        let (_, hans) = zh_hans_sample();
+        let (key, hant) = zh_hant_sample();
+        assert_ne!(hans, hant, "the two overlays translate {key} alike");
+        for pack in ["zh-tw", "zh-hant", "zh-hk"] {
+            assert_ne!(
+                value_in(pack, "", &key),
+                Some(PackValue::Ordinary(hans.clone())),
+                "{pack}"
+            );
         }
     }
 

@@ -1,0 +1,4 @@
+// limits (sliders for mute, auto-delete, downloads and storage; clear history box).
+// 简体中文 · zh-hans
+"qll_auto_download_no_chats" = "你的聊天列表里还没有这类聊天。";
+"qll_auto_download_master" = "自动下载媒体";

@@ -1,0 +1,6 @@
+// emoji_status: the emoji status selector and its "Set Status for..." box (tdesktop English).
+// 繁体中文 · zh-hant
+"qll_emoji_status_collectibles" = "典藏品";
+"qll_emoji_status_search" = "搜尋表情符號狀態";
+"qll_emoji_status_selector" = "表情符號狀態";
+"qll_emoji_status_time_picker" = "狀態持續時間";

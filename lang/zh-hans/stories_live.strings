@@ -1,0 +1,23 @@
+// stories_live: the live story in the story viewer (tdesktop English).
+// 简体中文 · zh-hans
+"qll_live_story_failed" = "消息没能发出去。";
+"qll_live_story_hide_comments" = "隐藏评论";
+"qll_live_story_show_comments" = "显示评论";
+"qll_stories_link_url_placeholder" = "https://…（可选，高级版）";
+"qll_stories_live_adding_stories_to_album" = "正在往相册里加动态";
+"qll_stories_live_creating_album" = "正在创建相册";
+"qll_stories_live_deleting_album" = "正在删除相册";
+"qll_stories_live_loading_album_stories" = "正在加载相册里的动态";
+"qll_stories_live_loading_albums" = "正在加载相册";
+"qll_stories_live_loading_archived_stories" = "正在加载已归档的动态";
+"qll_stories_live_loading_chat_page_stories" = "正在加载聊天页的动态";
+"qll_stories_live_loading_close_friends" = "正在加载亲密好友";
+"qll_stories_live_moving_stories" = "正在移动动态";
+"qll_stories_live_pinning_stories" = "正在置顶动态";
+"qll_stories_live_removing_stories_from_album" = "正在把动态从相册里移除";
+"qll_stories_live_renaming_album" = "正在重命名相册";
+"qll_stories_live_reordering_album_stories" = "正在调整相册里动态的顺序";
+"qll_stories_live_reordering_albums" = "正在调整相册顺序";
+"qll_stories_live_saving_close_friends" = "正在保存亲密好友";
+"qll_stories_live_story_request" = "动态请求";
+"qll_stories_live_updating_profile_stories" = "正在更新个人资料里的动态";

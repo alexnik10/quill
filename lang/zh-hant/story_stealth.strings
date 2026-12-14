@@ -1,0 +1,4 @@
+// 繁体中文 · zh-hant
+"qll_stealth_enabled_tip" = "你在過去 **{past}** 看過的動態，以及接下來 **{future}** 會看的動態，作者都不會在瀏覽者名單裡看到你。";
+"qll_stealth_next_about" = "接下來 {duration} 內，隱藏我的瀏覽紀錄。";
+"qll_stealth_past_about" = "過去 {duration} 內的瀏覽紀錄也一起隱藏。";

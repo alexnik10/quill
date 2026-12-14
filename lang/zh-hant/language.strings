@@ -1,0 +1,13 @@
+// Settings → Language (tdesktop boxes/language_box.cpp).
+// 繁体中文 · zh-hant
+"qll_translate_chats_hint" = "在聊天上方出現一條提示，問你要不要翻譯整段對話。";
+"qll_language_beta_title" = "測試版";
+"qll_language_beta_about" = "這些翻譯是 Telegram 社群還在做的。還沒翻好的部分會保持英文。";
+"qll_language_translated_percent" = "已翻譯 {percent}%";
+"qll_translate_chats_premium" = "要翻譯整個聊天，需要 Telegram Premium。";
+"qll_language_link_looking_up" = "正在查這個語言…";
+"qll_language_link_progress" = "進度";
+"qll_language_link_status" = "狀態";
+"qll_language_link_beta" = "測試版";
+"qll_language_link_about" = "Quill 的介面會切換成{lang_name}。還沒翻的部分會保持英文。你隨時可以在設定 › 語言裡切換回來。";
+"qll_language_link_already" = "Quill 已經在用這個語言了。你隨時可以在設定 › 語言裡換成別的。";

@@ -1,0 +1,5 @@
+// 繁体中文 · zh-hant
+"qll_payment_card_processing_error" = "抱歉，處理時發生錯誤。";
+"qll_payment_card_smartglocal_error" = "SmartGlocal 錯誤：{id}";
+"qll_payment_card_stripe_error" = "Stripe 錯誤：{id}";
+"qll_payment_test_title" = "{title}（測試）";

@@ -1,0 +1,5 @@
+// invite_link: the New Link / Edit Link box (tdesktop ui/boxes/edit_invite_link.cpp, edit_invite_link_session.cpp).
+// 简体中文 · zh-hans
+"qll_invite_link_could_not_load_more_members" = "没法加载更多成员";
+"qll_invite_link_could_not_load_more_requests" = "没法加载更多请求";
+"qll_invite_link_could_not_load_more_join_requests" = "没法加载更多入群请求";

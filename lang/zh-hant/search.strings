@@ -1,0 +1,19 @@
+// search filters and tabs (hand-written; tdesktop keys in misc and the other files).
+// 繁体中文 · zh-hant
+"qll_search_voice" = "語音";
+"qll_search_date_any" = "任何時間";
+"qll_search_date_week" = "過去一週";
+"qll_search_date_month" = "過去一個月";
+"qll_search_date_year" = "過去一年";
+"qll_search_date_older" = "更早";
+"qll_search_hint_chats" = "輸入文字來搜尋聊天和訊息。";
+"qll_search_hint_channels" = "輸入文字來搜尋頻道。";
+"qll_search_hint_posts" = "輸入文字來搜尋公開頻道的貼文。";
+"qll_search_none_photos" = "沒有照片可以顯示。";
+"qll_search_none_videos" = "沒有影片可以顯示。";
+"qll_search_none_downloads" = "還沒有下載。";
+"qll_search_none_links" = "沒有連結可以顯示。";
+"qll_search_none_files" = "沒有檔案可以顯示。";
+"qll_search_none_music" = "沒有音樂可以顯示。";
+"qll_search_none_voice" = "沒有語音訊息可以顯示。";
+"qll_business_start_page_how" = "怎麼做？";
