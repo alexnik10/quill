@@ -56,47 +56,80 @@ pub(super) fn main_title_bar(
                 .gap_2()
                 .items_center()
                 .flex_none()
-                .when(
-                    update.is_some() || mode == PaneMode::Ready || show_cycle,
-                    |row| actions.frame(row, cx.theme()),
-                )
+                // The update button is a pill of its own: Floating's pill
+                // frames only the strip's buttons beside it.
                 .children(update)
-                .when(mode == PaneMode::Ready, |this| {
-                    let label = if search_open {
-                        tr(keys::Q_MISC_CLOSE_SEARCH)
-                    } else {
-                        tr(keys::Q_MISC_SEARCH)
-                    };
-                    this.child(
-                        Button::new("search")
-                            .icon(if search_open {
-                                IconName::X
-                            } else {
-                                IconName::Search
-                            })
-                            .ghost()
-                            .with_size(control)
-                            .tooltip(label)
-                            .accessibility_label(label)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                if this.search_is_open() {
-                                    this.close_search_ui(window, cx);
-                                } else {
-                                    this.open_search_ui(window, cx);
-                                }
-                            })),
-                    )
-                })
-                .when(show_cycle, |this| {
-                    this.child(
-                        Button::new("cycle-auth")
-                            .icon(IconName::RotateCcw)
-                            .ghost()
-                            .with_size(control)
-                            .tooltip(tr(keys::Q_MISC_CYCLE_AUTH_STATE))
-                            .accessibility_label(tr(keys::Q_MISC_CYCLE_AUTH_STATE))
-                            .on_click(cx.listener(|this, _, _, cx| this.cycle_auth(cx))),
-                    )
+                .when(mode == PaneMode::Ready || show_cycle, |row| {
+                    row.child(strip_buttons(
+                        mode,
+                        search_open,
+                        show_cycle,
+                        actions,
+                        control,
+                        cx,
+                    ))
                 }),
         )
+}
+
+/// Search (and in the offline demos the auth-cycling button), in
+/// Floating's pill (`StripActions::frame`), a size down there
+/// (`frames::strip_action_fit`).
+fn strip_buttons(
+    mode: PaneMode,
+    search_open: bool,
+    show_cycle: bool,
+    actions: super::chrome::frames::StripActions,
+    control: Size,
+    cx: &mut Context<QuillApp>,
+) -> Div {
+    let button = actions.button_size(control);
+    actions
+        .frame(
+            div()
+                .flex()
+                .gap_2()
+                .items_center()
+                .flex_none()
+                .debug_selector(|| "title-strip-buttons".into()),
+            control,
+            cx.theme(),
+        )
+        .when(mode == PaneMode::Ready, |this| {
+            let label = if search_open {
+                tr(keys::Q_MISC_CLOSE_SEARCH)
+            } else {
+                tr(keys::Q_MISC_SEARCH)
+            };
+            this.child(
+                Button::new("search")
+                    .icon(if search_open {
+                        IconName::X
+                    } else {
+                        IconName::Search
+                    })
+                    .ghost()
+                    .with_size(button)
+                    .tooltip(label)
+                    .accessibility_label(label)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.search_is_open() {
+                            this.close_search_ui(window, cx);
+                        } else {
+                            this.open_search_ui(window, cx);
+                        }
+                    })),
+            )
+        })
+        .when(show_cycle, |this| {
+            this.child(
+                Button::new("cycle-auth")
+                    .icon(IconName::RotateCcw)
+                    .ghost()
+                    .with_size(button)
+                    .tooltip(tr(keys::Q_MISC_CYCLE_AUTH_STATE))
+                    .accessibility_label(tr(keys::Q_MISC_CYCLE_AUTH_STATE))
+                    .on_click(cx.listener(|this, _, _, cx| this.cycle_auth(cx))),
+            )
+        })
 }

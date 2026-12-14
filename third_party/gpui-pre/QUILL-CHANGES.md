@@ -989,3 +989,17 @@ modifier change from activation was dropped.
   (`src/ui/link_inbox_reentry_tests.rs` in Quill), with
   `TestWindow::simulate_active_status_change` public and
   `TestWindow::simulate_hover_status_change` added.
+
+## A click is one button's press and release
+
+Added in 2026 for issue #1601. A press of one button followed by another
+button's release completed a click with the first button: on Windows the
+system move loop swallows the release of a left press on a caption, so the
+next right click on the same element ran its left-click listeners (a right
+click on the title bar's update button restarted Quill).
+`src/elements/div.rs`: the click listener's mouse-up capture drops a pending
+press of another button without a click (tested in Quill's
+`src/ui/window_frame_tests.rs`). Test support:
+`src/platform/test/window.rs` adds `TestWindow::hit_test_window_control`,
+which runs the window's control-area hit test as Windows' `WM_NCHITTEST`
+does, so a test can tell the caption from the client area.
