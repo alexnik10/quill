@@ -1,28 +1,19 @@
 #![allow(clippy::disallowed_methods, reason = "build scripts are exempt")]
-// Modified by the Quill project (2026) from gpui-pre-windows 0.3.9 (Apache-2.0):
-// compiles the `hdr_surface` and `yuv_surface` shaders, and the backdrop glass's
-// `lens` and `lens_downsample` from shaders_lens.hlsl. See third_party/gpui-pre-windows/QUILL-CHANGES.md.
 
 use std::{
     env, fs,
     path::{Path, PathBuf},
 };
 
-const SHADER_MODULES: [(&str, &str); 12] = [
-    ("quad", "src/shaders.hlsl"),
-    ("opaque_quad", "src/shaders.hlsl"),
-    ("shadow", "src/shaders.hlsl"),
-    ("path_tile", "src/shaders.hlsl"),
-    ("underline", "src/shaders.hlsl"),
-    ("monochrome_sprite", "src/shaders.hlsl"),
-    ("subpixel_sprite", "src/shaders.hlsl"),
-    ("polychrome_sprite", "src/shaders.hlsl"),
-    // QUILL: HDR stills and NV12 video pictures.
-    ("hdr_surface", "src/shaders.hlsl"),
-    ("yuv_surface", "src/shaders.hlsl"),
-    // QUILL: backdrop glass in its own file so it can't break other shaders.
-    ("lens", "src/shaders_lens.hlsl"),
-    ("lens_downsample", "src/shaders_lens.hlsl"),
+const SHADER_MODULES: [&str; 8] = [
+    "quad",
+    "opaque_quad",
+    "shadow",
+    "path_tile",
+    "underline",
+    "monochrome_sprite",
+    "subpixel_sprite",
+    "polychrome_sprite",
 ];
 
 /// Pairs of (entry point suffix, compiled file suffix).
@@ -36,12 +27,11 @@ fn shader_object_name(module: &str, file_suffix: &str) -> String {
 ///
 /// On Windows they are compiled with `fxc.exe`. Other hosts (e.g. cross-compiling
 /// with `cargo-xwin`) have no `fxc.exe`, so set `GPUI_SHADERS_DIR` to a directory
-/// containing the `.cso` files from gpui_d3d11's `OUT_DIR` in a Windows build with
+/// containing the `.cso` files from gpui_renderer_d3d11's `OUT_DIR` in a Windows build with
 /// the same HLSL sources.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/shaders.hlsl");
-    println!("cargo:rerun-if-changed=src/shaders_lens.hlsl");
     println!("cargo:rerun-if-env-changed=GPUI_FXC_PATH");
     println!("cargo:rerun-if-env-changed=GPUI_SHADERS_DIR");
 
@@ -64,7 +54,7 @@ fn main() {
         } else {
             panic!(
                 "Release builds for Windows compile shaders with fxc.exe, which only runs on Windows. \
-                 Set GPUI_SHADERS_DIR to a directory containing the .cso files from gpui_d3d11's \
+                 Set GPUI_SHADERS_DIR to a directory containing the .cso files from gpui_renderer_d3d11's \
                  OUT_DIR in a Windows build."
             );
         }
@@ -73,7 +63,7 @@ fn main() {
 
 fn copy_precompiled_shaders(shaders_dir: &Path, out_dir: &Path) {
     println!("cargo:rerun-if-changed={}", shaders_dir.display());
-    for (module, _) in SHADER_MODULES {
+    for module in SHADER_MODULES {
         for (_, file_suffix) in SHADER_STAGES {
             let name = shader_object_name(module, file_suffix);
             let source = shaders_dir.join(&name);
@@ -91,7 +81,7 @@ fn copy_precompiled_shaders(shaders_dir: &Path, out_dir: &Path) {
 /// The resulting binary cannot create a D3D11 renderer.
 #[cfg(not(windows))]
 fn write_placeholder_shaders(out_dir: &Path) {
-    for (module, _) in SHADER_MODULES {
+    for module in SHADER_MODULES {
         for (_, file_suffix) in SHADER_STAGES {
             let path = out_dir.join(shader_object_name(module, file_suffix));
             fs::write(&path, [])
@@ -108,7 +98,8 @@ mod shader_compilation {
     };
 
     pub fn compile_shaders(out_dir: &Path, debug_assertions: bool) {
-        let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+        let shader_path =
+            PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/shaders.hlsl");
         let fxc_path = find_fxc_compiler();
 
         let optimization_flags: &[&str] = if debug_assertions {
@@ -117,8 +108,7 @@ mod shader_compilation {
             &["/O3"]
         };
 
-        for (module, source_rel) in super::SHADER_MODULES {
-            let shader_path = manifest_dir.join(source_rel);
+        for module in super::SHADER_MODULES {
             for (entry_point_suffix, file_suffix) in super::SHADER_STAGES {
                 let entry_point = format!("{module}_{entry_point_suffix}");
                 let profile = format!("{file_suffix}_4_1");

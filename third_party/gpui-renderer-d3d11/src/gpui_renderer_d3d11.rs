@@ -3,8 +3,6 @@
 mod directx_atlas;
 mod directx_devices;
 mod directx_renderer;
-pub mod hdr_output;
-mod surface_support;
 
 use std::sync::{
     Arc,
@@ -74,36 +72,6 @@ impl D3D11Session {
     /// True for snapshots of the same session, including after device replacement.
     pub fn same_session(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.invalidate_devices, &other.invalidate_devices)
-    }
-
-    /// QUILL: whether the underlying D3D11 device currently reports device removal.
-    pub fn is_device_lost(&self) -> bool {
-        unsafe { self.devices.device.GetDeviceRemovedReason() }.is_err()
-    }
-
-    /// QUILL: whether a window asked for device recovery.
-    pub fn is_invalidated(&self) -> bool {
-        self.invalidate_devices.load(Ordering::Acquire)
-    }
-
-    /// QUILL: clears and returns whether a window asked for device recovery.
-    pub fn take_invalidated(&self) -> bool {
-        self.invalidate_devices.swap(false, Ordering::Acquire)
-    }
-
-    /// QUILL: whether `other` still points at the same D3D11 device interface.
-    pub fn same_device(&self, other: &Self) -> bool {
-        self.devices.device == other.devices.device
-    }
-
-    /// QUILL: recreates the shared D3D11 devices after backoff when recovering
-    /// from device loss in `gpui-pre-windows`.
-    pub fn recreate_devices(&mut self) -> Result<()> {
-        self.devices = try_to_recover_from_device_lost(|| {
-            DirectXDevices::new()
-                .context("Failed to recreate new DirectX devices after device lost")
-        })?;
-        Ok(())
     }
 
     /// Returns a check for the frame thread. On device loss the callback receives
