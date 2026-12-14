@@ -748,6 +748,25 @@ pub trait Styled: Sized {
         self
     }
 
+    /// QUILL (backdrop glass): draws glass of this look under the element's
+    /// fill, over its bounds and with its top-left corner radius. `None`
+    /// adds nothing, so a surface can pass the look it resolved as is. See
+    /// third_party/gpui/QUILL-CHANGES.md.
+    fn backdrop_glass(mut self, lens: Option<crate::LensStyle>) -> Self {
+        self.style().backdrop_glass = lens.map(Box::new);
+        self
+    }
+
+    /// QUILL (rounded content masks): clips this element's children to its
+    /// rounded shape: its bounds inside a visible border, with its corner
+    /// radii. A child that reaches a corner is cut by it; pointer hits in
+    /// the cut-away corner go to what is behind. `overflow_hidden` keeps
+    /// its rectangular meaning. See docs/decisions/rounded-content-masks.md.
+    fn clip_rounded(mut self) -> Self {
+        self.style().content_clip = Some(crate::ContentClip::Rounded);
+        self
+    }
+
     /// Sets the grid columns of this element.
     fn grid_cols(mut self, cols: u16) -> Self {
         self.style().grid_cols = Some(GridTemplate {

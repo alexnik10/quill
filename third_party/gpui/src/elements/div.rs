@@ -24,7 +24,8 @@ use crate::{
     MouseButton, MouseClickEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MousePressureEvent, MouseUpEvent, OngoingScroll, Overflow, ParentElement, PinchEvent, Pixels,
     Point, Render, ScrollEvent, SharedString, Size, Style, StyleRefinement, Styled, Task,
-    TooltipId, TouchPhase, Visibility, Window, WindowControlArea, point, px, size,
+    TooltipId, TouchPhase, Visibility, WheelGlider, Window, WindowControlArea, point, px, size,
+    wheel_notch_glides,
 };
 use gpui_util::{ResultExt, collections::FxHashMap};
 use refineable::Refineable;
@@ -654,7 +655,23 @@ impl Interactivity {
                 constructor(value.downcast_ref().unwrap(), offset, window, cx).into()
             }),
             external_payload: None,
+            start_distance: DRAG_THRESHOLD,
         });
+    }
+
+    /// Sets how far (Manhattan distance, in pixels) the pointer must move
+    /// with the button down before this element's drag starts; the default
+    /// is 2. A press that moves less stays a click. Must be called after
+    /// [`Self::on_drag`]. Quill patch.
+    pub fn drag_start_distance(&mut self, distance: Pixels)
+    where
+        Self: Sized,
+    {
+        let Some(drag_listener) = self.drag_listener.as_mut() else {
+            debug_assert!(false, "drag_start_distance must be called after on_drag");
+            return;
+        };
+        drag_listener.start_distance = f64::from(distance);
     }
 
     /// Registers a callback resolving a payload to offer the platform if a drag started by this
@@ -1374,6 +1391,17 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Tag this element for an in-process reader of the accessibility tree
+    /// ([`crate::Window::a11y_tree_snapshot`]). The tag rides the element's
+    /// node in the snapshot and its hitbox
+    /// ([`crate::Window::hovered_a11y_tags`]); it is never sent to the
+    /// platform adapter, so assistive technology does not see it. An element
+    /// with a tag always gets a hitbox.
+    fn a11y_tag(mut self, tag: impl Into<SharedString>) -> Self {
+        self.interactivity().aria.tag = Some(tag.into());
+        self
+    }
+
     /// Set the accessible label for this element.
     fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
         self.interactivity().aria.label = Some(label.into());
@@ -1448,6 +1476,12 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Set the popup type controlled by this element (maps to AccessKit's `has_popup`).
+    fn aria_has_popup(mut self, has_popup: accesskit::HasPopup) -> Self {
+        self.interactivity().aria.has_popup = Some(has_popup);
+        self
+    }
+
     /// Set the toggled state for this element.
     fn aria_toggled(mut self, toggled: accesskit::Toggled) -> Self {
         self.interactivity().aria.toggled = Some(toggled);
@@ -1505,13 +1539,16 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
-    /// Set the position in set of this element.
+    /// Set the 1-based position in set of this element (WAI-ARIA `aria-posinset`:
+    /// `1` is the first item; `0` is ignored), converted to AccessKit's 0-based
+    /// `position_in_set`.
     fn aria_position_in_set(mut self, position: usize) -> Self {
         self.interactivity().aria.position_in_set = Some(position);
         self
     }
 
-    /// Set the size of set for this element.
+    /// Set the total number of items in the set held by this container element
+    /// (maps to AccessKit's container-scoped `size_of_set`).
     fn aria_size_of_set(mut self, size: usize) -> Self {
         self.interactivity().aria.size_of_set = Some(size);
         self
@@ -1677,6 +1714,16 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Sets how far the pointer must move before the drag of [`Self::on_drag`]
+    /// starts. The fluent API equivalent to [`Interactivity::drag_start_distance`].
+    fn drag_start_distance(mut self, distance: Pixels) -> Self
+    where
+        Self: Sized,
+    {
+        self.interactivity().drag_start_distance(distance);
+        self
+    }
+
     /// Registers a callback resolving a payload to offer the platform if a drag started by this
     /// element leaves the window. It is invoked at most once per drag gesture, when the pointer
     /// exits the viewport. Must be called after [`Self::on_drag`], with the same dragged value
@@ -1812,6 +1859,7 @@ pub(crate) struct DragListener {
     value: Arc<dyn Any>,
     render: Box<dyn Fn(&dyn Any, Point<Pixels>, &mut Window, &mut App) -> AnyView + 'static>,
     external_payload: Option<ExternalDragPayloadResolver>,
+    start_distance: f64,
 }
 
 type ExternalDragPayloadResolver =
@@ -2015,6 +2063,10 @@ impl Element for Div {
         self.interactivity.write_a11y_info(node);
     }
 
+    fn a11y_tag(&self) -> Option<SharedString> {
+        self.interactivity.aria.tag.clone()
+    }
+
     fn a11y_synthetic_children(
         &mut self,
         _prepaint: &mut Self::PrepaintState,
@@ -2194,11 +2246,14 @@ impl Element for Div {
 #[derive(Default)]
 pub(crate) struct AriaProperties {
     pub(crate) author_id: Option<SharedString>,
+    /// [`InteractiveElement::a11y_tag`]: for in-process readers only.
+    pub(crate) tag: Option<SharedString>,
     pub(crate) label: Option<SharedString>,
     pub(crate) description: Option<SharedString>,
     pub(crate) keyshortcuts: Option<SharedString>,
     pub(crate) selected: Option<bool>,
     pub(crate) expanded: Option<bool>,
+    pub(crate) has_popup: Option<accesskit::HasPopup>,
     pub(crate) toggled: Option<accesskit::Toggled>,
     pub(crate) numeric_value: Option<f64>,
     pub(crate) min_numeric_value: Option<f64>,
@@ -2236,6 +2291,8 @@ pub struct Interactivity {
     pub(crate) scroll_anchor: Option<ScrollAnchor>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
     pub(crate) ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
+    /// Quill: the wheel glide of the scroll offset above.
+    pub(crate) wheel_glider: Option<WheelGlider>,
     pub(crate) group: Option<SharedString>,
     /// The base style of the element, before any modifications are applied
     /// by focus, active, etc.
@@ -2363,6 +2420,7 @@ impl Interactivity {
                     let scroll_handle_state = scroll_handle.0.borrow();
                     self.scroll_offset = Some(scroll_handle_state.offset.clone());
                     self.ongoing_scroll = Some(scroll_handle_state.ongoing_scroll.clone());
+                    self.wheel_glider = Some(scroll_handle_state.wheel_glider.clone());
                 } else if (self.base_style.overflow.x == Some(Overflow::Scroll)
                     || self.base_style.overflow.y == Some(Overflow::Scroll))
                     && let Some(element_state) = element_state.as_mut()
@@ -2377,6 +2435,12 @@ impl Interactivity {
                         element_state
                             .ongoing_scroll
                             .get_or_insert_with(|| Rc::new(RefCell::new(OngoingScroll::default())))
+                            .clone(),
+                    );
+                    self.wheel_glider = Some(
+                        element_state
+                            .wheel_glider
+                            .get_or_insert_with(WheelGlider::default)
                             .clone(),
                     );
                 }
@@ -2423,10 +2487,12 @@ impl Interactivity {
                     if focus_handle.is_focused(window) {
                         window.a11y.set_focus(node_id);
                     }
-                } else if focus_handle.is_focused(window) {
+                } else if focus_handle.is_focused(window)
+                    && !window.a11y.focus_nearest_focusable_ancestor()
+                {
                     // Focusable, but with no element id it can't have an
-                    // accessibility node, so screen readers fall back to the
-                    // whole window.
+                    // accessibility node, and no focusable node encloses it,
+                    // so screen readers fall back to the whole window.
                     window
                         .a11y
                         .note_focus_without_node(focus_handle.id, "it has no element id");
@@ -2478,7 +2544,11 @@ impl Interactivity {
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
                             let hitbox = if self.should_insert_hitbox(&style, window, cx) {
-                                Some(window.insert_hitbox(bounds, self.hitbox_behavior))
+                                let hitbox = window.insert_hitbox(bounds, self.hitbox_behavior);
+                                if let Some(tag) = &self.aria.tag {
+                                    window.tag_hitbox(hitbox.id, tag.clone());
+                                }
+                                Some(hitbox)
                             } else {
                                 None
                             };
@@ -2510,7 +2580,8 @@ impl Interactivity {
     }
 
     fn should_insert_hitbox(&self, style: &Style, window: &Window, cx: &App) -> bool {
-        self.hitbox_behavior != HitboxBehavior::Normal
+        self.aria.tag.is_some()
+            || self.hitbox_behavior != HitboxBehavior::Normal
             || self.window_control.is_some()
             || style.mouse_cursor.is_some()
             || self.group.is_some()
@@ -2591,12 +2662,20 @@ impl Interactivity {
             // Clamp scroll offset in case scroll max is smaller now (e.g., if children
             // were removed or the bounds became larger).
             let mut scroll_offset = scroll_offset.borrow_mut();
+            let unclamped = *scroll_offset;
 
             scroll_offset.x = scroll_offset.x.clamp(-scroll_max.x, px(0.));
             if scroll_to_bottom {
                 scroll_offset.y = -scroll_max.y;
             } else {
                 scroll_offset.y = scroll_offset.y.clamp(-scroll_max.y, px(0.));
+            }
+            // Quill: a wheel glide that ran past an edge (or whose content
+            // shrank under it) has nothing left to move.
+            if *scroll_offset != unclamped
+                && let Some(glider) = &self.wheel_glider
+            {
+                glider.stop();
             }
 
             if let Some(mut scroll_handle_state) = tracked_scroll_handle {
@@ -2655,6 +2734,16 @@ impl Interactivity {
                     tab_group = self.tab_index;
                 }
 
+                // The tag spans this element's own background and border
+                // and its children's paint: the focused element records it
+                // (`Window::focused_a11y_tags`) and a paint filter reads it
+                // (`Window::set_paint_filter`).
+                let tagged = self.aria.tag.is_some();
+                if let Some(tag) = &self.aria.tag {
+                    window.push_a11y_tag(tag.clone(), bounds);
+                }
+                // Quill: its tooltip is filtered under these tags.
+                window.record_tooltip_tags(self.tooltip_id);
                 window.with_element_opacity(style.opacity, |window| {
                     style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
                         window.with_text_style(style.text_style().cloned(), |window| {
@@ -2672,6 +2761,9 @@ impl Interactivity {
                                         // to the first item in the whole window instead of its own.
                                         if let Some(focus_handle) = &self.tracked_focus_handle {
                                             window.next_frame.tab_stops.insert(focus_handle);
+                                            if focus_handle.is_focused(window) {
+                                                window.record_focus_tags();
+                                            }
                                         }
                                         if let Some(hitbox) = hitbox {
                                             #[cfg(debug_assertions)]
@@ -2746,6 +2838,9 @@ impl Interactivity {
                         });
                     });
                 });
+                if tagged {
+                    window.pop_a11y_tag();
+                }
 
                 ((), element_state)
             },
@@ -3100,7 +3195,13 @@ impl Interactivity {
                         let mut pending_mouse_down = pending_mouse_down.borrow_mut();
                         if let Some(mouse_down) = pending_mouse_down.clone()
                             && !cx.has_active_drag()
-                            && (event.position - mouse_down.position).magnitude() > DRAG_THRESHOLD
+                            && drag_listener.as_ref().is_some_and(|listener| {
+                                {
+                                    let moved = event.position - mouse_down.position;
+                                    f64::from(moved.x.abs() + moved.y.abs())
+                                        > listener.start_distance
+                                }
+                            })
                             && let Some(listener) = drag_listener.take()
                             && mouse_down.button == MouseButton::Left
                         {
@@ -3452,8 +3553,9 @@ impl Interactivity {
         window: &mut Window,
         _cx: &mut App,
     ) {
-        if let Some(scroll_offset) = self.scroll_offset.clone() {
+        if let Some(offset_cell) = self.scroll_offset.clone() {
             let ongoing_scroll = self.ongoing_scroll.clone();
+            let wheel_glider = self.wheel_glider.clone();
             let overflow = style.overflow;
             let allow_concurrent_scroll = style.allow_concurrent_scroll;
             let restrict_scroll_to_axis = style.restrict_scroll_to_axis;
@@ -3462,7 +3564,7 @@ impl Interactivity {
             let current_view = window.current_view();
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
-                    let mut scroll_offset = scroll_offset.borrow_mut();
+                    let mut scroll_offset = offset_cell.borrow_mut();
                     let old_scroll_offset = *scroll_offset;
                     let mut delta = event.delta.pixel_delta(line_height);
 
@@ -3499,6 +3601,32 @@ impl Interactivity {
                         } else {
                             delta_x = Pixels::ZERO;
                         }
+                    }
+                    // Quill: a wheel notch glides over the next frames
+                    // (`wheel_glide.rs`); anything else stops a glide.
+                    if let Some(glider) = &wheel_glider {
+                        if wheel_notch_glides(event, cx) {
+                            drop(scroll_offset);
+                            if delta_x.is_zero() && delta_y.is_zero() {
+                                return;
+                            }
+                            let scroll_offset = Rc::downgrade(&offset_cell);
+                            glider.push(point(delta_x, delta_y), window, cx, move |step, _, cx| {
+                                let Some(offset) = scroll_offset.upgrade() else {
+                                    return false;
+                                };
+                                let Ok(mut offset) = offset.try_borrow_mut() else {
+                                    return false;
+                                };
+                                offset.x += step.x;
+                                offset.y += step.y;
+                                drop(offset);
+                                cx.notify(current_view);
+                                true
+                            });
+                            return;
+                        }
+                        glider.stop();
                     }
                     scroll_offset.y += delta_y;
                     scroll_offset.x += delta_x;
@@ -3670,6 +3798,9 @@ impl Interactivity {
         if let Some(expanded) = self.aria.expanded {
             node.set_expanded(expanded);
         }
+        if let Some(has_popup) = self.aria.has_popup {
+            node.set_has_popup(has_popup);
+        }
         if let Some(toggled) = self.aria.toggled {
             node.set_toggled(toggled);
         }
@@ -3697,7 +3828,7 @@ impl Interactivity {
         if let Some(level) = self.aria.level {
             node.set_level(level);
         }
-        if let Some(position) = self.aria.position_in_set {
+        if let Some(position) = self.aria.position_in_set.and_then(|p| p.checked_sub(1)) {
             node.set_position_in_set(position);
         }
         if let Some(size) = self.aria.size_of_set {
@@ -3746,6 +3877,7 @@ pub struct InteractiveElementState {
     pub(crate) pending_keyboard_down: Option<Rc<RefCell<Option<u64>>>>,
     pub(crate) scroll_offset: Option<Rc<RefCell<Point<Pixels>>>>,
     ongoing_scroll: Option<Rc<RefCell<OngoingScroll>>>,
+    wheel_glider: Option<WheelGlider>,
     pub(crate) active_tooltip: Option<Rc<RefCell<Option<ActiveTooltip>>>>,
     /// The bounds of the element's hitbox in the latest prepaint, used to check whether a pending
     /// or visible tooltip is still hovered after the element has moved.
@@ -4255,6 +4387,10 @@ where
         self.element.write_a11y_info(node);
     }
 
+    fn a11y_tag(&self) -> Option<SharedString> {
+        self.element.a11y_tag()
+    }
+
     fn a11y_synthetic_children(
         &mut self,
         prepaint: &mut Self::PrepaintState,
@@ -4349,6 +4485,8 @@ impl ScrollAnchor {
 struct ScrollHandleState {
     offset: Rc<RefCell<Point<Pixels>>>,
     ongoing_scroll: Rc<RefCell<OngoingScroll>>,
+    /// Quill: the wheel glide of `offset`; setting the offset from code stops it.
+    wheel_glider: WheelGlider,
     bounds: Bounds<Pixels>,
     max_offset: Point<Pixels>,
     child_bounds: Vec<Bounds<Pixels>>,
@@ -4449,6 +4587,7 @@ impl ScrollHandle {
     /// Update [ScrollHandleState]'s active item for scrolling to in prepaint
     pub fn scroll_to_item(&self, ix: usize) {
         let mut state = self.0.borrow_mut();
+        state.wheel_glider.stop();
         state.active_item = Some(ScrollActiveItem {
             index: ix,
             strategy: ScrollStrategy::default(),
@@ -4459,6 +4598,7 @@ impl ScrollHandle {
     /// This scrolls the minimal amount to ensure that the child is the first visible element
     pub fn scroll_to_top_of_item(&self, ix: usize) {
         let mut state = self.0.borrow_mut();
+        state.wheel_glider.stop();
         state.active_item = Some(ScrollActiveItem {
             index: ix,
             strategy: ScrollStrategy::Top,
@@ -4519,13 +4659,31 @@ impl ScrollHandle {
     /// Scrolls to the bottom.
     pub fn scroll_to_bottom(&self) {
         let mut state = self.0.borrow_mut();
+        state.wheel_glider.stop();
         state.scroll_to_bottom = true;
     }
 
     /// Set the offset explicitly. The offset is the distance from the top left of the
     /// parent container to the top left of the first child.
     /// As you scroll further down the offset becomes more negative.
+    ///
+    /// Quill: this stops a wheel glide; a glide's own steps use
+    /// [`Self::set_glide_offset`].
     pub fn set_offset(&self, position: Point<Pixels>) {
+        let state = self.0.borrow();
+        state.wheel_glider.stop();
+        *state.offset.borrow_mut() = position;
+    }
+
+    /// Quill: the wheel glide of this handle's area, for wrappers that take
+    /// the wheel from it (`ScrollBounce`).
+    pub fn wheel_glider(&self) -> WheelGlider {
+        self.0.borrow().wheel_glider.clone()
+    }
+
+    /// Quill: set the offset for one step of the wheel glide, which, unlike
+    /// [`Self::set_offset`], keeps the glide going.
+    pub fn set_glide_offset(&self, position: Point<Pixels>) {
         let state = self.0.borrow();
         *state.offset.borrow_mut() = position;
     }

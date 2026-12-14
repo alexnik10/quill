@@ -39,6 +39,7 @@ mod geometry;
 mod gestures;
 mod global;
 mod input;
+mod input_rate;
 mod inspector;
 mod interactive;
 mod key_dispatch;
@@ -59,6 +60,7 @@ mod taffy;
 mod text_system;
 mod util;
 mod view;
+mod wheel_glide;
 mod window;
 
 #[cfg(feature = "profiler")]
@@ -72,6 +74,7 @@ mod hot_reload;
     test,
     target_os = "windows",
     target_os = "linux",
+    target_os = "freebsd",
     target_family = "wasm",
     feature = "test-support",
     feature = "bench-support"
@@ -106,7 +109,7 @@ pub mod private {
     pub use serde_json;
 }
 
-#[cfg(any(target_os = "windows", target_os = "linux", target_family = "wasm"))]
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "freebsd", target_family = "wasm"))]
 pub use queue::{PriorityQueueReceiver, PriorityQueueSender};
 
 pub use accesskit::{Action as AccessibleAction, Orientation, Role, Toggled};
@@ -147,6 +150,7 @@ pub use taffy::{AvailableSpace, LayoutId};
 pub use text_system::*;
 pub use util::{FutureExt, Timeout};
 pub use view::*;
+pub use wheel_glide::*;
 pub use window::*;
 
 #[cfg(not(target_family = "wasm"))]

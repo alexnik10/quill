@@ -93,9 +93,35 @@ impl A11yDebug {
         });
     }
 
+    /// The last tree update captured, if any frame built one.
+    pub(crate) fn last_update(&self) -> Option<&TreeUpdate> {
+        self.last_tree_update.as_ref()
+    }
+
+    /// The node GPUI reported as focused in the last captured frame.
+    pub(crate) fn last_focus(&self) -> Option<NodeId> {
+        self.last_gpui_focus
+    }
+
+    /// The active descendant overriding focus in the last captured frame, if any.
+    pub(crate) fn last_active_descendant(&self) -> Option<NodeId> {
+        self.last_active_descendant
+    }
+
+    /// How many frames were captured so far.
+    pub(crate) fn frame_number(&self) -> u64 {
+        self.frame_number
+    }
+
     #[cfg(debug_assertions)]
     pub(crate) fn capture_node_info(&mut self, node_info: &FxHashMap<NodeId, NodeDebugInfo>) {
         self.last_node_info = node_info.clone();
+    }
+
+    /// Where a node of the last captured frame came from.
+    #[cfg(debug_assertions)]
+    pub(crate) fn node_info(&self, id: NodeId) -> Option<&NodeDebugInfo> {
+        self.last_node_info.get(&id)
     }
 
     /// Serialize the last tree update to a readable JSON string. Node ids are
@@ -266,6 +292,9 @@ fn node_to_json(
     }
     if let Some(v) = node.is_expanded() {
         aria.insert("expanded".into(), json!(v));
+    }
+    if let Some(v) = node.has_popup() {
+        aria.insert("has_popup".into(), json!(format!("{v:?}")));
     }
     if let Some(v) = node.toggled() {
         aria.insert("toggled".into(), json!(format!("{v:?}")));

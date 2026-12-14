@@ -259,6 +259,21 @@ impl TestAppContext {
         self.app.borrow_mut().shutdown();
     }
 
+    /// Quill: the OS asks to quit. Returns the app's answer, as the platform
+    /// would hear it from [`App::on_quit_request`].
+    pub fn simulate_quit_request(&self) -> crate::QuitAnswer {
+        let callback = self.test_platform.quit_request_callback.borrow_mut().take();
+        let Some(mut callback) = callback else {
+            return crate::QuitAnswer::Allow;
+        };
+        let allowed = callback();
+        self.test_platform
+            .quit_request_callback
+            .borrow_mut()
+            .get_or_insert(callback);
+        allowed
+    }
+
     /// Register cleanup to run when the test ends.
     pub fn on_quit(&mut self, f: impl FnOnce() + 'static) {
         self.on_quit.borrow_mut().push(Box::new(f));
@@ -486,6 +501,22 @@ impl TestAppContext {
         self.test_window(window_handle).simulate_resize(size);
     }
 
+    /// Simulates the user moving the window's top left corner to `origin`
+    /// (Quill).
+    pub fn simulate_window_move(&self, window_handle: AnyWindowHandle, origin: Point<Pixels>) {
+        self.test_window(window_handle).simulate_move(origin);
+    }
+
+    /// Simulates the window moving to the display `display_id` (Quill).
+    pub fn simulate_window_move_to_display(
+        &self,
+        window_handle: AnyWindowHandle,
+        display_id: DisplayId,
+    ) {
+        self.test_window(window_handle)
+            .simulate_move_to_display(display_id);
+    }
+
     /// Simulates a change in whether the platform is presenting the window.
     pub fn simulate_window_visibility_change(
         &self,
@@ -686,8 +717,10 @@ impl TestAppContext {
         .unwrap();
     }
 
-    /// Returns the `TestWindow` backing the given handle.
-    pub(crate) fn test_window(&self, window: AnyWindowHandle) -> TestWindow {
+    /// Returns the `TestWindow` backing the given handle. QUILL: public, so a
+    /// test can take it before an update and call back from inside one, as a
+    /// platform does (Win32 sends `WM_MOVE` before `SetWindowPos` returns).
+    pub fn test_window(&self, window: AnyWindowHandle) -> TestWindow {
         test_window(&self.app, window)
     }
 

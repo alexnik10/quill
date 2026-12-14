@@ -54,7 +54,8 @@ use crate::{
     AnyWindowHandle, AppContext, AppLifecyclePhase, Arena, ArenaBox, Asset, AssetSource,
     BackgroundExecutor, Bounds, ClipboardItem, ClipboardReadError, CursorStyle, DispatchPhase,
     DisplayChanges, DisplayEvent, DisplayId, EventEmitter, ExternalDragPayload, FocusHandle,
-    FocusMap, ForegroundExecutor, Global, KeyBinding, KeyContext, Keymap, Keystroke, LayoutId,
+    FocusMap, ForegroundExecutor, Global, KeptWindow, KeyBinding, KeyContext, Keymap, Keystroke,
+    LayoutId,
     Menu, MenuItem, MissingGlyph, OwnedMenu, PathPromptOptions, Pixels, Platform, PlatformDisplay,
     PlatformKeyboardLayout, PlatformKeyboardMapper, Point, PowerMode, Priority, PromptBuilder,
     PromptButton, PromptHandle, PromptLevel, Render, RenderImage, RenderablePromptHandle,
@@ -182,6 +183,12 @@ impl AppCell {
         self.borrow_origin
             .set(Some((std::panic::Location::caller(), "mutable")));
         Ok(AppRefMut(borrow))
+    }
+
+    /// QUILL: whether the App is borrowed (shared or mutably) further up
+    /// this thread's stack, so a borrow here would fail.
+    pub(crate) fn is_borrowed(&self) -> bool {
+        self.app.try_borrow_mut().is_err()
     }
 }
 
@@ -997,6 +1004,7 @@ pub struct App {
     pub(crate) text_scale_factor_observers: SingleSubscriberSet<Handler>,
     missing_glyph_callback: Rc<MissingGlyphCallbackSlot>,
     pub(crate) thermal_state_observers: SingleSubscriberSet<Handler>,
+    pub(crate) power_mode_observers: SingleSubscriberSet<Handler>,
     pub(crate) display_observers: SingleSubscriberSet<DisplayHandler>,
     /// The connected displays, as of the platform's last display change
     /// notification.
@@ -1010,6 +1018,10 @@ pub struct App {
     pub(crate) quit_observers: SingleSubscriberSet<QuitHandler>,
     pub(crate) restart_observers: SingleSubscriberSet<Handler>,
     pub(crate) window_closed_observers: SingleSubscriberSet<WindowClosedHandler>,
+    /// Quill: closed windows kept for a replacement ([`Window::keep_when_closed`]).
+    kept_windows: FxHashMap<WindowId, KeptWindow>,
+    /// Quill: closed windows and the windows that took them over.
+    replaced_windows: FxHashMap<WindowId, WindowId>,
 
     /// Per-App element arena. This isolates element allocations between different
     /// App instances (important for tests where multiple Apps run concurrently).
@@ -1061,6 +1073,7 @@ pub struct App {
     /// Origin of the shared clock that phase-locks synced repeating animations.
     pub(crate) synced_animation_epoch: Instant,
     power_mode: PowerMode,
+    low_power_frame_cap: bool,
     /// Whether the app was created by [`Application::new_inaccessible`]. No
     /// accesskit APIs will be called when this flag is set.
     pub(crate) accessibility_force_disabled: bool,
@@ -1154,6 +1167,7 @@ impl App {
                 text_scale_factor_observers: SingleSubscriberSet::new(),
                 missing_glyph_callback: Rc::default(),
                 thermal_state_observers: SingleSubscriberSet::new(),
+                power_mode_observers: SingleSubscriberSet::new(),
                 display_observers: SingleSubscriberSet::new(),
                 displays: read_displays(platform.as_ref()),
                 system_sleep_observers: SingleSubscriberSet::new(),
@@ -1166,6 +1180,8 @@ impl App {
                 restart_path: None,
                 restart_arguments: Vec::new(),
                 window_closed_observers: SingleSubscriberSet::new(),
+                kept_windows: FxHashMap::default(),
+                replaced_windows: FxHashMap::default(),
                 layout_id_buffer: Default::default(),
                 propagate_event: true,
                 prompt_builder: Some(PromptBuilder::Default),
@@ -1179,6 +1195,7 @@ impl App {
                 reduce_motion: false,
                 synced_animation_epoch,
                 power_mode,
+                low_power_frame_cap: true,
                 accessibility_force_disabled: false,
 
                 #[cfg(any(test, feature = "test-support", debug_assertions))]
@@ -1295,11 +1312,34 @@ impl App {
 
         platform.on_power_mode_change(Box::new({
             let app = Rc::downgrade(&app);
+            let foreground = platform.foreground_executor();
+            let background = platform.background_executor();
             move || {
-                if let Some(app) = app.upgrade() {
-                    let power_mode = app.borrow().platform.power_mode();
-                    app.borrow_mut().power_mode = power_mode;
-                }
+                // Quill: a platform can report this from a nested message
+                // pump, with the app borrowed, so the callback leaves the
+                // app alone and the task waits until it is free.
+                let app = app.clone();
+                let background = background.clone();
+                foreground
+                    .spawn(async move {
+                        loop {
+                            let Some(app) = app.upgrade() else {
+                                return;
+                            };
+                            if app.app.try_borrow_mut().is_ok() {
+                                app.borrow_mut().update(|cx| {
+                                    cx.power_mode = cx.platform.power_mode();
+                                    cx.power_mode_observers
+                                        .clone()
+                                        .retain(move |callback| (callback)(cx));
+                                });
+                                return;
+                            }
+                            drop(app);
+                            background.timer(Duration::from_millis(10)).await;
+                        }
+                    })
+                    .detach();
             }
         }));
 
@@ -1355,6 +1395,83 @@ impl App {
     #[cfg(any(test, gpui_leak_detection))]
     pub fn assert_no_new_leaks(&self, snapshot: &LeakDetectorSnapshot) {
         self.entities.assert_no_new_leaks(snapshot)
+    }
+
+    /// How many entities of each type are alive, by type name. Unlike
+    /// [`assert_no_new_leaks`](Self::assert_no_new_leaks) it needs no leak
+    /// detection build, so a test can check that closing a surface lets go
+    /// of everything opening it made.
+    #[cfg(feature = "test-support")]
+    pub fn live_entity_counts(&self) -> std::collections::BTreeMap<&'static str, usize> {
+        self.entities.live_counts()
+    }
+
+    /// How many subscriptions the app holds, by kind: a subscription
+    /// detached onto an emitter that outlives what made it stays here.
+    #[cfg(feature = "test-support")]
+    pub fn live_subscription_counts(&self) -> std::collections::BTreeMap<&'static str, usize> {
+        let mut counts = std::collections::BTreeMap::new();
+        counts.insert("observers", self.observers.subscriber_count());
+        counts.insert("event_listeners", self.event_listeners.subscriber_count());
+        counts.insert(
+            "release_listeners",
+            self.release_listeners.subscriber_count(),
+        );
+        counts.insert("global_observers", self.global_observers.subscriber_count());
+        counts.insert(
+            "new_entity_observers",
+            self.new_entity_observers.subscriber_count(),
+        );
+        counts.insert(
+            "keystroke_observers",
+            self.keystroke_observers.subscriber_count(),
+        );
+        counts.insert(
+            "keystroke_interceptors",
+            self.keystroke_interceptors.subscriber_count(),
+        );
+        counts.insert(
+            "window_closed_observers",
+            self.window_closed_observers.subscriber_count(),
+        );
+        counts.insert(
+            "keyboard_layout_observers",
+            self.keyboard_layout_observers.subscriber_count(),
+        );
+        counts.insert(
+            "thermal_state_observers",
+            self.thermal_state_observers.subscriber_count(),
+        );
+        counts.insert(
+            "power_mode_observers",
+            self.power_mode_observers.subscriber_count(),
+        );
+        counts.insert(
+            "display_observers",
+            self.display_observers.subscriber_count(),
+        );
+        counts.insert(
+            "system_sleep_observers",
+            self.system_sleep_observers.subscriber_count(),
+        );
+        counts.insert(
+            "system_wake_observers",
+            self.system_wake_observers.subscriber_count(),
+        );
+        counts.insert(
+            "app_lifecycle_observers",
+            self.app_lifecycle_observers.subscriber_count(),
+        );
+        counts.insert(
+            "memory_warning_observers",
+            self.memory_warning_observers.subscriber_count(),
+        );
+        counts.insert("quit_observers", self.quit_observers.subscriber_count());
+        counts.insert(
+            "restart_observers",
+            self.restart_observers.subscriber_count(),
+        );
+        counts
     }
 
     /// Without leak detection compiled in, this records nothing.
@@ -1418,6 +1535,9 @@ impl App {
         self.foreground_executor.spawn(futures).detach();
 
         self.quitting = false;
+        // QUILL: macOS exits right after this, so `Application::run` never
+        // returns and code after it never runs.
+        log::logger().flush();
     }
 
     /// Get the id of the current keyboard layout
@@ -1455,6 +1575,27 @@ impl App {
     /// Gracefully quit the application via the platform's standard routine.
     pub fn quit(&self) {
         self.platform.quit();
+    }
+
+    /// Quill: `callback` decides whether a quit the OS started goes ahead:
+    /// a Dock Quit or log out on macOS, the end of the session on Windows.
+    /// [`App::quit`] never asks. A request that finds the app borrowed is
+    /// held and asked again from the event loop, never let through unasked.
+    pub fn on_quit_request(&self, mut callback: impl FnMut(&mut App) -> bool + 'static) {
+        let this = self.this.clone();
+        self.platform.on_quit_request(Box::new(move || {
+            let Some(app) = this.upgrade() else {
+                return crate::QuitAnswer::Allow;
+            };
+            let Ok(mut cx) = app.try_borrow_mut() else {
+                return crate::QuitAnswer::Later;
+            };
+            if cx.update(|cx| callback(cx)) {
+                crate::QuitAnswer::Allow
+            } else {
+                crate::QuitAnswer::Refuse
+            }
+        }));
     }
 
     /// Switches the platform between headless and windowed modes.
@@ -1627,6 +1768,27 @@ impl App {
             .insert(window_handle.id, tracked_entities);
     }
 
+    /// Quill: [`Self::record_entities_accessed`] for a frame that replaces
+    /// nothing the window last drew: what it read joins what is tracked.
+    pub(crate) fn add_entities_accessed(
+        &mut self,
+        window_handle: AnyWindowHandle,
+        invalidator: WindowInvalidator,
+        entities: &FxHashSet<EntityId>,
+    ) {
+        let tracked = self.tracked_entities.entry(window_handle.id).or_default();
+        for entity in entities {
+            if tracked.insert(*entity) {
+                self.window_invalidators_by_entity
+                    .entry(*entity)
+                    .or_default()
+                    .insert(window_handle.id, invalidator.clone());
+                self.current_window_by_entity
+                    .insert(*entity, window_handle.id);
+            }
+        }
+    }
+
     pub(crate) fn new_observer(&mut self, key: EntityId, value: Handler) -> Subscription {
         let (subscription, activate) = self.observers.insert_pending(key, value);
         self.defer(move |_| activate());
@@ -1783,7 +1945,9 @@ impl App {
         })
     }
 
-    pub(crate) fn open_window_sync<V: 'static + Render>(
+    /// QUILL: macOS `launch-window-first` opens the main window synchronously
+    /// during startup so its first frame flushes before `[NSApp run]`.
+    pub fn open_window_sync<V: 'static + Render>(
         &mut self,
         options: crate::WindowOptions,
         build_root_view: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
@@ -1957,6 +2121,18 @@ impl App {
         }))
     }
 
+    /// Quill: invokes a handler when the operating system's power mode
+    /// changes.
+    pub fn on_power_mode_change<F>(&self, mut callback: F) -> Subscription
+    where
+        F: 'static + FnMut(&mut App),
+    {
+        self.power_mode_observers.insert(Box::new(move |cx| {
+            callback(cx);
+            true
+        }))
+    }
+
     /// Invokes a handler when the system is about to sleep.
     ///
     /// The platform gives the process only a short time before suspending, so
@@ -2028,9 +2204,10 @@ impl App {
         }))
     }
 
-    /// Observes mobile application lifecycle changes. Desktop platforms do not
-    /// emit these events. On iOS these currently describe the single connected
-    /// scene, not individual windows.
+    /// Observes application lifecycle changes. Of the desktop platforms only
+    /// macOS emits any: `Active` when the application becomes active. On iOS
+    /// these currently describe the single connected scene, not individual
+    /// windows.
     ///
     /// Save important changes incrementally: neither disconnection nor quit is
     /// guaranteed before the system terminates a backgrounded application.
@@ -2116,6 +2293,21 @@ impl App {
     /// when the platform cannot determine it.
     pub fn power_mode(&self) -> PowerMode {
         self.power_mode
+    }
+
+    /// Quill: whether low power mode caps frame rates
+    /// (`WindowOptions::low_power_frame_interval`).
+    pub fn set_low_power_frame_cap(&mut self, capped: bool) {
+        self.low_power_frame_cap = capped;
+    }
+
+    /// The power mode frame pacing follows.
+    pub(crate) fn frame_power_mode(&self) -> PowerMode {
+        if self.power_mode == PowerMode::LowPower && !self.low_power_frame_cap {
+            PowerMode::Balanced
+        } else {
+            self.power_mode
+        }
     }
 
     /// Writes data to the platform clipboard.
@@ -2630,6 +2822,22 @@ impl App {
         result.context("window not found")
     }
 
+    /// Quill: what a closed window left, for [`Window::take_over`]. It holds
+    /// the root view alive until taken and dropped, so an `on_window_closed`
+    /// observer takes it whether or not it will reopen the window.
+    pub fn take_kept_window(&mut self, id: WindowId) -> Option<KeptWindow> {
+        self.kept_windows.remove(&id)
+    }
+
+    pub(crate) fn note_window_replaced(&mut self, old: WindowId, new: WindowId) {
+        for target in self.replaced_windows.values_mut() {
+            if *target == old {
+                *target = new;
+            }
+        }
+        self.replaced_windows.insert(old, new);
+    }
+
     /// Creates an `AsyncApp`, which can be cloned and has a static lifetime
     /// so it can be held across `await` points.
     pub fn to_async(&self) -> AsyncApp {
@@ -2723,6 +2931,7 @@ impl App {
     /// Spawns the future returned by the given function on the main thread with
     /// the given priority. The closure will be invoked with [AsyncApp], which
     /// allows the application state to be accessed across await points.
+    #[track_caller]
     pub fn spawn_with_priority<AsyncFn, R>(&self, priority: Priority, f: AsyncFn) -> Task<R>
     where
         AsyncFn: AsyncFnOnce(&mut AsyncApp) -> R + 'static,
@@ -3265,6 +3474,14 @@ impl App {
         self.active_drag.is_some()
     }
 
+    /// Is the thing being dragged a `T`? (Quill: tells a lifted message
+    /// drag from a file or text drag by its payload.)
+    pub fn active_drag_is<T: 'static>(&self) -> bool {
+        self.active_drag
+            .as_ref()
+            .is_some_and(|drag| (*drag.value).is::<T>())
+    }
+
     /// Gets the cursor style of the currently active drag operation.
     pub fn active_drag_cursor_style(&self) -> Option<CursorStyle> {
         self.active_drag.as_ref().and_then(|drag| drag.cursor_style)
@@ -3540,6 +3757,11 @@ impl App {
         update: &mut dyn FnMut(Option<(AnyView, &mut Window, &mut App)>),
     ) {
         self.update(|cx| {
+            let window_id = cx
+                .replaced_windows
+                .get(&window_id)
+                .copied()
+                .unwrap_or(window_id);
             let Some(mut window) = cx.windows.get_mut(window_id).and_then(Option::take) else {
                 update(None);
                 return;
@@ -3574,6 +3796,10 @@ impl App {
                                 cx.current_window_by_entity.remove(&entity_id);
                             }
                         }
+                    }
+
+                    if window.keep_when_closed {
+                        cx.kept_windows.insert(window_id, window.into_kept());
                     }
 
                     cx.window_closed_observers.clone().retain(|callback| {
@@ -3891,6 +4117,9 @@ pub struct KeystrokeEvent {
 
     /// The context stack at the time
     pub context_stack: Vec<KeyContext>,
+
+    /// Whether the key was already held down (auto-repeat), rather than an initial press.
+    pub is_held: bool,
 }
 
 struct NullHttpClient;

@@ -1,3 +1,5 @@
+// Changed by the Quill project (2026): `max_scroll_offset` counts the list's
+// padding; see QUILL-CHANGES.md.
 //! A list element that can be used to render a large number of differently sized elements
 //! efficiently. Clients of this API need to ensure that elements outside of the scrolled
 //! area do not change their height for this element to function correctly. If your elements
@@ -11,7 +13,7 @@ use crate::{
     Along as _, AnyElement, App, AvailableSpace, Axis, Bounds, ContentMask, DispatchPhase, Edges,
     Element, EntityId, FocusHandle, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
     Overflow, Pixels, Point, ScrollDelta, ScrollEvent, Size, Style, StyleRefinement, Styled,
-    Window, point, px, size,
+    WheelGlider, Window, point, px, size, wheel_notch_glides,
 };
 use refineable::Refineable as _;
 use std::{cell::RefCell, collections::VecDeque, ops::Range, rc::Rc};
@@ -71,6 +73,8 @@ struct StateInner {
     measuring_behavior: ListMeasuringBehavior,
     item_measurement_ready: Option<Box<dyn Fn(usize, &App) -> bool>>,
     follow_state: FollowState,
+    /// Quill: the wheel glide; positioning the list from code stops it.
+    wheel_glider: WheelGlider,
 }
 
 #[derive(Clone, Copy)]
@@ -289,6 +293,8 @@ impl ListItem {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct ListItemSummary {
     count: usize,
+    rendered_count: usize,
+    unrendered_count: usize,
     height: Pixels,
     has_focus_handles: bool,
     has_unknown_height: bool,
@@ -321,6 +327,7 @@ impl ListState {
             measuring_behavior: ListMeasuringBehavior::default(),
             item_measurement_ready: None,
             follow_state: FollowState::default(),
+            wheel_glider: WheelGlider::default(),
         })))
     }
 
@@ -379,6 +386,7 @@ impl ListState {
 
     fn reset_with_size_hint(&self, count: usize, size_hint: Option<Size<Pixels>>) {
         let mut state = self.0.borrow_mut();
+        state.wheel_glider.stop();
         state.reset = true;
         state.measuring_behavior.reset();
         state.set_scroll_anchor(None);
@@ -537,6 +545,42 @@ impl ListState {
         self.0.borrow().logical_scroll_top()
     }
 
+    /// Quill: the row at the viewport's top and how far into it the list is
+    /// scrolled, resolved even while a bottom-aligned list shows its end
+    /// (where [`Self::logical_scroll_top`] reports [`Self::item_count`]).
+    /// `None` when the list is empty or has no measured layout yet for an end
+    /// anchor.
+    pub fn visible_scroll_top(&self) -> Option<ListOffset> {
+        let state = self.0.borrow();
+        let item_count = state.items.summary().count;
+        if item_count == 0 {
+            return None;
+        }
+        let top = state.logical_scroll_top();
+        if top.item_ix < item_count {
+            return Some(top);
+        }
+        // A pending `scroll_to_end` / `set_follow_mode(Tail)` that has not
+        // laid out yet holds `scroll_anchor = Some((count, 0))`, whereas a
+        // bottom-aligned list settled at its end has `scroll_anchor == None`.
+        if state.scroll_anchor.is_some()
+            || state.reset
+            || state.last_layout_bounds.is_none()
+            || state.items.summary().rendered_count == 0
+        {
+            return None;
+        }
+        let scroll_max = state.max_scroll_offset();
+        if scroll_max <= px(0.) {
+            return Some(ListOffset {
+                item_ix: 0,
+                offset_in_item: px(0.),
+            });
+        }
+        let resolved = state.list_offset_at_y(scroll_max);
+        (resolved.item_ix < item_count).then_some(resolved)
+    }
+
     /// Scroll the list by the given offset
     pub fn scroll_by(&self, distance: Pixels) {
         if distance == px(0.) {
@@ -545,17 +589,22 @@ impl ListState {
 
         let current_offset = self.logical_scroll_top();
         let state = &mut *self.0.borrow_mut();
+        state.wheel_glider.stop();
 
         if distance < px(0.) {
             state.follow_state.stop_following();
         }
 
+        let item_count = state.items.summary().count;
         let mut cursor = state.items.cursor::<ListItemSummary>(());
-        cursor.seek(&Count(current_offset.item_ix), Bias::Right);
-
-        let start_pixel_offset = cursor.start().height + current_offset.offset_in_item;
+        let start_pixel_offset = if current_offset.item_ix >= item_count {
+            state.max_scroll_offset()
+        } else {
+            cursor.seek(&Count(current_offset.item_ix), Bias::Right);
+            cursor.start().height + current_offset.offset_in_item
+        };
         let new_pixel_offset = (start_pixel_offset + distance).max(px(0.));
-        if new_pixel_offset > start_pixel_offset {
+        if current_offset.item_ix < item_count && new_pixel_offset > start_pixel_offset {
             cursor.seek_forward(&Height(new_pixel_offset), Bias::Right);
         } else {
             cursor.seek(&Height(new_pixel_offset), Bias::Right);
@@ -577,6 +626,7 @@ impl ListState {
     /// growing (e.g. during streaming).
     pub fn scroll_to_end(&self) {
         let state = &mut *self.0.borrow_mut();
+        state.wheel_glider.stop();
         let item_count = state.items.summary().count;
         state.set_scroll_anchor(Some(ListOffset {
             item_ix: item_count,
@@ -647,7 +697,14 @@ impl ListState {
     }
 
     /// Scroll the list to the given offset
-    pub fn scroll_to(&self, mut scroll_top: ListOffset) {
+    pub fn scroll_to(&self, scroll_top: ListOffset) {
+        self.0.borrow_mut().wheel_glider.stop();
+        self.keep_scroll_top(scroll_top);
+    }
+
+    /// Quill: [`Self::scroll_to`] for putting the same content back at the
+    /// top after rows changed around it, which keeps a wheel glide going.
+    pub fn keep_scroll_top(&self, mut scroll_top: ListOffset) {
         let state = &mut *self.0.borrow_mut();
         let item_count = state.items.summary().count;
         if scroll_top.item_ix >= item_count {
@@ -665,6 +722,7 @@ impl ListState {
     /// Scroll the list to the given item, such that the item is fully visible.
     pub fn scroll_to_reveal_item(&self, ix: usize) {
         let state = &mut *self.0.borrow_mut();
+        state.wheel_glider.stop();
 
         let mut scroll_top = state.logical_scroll_top();
         let height = state
@@ -730,6 +788,7 @@ impl ListState {
     /// as items in the overdraw get measured, and help offset scroll position changes accordingly.
     pub fn scrollbar_drag_started(&self) {
         let mut state = self.0.borrow_mut();
+        state.wheel_glider.stop();
         state.scrollbar_drag_start_height = Some(state.items.summary().height);
     }
 
@@ -751,7 +810,24 @@ impl ListState {
     }
 
     /// Set the offset from the scrollbar
+    ///
+    /// Quill: this stops a wheel glide; a glide's own steps use
+    /// [`Self::set_glide_offset`].
     pub fn set_offset_from_scrollbar(&self, point: Point<Pixels>) {
+        let state = &mut *self.0.borrow_mut();
+        state.wheel_glider.stop();
+        state.set_offset_from_scrollbar(point);
+    }
+
+    /// Quill: the wheel glide of this list, for wrappers that take the wheel
+    /// from it (`ScrollBounce`).
+    pub fn wheel_glider(&self) -> WheelGlider {
+        self.0.borrow().wheel_glider.clone()
+    }
+
+    /// Quill: [`Self::set_offset_from_scrollbar`] for one step of the wheel
+    /// glide, which keeps the glide going.
+    pub fn set_glide_offset(&self, point: Point<Pixels>) {
         self.0.borrow_mut().set_offset_from_scrollbar(point);
     }
 
@@ -760,6 +836,54 @@ impl ListState {
     pub fn max_offset_for_scrollbar(&self) -> Point<Pixels> {
         let state = self.0.borrow();
         point(Pixels::ZERO, state.max_scroll_offset())
+    }
+
+    /// Quill: how far the viewport's top is from the list's start and its
+    /// bottom from the list's end, counting each unmeasured item at the mean
+    /// height of the measured ones, and the viewport's height. `None` before
+    /// the first layout or while no item is measured.
+    pub fn estimated_distance_to_edges(&self) -> Option<(Pixels, Pixels, Pixels)> {
+        let state = self.0.borrow();
+        let viewport = state.last_layout_bounds?.size.height;
+        let total = state.items.summary();
+        if total.rendered_count == 0 {
+            return None;
+        }
+        let mean = total.height / total.rendered_count as f32;
+        let top = state.logical_scroll_top();
+        let content = total.height + mean * total.unrendered_count as f32;
+        let (above, below) = if top.item_ix >= total.count {
+            (content - viewport, Pixels::ZERO)
+        } else {
+            let mut cursor = state.items.cursor::<ListItemSummary>(());
+            let before: ListItemSummary = cursor.summary(&Count(top.item_ix), Bias::Right);
+            let above = before.height + mean * before.unrendered_count as f32 + top.offset_in_item;
+            (above, content - above - viewport)
+        };
+        Some((above.max(Pixels::ZERO), below.max(Pixels::ZERO), viewport))
+    }
+
+    /// Quill: the height of each item in `range` (clamped to the list),
+    /// measured items at their height and the others at the mean height of
+    /// the measured ones. `None` while no item is measured.
+    pub fn estimated_item_heights(&self, range: Range<usize>) -> Option<Vec<Pixels>> {
+        let state = self.0.borrow();
+        let total = state.items.summary();
+        if total.rendered_count == 0 {
+            return None;
+        }
+        let mean = total.height / total.rendered_count as f32;
+        let end = range.end.min(total.count);
+        let start = range.start.min(end);
+        Some(
+            state
+                .items
+                .iter()
+                .skip(start)
+                .take(end - start)
+                .map(|item| item.size().map_or(mean, |size| size.height))
+                .collect(),
+        )
     }
 
     /// Returns the current scroll offset adjusted for the scrollbar.
@@ -841,7 +965,10 @@ impl StateInner {
         let height = self
             .scrollbar_drag_start_height
             .unwrap_or_else(|| self.items.summary().height);
-        (height - bounds.size.height).max(px(0.))
+        // Quill: the list's padding is part of the scroll range, as in
+        // `scroll` and `set_offset_from_scrollbar`.
+        let padding = self.last_padding.unwrap_or_default();
+        (height + padding.top + padding.bottom - bounds.size.height).max(px(0.))
     }
 
     fn visible_range(
@@ -864,17 +991,23 @@ impl StateInner {
         current_view: EntityId,
         window: &mut Window,
         cx: &mut App,
-    ) {
+    ) -> bool {
         // Drop scroll events after a reset, since we can't calculate
         // the new logical scroll top without the item heights
         if self.reset || delta.y == px(0.) {
-            return;
+            return false;
         }
 
+        let view_before = self.scroll_view();
         let padding = self.last_padding.unwrap_or_default();
         let scroll_max =
             (self.items.summary().height + padding.top + padding.bottom - height).max(px(0.));
-        let new_scroll_top = (self.scroll_top(scroll_top) - delta.y)
+        let current_scroll_top = if scroll_top.item_ix >= self.items.summary().count {
+            scroll_max
+        } else {
+            self.scroll_top(scroll_top)
+        };
+        let new_scroll_top = (current_scroll_top - delta.y)
             .max(px(0.))
             .min(scroll_max);
 
@@ -905,7 +1038,23 @@ impl StateInner {
             );
         }
 
-        cx.notify(current_view);
+        // A list pushed against its end has nothing new to draw. Items past a
+        // measured edge still come in: the frame that reached the edge moved,
+        // and its layout measured the overdraw beyond it.
+        let moved = self.scroll_view() != view_before;
+        if moved {
+            cx.notify(current_view);
+        }
+        moved
+    }
+
+    /// What a frame draws differently when a scroll changes it.
+    fn scroll_view(&self) -> (Option<(ListOffset, bool, bool)>, FollowState) {
+        (
+            self.scroll_anchor
+                .map(|anchor| (anchor.position, anchor.provisional, anchor.pending_end)),
+            self.follow_state,
+        )
     }
 
     fn logical_scroll_top(&self) -> ListOffset {
@@ -1290,7 +1439,7 @@ impl StateInner {
                 let mut item_origin = bounds.origin + Point::new(padding.left, padding.top);
                 item_origin.y -= layout_response.scroll_top.offset_in_item;
                 for item in &mut layout_response.item_layouts {
-                    window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                    window.with_content_mask(Some(ContentMask::rect(bounds)), |window| {
                         item.element.prepaint_at(item_origin, window, cx);
                     });
 
@@ -1610,6 +1759,32 @@ impl Element for List {
         let mut accumulated_scroll_delta = ScrollDelta::default();
         window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && hitbox_id.should_handle_scroll(window) {
+                let Ok(state) = list_state.0.try_borrow() else {
+                    return;
+                };
+                let glider = state.wheel_glider.clone();
+                drop(state);
+                // Quill: a wheel notch glides over the next frames
+                // (`wheel_glide.rs`); anything else stops a glide.
+                if wheel_notch_glides(event, cx) {
+                    let delta = event.delta.pixel_delta(px(20.));
+                    if delta.y == px(0.) {
+                        return;
+                    }
+                    let inner = Rc::downgrade(&list_state.0);
+                    glider.push(delta, window, cx, move |step, window, cx| {
+                        let Some(inner) = inner.upgrade() else {
+                            return false;
+                        };
+                        let Ok(mut state) = inner.try_borrow_mut() else {
+                            return false;
+                        };
+                        let top = state.logical_scroll_top();
+                        state.scroll(&top, height, step, current_view, window, cx)
+                    });
+                    return;
+                }
+                glider.stop();
                 accumulated_scroll_delta = accumulated_scroll_delta.coalesce(event.delta);
                 let pixel_delta = accumulated_scroll_delta.pixel_delta(px(20.));
                 list_state.0.borrow_mut().scroll(
@@ -1619,11 +1794,11 @@ impl Element for List {
                     current_view,
                     window,
                     cx,
-                )
+                );
             }
         });
 
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        window.with_content_mask(Some(ContentMask::rect(bounds)), |window| {
             for item in &mut prepaint.layout.item_layouts {
                 item.element.paint(window, cx);
             }
@@ -1654,6 +1829,8 @@ impl sum_tree::Item for ListItem {
                 focus_handle,
             } => ListItemSummary {
                 count: 1,
+                rendered_count: 0,
+                unrendered_count: 1,
                 height: if let Some(size) = size_hint {
                     size.height
                 } else {
@@ -1666,6 +1843,8 @@ impl sum_tree::Item for ListItem {
                 size, focus_handle, ..
             } => ListItemSummary {
                 count: 1,
+                rendered_count: 1,
+                unrendered_count: 0,
                 height: size.height,
                 has_focus_handles: focus_handle.is_some(),
                 has_unknown_height: false,
@@ -1681,6 +1860,8 @@ impl sum_tree::ContextLessSummary for ListItemSummary {
 
     fn add_summary(&mut self, summary: &Self) {
         self.count += summary.count;
+        self.rendered_count += summary.rendered_count;
+        self.unrendered_count += summary.unrendered_count;
         self.height += summary.height;
         self.has_focus_handles |= summary.has_focus_handles;
         self.has_unknown_height |= summary.has_unknown_height;

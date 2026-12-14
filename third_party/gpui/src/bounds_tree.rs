@@ -1,3 +1,7 @@
+// Modified by the Quill project (2026) from gpui-pre 0.3.16 (Apache-2.0):
+// `insert_span`, one box standing for a range of orderings; `insert_band`,
+// banded orderings for backdrop glass.
+// See third_party/gpui/QUILL-CHANGES.md.
 use crate::{Bounds, ScaledPixels, scene::PrimitiveKind};
 use std::cmp::{self, Ordering};
 
@@ -781,6 +785,52 @@ impl BoundsTree {
             return ordering;
         }
 
+        self.store_bounds(new_bounds, key);
+
+        ordering
+    }
+
+    /// QUILL: inserts one box standing for `orderings_after_first` more
+    /// orderings after its first, which is one above every ordering it meets
+    /// (never shared). Its leaf holds the last ordering with `last_kind`, the
+    /// highest kind drawn there, so later bounds that meet the box come after
+    /// the last ordering or share it as `insert` allows.
+    pub fn insert_span(
+        &mut self,
+        new_bounds: Bounds<ScaledPixels>,
+        orderings_after_first: u32,
+        last_kind: PrimitiveKind,
+    ) -> u32 {
+        let new_bounds = NodeBounds::from_bounds(&new_bounds);
+        let ordering = self
+            .find_max_key(&new_bounds)
+            .map_or(1, |(max_key, _)| max_key.ordering().saturating_add(1));
+        let last = ordering.saturating_add(orderings_after_first);
+        self.store_bounds(new_bounds, Key::new(last, last_kind));
+        ordering
+    }
+
+    /// QUILL: inserts `new_bounds` at the next multiple of `1 << band_bits`
+    /// above every ordering it intersects, so boxes inserted this way that
+    /// cover nothing banded share one ordering. `None` (and nothing
+    /// inserted) when that multiple is past `u32::MAX`.
+    pub fn insert_band(
+        &mut self,
+        new_bounds: Bounds<ScaledPixels>,
+        band_bits: u32,
+        kind: PrimitiveKind,
+    ) -> Option<u32> {
+        let new_bounds = NodeBounds::from_bounds(&new_bounds);
+        let max_intersecting = self
+            .find_max_key(&new_bounds)
+            .map_or(0, |(max_key, _)| max_key.ordering());
+        let band = (u64::from(max_intersecting >> band_bits) + 1) << band_bits;
+        let ordering = u32::try_from(band).ok()?;
+        self.store_bounds(new_bounds, Key::new(ordering, kind));
+        Some(ordering)
+    }
+
+    fn store_bounds(&mut self, new_bounds: NodeBounds, key: Key) {
         let is_new_max = match &self.max_leaf {
             None => true,
             Some((_, max_key)) => key >= *max_key,
@@ -795,8 +845,6 @@ impl BoundsTree {
         self.scene_bounds = Some(scene_bounds);
         let tier = Self::tier_for(&new_bounds, &scene_bounds);
         self.tiers[tier].insert(new_bounds, key, &mut self.insert_path);
-
-        ordering
     }
 
     fn tier_for(bounds: &NodeBounds, scene_bounds: &NodeBounds) -> usize {
