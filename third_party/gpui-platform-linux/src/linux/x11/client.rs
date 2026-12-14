@@ -1,3 +1,8 @@
+// Modified by the Quill project (2026) from gpui-pre-linux 0.3.9 (Apache-2.0):
+// the refresh timer parks while the window is idle, a bad
+// GPUI_X11_SCALE_FACTOR is ignored with a warning instead of panicking, and
+// the scale factor follows the desktop's XSETTINGS before guessing from RandR.
+// See third_party/gpui-platform-linux/QUILL-CHANGES.md.
 use anyhow::{Context as _, anyhow};
 use ashpd::WindowIdentifier;
 use calloop::{
@@ -43,17 +48,18 @@ use xkbc::x11::ffi::{XKB_X11_MIN_MAJOR_XKB_VERSION, XKB_X11_MIN_MINOR_XKB_VERSIO
 use xkbcommon::xkb::{self as xkbc, STATE_LAYOUT_EFFECTIVE};
 
 use super::{
-    ButtonOrScroll, ScrollDirection, X11Display, X11WindowStatePtr, XcbAtoms, XimCallbackEvent,
-    XimHandler, button_or_scroll_from_event_detail, check_reply,
+    ButtonOrScroll, IDLE_FRAMES_ENV, ScrollDirection, X11Display, X11WindowStatePtr, XcbAtoms,
+    XimCallbackEvent, XimHandler, button_or_scroll_from_event_detail, check_reply,
     clipboard::{self, Clipboard},
     get_reply, get_valuator_axis_index, handle_connection_error, modifiers_from_state,
-    pressed_button_from_mask, xcb_flush,
+    next_frame_at, pressed_button_from_mask, xcb_flush, xsettings_scale_factor,
 };
 
 use crate::linux::{
     DEFAULT_CURSOR_ICON_NAME, capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state,
-    is_within_click_distance, keystroke_from_xkb, keystroke_underlying_dead_key,
-    log_cursor_icon_warning, modifiers_from_xkb, new_xkb_context, open_uri_internal,
+    is_gpui_modifier_keysym, is_within_click_distance, keystroke_from_xkb,
+    keystroke_underlying_dead_key, log_cursor_icon_warning, modifiers_from_xkb, new_xkb_context,
+    open_uri_internal,
     platform::{DOUBLE_CLICK_INTERVAL, SCROLL_LINES},
     reveal_path_internal,
     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
@@ -86,6 +92,9 @@ pub(crate) struct WindowRef {
     refresh_state: Option<RefreshState>,
     last_visibility: Visibility,
     is_mapped: bool,
+    /// Quill: the ping source through which the frame waker resumes a parked
+    /// refresh timer (see `X11FrameIdle`).
+    frame_resume: Option<RegistrationToken>,
 }
 
 impl WindowRef {
@@ -181,6 +190,34 @@ struct ScrollAxisState {
     scroll_value: Option<f32>,
 }
 
+#[derive(Default)]
+pub(crate) struct HeldKeyTracker {
+    pressed_keycodes: FxHashSet<xproto::Keycode>,
+}
+
+impl HeldKeyTracker {
+    fn on_key_press(&mut self, keycode: xproto::Keycode) -> bool {
+        !self.pressed_keycodes.insert(keycode)
+    }
+
+    fn on_key_release(&mut self, keycode: xproto::Keycode) {
+        self.pressed_keycodes.remove(&keycode);
+    }
+
+    fn clear(&mut self) {
+        self.pressed_keycodes.clear();
+    }
+}
+
+fn is_synthetic_autorepeat_release(
+    release_detail: xproto::Keycode,
+    release_time: xproto::Timestamp,
+    press_detail: xproto::Keycode,
+    press_time: xproto::Timestamp,
+) -> bool {
+    release_detail == press_detail && press_time.saturating_sub(release_time) <= 20
+}
+
 pub struct X11ClientState {
     /// A weak pointer to this state, for event-loop callbacks registered by its methods.
     this: X11ClientStatePtr,
@@ -222,6 +259,7 @@ pub struct X11ClientState {
     // capslock logic was done analog to modifiers
     pub last_modifiers_changed_event: Modifiers,
     pub last_capslock_changed_event: Capslock,
+    pub(crate) held_keys: HeldKeyTracker,
 
     pub(crate) compose_state: Option<xkbc::compose::State>,
     pub(crate) pre_edit_text: Option<String>,
@@ -257,12 +295,19 @@ impl X11ClientStatePtr {
         };
         let mut state = client.0.borrow_mut();
 
-        if let Some(window_ref) = state.windows.remove(&x_window)
-            && let Some(RefreshState::PeriodicRefresh {
+        if let Some(window_ref) = state.windows.remove(&x_window) {
+            // Quill: a parked timer already dropped itself.
+            if let Some(RefreshState::PeriodicRefresh {
                 event_loop_token, ..
             }) = window_ref.refresh_state
-        {
-            state.loop_handle.remove(event_loop_token);
+                && window_ref.window.frame.take_registered_timer()
+            {
+                state.loop_handle.remove(event_loop_token);
+            }
+            // Quill: the frame waker's ping source goes with the window.
+            if let Some(frame_resume) = window_ref.frame_resume {
+                state.loop_handle.remove(frame_resume);
+            }
         }
         if state.mouse_focused_window == Some(x_window) {
             state.mouse_focused_window = None;
@@ -274,6 +319,40 @@ impl X11ClientStatePtr {
             state.cursor_hidden_window = None;
         }
         state.cursor_styles.remove(&x_window);
+    }
+
+    /// Quill: run `f` on `x_window` from the event loop at `at`, outside the
+    /// draw that asked for it (a GPU recovery step). Returns whether the
+    /// timer is armed.
+    pub(crate) fn run_for_window_at(
+        &self,
+        x_window: xproto::Window,
+        at: Instant,
+        f: impl FnOnce(X11WindowStatePtr) + 'static,
+    ) -> bool {
+        let Some(client) = self.get_client() else {
+            return false;
+        };
+        let Ok(state) = client.0.try_borrow() else {
+            log::error!("cannot schedule a GPU recovery step: the X11 client is busy");
+            return false;
+        };
+        let this = self.clone();
+        let mut f = Some(f);
+        let timer = calloop::timer::Timer::from_deadline(at);
+        if let Err(err) = state.loop_handle.insert_source(timer, move |_, _, _| {
+            let window = this
+                .get_client()
+                .and_then(|client| client.get_window(x_window));
+            if let (Some(window), Some(f)) = (window, f.take()) {
+                f(window);
+            }
+            calloop::timer::TimeoutAction::Drop
+        }) {
+            log::error!("cannot schedule a GPU recovery step: {err}");
+            return false;
+        }
+        true
     }
 
     pub fn update_ime_position(&self, bounds: Bounds<Pixels>) {
@@ -345,11 +424,16 @@ impl Drop for X11Connection {
         let refresh_tokens = state
             .windows
             .values_mut()
-            .filter_map(|window| match window.refresh_state.take() {
-                Some(RefreshState::PeriodicRefresh {
-                    event_loop_token, ..
-                }) => Some(event_loop_token),
-                _ => None,
+            .flat_map(|window| {
+                // Quill: a parked timer already dropped itself.
+                let refresh = match window.refresh_state.take() {
+                    Some(RefreshState::PeriodicRefresh {
+                        event_loop_token, ..
+                    }) if window.window.frame.take_registered_timer() => Some(event_loop_token),
+                    _ => None,
+                };
+                // Quill: the frame waker's ping source goes too.
+                refresh.into_iter().chain(window.frame_resume.take())
             })
             .collect::<Vec<_>>();
         for token in refresh_tokens {
@@ -512,6 +596,7 @@ impl X11Connection {
                 capslock: Capslock::default(),
                 last_modifiers_changed_event: Modifiers::default(),
                 last_capslock_changed_event: Capslock::default(),
+                held_keys: HeldKeyTracker::default(),
                 loop_handle: handle.clone(),
                 common,
                 last_click: Instant::now(),
@@ -519,7 +604,7 @@ impl X11Connection {
                 last_location: Point::new(px(0.0), px(0.0)),
                 current_count: 0,
                 pinch_scale: 1.0,
-                gpu_context: Rc::new(RefCell::new(None)),
+                gpu_context: GpuContext::default(),
                 compositor_gpu,
                 scale_factor,
 
@@ -703,9 +788,12 @@ impl X11Client {
                                 {
                                     // We ignore that last KeyRelease if it's too close to this KeyPress,
                                     // suggesting that it's auto-generated by X11 as a key-repeat event.
-                                    if key_release.detail != key_press.detail
-                                        || key_press.time.saturating_sub(key_release.time) > 20
-                                    {
+                                    if !is_synthetic_autorepeat_release(
+                                        key_release.detail,
+                                        key_release.time,
+                                        key_press.detail,
+                                        key_press.time,
+                                    ) {
                                         events.push(Event::KeyRelease(key_release));
                                     }
                                 }
@@ -1067,13 +1155,23 @@ impl X11Client {
             }
             Event::FocusIn(event) => {
                 let window = self.get_window(event.event)?;
-                window.set_active(true);
                 let mut state = self.0.borrow_mut();
+                // The window reads the held modifiers as it turns active
+                // (`on_active_status_change`): give it the keyboard's state
+                // now, not whatever was held when focus left (an `Alt` from
+                // `Alt+Tab` would otherwise read as a standalone tap).
+                let modifiers = modifiers_from_xkb(&state.xkb);
+                let capslock = capslock_from_xkb(&state.xkb);
+                state.modifiers = modifiers;
+                state.last_modifiers_changed_event = modifiers;
+                state.capslock = capslock;
+                state.last_capslock_changed_event = capslock;
                 state.keyboard_focused_window = Some(event.event);
                 if let Some(handler) = state.xim_handler.as_mut() {
                     handler.window = event.event;
                 }
                 drop(state);
+                window.set_active(true);
                 self.enable_ime();
             }
             Event::FocusOut(event) => {
@@ -1083,6 +1181,7 @@ impl X11Client {
                 // Set last scroll values to `None` so that a large delta isn't created if scrolling is done outside the window (the valuator is global)
                 reset_all_pointer_device_scroll_positions(&mut state.pointer_device_states);
                 state.keyboard_focused_window = None;
+                state.held_keys.clear();
                 if let Some(compose_state) = state.compose_state.as_mut() {
                     compose_state.reset();
                 }
@@ -1130,20 +1229,25 @@ impl X11Client {
                 {
                     drop(state);
                 } else {
-                    let focused_window_id = state.keyboard_focused_window?;
+                    // Tracked while no window has the keyboard too, so the
+                    // state is current when focus comes back.
                     state.modifiers = modifiers;
                     state.last_modifiers_changed_event = modifiers;
                     state.capslock = capslock;
                     state.last_capslock_changed_event = capslock;
+                    let focused_window_id = state.keyboard_focused_window;
                     drop(state);
 
-                    let focused_window = self.get_window(focused_window_id)?;
-                    focused_window.handle_input(PlatformInput::ModifiersChanged(
-                        ModifiersChangedEvent {
-                            modifiers,
-                            capslock,
-                        },
-                    ));
+                    if let Some(focused_window) =
+                        focused_window_id.and_then(|id| self.get_window(id))
+                    {
+                        focused_window.handle_input(PlatformInput::ModifiersChanged(
+                            ModifiersChangedEvent {
+                                modifiers,
+                                capslock,
+                            },
+                        ));
+                    }
                 }
 
                 if new_layout != old_layout {
@@ -1157,6 +1261,7 @@ impl X11Client {
                 let modifiers = modifiers_from_state(event.state);
                 state.modifiers = modifiers;
                 state.pre_key_char_down.take();
+                let is_held = state.held_keys.on_key_press(event.detail);
                 let key_event_state = xkb_state_for_key_event(&state.xkb, event.state);
 
                 let keystroke = {
@@ -1165,6 +1270,11 @@ impl X11Client {
                     let keysym = key_event_state.key_get_one_sym(code);
 
                     if keysym.is_modifier_key() {
+                        if !is_gpui_modifier_keysym(keysym) {
+                            drop(key_event_state);
+                            drop(state);
+                            window.handle_input(PlatformInput::CancelPendingModifier);
+                        }
                         return Some(());
                     }
 
@@ -1210,7 +1320,7 @@ impl X11Client {
                 drop(state);
                 window.handle_input(PlatformInput::KeyDown(gpui::KeyDownEvent {
                     keystroke,
-                    is_held: false,
+                    is_held,
                     prefer_character_input: false,
                 }));
             }
@@ -1220,6 +1330,7 @@ impl X11Client {
 
                 let modifiers = modifiers_from_state(event.state);
                 state.modifiers = modifiers;
+                state.held_keys.on_key_release(event.detail);
                 let key_event_state = xkb_state_for_key_event(&state.xkb, event.state);
 
                 let keystroke = {
@@ -1750,11 +1861,36 @@ impl X11Client {
         .log_err();
         xcb_flush(&state.xcb_connection);
 
+        // Quill: read the kill switch while opening the first window.
+        if !super::idle_frames_enabled() {
+            log::info!("{IDLE_FRAMES_ENV} is off: X11 windows will not idle their refresh timer");
+        }
+        // Quill: a ping the frame waker sends to resume this window's parked
+        // refresh timer. Without it the window never parks.
+        let frame_resume = calloop::ping::make_ping()
+            .map_err(anyhow::Error::from)
+            .and_then(|(ping, source)| {
+                let this = state.this.clone();
+                let token = state
+                    .loop_handle
+                    .insert_source(source, move |(), &mut (), _| {
+                        if let Some(client) = this.get_client() {
+                            client.0.borrow_mut().resume_refresh_loop(x_window);
+                        }
+                    })
+                    .map_err(|err| anyhow!("{}", err.error))?;
+                window.0.frame.resume.set(ping).ok();
+                Ok(token)
+            })
+            .context("X11: failed to set up the frame waker; the window will not idle")
+            .log_err();
+
         let window_ref = WindowRef {
             window: window.0.clone(),
             refresh_state: None,
             last_visibility: Visibility::UNOBSCURED,
             is_mapped: false,
+            frame_resume,
         };
 
         state.windows.insert(x_window, window_ref);
@@ -1992,7 +2128,10 @@ impl X11ClientState {
                     event_loop_token,
                 }),
             ) => {
-                self.loop_handle.remove(event_loop_token);
+                // Quill: a parked timer already dropped itself.
+                if window_ref.window.frame.take_registered_timer() {
+                    self.loop_handle.remove(event_loop_token);
+                }
                 window_ref.refresh_state = Some(RefreshState::Hidden { refresh_rate });
             }
             (true, Some(RefreshState::Hidden { refresh_rate })) => {
@@ -2054,42 +2193,90 @@ impl X11ClientState {
         }
     }
 
+    /// Quill: the frame waker's ping handler. Starts a new refresh timer
+    /// that ticks now and then at the refresh rate, in place of the parked
+    /// one (which dropped itself) or, should one still run, of that one. A
+    /// hidden window has no timer; showing it starts one.
+    fn resume_refresh_loop(&mut self, x_window: xproto::Window) {
+        let Some(window_ref) = self.windows.get_mut(&x_window) else {
+            return;
+        };
+        let Some(RefreshState::PeriodicRefresh {
+            refresh_rate,
+            event_loop_token,
+        }) = window_ref.refresh_state
+        else {
+            return;
+        };
+        if window_ref.window.frame.take_registered_timer() {
+            self.loop_handle.remove(event_loop_token);
+        }
+        let event_loop_token = self.start_refresh_loop(x_window, refresh_rate);
+        if let Some(window_ref) = self.windows.get_mut(&x_window) {
+            window_ref.refresh_state = Some(RefreshState::PeriodicRefresh {
+                refresh_rate,
+                event_loop_token,
+            });
+        }
+    }
+
     #[must_use]
     fn start_refresh_loop(
         &self,
         x_window: xproto::Window,
         refresh_rate: Duration,
     ) -> RegistrationToken {
+        // Quill: a (re)started timer runs at the refresh rate and becomes the
+        // window's current one (0, never current, if the window is gone).
+        let timer = self
+            .windows
+            .get(&x_window)
+            .map_or(0, |window_ref| window_ref.window.frame.start_timer());
         self.loop_handle
             .insert_source(calloop::timer::Timer::immediate(), {
                 let this = self.this.clone();
-                move |mut instant, (), _| {
+                move |instant, (), _| {
                     let Some(client) = this.get_client() else {
                         return calloop::timer::TimeoutAction::Drop;
                     };
+                    let mut parked = false;
+                    let mut frame = None;
                     let xcb_connection = {
                         let mut state = client.0.borrow_mut();
                         let xcb_connection = state.xcb_connection.clone();
                         if let Some(window) = state.windows.get_mut(&x_window) {
                             let window = window.window.clone();
                             drop(state);
+                            window.frame.before_frame();
                             window.refresh(RequestFrameOptions {
                                 require_presentation: false,
                                 force_render: false,
                                 signal_at: PlatformFrameSignal::capture(|| instant),
                                 signal_source: FrameRequestSource::LocalSchedule,
                             });
+                            // Quill: idle frames park the timer.
+                            parked = window.frame_idle_after_refresh();
+                            frame = Some(window.frame.clone());
                         }
                         xcb_connection
                     };
                     client.process_x11_events(&xcb_connection).log_err();
 
-                    // Take into account that some frames have been skipped
-                    let now = Instant::now();
-                    while instant < now {
-                        instant += refresh_rate;
+                    // Quill: stop when the window is gone or a newer timer
+                    // replaced this one (its start removed this source).
+                    let Some(frame) = frame.filter(|frame| frame.is_current_timer(timer)) else {
+                        return calloop::timer::TimeoutAction::Drop;
+                    };
+                    // Quill: the next refresh instant, skipping frames that
+                    // were missed. Parked, none: the timer drops itself, and
+                    // the frame waker starts a new one (`resume_refresh_loop`).
+                    match next_frame_at(parked, instant, refresh_rate, Instant::now()) {
+                        Some(next) => calloop::timer::TimeoutAction::ToInstant(next),
+                        None => {
+                            frame.timer_parked(timer);
+                            calloop::timer::TimeoutAction::Drop
+                        }
                     }
-                    calloop::timer::TimeoutAction::ToInstant(instant)
                 }
             })
             .expect("Failed to initialize window refresh timer")
@@ -2235,7 +2422,10 @@ pub fn mode_refresh_rate(mode: &randr::ModeInfo) -> Duration {
     }
 
     let millihertz = mode.dot_clock as u64 * 1_000 / (mode.htotal as u64 * mode.vtotal as u64);
-    let micros = 1_000_000_000 / millihertz;
+    // Quill: a dot clock below 1 mHz rounds to zero; upstream divided by it.
+    let Some(micros) = 1_000_000_000u64.checked_div(millihertz) else {
+        return Duration::from_millis(16);
+    };
     log::info!("Refreshing every {}ms", micros / 1_000);
     Duration::from_micros(micros)
 }
@@ -2637,18 +2827,24 @@ fn get_scale_factor(
                 if valid_scale_factor(scale) {
                     DpiMode::Scale(scale)
                 } else {
-                    panic!(
-                        "`{}` must be a positive normal number or `randr`. Got `{}`",
-                        GPUI_X11_SCALE_FACTOR_ENV, var
+                    // Quill: ignore the value instead of upstream's panic.
+                    log::warn!(
+                        "ignoring `{}`: it must be a positive normal number or `randr`. Got `{}`",
+                        GPUI_X11_SCALE_FACTOR_ENV,
+                        var
                     );
+                    DpiMode::NotSet
                 }
             } else if var.is_empty() {
                 DpiMode::NotSet
             } else {
-                panic!(
-                    "`{}` must be a positive number or `randr`. Got `{}`",
-                    GPUI_X11_SCALE_FACTOR_ENV, var
+                // Quill: ignore the value instead of upstream's panic.
+                log::warn!(
+                    "ignoring `{}`: it must be a positive number or `randr`. Got `{}`",
+                    GPUI_X11_SCALE_FACTOR_ENV,
+                    var
                 );
+                DpiMode::NotSet
             }
         })
         .unwrap_or(DpiMode::NotSet);
@@ -2677,8 +2873,6 @@ fn get_scale_factor(
         DpiMode::NotSet => {}
     }
 
-    // TODO: Use scale factor from XSettings here
-
     if let Some(dpi) = resource_database
         .get_value::<f32>("Xft.dpi", "Xft.dpi")
         .ok()
@@ -2689,6 +2883,15 @@ fn get_scale_factor(
         return scale;
     }
 
+    // Quill: a desktop that sets no Xft.dpi (Xfce, MATE, LXQt at their
+    // defaults) still says which scale it wants through XSETTINGS. Follow it
+    // before guessing from the monitor's physical size, which makes the
+    // window larger than everything else on that desktop.
+    if let Some(scale) = get_xsettings_scale_factor(connection, screen_index) {
+        log::info!("Using scale factor from XSETTINGS: {}", scale);
+        return scale;
+    }
+
     if let Some(scale) = get_randr_scale_factor(connection, screen_index) {
         log::info!("Using RandR scale factor: {}", scale);
         return scale;
@@ -2696,6 +2899,50 @@ fn get_scale_factor(
 
     log::info!("Using default scale factor: 1.0");
     1.0
+}
+
+/// Quill: the scale the desktop's XSETTINGS manager asks for, or `None` when
+/// no manager runs on this screen, its property cannot be read or it says
+/// nothing about scale.
+fn get_xsettings_scale_factor(connection: &XCBConnection, screen_index: usize) -> Option<f32> {
+    // The property's length in 32-bit units; real ones are a few kilobytes.
+    const MAX_PROPERTY_WORDS: u32 = 1 << 18;
+
+    // only_if_exists: an atom no manager ever interned answers NONE, and
+    // the server is not left holding a new one.
+    let intern = |name: &[u8]| {
+        let atom = connection.intern_atom(true, name).ok()?.reply().ok()?.atom;
+        (atom != x11rb::NONE).then_some(atom)
+    };
+    let selection = intern(format!("_XSETTINGS_S{screen_index}").as_bytes())?;
+    let owner = connection
+        .get_selection_owner(selection)
+        .ok()?
+        .reply()
+        .ok()?
+        .owner;
+    if owner == x11rb::NONE {
+        return None;
+    }
+
+    let property = intern(b"_XSETTINGS_SETTINGS")?;
+    let settings = connection
+        .get_property(
+            false,
+            owner,
+            property,
+            xproto::AtomEnum::ANY,
+            0,
+            MAX_PROPERTY_WORDS,
+        )
+        .ok()?
+        .reply()
+        .ok()?;
+    if settings.format != 8 || settings.bytes_after != 0 {
+        return None;
+    }
+
+    xsettings_scale_factor(&settings.value)
 }
 
 fn get_randr_scale_factor(connection: &XCBConnection, screen_index: usize) -> Option<f32> {
@@ -3220,5 +3467,41 @@ mod tests {
 
         // Assert pressing space while on the Czech layout still types a space.
         assert_eq!(key_event_state.key_get_utf8(space), " ");
+    }
+
+    #[test]
+    fn x11_key_repeat_sets_is_held() {
+        let f10_code: xproto::Keycode = 76;
+        let other_code: xproto::Keycode = 38;
+        let mut tracker = HeldKeyTracker::default();
+
+        // First physical press is not held.
+        assert!(!tracker.on_key_press(f10_code));
+
+        // Without DetectableAutoRepeat, X11 emits a synthetic KeyRelease <= 20ms
+        // before the repeated KeyPress; that release is suppressed so the repeat
+        // keeps `is_held == true`.
+        assert!(is_synthetic_autorepeat_release(
+            f10_code, 40, f10_code, 40
+        ));
+        assert!(tracker.on_key_press(f10_code));
+
+        // With DetectableAutoRepeat enabled, repeated presses arrive directly.
+        assert!(tracker.on_key_press(f10_code));
+
+        // An unrelated key's release or a release > 20ms later is genuine.
+        assert!(!is_synthetic_autorepeat_release(
+            other_code, 40, f10_code, 40
+        ));
+        assert!(!is_synthetic_autorepeat_release(
+            f10_code, 100, f10_code, 121
+        ));
+        tracker.on_key_release(f10_code);
+        assert!(!tracker.on_key_press(f10_code));
+
+        // FocusOut clears any held keycodes so the next press after focus returns is fresh.
+        assert!(tracker.on_key_press(f10_code));
+        tracker.clear();
+        assert!(!tracker.on_key_press(f10_code));
     }
 }

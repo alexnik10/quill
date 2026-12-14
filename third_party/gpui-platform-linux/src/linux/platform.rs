@@ -1,3 +1,6 @@
+// Modified by the Quill project (2026) from gpui-pre-linux 0.3.9 (Apache-2.0):
+// the event loop drains xcb's event queue before it sleeps.
+// See third_party/gpui-platform-linux/QUILL-CHANGES.md.
 use std::{
     cell::RefCell,
     env,
@@ -75,7 +78,10 @@ pub(crate) struct PlatformHandlers {
 /// A system power change, forwarded from D-Bus to the client's event loop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
-    not(all(target_os = "linux", any(feature = "wayland", feature = "x11"))),
+    not(all(
+        any(target_os = "linux", target_os = "freebsd"),
+        any(feature = "wayland", feature = "x11")
+    )),
     allow(dead_code)
 )]
 pub(crate) enum SystemPowerEvent {
@@ -98,7 +104,10 @@ pub(crate) struct LinuxCommon {
     app_name: Option<String>,
     system_notifications: crate::linux::system_notifications::SystemNotificationState,
     #[cfg_attr(
-        not(all(target_os = "linux", any(feature = "wayland", feature = "x11"))),
+        not(all(
+            any(target_os = "linux", target_os = "freebsd"),
+            any(feature = "wayland", feature = "x11")
+        )),
         allow(dead_code)
     )]
     power_sender: Sender<SystemPowerEvent>,
@@ -162,7 +171,10 @@ impl LinuxCommon {
 
     pub(crate) fn start_power_listener(&mut self) {
         if !self.power_listener_started {
-            #[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
+            #[cfg(all(
+                any(target_os = "linux", target_os = "freebsd"),
+                any(feature = "wayland", feature = "x11")
+            ))]
             smol::spawn({
                 let power_sender = self.power_sender.clone();
                 async move {
@@ -255,7 +267,10 @@ impl LinuxCommon {
     }
 }
 
-#[cfg(all(target_os = "linux", any(feature = "wayland", feature = "x11")))]
+#[cfg(all(
+    any(target_os = "linux", target_os = "freebsd"),
+    any(feature = "wayland", feature = "x11")
+))]
 async fn listen_for_system_power_events(
     power_sender: Sender<SystemPowerEvent>,
 ) -> anyhow::Result<()> {
@@ -668,7 +683,18 @@ impl Platform for LinuxPlatform {
             .take()
             .expect("App is already running");
         event_loop
-            .run(None, &mut (), |_| self.apply_pending_mode())
+            .run(None, &mut (), |_| {
+                self.apply_pending_mode();
+                // Quill: X11 requests made by any callback, not only by a
+                // runnable, can read events into xcb's queue, where they don't
+                // wake the loop. Drain it once per round, before the loop
+                // sleeps: an idle X11 window has no periodic timer that would
+                // pick them up (third_party/gpui-platform-linux/QUILL-CHANGES.md).
+                let drain = self.with_common(|common| common.after_runnable.clone());
+                if let Some(drain) = drain {
+                    drain();
+                }
+            })
             .log_err();
 
         let quit = self.with_common(|common| common.callbacks.quit.take());
@@ -1670,6 +1696,23 @@ pub(super) fn capslock_from_xkb(keymap_state: &State) -> gpui::Capslock {
     gpui::Capslock { on }
 }
 
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) fn is_gpui_modifier_keysym(keysym: Keysym) -> bool {
+    matches!(
+        keysym,
+        Keysym::Shift_L
+            | Keysym::Shift_R
+            | Keysym::Control_L
+            | Keysym::Control_R
+            | Keysym::Alt_L
+            | Keysym::Alt_R
+            | Keysym::Meta_L
+            | Keysym::Meta_R
+            | Keysym::Super_L
+            | Keysym::Super_R
+    )
+}
+
 /// Resolve a Linux `dev_t` to PCI vendor/device IDs via sysfs, returning a
 /// [`CompositorGpuHint`] that the GPU adapter selection code can use to
 /// prioritize the compositor's rendering device.
@@ -1819,6 +1862,40 @@ mod tests {
             error.to_string(),
             "libxkbcommon failed to create an XKB context"
         );
+    }
+
+    #[cfg(any(feature = "wayland", feature = "x11"))]
+    #[test]
+    fn is_gpui_modifier_keysym_tracks_gpui_modifiers_only() {
+        for keysym in [
+            Keysym::Shift_L,
+            Keysym::Shift_R,
+            Keysym::Control_L,
+            Keysym::Control_R,
+            Keysym::Alt_L,
+            Keysym::Alt_R,
+            Keysym::Meta_L,
+            Keysym::Meta_R,
+            Keysym::Super_L,
+            Keysym::Super_R,
+        ] {
+            assert!(
+                is_gpui_modifier_keysym(keysym),
+                "expected tracked modifier keysym: {keysym:?}"
+            );
+        }
+
+        for keysym in [
+            Keysym::Caps_Lock,
+            Keysym::Num_Lock,
+            Keysym::ISO_Level3_Shift,
+            Keysym::a,
+        ] {
+            assert!(
+                !is_gpui_modifier_keysym(keysym),
+                "expected untracked keysym: {keysym:?}"
+            );
+        }
     }
 
     #[test]
