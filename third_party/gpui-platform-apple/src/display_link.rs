@@ -146,6 +146,13 @@ impl DisplayLink {
     pub fn is_invalidated(&self) -> bool {
         self.invalidated.get()
     }
+
+    /// QUILL: when the frame of the current tick is due on screen (the
+    /// link's `targetTimestamp`, in `CACurrentMediaTime` seconds), which
+    /// Quill's video clock times pictures against.
+    pub fn target_timestamp(&self) -> f64 {
+        self.link.targetTimestamp()
+    }
 }
 
 impl Drop for DisplayLink {

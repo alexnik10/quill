@@ -28,7 +28,7 @@ resolver = "2"
 
 [features]
 bench-support = ["gpui/bench-support"]
-default = []
+default = ["runtime_shaders"]
 font-kit = [
     "dep:font-kit",
     "dep:core-text",
@@ -173,6 +173,9 @@ features = [
     "CVReturn",
     "objc2",
     "objc2-metal",
+    # Quill: `CVBase` was a dev-dependency feature for the surface test. Cargo
+    # does not test a crate outside the workspace that has dev-dependencies.
+    "CVBase",
 ]
 default-features = false
 
@@ -242,8 +245,8 @@ features = [
     "std",
     "CALayer",
     "CAMetalLayer",
-    "objc2-metal",
     "CADisplayLink",
+    "objc2-metal",
     "objc2-core-foundation",
     "objc2-core-graphics",
     "objc2-metal",
@@ -286,15 +289,6 @@ features = [
     "preserve_order",
     "raw_value",
 ]
-
-[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dev-dependencies.objc2-core-video]
-version = "=0.3.2"
-features = [
-    "CVBuffer",
-    "CVImageBuffer",
-    "CVBase",
-]
-default-features = false
 
 [lints.cargo]
 unused_dependencies = "allow"
