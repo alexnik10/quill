@@ -168,6 +168,7 @@ pub fn pick(
     month: u8,
     day: u8,
     premium_can_buy: bool,
+    birthdate_hidden: bool,
 ) -> Option<Suggestion> {
     let has = |name: &str| facts.has_action(name);
     if has(ACTION_PHONE) {
@@ -182,7 +183,7 @@ pub fn pick(
             return Some(Suggestion::Birthdays(today));
         }
     }
-    if has(ACTION_BIRTHDATE) {
+    if !birthdate_hidden && has(ACTION_BIRTHDATE) {
         return Some(Suggestion::SetBirthdate);
     }
     if has(ACTION_PHOTO) {
@@ -362,14 +363,15 @@ mod tests {
 
     #[test]
     fn nothing_to_suggest() {
-        assert_eq!(pick(&facts(&[], &[], false), 3, 14, true), None);
+        assert_eq!(pick(&facts(&[], &[], false), 3, 14, true, false), None);
         // Another action TDLib knows but the block does not show.
         assert_eq!(
             pick(
                 &facts(&["suggestedActionSetPassword"], &[], false),
                 3,
                 14,
-                true
+                true,
+                false,
             ),
             None
         );
@@ -382,9 +384,12 @@ mod tests {
             &[(5, 3, 14)],
             false,
         );
-        assert_eq!(pick(&f, 3, 14, true), Some(Suggestion::CheckPhone));
+        assert_eq!(pick(&f, 3, 14, true, false), Some(Suggestion::CheckPhone));
         let f = facts(&[ACTION_PHOTO, ACTION_PASSWORD], &[(5, 3, 14)], false);
-        assert_eq!(pick(&f, 3, 14, true), Some(Suggestion::CheckPassword));
+        assert_eq!(
+            pick(&f, 3, 14, true, false),
+            Some(Suggestion::CheckPassword)
+        );
     }
 
     #[test]
@@ -423,18 +428,21 @@ mod tests {
             false,
         );
         assert_eq!(
-            pick(&f, 3, 14, true),
+            pick(&f, 3, 14, true, false),
             Some(Suggestion::Birthdays(vec![6, 7]))
         );
         let hidden = facts(&[ACTION_PHOTO], &[(6, 3, 14)], true);
         assert_eq!(
-            pick(&hidden, 3, 14, true),
+            pick(&hidden, 3, 14, true, false),
             Some(Suggestion::SetProfilePhoto)
         );
         let tomorrow_only = facts(&[], &[(6, 3, 15)], false);
-        assert_eq!(pick(&tomorrow_only, 3, 14, true), None);
+        assert_eq!(pick(&tomorrow_only, 3, 14, true, false), None);
         // No gift can be bought here: the birthday card would offer one.
-        assert_eq!(pick(&f, 3, 14, false), Some(Suggestion::SetProfilePhoto));
+        assert_eq!(
+            pick(&f, 3, 14, false, false),
+            Some(Suggestion::SetProfilePhoto)
+        );
     }
 
     #[test]
@@ -444,11 +452,27 @@ mod tests {
             &[],
             false,
         );
-        assert_eq!(pick(&all, 1, 1, true), Some(Suggestion::SetBirthdate));
+        assert_eq!(
+            pick(&all, 1, 1, true, false),
+            Some(Suggestion::SetBirthdate)
+        );
+        // Locally suppressed birthdate falls through to the next suggestion.
+        assert_eq!(
+            pick(&all, 1, 1, true, true),
+            Some(Suggestion::SetProfilePhoto)
+        );
+        let only_birthdate = facts(&[ACTION_BIRTHDATE], &[], false);
+        assert_eq!(pick(&only_birthdate, 1, 1, true, true), None);
         let rest = facts(&[ACTION_PREMIUM, ACTION_PHOTO], &[], false);
-        assert_eq!(pick(&rest, 1, 1, true), Some(Suggestion::SetProfilePhoto));
+        assert_eq!(
+            pick(&rest, 1, 1, true, false),
+            Some(Suggestion::SetProfilePhoto)
+        );
         let premium = facts(&[ACTION_PREMIUM], &[], false);
-        assert_eq!(pick(&premium, 1, 1, true), Some(Suggestion::UpgradePremium));
+        assert_eq!(
+            pick(&premium, 1, 1, true, false),
+            Some(Suggestion::UpgradePremium)
+        );
     }
 
     #[test]

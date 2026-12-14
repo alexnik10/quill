@@ -116,6 +116,7 @@ fn chat_prefs_roundtrip_and_missing_file() {
         emoji_word_blocklist: vec!["ok".into()],
         message_widgets: quill::message_widget::Permission::On,
         add_story_button_hidden: true,
+        birthday_suggestion_hidden: true,
     };
     save_chat_prefs(&paths, &prefs);
     assert_eq!(load_chat_prefs(&paths), prefs);
