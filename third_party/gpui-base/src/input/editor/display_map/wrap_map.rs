@@ -1,5 +1,3 @@
-// Modified by the Quill project (2026) from gpui-base 0.7.3 (Apache-2.0):
-// formatting spans in the input engine. See third_party/gpui-base/QUILL-CHANGES.md.
 /// WrapMap: Soft-wrapping layer (Buffer → Wrap rows).
 ///
 /// This module wraps the existing TextWrapper and provides:
@@ -119,19 +117,22 @@ impl WrapMap {
         self.wrapper.update(changed_text, range, new_text, cx);
     }
 
-    /// Install span fonts without wrapping anything (Quill patch).
-    pub(super) fn stage_span_fonts(&mut self, fonts: crate::input::text_spans::SpanFonts) {
-        self.wrapper.stage_span_fonts(fonts);
-    }
-
-    /// Install the font changes of formatting spans (Quill patch).
-    pub(super) fn set_span_fonts(
+    /// Update text for a sorted, disjoint batch of `(pre_edit_range, inserted_len)` edits.
+    pub(super) fn on_text_changed_batch(
         &mut self,
-        fonts: crate::input::text_spans::SpanFonts,
-        rewrap: crate::input::text_spans::SpanRewrap,
+        old_text: &Rope,
+        changed_text: &Rope,
+        edits: &[(Range<usize>, usize)],
         cx: &mut App,
     ) {
-        self.wrapper.set_span_fonts(fonts, rewrap, cx);
+        self.wrapper.adjust_inline_metrics_batch(edits);
+        self.wrapper.adjust_font_spans_batch(edits);
+        // Before the first layout the font is still the window default; layout shapes it all.
+        if !self.wrapper.is_prepared() {
+            self.wrapper.set_default_text(changed_text);
+            return;
+        }
+        self.wrapper.update_batch(old_text, changed_text, edits, cx);
     }
 
     /// Update layout parameters (wrap width or font)
@@ -164,10 +165,6 @@ impl WrapMap {
     /// See [`super::DisplayMap::prepare_wrap_width`].
     pub(super) fn prepare_wrap_width(&mut self, wrap_width: Pixels) {
         self.wrapper.prepare_wrap_width(wrap_width);
-    }
-
-    pub(super) fn text_style(&self) -> (&Font, Pixels) {
-        self.wrapper.text_style()
     }
 
     /// Set font parameters

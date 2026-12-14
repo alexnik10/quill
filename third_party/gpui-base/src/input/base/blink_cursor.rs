@@ -1,5 +1,5 @@
 use gpui::{App, Context, Pixels, Subscription, Task, px};
-use instant::Duration;
+use std::time::Duration;
 use web_time::Instant;
 
 static INTERVAL: Duration = Duration::from_millis(500);
@@ -143,11 +143,6 @@ impl BlinkCursor {
 
     pub(crate) fn visible(&self) -> bool {
         self.visible
-    }
-
-    /// Whether a blink cycle is running: started and not stopped since.
-    pub(crate) fn is_blinking(&self) -> bool {
-        self.last_activity.is_some()
     }
 
     fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {

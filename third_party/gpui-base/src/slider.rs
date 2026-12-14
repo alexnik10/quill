@@ -1,5 +1,3 @@
-// Changed by the Quill project (2026): `SliderState::label` names the slider
-// for assistive technology; see QUILL-CHANGES.md.
 use crate::TestSupportExt as _;
 use crate::ValueMapping;
 use std::ops::Range;
@@ -177,8 +175,6 @@ pub struct SliderState {
     dragging: bool,
     /// The touch drag this slider claimed, while one is live.
     touch_drag: Option<TouchDrag>,
-    /// The accessible name (Quill change).
-    label: Option<SharedString>,
 }
 
 /// A touch drag claimed by a slider.
@@ -203,15 +199,7 @@ impl SliderState {
             mapping: ValueMapping::default(),
             dragging: false,
             touch_drag: None,
-            label: None,
         }
-    }
-
-    /// Name the slider for assistive technology (Quill change). Every
-    /// slider drawn from this state carries it, including composed ones.
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
-        self.label = Some(label.into());
-        self
     }
 
     /// Set the minimum value of the slider, default: 0.0
@@ -637,6 +625,12 @@ fn snap_to_step(value: f32, min: f32, max: f32, step: f32) -> f32 {
     if !is_step(step) {
         return value;
     }
+    // An end stays an end even when the grid counted from `min` does not land
+    // on it: rounding `max` down would leave it unreachable by a drag or by
+    // End, and a range narrower than one step would never leave `min`.
+    if value <= min || value >= max {
+        return value.min(max).max(min);
+    }
     (min + ((value - min) / step).round() * step)
         .min(max)
         .max(min)
@@ -793,10 +787,9 @@ impl RenderOnce for Slider {
             .test_support()
             .when_some(self.focus, |this, focus| this.track_focus(&focus))
             .role(Role::Slider)
-            .when_some(
-                self.accessibility_label.or_else(|| state.label.clone()),
-                |this, label| this.aria_label(label),
-            )
+            .when_some(self.accessibility_label, |this, label| {
+                this.aria_label(label)
+            })
             .aria_numeric_value(state.value().end() as f64)
             .aria_min_numeric_value(state.min_value() as f64)
             .aria_max_numeric_value(state.max_value() as f64)
@@ -1374,6 +1367,32 @@ mod tests {
         });
     }
 
+    #[gpui::test]
+    fn the_test_support_snapshot_reads_the_numeric_value(cx: &mut gpui::TestAppContext) {
+        struct Volume {
+            state: Entity<SliderState>,
+        }
+
+        impl Render for Volume {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Slider::new(&self.state)
+            }
+        }
+
+        let (_, cx) = cx.add_window_view(|_, cx| Volume {
+            state: cx.new(|_| SliderState::new().min(-50.).default_value(-20.)),
+        });
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let slider = crate::test_support::snapshots(window)
+                .into_iter()
+                .find(|node| node.role() == Some(Role::Slider))
+                .expect("a slider node");
+            assert_eq!(slider.numeric_value(), Some(-20.));
+            assert_eq!(slider.value(), None);
+        });
+    }
+
     #[test]
     fn keys_map_to_steps() {
         let key = |key: &'static str, axis, rtl| {
@@ -1474,6 +1493,20 @@ mod tests {
             .min(150.)
             .max(200.);
         assert_eq!(state.percentage(), 0.2..0.6);
+    }
+
+    #[test]
+    fn an_end_is_reachable_off_the_step_grid() {
+        // The steps are counted from `min`, so the grid need not land on
+        // `max`: a drag to the end, and End, still reach it.
+        assert_eq!(snap_to_step(100., 0., 100., 30.), 100.);
+        assert_eq!(snap_to_step(0., 0., 100., 30.), 0.);
+        // A step wider than the range would otherwise pin the slider at `min`.
+        assert_eq!(snap_to_step(1., 0., 1., 7.), 1.);
+        assert_eq!(
+            step_thumb(SliderValue::Single(0.), false, 1., 0., 1., 7.),
+            SliderValue::Single(1.)
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use instant::Instant;
+use web_time::Instant;
 
 use gpui::{
     App, Axis, BorderStyle, Bounds, ContentMask, Edges, Element, ElementId, GlobalElementId,
@@ -472,7 +472,7 @@ impl<H: ScrollbarHandle + Clone> Element for ScrollableMask<H> {
             })
             .unwrap_or_default();
 
-        window.with_content_mask(Some(ContentMask::rect(bounds)), |window| {
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
             if let Some(color) = self.debug {
                 window.paint_quad(PaintQuad {
                     bounds,
@@ -1410,18 +1410,13 @@ mod tests {
         (cx, strip, page)
     }
 
-    /// A wheel event, with any wheel glide it starts carried to its end.
     fn wheel(cx: &mut VisualTestContext, delta: ScrollDelta) {
         cx.simulate_event(ScrollEvent {
             position: point(px(10.), px(10.)),
             delta,
             ..Default::default()
         });
-        cx.executor().advance_clock(gpui::WHEEL_GLIDE_DURATION);
-        cx.update(|window, cx| {
-            window.simulate_next_frame(cx);
-            window.draw(cx).clear(cx);
-        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
     }
 
     #[gpui::test]

@@ -8,9 +8,9 @@ use crate::scroll_bounce::Physics;
 use gpui::TouchPhase;
 use std::time::Duration;
 #[cfg(not(target_family = "wasm"))]
-use std::time::Instant;
+pub(crate) use std::time::Instant;
 #[cfg(target_family = "wasm")]
-use web_time::Instant;
+pub(crate) use web_time::Instant;
 
 /// A pause without packets that ends a gesture.
 ///
@@ -77,9 +77,25 @@ impl Overscroll {
         self.physics.offset()
     }
 
-    /// Whether a finger holds the stretched edge.
-    pub(crate) fn is_held(&self) -> bool {
-        self.physics.is_dragging() && self.physics.offset() != 0.
+    /// Whether an acquired finger gesture still holds the edge or content.
+    pub(crate) fn is_dragging(&self) -> bool {
+        self.physics.is_dragging()
+    }
+
+    /// A fresh physical start retires the previous drag before choosing its
+    /// new owner. The selected area can catch the unchanged edge again in the
+    /// same dispatch; an unselected one returns with no carried velocity.
+    pub(crate) fn interrupt_drag(&mut self, now: Instant) -> bool {
+        if !self.physics.is_dragging() {
+            return false;
+        }
+        let before = self.offset();
+        self.resting = false;
+        self.physics.let_go(0.);
+        self.spent = self.offset() != 0.;
+        let moving = self.physics.is_moving();
+        self.sampled_at = moving.then_some(now);
+        moving || self.offset() != before
     }
 
     /// A new gesture starts: it may stretch the edge again.
