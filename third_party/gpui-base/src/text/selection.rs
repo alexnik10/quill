@@ -1,67 +1,7 @@
 use std::ops::Range;
 
-use crate::text_boundary::is_word_character;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CharType {
-    /// a-z, A-Z, 0-9, _
-    Word,
-    /// '\t', ' ', '\u{00A0}' etc.
-    Whitespace,
-    /// \n, \r
-    Newline,
-    /// . , ; : ( ) [ ] { } ... or CJK characters: `汉`, `🎉` etc.
-    Other,
-}
-
-impl From<char> for CharType {
-    fn from(c: char) -> Self {
-        match c {
-            c if is_word_character(c) => CharType::Word,
-            c if c == '\n' || c == '\r' => CharType::Newline,
-            c if c.is_whitespace() => CharType::Whitespace,
-            _ => CharType::Other,
-        }
-    }
-}
-
-impl CharType {
-    fn is_connectable(self, c: char) -> bool {
-        matches!(
-            (self, CharType::from(c)),
-            (CharType::Word, CharType::Word) | (CharType::Whitespace, CharType::Whitespace)
-        )
-    }
-}
-
-pub(crate) fn word_range_from_chars(
-    offset: usize,
-    c: char,
-    prev_chars: impl Iterator<Item = char>,
-    next_chars: impl Iterator<Item = char>,
-) -> Range<usize> {
-    let char_type = CharType::from(c);
-    let mut start = offset;
-    let mut end = offset + c.len_utf8();
-
-    for prev in prev_chars.take(128) {
-        if char_type.is_connectable(prev) {
-            start -= prev.len_utf8();
-        } else {
-            break;
-        }
-    }
-
-    for next in next_chars.take(128) {
-        if char_type.is_connectable(next) {
-            end += next.len_utf8();
-        } else {
-            break;
-        }
-    }
-
-    start..end
-}
+// QUILL: one word rule for every selectable text, in `crate::text_boundary`.
+pub(crate) use crate::text_boundary::word_range_from_chars;
 
 pub(crate) fn word_range_at(text: &str, offset: usize) -> Option<Range<usize>> {
     if text.is_empty() {
@@ -98,40 +38,6 @@ fn clip_offset(text: &str, offset: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_char_type_from_char() {
-        assert_eq!(CharType::from('a'), CharType::Word);
-        assert_eq!(CharType::from('Z'), CharType::Word);
-        assert_eq!(CharType::from('0'), CharType::Word);
-        assert_eq!(CharType::from('_'), CharType::Word);
-        assert_eq!(CharType::from('.'), CharType::Other);
-        assert_eq!(CharType::from(','), CharType::Other);
-        assert_eq!(CharType::from(';'), CharType::Other);
-        assert_eq!(CharType::from('!'), CharType::Other);
-        assert_eq!(CharType::from('?'), CharType::Other);
-        assert_eq!(CharType::from('['), CharType::Other);
-        assert_eq!(CharType::from('{'), CharType::Other);
-        assert_eq!(CharType::from(' '), CharType::Whitespace);
-        assert_eq!(CharType::from('\t'), CharType::Whitespace);
-        assert_eq!(CharType::from('\u{00A0}'), CharType::Whitespace);
-        assert_eq!(CharType::from('\n'), CharType::Newline);
-        assert_eq!(CharType::from('\r'), CharType::Newline);
-        assert_eq!(CharType::from('汉'), CharType::Other);
-        assert_eq!(CharType::from('é'), CharType::Word);
-        assert_eq!(CharType::from('ä'), CharType::Word);
-        assert_eq!(CharType::from('ö'), CharType::Word);
-        assert_eq!(CharType::from('ü'), CharType::Word);
-        assert_eq!(CharType::from('д'), CharType::Word);
-        assert_eq!(CharType::from('م'), CharType::Word);
-        assert_eq!(CharType::from('\u{064E}'), CharType::Word);
-        assert_eq!(CharType::from('٢'), CharType::Word);
-        assert_eq!(CharType::from('ש'), CharType::Word);
-        assert_eq!(CharType::from('\u{05B8}'), CharType::Word);
-        assert_eq!(CharType::from('،'), CharType::Other);
-        assert_eq!(CharType::from('؟'), CharType::Other);
-        assert_eq!(CharType::from('\u{05BE}'), CharType::Other);
-    }
 
     #[test]
     fn test_word_range_at() {

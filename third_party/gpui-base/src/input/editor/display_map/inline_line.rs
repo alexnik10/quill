@@ -1,16 +1,19 @@
+// Modified by the Quill project (2026) from gpui-base 0.7.3 (Apache-2.0):
+// bidirectional text support and inline tokens in bidi rows. See
+// third_party/gpui-base/QUILL-CHANGES.md.
 //! A visual row whose offsets remain in source UTF-8 bytes.
-use gpui::{App, Pixels, Point, ShapedLine, SharedString, TextAlign, Window, point, px};
-use std::{ops::Range, rc::Rc};
-
-use super::cell_index::CellIndex;
+use super::bidi::{BidiLine, Cluster, Fragment, clusters_from_glyphs, fragment_extent};
+use gpui::{
+    App, LineLayout, Pixels, Point, ShapedGlyph, ShapedLine, ShapedRun, SharedString, TextAlign,
+    Window, point, px,
+};
+use std::ops::Range;
 
 pub(crate) struct InlineFragment {
     pub(crate) range: Range<usize>,
     pub(crate) x: Pixels,
     pub(crate) width: Pixels,
     pub(crate) text: Option<ShapedLine>,
-    /// An unshaped span of a windowed long line, measured cell by cell.
-    pub(crate) cells: Option<Rc<CellIndex>>,
     /// For an inlay, whose `range` is empty: whether the caret at its offset is drawn
     /// before it rather than after.
     pub(crate) caret_before: bool,
@@ -18,11 +21,6 @@ pub(crate) struct InlineFragment {
 
 impl InlineFragment {
     fn x_for_index(&self, ix: usize) -> Pixels {
-        if let Some(cells) = &self.cells {
-            // Measured span: relative to the fragment so it joins its neighbours.
-            return self.x + cells.x_for_byte(ix.max(self.range.start))
-                - cells.x_for_byte(self.range.start);
-        }
         self.x
             + self.text.as_ref().map_or(
                 if ix <= self.range.start {
@@ -48,7 +46,29 @@ pub(crate) struct InputLine {
 enum Content {
     Text(Box<ShapedLine>),
     Inline(Vec<InlineFragment>),
+    /// A row with right-to-left content: single-direction runs shaped one by
+    /// one and placed in visual order (`geo.fragments[i]` ↔ `lines[i]`); an
+    /// inline object (token) has no shaped line.
+    Bidi {
+        geo: BidiLine,
+        lines: Vec<Option<ShapedLine>>,
+    },
 }
+/// About how many bytes a shaped line holds on the heap: its layout (with
+/// the reference counts it shares), runs, glyphs and text.
+fn shaped_heap_size(line: &ShapedLine) -> usize {
+    use std::mem::size_of;
+    2 * size_of::<usize>()
+        + size_of::<LineLayout>()
+        + line.runs.capacity() * size_of::<ShapedRun>()
+        + line
+            .runs
+            .iter()
+            .map(|run| run.glyphs.len() * size_of::<ShapedGlyph>())
+            .sum::<usize>()
+        + line.text.len()
+}
+
 impl From<ShapedLine> for InputLine {
     fn from(line: ShapedLine) -> Self {
         Self {
@@ -69,86 +89,126 @@ impl InputLine {
             content: Content::Inline(fragments),
         }
     }
-    /// A long monospace line of which only `shaped` (covering `window`) was
-    /// shaped. The bytes before and after the window keep exact cell geometry from `cells`, so
-    /// carets, selections, and hit testing work anywhere on the line without shaping all of it.
-    pub(crate) fn windowed(cells: Rc<CellIndex>, window: Range<usize>, shaped: ShapedLine) -> Self {
-        let len = cells.text().len();
-        let start_x = cells.x_for_byte(window.start);
-        let mut fragments = Vec::with_capacity(3);
-        if window.start > 0 {
-            fragments.push(InlineFragment {
-                range: 0..window.start,
-                x: px(0.),
-                width: start_x,
-                text: None,
-                cells: Some(cells.clone()),
-                caret_before: false,
-            });
-        }
-        let shaped_width = shaped.width;
-        let end = window.end;
-        fragments.push(InlineFragment {
-            range: window,
-            x: start_x,
-            width: shaped_width,
-            text: Some(shaped),
-            cells: None,
-            caret_before: false,
-        });
-        if end < len {
-            // Anchored on the cell grid (which the shaped window matches for a verified
-            // monospace line), so every unshaped byte keeps its exact column position.
-            let end_x = cells.x_for_byte(end);
-            fragments.push(InlineFragment {
-                range: end..len,
-                x: end_x,
-                width: (cells.width() - end_x).max(px(0.)),
-                text: None,
-                cells: Some(cells.clone()),
-                caret_before: false,
-            });
-        }
-        let width = fragments.last().map_or(px(0.), |f| f.x + f.width);
+    /// A row whose runs were shaped separately and laid out by [`BidiLine`].
+    pub(crate) fn bidi(text: SharedString, geo: BidiLine, lines: Vec<ShapedLine>) -> Self {
+        Self::bidi_with_objects(text, geo, lines.into_iter().map(Some).collect())
+    }
+
+    /// A bidi row some of whose fragments are inline objects (`None`).
+    pub(crate) fn bidi_with_objects(
+        text: SharedString,
+        geo: BidiLine,
+        lines: Vec<Option<ShapedLine>>,
+    ) -> Self {
+        debug_assert_eq!(geo.fragments.len(), lines.len());
         Self {
-            len,
-            text: cells.text().clone(),
-            width,
-            content: Content::Inline(fragments),
+            len: text.len(),
+            width: px(geo.width),
+            text,
+            content: Content::Bidi { geo, lines },
         }
     }
 
-    /// Whether this row is a windowed long line with unshaped, cell-measured spans.
-    pub(crate) fn is_windowed(&self) -> bool {
-        matches!(&self.content, Content::Inline(fragments) if fragments.iter().any(|f| f.cells.is_some()))
+    /// About how many bytes this row holds on the heap
+    /// ([`crate::input::bidi_paragraph::BidiParagraph::heap_size`]).
+    pub(crate) fn heap_size(&self) -> usize {
+        use std::mem::size_of;
+        self.text.len()
+            + match &self.content {
+                Content::Text(line) => shaped_heap_size(line),
+                Content::Inline(fragments) => {
+                    fragments.capacity() * size_of::<InlineFragment>()
+                        + fragments
+                            .iter()
+                            .filter_map(|f| f.text.as_ref())
+                            .map(shaped_heap_size)
+                            .sum::<usize>()
+                }
+                Content::Bidi { geo, lines } => {
+                    geo.fragments.capacity() * size_of::<Fragment>()
+                        + geo
+                            .fragments
+                            .iter()
+                            .map(|f| {
+                                f.text.capacity() + f.clusters.capacity() * size_of::<Cluster>()
+                            })
+                            .sum::<usize>()
+                        + lines.capacity() * size_of::<Option<ShapedLine>>()
+                        + lines.iter().flatten().map(shaped_heap_size).sum::<usize>()
+                }
+            }
     }
 
-    /// Byte ranges of this row that are painted with shaped glyphs.
-    pub(crate) fn shaped_ranges(&self) -> Vec<Range<usize>> {
+    /// Whether this row holds bidi-laid-out content.
+    pub(crate) fn is_bidi(&self) -> bool {
+        matches!(self.content, Content::Bidi { .. })
+    }
+
+    /// The visual rectangles `[left, right]` covering the byte `range` of this
+    /// row. One rectangle, except for a bidi row where a logical range can
+    /// cross a direction change.
+    pub(crate) fn range_rects(&self, range: Range<usize>) -> Vec<(Pixels, Pixels)> {
         match &self.content {
-            Content::Text(_) => vec![0..self.len],
-            Content::Inline(fragments) => fragments
-                .iter()
-                .filter(|f| f.text.is_some())
-                .map(|f| f.range.clone())
+            Content::Bidi { geo, .. } => geo
+                .range_rects(range)
+                .into_iter()
+                .map(|(l, r)| (px(l), px(r)))
                 .collect(),
+            _ => vec![(self.x_for_index(range.start), self.x_for_index(range.end))],
         }
     }
 
-    /// A row away from the viewport, keeping its length without being shaped.
-    ///
-    /// It has no glyphs and no width: it is never painted where it can be seen, and only its
-    /// length is needed to place the rows after it.
-    pub(crate) fn unshaped(len: usize) -> Self {
-        Self {
-            len,
-            width: px(0.),
-            text: SharedString::default(),
-            content: Content::Inline(Vec::new()),
+    /// One caret step visually left or right of the stop `(ix, trailing)` on a bidi row.
+    pub(crate) fn visual_step(
+        &self,
+        ix: usize,
+        trailing: bool,
+        left: bool,
+    ) -> Option<(usize, bool)> {
+        match &self.content {
+            Content::Bidi { geo, .. } => geo.visual_step_stop(ix, trailing, left),
+            _ => None,
         }
     }
+
+    /// x of the caret at `ix` seen from the character before it (the same as
+    /// [`Self::x_for_index`] unless `ix` is a direction boundary of a bidi row).
+    pub(crate) fn x_for_index_trailing(&self, ix: usize) -> Pixels {
+        match &self.content {
+            Content::Bidi { geo, .. } => px(geo.x_for_index_trailing(ix)),
+            _ => self.x_for_index(ix),
+        }
+    }
+
+    /// The caret stop closest to `x` and whether it hangs on the character before it.
+    pub(crate) fn closest_stop_for_x(&self, x: Pixels) -> (usize, bool) {
+        match &self.content {
+            Content::Bidi { geo, .. } => geo.closest_stop_for_x(x.as_f32()),
+            _ => (self.closest_index_for_x(x), false),
+        }
+    }
+
+    /// The character the caret passes between two x positions of a bidi row, with the
+    /// row offset it starts at.
+    pub(crate) fn char_between(&self, a: Pixels, b: Pixels) -> Option<(usize, char)> {
+        match &self.content {
+            Content::Bidi { geo, .. } => geo.char_between(a.as_f32(), b.as_f32()),
+            _ => None,
+        }
+    }
+
+    /// The x of stop `(ix, trailing)`.
+    pub(crate) fn stop_x(&self, ix: usize, trailing: bool) -> Pixels {
+        if trailing {
+            self.x_for_index_trailing(ix)
+        } else {
+            self.x_for_index(ix)
+        }
+    }
+
     pub(crate) fn x_for_index(&self, ix: usize) -> Pixels {
         match &self.content {
+            Content::Bidi { geo, .. } => px(geo.x_for_index(ix)),
             Content::Text(line) => line.x_for_index(ix),
             Content::Inline(fragments) => {
                 for f in fragments {
@@ -162,17 +222,10 @@ impl InputLine {
     }
     pub(crate) fn closest_index_for_x(&self, x: Pixels) -> usize {
         match &self.content {
+            Content::Bidi { geo, .. } => geo.closest_index_for_x(x.as_f32()),
             Content::Text(line) => line.closest_index_for_x(x),
             Content::Inline(fragments) => {
                 for f in fragments {
-                    if let Some(cells) = &f.cells
-                        && x <= f.x + f.width
-                    {
-                        let local = x - f.x + cells.x_for_byte(f.range.start);
-                        return cells
-                            .closest_byte_for_x(local)
-                            .clamp(f.range.start, f.range.end);
-                    }
                     if x <= f.x + f.width {
                         // A click on an inlay lands on its offset.
                         return f.text.as_ref().filter(|_| !f.range.is_empty()).map_or(
@@ -193,6 +246,10 @@ impl InputLine {
     /// Unlike [`Self::x_for_index`], an inlay at either end is outside them.
     pub(crate) fn x_range_for_chars(&self, range: Range<usize>) -> (Pixels, Pixels) {
         match &self.content {
+            Content::Bidi { geo, .. } => (
+                px(geo.x_for_index(range.start)),
+                px(geo.x_for_index(range.end)),
+            ),
             Content::Text(line) => (line.x_for_index(range.start), line.x_for_index(range.end)),
             Content::Inline(fragments) => fragments
                 .iter()
@@ -204,6 +261,7 @@ impl InputLine {
     }
     pub(crate) fn index_for_x(&self, x: Pixels) -> Option<usize> {
         match &self.content {
+            Content::Bidi { geo, .. } => geo.index_for_x(x.as_f32()),
             Content::Text(line) => line.index_for_x(x),
             Content::Inline(_) => {
                 (x >= px(0.) && x <= self.width).then(|| self.closest_index_for_x(x))
@@ -254,6 +312,29 @@ impl InputLine {
         };
         match &self.content {
             Content::Text(line) => paint(line, pos, align, width, window, cx),
+            Content::Bidi { geo, lines } => {
+                let remaining = (width.unwrap_or(self.width) - self.width).max(px(0.));
+                let offset = match align {
+                    TextAlign::Right => remaining,
+                    TextAlign::Center => remaining / 2.,
+                    _ => px(0.),
+                };
+                for (fragment, line) in geo
+                    .fragments
+                    .iter()
+                    .zip(lines)
+                    .filter_map(|(fragment, line)| Some((fragment, line.as_ref()?)))
+                {
+                    paint(
+                        line,
+                        pos + point(offset + px(fragment.x + fragment.paint_shift), px(0.)),
+                        TextAlign::Left,
+                        None,
+                        window,
+                        cx,
+                    );
+                }
+            }
             Content::Inline(fragments) => {
                 let remaining = (width.unwrap_or(self.width) - self.width).max(px(0.));
                 let offset = match align {
@@ -276,4 +357,53 @@ impl InputLine {
             }
         }
     }
+}
+
+/// The bidi [`Fragment`] for one shaped single-direction run of a row.
+///
+/// `range` is the run's byte range within the row, `x` where it is placed.
+/// Cluster geometry is read back from the shaped glyphs, whatever order the
+/// platform text system emitted them in. A platform may let trailing whitespace
+/// hang outside the line's reported width (CoreText puts it at a negative x in
+/// a right-to-left run), so the fragment's extent is the box that holds every
+/// glyph, and `paint_shift` moves the shaped line so that box starts at `x`.
+pub(crate) fn fragment_from_shaped(
+    shaped: &ShapedLine,
+    range: Range<usize>,
+    rtl: bool,
+    x: Pixels,
+    text: &str,
+    text_system: &gpui::TextSystem,
+) -> Fragment {
+    let glyphs: Vec<(f32, usize)> = shaped
+        .runs
+        .iter()
+        .flat_map(|run| run.glyphs.iter())
+        .map(|glyph| (glyph.position.x.as_f32(), glyph.index))
+        .collect();
+    // Advance of the rightmost glyph: nothing follows it to measure its right edge from.
+    let rightmost = shaped
+        .runs
+        .iter()
+        .flat_map(|run| run.glyphs.iter().map(move |glyph| (run.font_id, glyph)))
+        .max_by(|a, b| a.1.position.x.as_f32().total_cmp(&b.1.position.x.as_f32()));
+    let rightmost_advance = rightmost
+        .and_then(|(font_id, glyph)| {
+            let ch = text[glyph.index.min(text.len())..].chars().next()?;
+            text_system.advance(font_id, shaped.font_size, ch).ok()
+        })
+        .map_or(0., |size| size.width.as_f32());
+    let xs: Vec<f32> = glyphs.iter().map(|g| g.0).collect();
+    let (shift, width) = fragment_extent(&xs, shaped.width.as_f32(), rightmost_advance);
+    let shifted: Vec<(f32, usize)> = glyphs.iter().map(|&(gx, ix)| (gx + shift, ix)).collect();
+    let mut fragment = Fragment::new(
+        range,
+        rtl,
+        x.as_f32(),
+        width,
+        text.to_owned(),
+        clusters_from_glyphs(&shifted, width, text),
+    );
+    fragment.paint_shift = shift;
+    fragment
 }

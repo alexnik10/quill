@@ -1,3 +1,6 @@
+// Modified by the Quill project (2026) from gpui-base 0.7.3 (Apache-2.0):
+// bidirectional text support and inline tokens in bidi rows. See third_party/gpui-base/QUILL-CHANGES.md.
+mod bidi;
 /// Display mapping system for Editor/Input.
 ///
 /// This module implements a layered display mapping architecture:
@@ -8,20 +11,20 @@
 ///
 /// The goal is to provide a clean, unified API where Editor only needs to know
 /// about `BufferPoint ↔ DisplayPoint` mapping, without worrying about internal wrap/fold complexity.
-mod cell_index;
 mod display_map;
 mod inline_line;
-pub(crate) use cell_index::{CellIndex, CellWidths, WINDOWED_LINE_MIN_BYTES, glyphs_on_grid};
-pub(crate) use inline_line::{InlineFragment, InputLine};
+pub(crate) use bidi::{BidiLine, Fragment, Paragraph, mirror_neutral_run, needs_bidi, starts_rtl};
+pub(crate) use inline_line::{InlineFragment, InputLine, fragment_from_shaped};
 mod fold_map;
 mod folding;
+pub(crate) mod row_wrap;
 mod spacer_map;
 mod text_wrapper;
 mod wrap_map;
 
 // Re-export public API
 pub use self::display_map::{DisplayMap, WrappingIndent};
-pub(crate) use self::text_wrapper::{FontSpan, LineLayout};
+pub(crate) use self::text_wrapper::{FontSpan, HorizontalStep, LineLayout, LineWindow};
 
 // Re-export FoldRange and extract_fold_ranges
 pub use folding::FoldRange;
