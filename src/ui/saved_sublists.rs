@@ -541,6 +541,7 @@ impl QuillApp {
                                 div()
                                     .flex_1()
                                     .min_w_0()
+                                    .text_sm()
                                     .font_semibold()
                                     .truncate()
                                     .child(super::bidi_line::name_line(title)),
