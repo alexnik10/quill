@@ -2045,6 +2045,57 @@ fn quill_settings_key_capture_ptt_and_lock_block_menu_bar(cx: &mut TestAppContex
     assert!(!app.read_with(&vcx, |app, cx| app.menu_bar.read(cx).is_active()));
 }
 
+/// Settings > System "Show menu bar" off: the bar leaves the title row and
+/// the accessibility tree, `Alt`/`F10` neither open it nor take the focus
+/// from the composer, and hiding it while a menu is open closes the menu.
+#[gpui_kit::test]
+fn quill_hidden_menu_bar_ignores_alt_f10_and_closes_an_open_menu(cx: &mut TestAppContext) {
+    let _prefs = crate::ui::appearance::own_appearance_prefs("quill-hidden-menu-bar");
+    let (app, mut vcx) = open_quill_demo(cx);
+    let composer_focus = app.read_with(&vcx, |app, cx| app.composer.read(cx).focus_handle(cx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_some());
+
+    app.update(&mut vcx, |app, cx| {
+        app.set_appearance(cx, |a| a.show_menu_bar = false)
+    });
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_none());
+    assert!(app.read_with(&vcx, |app, _| app.blocks_menu_bar_activation()));
+    send_alt_tap(&mut vcx);
+    assert!(!menu_bar_active(&app, &mut vcx));
+    vcx.simulate_keystrokes("f10");
+    draw_frames(&mut vcx);
+    assert!(!menu_bar_active(&app, &mut vcx));
+    assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
+
+    // Shown again, the bar is back and opens; hiding it with File expanded
+    // closes the menu at once, no popup stays behind, and the composer has
+    // the focus again.
+    app.update(&mut vcx, |app, cx| {
+        app.set_appearance(cx, |a| a.show_menu_bar = true)
+    });
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_some());
+    vcx.simulate_keystrokes("f10 down");
+    draw_frames(&mut vcx);
+    assert!(menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::Menu, Some("File")).is_some());
+
+    app.update(&mut vcx, |app, cx| {
+        app.set_appearance(cx, |a| a.show_menu_bar = false)
+    });
+    draw_frames(&mut vcx);
+    assert!(!menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::Menu, None).is_none());
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_none());
+    assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
+    send_alt_tap(&mut vcx);
+    vcx.simulate_keystrokes("f10");
+    draw_frames(&mut vcx);
+    assert!(!menu_bar_active(&app, &mut vcx));
+    assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
+}
+
 #[gpui_kit::test]
 fn quill_account_switch_shortcuts_blocked_while_menu_bar_active(cx: &mut TestAppContext) {
     let (app, mut vcx) = open_quill_demo(cx);

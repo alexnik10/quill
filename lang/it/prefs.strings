@@ -513,6 +513,7 @@
 "qll_prefs_show_a_message_of_one" = "Mostra i messaggi composti da una a tre emoji come grandi glifi.";
 "qll_prefs_show_a_photo_video_or" = "Mostra un’icona di foto, video o file prima del testo di anteprima.";
 "qll_prefs_show_bold_italic_and_other" = "Mostra grassetto, corsivo e altre formattazioni nell’anteprima dell’elenco chat.";
+"qll_prefs_show_menu_bar" = "Mostra barra dei menu";
 "qll_prefs_show_message_preview" = "Mostra anteprima del messaggio";
 "qll_prefs_show_message_preview_in_notifications" = "Mostra l’anteprima del messaggio nelle notifiche";
 "qll_prefs_show_message_text" = "Mostra il testo del messaggio";
@@ -522,6 +523,7 @@
 "qll_prefs_show_sender_and_emoji_in_2" = "Mostra mittente ed emoji nelle notifiche delle reazioni";
 "qll_prefs_show_sender_name" = "Mostra il nome del mittente";
 "qll_prefs_show_story_poster" = "Mostra l’autore della storia";
+"qll_prefs_show_the_menu_bar_in" = "Mostra la barra dei menu File, Modifica, Visualizza, Finestra e Aiuto nella parte superiore della finestra.";
 "qll_prefs_sign_in_to_write_to" = "Accedi per scrivere all’assistenza di Telegram.";
 "qll_prefs_sign_out_of_this_telegram" = "Esci da questo account Telegram su questo dispositivo.";
 "qll_prefs_silent_send" = "Invio silenzioso";

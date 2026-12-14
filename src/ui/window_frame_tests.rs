@@ -159,6 +159,34 @@ fn the_switch_is_offered_only_where_the_platform_allows_it(cx: &mut TestAppConte
     app.update_in(&mut vcx, |app, _, cx| {
         assert!(app.native_frame_section(false, cx).is_none());
         assert!(app.native_frame_section(true, cx).is_some());
+        assert!(app.menu_bar_section(false, cx).is_none());
+        assert!(app.menu_bar_section(true, cx).is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn hiding_the_menu_bar_blocks_activation_and_dismisses_an_open_menu(cx: &mut TestAppContext) {
+    let _prefs = crate::ui::appearance::own_appearance_prefs("quill-show-menu-bar");
+    cx.update(gpui_kit::init);
+    let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let slot_in = slot.clone();
+    let demo = ScreenshotDemo::named("ready-chats");
+    let handle = cx.open_window(size(px(900.), px(600.)), move |window, cx| {
+        let view = cx.new(|cx| QuillApp::new_with_demo(window, cx, None, Some(demo)));
+        *slot_in.borrow_mut() = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let app = slot.borrow().clone().unwrap();
+    let mut vcx = VisualTestContext::from_window(handle.into(), cx);
+    vcx.run_until_parked();
+    app.update_in(&mut vcx, |app, _, cx| {
+        assert!(app.appearance.show_menu_bar);
+        assert!(!app.blocks_menu_bar_activation());
+        app.set_appearance(cx, |a| a.show_menu_bar = false);
+        assert!(app.blocks_menu_bar_activation());
+        assert!(!app.menu_bar.read(cx).is_active());
+        app.set_appearance(cx, |a| a.show_menu_bar = true);
+        assert!(!app.blocks_menu_bar_activation());
     });
 }
 
