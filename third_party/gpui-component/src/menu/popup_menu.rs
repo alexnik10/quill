@@ -1105,15 +1105,25 @@ impl PopupMenu {
             self.select_by_pointer(ix, window, cx);
             return;
         }
-        if self
-            .active_submenu()
-            .is_some_and(|submenu| submenu.focus_handle(cx).contains_focused(window, cx))
+        // As in `select_by_pointer`: the closing submenu may hold the focus
+        // in a nested submenu drawn outside its own focus subtree, and it
+        // forgets its selection so it reopens clean.
+        let prev_submenu = self.active_submenu();
+        if prev_submenu
+            .as_ref()
+            .is_some_and(|submenu| submenu.read(cx).contains_focused_chain(window, cx))
         {
             self.focus_handle.focus(window, cx);
         }
         self.selected_index = None;
         if self.cancel_mode == PopupCancelMode::StepBackToBar {
             self.open_submenu_index = None;
+        }
+        if let Some(prev_submenu) = prev_submenu {
+            prev_submenu.update(cx, |submenu, cx| {
+                submenu.clear_selection_recursive(cx);
+                cx.notify();
+            });
         }
     }
 
