@@ -67,9 +67,13 @@ fn a_resize_callback_that_panics_leaves_the_next_zoom_change_able_to_run_it() {
 
 #[test]
 fn zoom_for_percent_clamps_like_the_setting() {
+    assert_eq!(zoom_for_percent(75), 0.75);
+    assert_eq!(zoom_for_percent(80), 0.8);
+    assert_eq!(zoom_for_percent(85), 0.85);
+    assert_eq!(zoom_for_percent(90), 0.9);
     assert_eq!(zoom_for_percent(100), 1.);
     assert_eq!(zoom_for_percent(150), 1.5);
-    assert_eq!(zoom_for_percent(0), 1.);
+    assert_eq!(zoom_for_percent(0), 0.75);
     assert_eq!(zoom_for_percent(999), 3.);
 }
 
@@ -94,6 +98,15 @@ fn geometry_round_trips_through_the_zoom() {
         traffic_light_out(point(px(9.), px(9.)), 1.),
         point(px(9.), px(9.))
     );
+    // Sub-100% zoom: logical viewport grows and traffic lights stay centered
+    // (and never clip above y = 0, even in Compact mode at the zoom floor).
+    assert_eq!(
+        size_in(Size::new(px(1200.), px(800.)), 0.8),
+        Size::new(px(1500.), px(1000.))
+    );
+    let zoomed_out = traffic_light_out(point(px(9.), px(9.)), 0.75);
+    assert_eq!(f32::from(zoomed_out.y) + TRAFFIC_LIGHT_HALF, 17. * 0.75);
+    assert_eq!(traffic_light_out(point(px(9.), px(5.)), 0.5).y, px(0.));
 }
 
 #[test]
@@ -121,6 +134,17 @@ fn pointer_events_shrink_into_zoomed_space() {
         panic!("delta kind changed");
     };
     assert_eq!(delta, point(px(0.), px(-15.)));
+
+    // Sub-100% zoom expands pointer coordinates into the larger logical space.
+    let out_down = PlatformInput::MouseDown(MouseDownEvent {
+        button: MouseButton::Left,
+        position: point(px(300.), px(150.)),
+        ..Default::default()
+    });
+    let PlatformInput::MouseDown(e) = zoom_input(out_down, 0.75) else {
+        panic!("event kind changed");
+    };
+    assert_eq!(e.position, point(px(400.), px(200.)));
 
     let lines = PlatformInput::Scroll(ScrollEvent {
         delta: ScrollDelta::Lines(point(0., 3.)),
@@ -170,6 +194,12 @@ fn zoom_change_relays_out_open_windows_and_skips_closed_ones() {
     // zoom doesn't re-lay out.
     set_zoom(1.5);
     assert_eq!(seen.borrow().len(), 1);
+    set_zoom(0.8);
+    assert_eq!(current_zoom(), 0.8);
+    assert_eq!(
+        seen.borrow().last(),
+        Some(&(Size::new(px(1500.), px(1000.)), 1.6))
+    );
     set_zoom(1.);
     assert_eq!(
         seen.borrow().last(),

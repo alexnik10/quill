@@ -9,6 +9,7 @@
 //! bottom corner or a profile cover is cut by the card's corners.
 
 use super::radius::card_in;
+use gpui_kit::component::Size;
 use gpui_kit::component::theme::Theme;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -391,10 +392,11 @@ pub(in crate::ui) fn app_caption(label: AnyElement, strip: Look) -> AnyElement {
     }
 }
 
-/// How the title strip's own buttons (Search, the update pill) sit over
-/// the window: bare on Classic's strip; in Floating, where the wallpaper
-/// runs under the strip, on a pill of the cards' fill or glass, so they
-/// read over any wallpaper.
+/// How the title strip's own buttons (Search) sit over the window: bare
+/// on Classic's strip; in Floating, where the wallpaper runs under the
+/// strip, on a pill of the cards' fill or glass, so they read over any
+/// wallpaper. The update button beside them is a pill of its own and
+/// stays outside.
 #[derive(Clone, Copy)]
 pub(in crate::ui) struct StripActions {
     chrome: Chrome,
@@ -406,13 +408,65 @@ impl StripActions {
         Self { chrome, glass }
     }
 
-    pub(in crate::ui) fn frame<E: Styled + FluentBuilder>(self, this: E, theme: &Theme) -> E {
+    /// The size of the strip's buttons for the density's `control` size
+    /// ([`strip_action_fit`]).
+    pub(in crate::ui) fn button_size(self, control: Size) -> Size {
+        strip_action_fit(self.chrome.metrics.look, control).button
+    }
+
+    pub(in crate::ui) fn frame<E: Styled + FluentBuilder>(
+        self,
+        this: E,
+        control: Size,
+        theme: &Theme,
+    ) -> E {
         match self.chrome.metrics.look {
             Look::Lines => this,
-            Look::Cards => pill(this, &self.chrome, theme, self.glass.as_ref())
-                .rounded_full()
-                .mr_2(),
+            Look::Cards => {
+                let fit = strip_action_fit(Look::Cards, control);
+                pill(this, &self.chrome, theme, self.glass.as_ref())
+                    .rounded_full()
+                    .px(fit.inset_x)
+                    .py(fit.inset_y)
+                    .mr_2()
+            }
         }
+    }
+}
+
+/// How the strip's buttons fit their Floating pill: the buttons' size and
+/// the pill's inset around them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::ui) struct StripActionFit {
+    pub(in crate::ui) button: Size,
+    pub(in crate::ui) inset_x: Pixels,
+    pub(in crate::ui) inset_y: Pixels,
+}
+
+/// The strip's buttons at the density's `control` size, which is as tall
+/// as the strip less its line (32 px in a 34 px strip, 24 in 26). Classic
+/// draws them bare at that size. Floating's pill adds a 1 px edge, so at
+/// that size the pill filled the strip edge to edge: the buttons go one
+/// size down and the pill keeps a margin in the strip and an inset around
+/// them (30 px in 34; 22 px in the compact 26 px strip, where only the
+/// sides have room for an inset).
+pub(in crate::ui) fn strip_action_fit(look: Look, control: Size) -> StripActionFit {
+    match (look, control) {
+        (Look::Lines, control) => StripActionFit {
+            button: control,
+            inset_x: px(0.),
+            inset_y: px(0.),
+        },
+        (Look::Cards, Size::Large | Size::Medium | Size::Size(_)) => StripActionFit {
+            button: Size::Small,
+            inset_x: px(2.),
+            inset_y: px(2.),
+        },
+        (Look::Cards, Size::Small | Size::XSmall) => StripActionFit {
+            button: Size::XSmall,
+            inset_x: px(2.),
+            inset_y: px(0.),
+        },
     }
 }
 

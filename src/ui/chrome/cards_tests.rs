@@ -35,12 +35,21 @@ fn open(
     width: f32,
     layout: LayoutStyle,
 ) -> (Entity<QuillApp>, VisualTestContext) {
+    open_demo(cx, width, layout, "ready-chats")
+}
+
+fn open_demo(
+    cx: &mut TestAppContext,
+    width: f32,
+    layout: LayoutStyle,
+    demo: &str,
+) -> (Entity<QuillApp>, VisualTestContext) {
     cx.update(gpui_kit::init);
     cx.update(bind_keys);
     crate::ui::interface_zoom::set_initial_zoom(1.);
     let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
     let slot_in = slot.clone();
-    let demo = ScreenshotDemo::named("ready-chats");
+    let demo = ScreenshotDemo::named(demo);
     let handle = cx.open_window(size(px(width), px(800.)), move |window, cx| {
         let view = cx.new(|cx| QuillApp::new_with_demo(window, cx, None, Some(demo)));
         *slot_in.borrow_mut() = Some(view.clone());
@@ -133,6 +142,47 @@ fn the_drawer_opens_from_the_button_and_closes_every_way(cx: &mut TestAppContext
 
     // The preference was never written.
     assert!(app.read_with(vcx, |app, _| !app.frame.sidebar.hidden()));
+}
+
+/// The title strip with an update ready to restart: the update button sits
+/// beside Search, inside the strip, never under or inside Search's frame.
+/// In Floating, Search's pill keeps a margin in the strip and an inset
+/// instead of filling it edge to edge, and the update button is not in it.
+#[gpui_kit::test]
+fn the_update_button_sits_beside_the_strip_buttons(cx: &mut TestAppContext) {
+    use gpui_kit::component::ActiveTheme;
+    use quill::density::Density;
+    for (layout, width, density) in [
+        (LayoutStyle::Floating, 1440., Density::Standard),
+        (LayoutStyle::Floating, 950., Density::Standard),
+        (LayoutStyle::Floating, 800., Density::Standard),
+        (LayoutStyle::Floating, 640., Density::Standard),
+        (LayoutStyle::Floating, 1440., Density::Compact),
+        (LayoutStyle::Classic, 1440., Density::Standard),
+        (LayoutStyle::Classic, 1440., Density::Compact),
+    ] {
+        let _prefs = own_appearance_prefs("quill-cards-strip-actions");
+        let (app, mut vcx) = open_demo(cx, width, layout, "ready-update-staged");
+        app.update(&mut vcx, |app, cx| {
+            app.set_appearance(cx, |appearance| appearance.density = density);
+        });
+        frames(&mut vcx);
+        let strip = vcx.update(|_, cx| cx.theme().title_bar_height);
+        let buttons = vcx
+            .debug_bounds("title-strip-buttons")
+            .expect("strip buttons");
+        let update = vcx.update(|window, _| window.find("title-bar-update").bounds());
+        let case = format!("{layout:?} {density:?} at {width}");
+        for (name, bounds) in [("buttons", buttons), ("update", update)] {
+            assert!(bounds.top() >= px(0.), "{case}: {name}");
+            assert!(bounds.bottom() <= strip, "{case}: {name}");
+        }
+        assert!(update.right() <= buttons.left(), "{case}: beside, not in");
+        if layout == LayoutStyle::Floating {
+            assert!(buttons.top() >= px(2.), "{case}: a margin above");
+            assert!(buttons.bottom() <= strip - px(2.), "{case}: a margin below");
+        }
+    }
 }
 
 #[gpui_kit::test]

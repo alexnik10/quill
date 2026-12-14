@@ -400,6 +400,15 @@ impl TestWindow {
         self.0.lock().focused_native_view
     }
 
+    /// QUILL: asks the window which window control area the mouse is over,
+    /// as Windows' `WM_NCHITTEST` does (`None` is the client area).
+    pub fn hit_test_window_control(&self) -> Option<WindowControlArea> {
+        let mut callback = self.0.lock().hit_test_window_control_callback.take()?;
+        let area = callback();
+        self.0.lock().hit_test_window_control_callback = Some(callback);
+        area
+    }
+
     /// Asks the window which native view a mouse event at `position` reaches.
     pub fn hit_test_native_view(&self, position: Point<Pixels>) -> Option<NativeViewId> {
         let mut callback = self.0.lock().hit_test_native_view_callback.take()?;

@@ -740,6 +740,7 @@
 "qll_prefs_show_a_message_of_one" = "Show a message of one to three emoji as big glyphs.";
 "qll_prefs_show_a_photo_video_or" = "Show a photo, video or file icon before the preview text.";
 "qll_prefs_show_bold_italic_and_other" = "Show bold, italic and other formatting in the chat-list preview.";
+"qll_prefs_show_menu_bar" = "Show menu bar";
 "qll_prefs_show_message_preview" = "Show message preview";
 "qll_prefs_show_message_preview_in_notifications" = "Show message preview in notifications";
 "qll_prefs_show_message_text" = "Show message text";
@@ -749,6 +750,7 @@
 "qll_prefs_show_sender_and_emoji_in_2" = "Show sender and emoji in reaction notifications";
 "qll_prefs_show_sender_name" = "Show sender name";
 "qll_prefs_show_story_poster" = "Show story poster";
+"qll_prefs_show_the_menu_bar_in" = "Show the File, Edit, View, Window and Help menu bar at the top of the window.";
 "qll_prefs_sign_in_to_write_to" = "Sign in to write to Telegram Support.";
 "qll_prefs_sign_out_of_this_telegram" = "Sign out of this Telegram account on this device.";
 "qll_prefs_silent_send" = "Silent send";

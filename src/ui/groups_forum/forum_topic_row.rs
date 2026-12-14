@@ -143,6 +143,7 @@ impl QuillApp {
                                                 div()
                                                     .id(("forum-topic-name", topic_id as u64))
                                                     .test_support()
+                                                    .text_sm()
                                                     .font_semibold()
                                                     .min_w_0()
                                                     .truncate()

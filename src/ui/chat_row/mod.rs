@@ -166,7 +166,7 @@ pub(super) fn static_chat_row(
         } else {
             cx.theme().sidebar
         })
-        .child(div().font_medium().child(title))
+        .child(div().text_sm().font_medium().child(title))
         .child(
             div()
                 .text_xs()
@@ -645,6 +645,7 @@ pub(super) fn session_chat_row(
                                         })
                                         .child(
                                             div()
+                                                .text_sm()
                                                 .font_semibold()
                                                 .min_w_0()
                                                 .truncate()

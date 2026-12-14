@@ -80,15 +80,16 @@ pub fn clamp_font_size(px: u8) -> u8 {
     px.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX)
 }
 
-/// tdesktop's interface scale range (`style::kScaleMin` / `kScaleMax`), in
-/// percent. 100 is the unscaled interface.
-pub const INTERFACE_SCALE_MIN: u16 = 100;
+/// Interface scale range, in percent. 100 is the unscaled interface; values
+/// below 100 zoom the UI out, values above 100 match tdesktop's range up to
+/// `style::kScaleMax`.
+pub const INTERFACE_SCALE_MIN: u16 = 75;
 pub const INTERFACE_SCALE_MAX: u16 = 300;
 pub const INTERFACE_SCALE_DEFAULT: u16 = 100;
 /// The scales the Appearance dialog offers.
-pub const INTERFACE_SCALE_CHOICES: [u16; 7] = [100, 125, 150, 175, 200, 250, 300];
+pub const INTERFACE_SCALE_CHOICES: [u16; 11] = [75, 80, 85, 90, 100, 125, 150, 175, 200, 250, 300];
 
-/// Clamp a stored scale into tdesktop's range and snap it to steps of 5
+/// Clamp a stored scale into the supported range and snap it to steps of 5
 /// (prefs files are user-editable).
 pub fn clamp_interface_scale(pct: u16) -> u16 {
     let clamped = pct.clamp(INTERFACE_SCALE_MIN, INTERFACE_SCALE_MAX);
@@ -223,9 +224,8 @@ pub struct AppearancePrefs {
     /// Choosing another theme turns this off.
     #[serde(default = "default_true")]
     pub follow_omarchy: bool,
-    /// Interface scale in percent (tdesktop 100-300%). Scales the kit's
-    /// rem size, so text and rem-based spacing grow together; widths drawn
-    /// in fixed pixels do not.
+    /// Interface scale in percent (75–300%). Scales whole windows through
+    /// the platform zoom decorator (`ui::interface_zoom`).
     #[serde(default = "default_interface_scale")]
     pub interface_scale_pct: u16,
     /// How tightly the chat list and conversation are laid out
@@ -334,6 +334,10 @@ pub struct AppearancePrefs {
     /// Windows): the operating system draws the title bar. Off by default.
     #[serde(default)]
     pub native_window_frame: bool,
+    /// Show the in-window menu bar (File, Edit, View, Window, Help) on Linux
+    /// and Windows. On by default.
+    #[serde(default = "default_true")]
+    pub show_menu_bar: bool,
 }
 
 fn default_night_start() -> u16 {
@@ -401,6 +405,7 @@ impl Default for AppearancePrefs {
             work_mode: crate::tray::work_mode::WorkMode::WindowAndTray,
             tray_icon_monochrome: true,
             native_window_frame: false,
+            show_menu_bar: true,
         }
     }
 }
@@ -553,7 +558,12 @@ mod tests {
 
     #[test]
     fn interface_scale_clamps_and_snaps() {
-        assert_eq!(clamp_interface_scale(0), 100);
+        assert_eq!(clamp_interface_scale(0), 75);
+        assert_eq!(clamp_interface_scale(50), 75);
+        assert_eq!(clamp_interface_scale(75), 75);
+        assert_eq!(clamp_interface_scale(82), 80);
+        assert_eq!(clamp_interface_scale(83), 85);
+        assert_eq!(clamp_interface_scale(90), 90);
         assert_eq!(clamp_interface_scale(100), 100);
         assert_eq!(clamp_interface_scale(133), 135);
         assert_eq!(clamp_interface_scale(150), 150);
@@ -638,6 +648,7 @@ mod tests {
             work_mode: crate::tray::work_mode::WorkMode::TrayOnly,
             tray_icon_monochrome: false,
             native_window_frame: true,
+            show_menu_bar: false,
         };
         save_appearance_prefs(&paths, &prefs);
         assert_eq!(load_appearance_prefs(&paths), prefs);
@@ -653,6 +664,16 @@ mod tests {
         let off: AppearancePrefs =
             serde_json::from_str(r#"{"tray_icon_monochrome":false}"#).unwrap();
         assert!(!off.tray_icon_monochrome);
+    }
+
+    /// Prefs written before "Show menu bar" existed keep it on by default,
+    /// and an explicit off survives.
+    #[test]
+    fn show_menu_bar_defaults_on() {
+        let old: AppearancePrefs = serde_json::from_str("{}").unwrap();
+        assert!(old.show_menu_bar);
+        let off: AppearancePrefs = serde_json::from_str(r#"{"show_menu_bar":false}"#).unwrap();
+        assert!(!off.show_menu_bar);
     }
 
     /// Settings → Appearance: a corrupt prefs file falls back to
