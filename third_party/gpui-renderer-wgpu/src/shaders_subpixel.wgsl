@@ -1,10 +1,6 @@
 // --- subpixel sprites --- //
 
 // Subpixel sprites share the monochrome sprite layout and vertex shader.
-// QUILL: they are read as `MonochromeSprite`s, so the Rust `SubpixelSprite`
-// must keep the same size and `content_mask` offset. src/ui/rounded_mask_tests.rs
-// checks this line against the Rust struct.
-// QUILL-LAYOUT SubpixelSprite size=144 mask=56
 
 struct SubpixelSpriteFragmentOutput {
     @location(0) @blend_src(0) foreground: vec4<f32>,
@@ -26,11 +22,6 @@ fn fs_subpixel_sprite(input: MonoSpriteVarying) -> SubpixelSpriteFragmentOutput 
 
     var out = SubpixelSpriteFragmentOutput();
     out.foreground = vec4<f32>(input.color.rgb, 1.0);
-    var coverage = alpha_corrected;
-    if (input.rounded != 0u) {
-        let rounded = load_mono_sprite(input.sprite_id).content_mask.rounded;
-        coverage *= rounded_mask_coverage(input.position.xy, rounded);
-    }
-    out.alpha = vec4<f32>(input.color.a * coverage, 1.0);
+    out.alpha = vec4<f32>(input.color.a * alpha_corrected, 1.0);
     return out;
 }

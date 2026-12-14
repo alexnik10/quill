@@ -1,10 +1,7 @@
-// Modified for gpui-pre (snapshot of zed@344bcda): adapt device queues and sRGB detection to wgpu 30.0.1.
 #[cfg(not(target_family = "wasm"))]
 use crate::{WgpuRenderer, WgpuSurfaceConfig};
 #[cfg(not(target_family = "wasm"))]
 use anyhow::Context as _;
-#[cfg(not(target_family = "wasm"))]
-use crate::device_recovery::Adapters;
 #[cfg(not(target_family = "wasm"))]
 use gpui_util::ResultExt;
 use parking_lot::Mutex;
@@ -53,12 +50,6 @@ impl DeviceErrorState {
             move |error| errors.record(error.to_string())
         }));
         errors
-    }
-
-    /// Quill: report this device lost although it works, so every renderer
-    /// on it recovers onto the GPU that came back (`probe_hardware`).
-    pub(crate) fn retire(&self) {
-        self.lost.store(true, Ordering::Relaxed);
     }
 
     /// Returns true if the GPU device was lost (e.g., due to driver crash, suspend/resume).
@@ -145,17 +136,26 @@ impl WgpuContext {
         config: &WgpuSurfaceConfig,
         compositor_gpu: Option<CompositorGpuHint>,
     ) -> anyhow::Result<Self> {
-        Self::new_on(instance, surface, config, compositor_gpu, Adapters::Any)
+        Self::new_with_options(instance, surface, config, compositor_gpu, false)
     }
 
-    /// Quill: a context on the first adapter of the kinds `adapters` admits.
     #[cfg(not(target_family = "wasm"))]
-    pub(crate) fn new_on(
+    pub fn new_rejecting_software(
         instance: wgpu::Instance,
         surface: &wgpu::Surface<'_>,
         config: &WgpuSurfaceConfig,
         compositor_gpu: Option<CompositorGpuHint>,
-        adapters: Adapters,
+    ) -> anyhow::Result<Self> {
+        Self::new_with_options(instance, surface, config, compositor_gpu, true)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn new_with_options(
+        instance: wgpu::Instance,
+        surface: &wgpu::Surface<'_>,
+        config: &WgpuSurfaceConfig,
+        compositor_gpu: Option<CompositorGpuHint>,
+        reject_software: bool,
     ) -> anyhow::Result<Self> {
         let device_id_filter = Self::device_id_filter();
 
@@ -168,7 +168,7 @@ impl WgpuContext {
                 surface,
                 config,
                 compositor_gpu.as_ref(),
-                adapters,
+                reject_software,
             ))?;
 
         Ok(Self::from_native_adapter_and_device(
@@ -324,14 +324,14 @@ impl WgpuContext {
 
     #[cfg(not(target_family = "wasm"))]
     fn device_id_filter() -> Option<u32> {
-        match std::env::var("ZED_DEVICE_ID") {
+        match std::env::var("GPUI_DEVICE_ID") {
             Ok(value) => parse_pci_id(&value)
-                .context("Failed to parse device ID from `ZED_DEVICE_ID` environment variable")
+                .context("Failed to parse device ID from `GPUI_DEVICE_ID` environment variable")
                 .log_err(),
             Err(std::env::VarError::NotPresent) => None,
             error => {
                 error
-                    .context("Failed to read value of `ZED_DEVICE_ID` environment variable")
+                    .context("Failed to read value of `GPUI_DEVICE_ID` environment variable")
                     .log_err();
                 None
             }
@@ -475,6 +475,7 @@ impl WgpuContext {
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                default_queue: wgpu::QueueDescriptor::default(),
             })
             .await
             .map_err(|e| anyhow::anyhow!("Failed to create wgpu device: {e}"))?;
@@ -525,7 +526,7 @@ impl WgpuContext {
         surface: &wgpu::Surface<'_>,
         config: &WgpuSurfaceConfig,
         compositor_gpu: Option<&CompositorGpuHint>,
-        admitted: Adapters,
+        reject_software: bool,
     ) -> anyhow::Result<(
         wgpu::Adapter,
         wgpu::Device,
@@ -540,7 +541,7 @@ impl WgpuContext {
         }
 
         if let Some(device_id) = device_id_filter {
-            log::info!("ZED_DEVICE_ID filter: {:#06x}", device_id);
+            log::info!("GPUI_DEVICE_ID filter: {:#06x}", device_id);
         }
 
         Self::sort_adapters(&mut adapters, device_id_filter, compositor_gpu);
@@ -563,10 +564,9 @@ impl WgpuContext {
         for adapter in adapters {
             let info = adapter.get_info();
 
-            if !admitted.admits(info.device_type == wgpu::DeviceType::Cpu) {
+            if reject_software && info.device_type == wgpu::DeviceType::Cpu {
                 log::info!(
-                    "Skipping {:?} adapter for {admitted:?}: {} ({:?})",
-                    info.device_type,
+                    "Skipping software renderer: {} ({:?})",
                     info.name,
                     info.backend
                 );
@@ -606,7 +606,7 @@ impl WgpuContext {
 
     /// Sort adapters into a single priority order. Tiers (from highest to lowest):
     ///
-    /// 1. ZED_DEVICE_ID match — explicit user override
+    /// 1. GPUI_DEVICE_ID match — explicit user override
     /// 2. Compositor GPU match — the GPU the display server is rendering on
     /// 3. Device type (Discrete > Integrated > Other > Virtual > Cpu).
     ///    "Other" ranks above "Virtual" because OpenGL seems to count as "Other".
