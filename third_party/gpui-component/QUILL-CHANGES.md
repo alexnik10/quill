@@ -50,11 +50,24 @@ New in the 1.0.0 bump (Quill's own, not ports of the 0.13.0 patch):
   starts or stops following its tail, to spare redraws. Every scroll now
   also emits `MessageScrolled`, an event that redraws nothing, for
   subscribers that act on each scroll (Quill's history: saved position,
-  preload, date pill, link tooltip).
-- `src/menu/popup_menu.rs`: the disabled-row hover branch ported from
-  upstream does nothing while the menu aims at an open submenu
-  (`aim.holds()`), so crossing a disabled row, separator or label on the
-  way to the submenu keeps it open.
+  preload, date pill, link tooltip). Its `notified` field says the scroll
+  also notified observers, so a view that observes and subscribes handles
+  each scroll once. `with_jump_button_shown_after` reads the distance when
+  the holding view renders, so that view redraws on `MessageScrolled`
+  (Quill's history does, for the date pill).
+- `src/menu/popup_menu.rs`: upstream handles a pointer over a disabled
+  row (or a separator or label) in the row's hover handler. Quill moves
+  that into `take_pointer`, which runs only when `SubmenuAim` lets the row
+  take the pointer (`item_pointer_moved`, `aim_rested`), so crossing such a
+  row on the way to an open submenu keeps it open. Taking the pointer there
+  does what `select_by_pointer` does when a submenu closes: it takes the
+  focus back if the closing submenu or a nested one holds it
+  (`contains_focused_chain`), clears the selection, clears
+  `open_submenu_index` in `StepBackToBar` mode, and clears the closed
+  submenu's own selection and aim (`clear_selection_recursive`).
+- `src/input/popovers/`: the hover and completion popovers use
+  `popover_style` alone, as upstream 1.0 does (the 0.13 `.shadow_md()` after
+  it is gone).
 
 0.13.0 note: drops Quill's `src/button/button.rs` keyboard-only focus ring patch
 (upstreamed in gpui-kit #4294 via `is_focus_visible`), drops `src/root.rs` and

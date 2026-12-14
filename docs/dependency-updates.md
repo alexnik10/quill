@@ -55,7 +55,7 @@ the `=` pinned crates. Updates there are deliberate and visually verified.
    (https://github.com/longbridge/gpui-component/releases).
 2. Bump the `=` pin of `gpui-kit` in `Cargo.toml`.
 3. Re-vendor every GPUI crate in `third_party/` (`gpui-base`, `gpui-component`,
-   `gpui`, `gpui_platform_{apple,macos,linux,windows}`,
+   `gpui`, `gpui_platform_{apple,macos,linux,windows,web}`,
    `gpui_renderer_{wgpu,d3d11}`) at the new registry version, each as two
    commits: a **pristine** commit with the unmodified registry copy, then a **patch**
    commit re-applying Quill's changes (`QUILL-CHANGES.md` lists them; the diff

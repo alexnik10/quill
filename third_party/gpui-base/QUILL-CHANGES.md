@@ -66,6 +66,14 @@ New in the 1.0.0 bump (Quill's own, not ports of the 0.13.0 patch):
   `aria_position_in_set` (which gpui-component's lists, menus, carousel and
   stepper rely on), so these pass the 1-based position and each value is
   converted once.
+- `src/root.rs` (`_unfocused_tab`) and `src/reveal_tab_focus.rs`
+  (`observe_navigation`): both keystroke hooks remember the window Root was
+  made in and ignore other windows. Quill's GPU reset reopens a window
+  around the kept Root (`Window::take_over`) under a new id, so they compare
+  through `App::replacing_window_id` (Quill's gpui) and keep answering in
+  the replacement. Covered by
+  `tab_with_nothing_focused_still_moves_focus_after_a_reset`
+  (`src/ui/startup_failure/device_loss_tests.rs`).
 - Tests: upstream's wheel-chaining tests (`virtual_list`, the textarea and
   text view ones) step the wheel glide's frames; the mixed-direction half of
   `test_rtl_layout_keeps_arrows_logical_in_ltr_runs` is left out (Quill's

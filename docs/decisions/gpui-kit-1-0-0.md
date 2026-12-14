@@ -132,8 +132,13 @@ the counts); each crate's `QUILL-CHANGES.md` carries the new pristine SHA and a
   Quill's single-line inputs (search, names); the composer is a textarea and
   keeps line breaks.
 - **Read-only or disabled inputs clear their undo history** (#4480): Quill
-  never toggles an input's read-only or disabled state (it disables buttons
-  while busy), so no history is lost.
+  never toggles read-only, but it disables three inputs while busy: the
+  password field while it is checked (`fragment_password.rs:110`), the
+  passcode auto-lock hours while saving
+  (`passcode/build_passcode_dialog.rs:255`) and the invite link's Stars
+  price while the form locks it (`invite_link_box/sections.rs:130`). Each
+  loses its undo history when disabled; all are short values typed just
+  before, so this is accepted rather than patched.
 - **Inline images on the baseline** (#4427): only `TextView` (What's New)
   shows inline images; it renders through the demo capture unchanged.
 - **`InputBase::semantic_owner`** (#4432): Quill does not set it.

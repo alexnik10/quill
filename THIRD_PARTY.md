@@ -31,6 +31,7 @@ Notes on specific crates:
 | gpui_platform_windows 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-platform-windows`; the changes are listed in `third_party/gpui-platform-windows/QUILL-CHANGES.md` and marked in each changed file. |
 | gpui_renderer_wgpu 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-renderer-wgpu`; the changes are listed in `third_party/gpui-renderer-wgpu/QUILL-CHANGES.md` and marked in each changed file. |
 | gpui_renderer_d3d11 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-renderer-d3d11`; the changes are listed in `third_party/gpui-renderer-d3d11/QUILL-CHANGES.md` and marked in each changed file. |
+| gpui_platform_web 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-platform-web` (browser platform, never built for Quill's targets); the change is listed in `third_party/gpui-platform-web/QUILL-CHANGES.md`. |
 | opus-decoder 0.1.1 | MIT OR Apache-2.0 | Patched copy in `third_party/opus-decoder`; the changes are listed in `third_party/opus-decoder/QUILL-CHANGES.md` and marked in each changed file. The crates.io package has no license file; `LICENSE-MIT` and `LICENSE-APACHE` there are the upstream repository's, at the 0.1.1 release commit. |
 | blocking 1.7.0 | Apache-2.0 OR MIT | Patched copy in `third_party/blocking`; the change is listed in `third_party/blocking/QUILL-CHANGES.md` and marked `QUILL`. |
 | gpui-kit-assets 1.0.0 | Apache-2.0; bundled Lucide icons ISC, some derived from Feather (MIT) | The icon license is in `licenses/lucide-ISC.txt` (copied from the crate's `LICENSE-LUCIDE`). |
