@@ -119,6 +119,7 @@ pub(super) fn search_result_row(
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
+                                .text_sm()
                                 .font_medium()
                                 .child(super::bidi_line::name_line(title)),
                         )
