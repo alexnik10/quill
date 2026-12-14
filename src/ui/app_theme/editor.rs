@@ -144,6 +144,7 @@ impl QuillApp {
             // The theme's picture is decoded off the UI thread. The read is
             // dropped when the editor, Settings or the theme goes away first.
             EditorSource::Custom(name) => {
+                let source = self.custom_theme_source(&name);
                 let themes = &mut self.preferences.app_theme;
                 if themes
                     .editor_read
@@ -155,10 +156,12 @@ impl QuillApp {
                 let dir = Self::themes_dir();
                 let wanted = name.clone();
                 let read = cx.background_spawn(async move {
-                    store::load(&dir, &wanted).map(|file| {
-                        let image = image_color(&file);
-                        (file, image)
-                    })
+                    super::file_watch::load_theme_file(&dir, &wanted, source.as_deref()).map(
+                        |file| {
+                            let image = image_color(&file);
+                            (file, image)
+                        },
+                    )
                 });
                 let editing = name.clone();
                 // screen-scope: the theme editor is an app-wide setting; it opens for whichever account is on screen.
@@ -308,9 +311,14 @@ impl QuillApp {
                 if let Some(old) = replaced {
                     let _ = store::delete(&dir, &old);
                     // A slot that named the old file follows the rename.
+                    let old_name = old.clone();
                     let (old, new) = (ThemeId::Custom(old), ThemeId::Custom(name.clone()));
-                    self.set_appearance(cx, |a| follow_rename(a, &old, &new));
+                    self.set_appearance(cx, |a| {
+                        a.custom_theme_sources.remove(&old_name);
+                        follow_rename(a, &old, &new);
+                    });
                 }
+                self.appearance.custom_theme_sources.remove(&name);
                 self.preferences.app_theme.editor = None;
                 self.refresh_custom_themes();
                 self.choose_app_theme(ThemeId::Custom(name), night, cx);

@@ -162,6 +162,7 @@ impl QuillApp {
             super::battery_watch::watch(cx);
         }
         self.sync_omarchy_watch(cx);
+        self.sync_custom_theme_watch(cx);
         crate::ui::reduce_motion_probe::apply(cx);
         crate::ui::glass::set_choice(
             self.appearance.material,

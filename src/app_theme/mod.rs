@@ -13,6 +13,7 @@ pub mod omarchy;
 pub mod palette;
 pub mod png;
 pub mod store;
+pub mod watch;
 
 pub use embedded::BuiltinTheme;
 pub use file::{ThemeFile, ThemeFileError};

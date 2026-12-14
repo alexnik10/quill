@@ -357,7 +357,7 @@ impl QuillApp {
                         .label(tr(keys::Q_MISC_EXPORT))
                         .ghost()
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            match store::load(&Self::themes_dir(), &export) {
+                            match this.load_custom_theme_file(&export) {
                                 Ok(file) => this.export_theme_file(file, &export, cx),
                                 Err(err) => {
                                     this.set_note(StatusNote::error(err.note()));
@@ -417,6 +417,7 @@ impl QuillApp {
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
+            let source = path.clone();
             // The copy and the decode of the theme's picture run off the
             // UI thread.
             let imported = cx
@@ -434,6 +435,19 @@ impl QuillApp {
                     this.preferences
                         .app_theme
                         .cache_palette(name.clone(), Some(palette));
+                    // Only an external file that round-trips as a path is
+                    // recorded; anything else clears a stale entry.
+                    let sources = &mut this.appearance.custom_theme_sources;
+                    match source.to_str() {
+                        Some(s)
+                            if source.is_absolute() && !source.starts_with(Self::themes_dir()) =>
+                        {
+                            sources.insert(name.clone(), s.to_string());
+                        }
+                        _ => {
+                            sources.remove(&name);
+                        }
+                    }
                     this.choose_app_theme(ThemeId::Custom(name), night, cx);
                 }
                 Err(err) => {
@@ -458,6 +472,7 @@ impl QuillApp {
         self.refresh_custom_themes();
         let gone = ThemeId::Custom(name.to_string());
         self.set_appearance(cx, |a| {
+            a.custom_theme_sources.remove(name);
             if a.day_theme == gone {
                 a.day_theme = ThemeId::default_day();
             }

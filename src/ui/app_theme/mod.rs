@@ -12,6 +12,7 @@
 pub(crate) mod call_chrome;
 mod chooser;
 mod editor;
+mod file_watch;
 pub(crate) mod kit_colors;
 mod omarchy;
 #[cfg(feature = "demo-capture")]
@@ -174,6 +175,8 @@ pub(crate) struct AppThemeUi {
     pub(crate) editor_read: Option<(String, Task<()>)>,
     /// Omarchy's current theme (`omarchy.rs`).
     pub(super) omarchy: omarchy::Omarchy,
+    /// Dynamic reload watcher for the active custom theme file (`file_watch.rs`).
+    file_watch: file_watch::ThemeFileWatch,
 }
 
 /// The themes folder as the chooser has read it.
