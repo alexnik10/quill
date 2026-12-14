@@ -1,5 +1,5 @@
 //! Mouse wheel notches glide (`gpui::WheelGlider`, the Quill patch in
-//! `third_party/gpui-pre/src/wheel_glide.rs`): the glide's curve, and the
+//! `third_party/gpui/src/wheel_glide.rs`): the glide's curve, and the
 //! scroll areas that use it, a `div` scroll handle, a `gpui::list` and the
 //! kit's `ScrollBounce`, stepped frame by frame on the test clock.
 #![cfg(test)]

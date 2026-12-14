@@ -58,7 +58,7 @@ mod shown {
         SetClassLongPtrW, WM_SETICON,
     };
 
-    /// GPUI's window class (`gpui_windows` `WINDOW_CLASS_NAME`): the
+    /// GPUI's window class (`gpui_platform_windows` `WINDOW_CLASS_NAME`): the
     /// windows whose icon is Quill's. Others on the UI thread (the tray's
     /// hidden window) keep theirs.
     const QUILL_WINDOW_CLASS: &str = "Zed::Window";

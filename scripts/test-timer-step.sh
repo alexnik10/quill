@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Unit tests for the Windows timer thread's decisions
-# (third_party/gpui-pre-windows/src/timer_step.rs). The crate only builds on
+# (third_party/gpui-platform-windows/src/timer_step.rs). The crate only builds on
 # Windows; timer_step and the timer_queue it uses are std-only, so they are
 # built standalone under a two-line crate root; this runs on any host.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SRC="$ROOT/third_party/gpui-pre-windows/src"
+SRC="$ROOT/third_party/gpui-platform-windows/src"
 
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT

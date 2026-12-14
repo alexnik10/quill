@@ -1,5 +1,5 @@
 //! The line layouts a launch keeps for the next one (macOS,
-//! `gpui_macos::line_cache`), sealed with the active account's database key.
+//! `gpui_platform_macos::line_cache`), sealed with the active account's database key.
 //!
 //! A layout holds its line's text: chat names and message previews. TDLib
 //! keeps that text in a database encrypted with the account's key, so the
@@ -158,7 +158,7 @@ pub fn open(paths: &AccountPaths, database_key: &DatabaseKey) {
     {
         let file = LinesFile::new(paths, database_key);
         let stamp = crate::launch_prewarm::cache_stamp();
-        gpui_macos::line_cache::load(file.read().as_deref(), &stamp);
+        gpui_platform_macos::line_cache::load(file.read().as_deref(), &stamp);
         crate::locks::lock_or_recover(&SLOT).opened(file);
     }
     #[cfg(not(all(target_os = "macos", feature = "ui")))]
@@ -179,7 +179,7 @@ pub fn save() {
     #[cfg(all(target_os = "macos", feature = "ui"))]
     {
         let stamp = crate::launch_prewarm::cache_stamp();
-        if let Some(layouts) = gpui_macos::line_cache::save(&stamp)
+        if let Some(layouts) = gpui_platform_macos::line_cache::save(&stamp)
             && let Some(file) = crate::locks::lock_or_recover(&SLOT).file()
         {
             let _ = file.write(&layouts);

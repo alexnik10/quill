@@ -46,7 +46,7 @@ pub(super) enum Missing {
 }
 
 /// Whether wgpu found no adapter at all, or none that could draw the
-/// window (`gpui-pre-wgpu` `select_adapter_and_device`).
+/// window (`gpui_renderer_wgpu` `select_adapter_and_device`).
 fn is_no_adapter(detail: &str) -> bool {
     detail.to_lowercase().contains("no gpu adapter")
 }

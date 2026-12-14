@@ -18,7 +18,7 @@
 //!   built by [`notification_tag`], which [`parse_notification_tag`] maps
 //!   back to the chat. The sender picture and the inline reply field ride
 //!   beside the GPUI notification through the Quill patch in
-//!   `third_party/gpui-pre-{macos,windows}` (`notification_extras`).
+//!   `third_party/gpui-platform-{macos,windows}` (`notification_extras`).
 //!
 //! Command arguments are passed to the process without a shell, so message
 //! text can never inject shell syntax. The reducer never spawns processes;

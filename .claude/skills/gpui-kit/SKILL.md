@@ -1,25 +1,28 @@
 ---
 name: gpui-kit
-description: 'How to build desktop applications with GPUI Kit, the Rust framework published as the gpui-kit crate (GPUI plus gpui_kit::component, gpui_kit::base, gpui_kit::assets). Use when setting up a gpui-kit app, choosing or using a component (Button, Input, Select, Dialog, Sheet, Tabs, Sidebar, List, DataTable, Tree, Chart, etc.), handling component state, theming, or window overlays, and for GPUI mechanics: actions and keybindings, async tasks, contexts, custom elements, entities, events, focus, global state, layout and styling, ElementId, and tests including UI integration testing. Holds the normative Coding Guides: read them before any architecture, state-ownership, public API, naming, or testing decision. Pairs with the gpui-kit-design-guides skill for the Design Guides.'
+description: 'How to build desktop applications with GPUI Kit, the Rust framework published as the gpui-kit crate (GPUI plus gpui_kit::component, gpui_kit::base, gpui_kit::assets). Use when setting up a gpui-kit app, choosing or using a component (Button, Input, Select, Dialog, Sheet, Tabs, Sidebar, List, DataTable, Tree, Chart, etc.), handling component state, theming, or window overlays, and for GPUI mechanics: actions and keybindings, async tasks, contexts, custom elements, entities, events, focus, global state, layout and styling, ElementId, and tests including UI integration testing and driving the running app for screenshots. Holds the normative Coding Guides: read them before any architecture, state-ownership, public API, naming, or testing decision. Pairs with the gpui-kit-design-guides skill for the Design Guides.'
 ---
 
 # GPUI Kit
 
 > **Quill pin (local note, not upstream).** This copy is vendored from
-> `longbridge/gpui-kit` (formerly `gpui-component`) tag `v0.13.0` (Apache-2.0,
-> see `LICENSE-APACHE`), matching `gpui-kit = "=0.13.0"` in Quill's
+> `longbridge/gpui-kit` (formerly `gpui-component`) tag `v1.0.0` (Apache-2.0,
+> see `LICENSE-APACHE`), matching `gpui-kit = "=1.0.0"` in Quill's
 > `Cargo.toml`. gpui-kit.com docs track the *latest* release and may describe
 > APIs this version lacks. The source of truth for signatures is the local
 > registry source: `~/.cargo/registry/src/index.crates.io-*/` →
-> `gpui-kit-0.13.0` (plus `gpui-pre-*` sub-crates at 0.3.16). Quill builds
-> patched copies of `gpui-base` and `gpui-component` 0.13.0 and of GPUI itself
-> (`gpui-pre`) and `gpui-pre-{apple,macos,linux,d3d11,windows,wgpu}` 0.3.16 from
-> `third_party/` (`[patch.crates-io]`), so for those crates the code that
-> runs, and the source to grep, is in `third_party/`. Grep there before using
-> any API. Quill turns the kit's default features off and asks for
-> `gpui-pre` by name; it does not enable the `speech`, `gpui-fast` or
-> `web-threads` features, so `SpeechButton` / `SpeechState` are not
-> available. When bumping gpui-kit, refresh this skill from the matching tag.
+> `gpui-kit-1.0.0` (plus the official `gpui` 0.3.0 crates). Quill builds
+> patched copies of `gpui-base` and `gpui-component` 1.0.0 and of GPUI itself
+> (`gpui`) and `gpui_platform_{apple,macos,linux,windows}` /
+> `gpui_renderer_{wgpu,d3d11}` 0.3.0 from `third_party/`
+> (`[patch.crates-io]`), so for those crates the code that runs, and the
+> source to grep, is in `third_party/`. Grep there before using any API.
+> Quill turns the kit's default features off and asks for `gpui-pre` (which
+> in 1.0 selects the official GPUI crates) by name; it does not enable the
+> `speech`, `gpui-fast`, `driver` or `web-threads` features, so
+> `SpeechButton` / `SpeechState` and `gpui_kit::driver` are not available
+> (Quill drives its window with the `/verify` screenshot demos instead).
+> When bumping gpui-kit, refresh this skill from the matching tag.
 
 Applications depend on one crate, `gpui-kit`. GPUI is `use gpui_kit::*;`, and
 each layer is reachable by name: `gpui_kit::component` (styled components),
@@ -260,6 +263,31 @@ For unit tests, GPUI context tests or UI integration tests, read
 runnable UI flow, scoped native interactions, frame/async handling and the
 limits of accessibility and geometry assertions. Use the production view and
 verify the action's outcome through normal Rust assertions.
+
+## Checking a UI change in the running app
+
+After changing a visible surface, look at it in the real application with
+`gpui_kit::driver` instead of reasoning from the code alone. Give the
+application a `driver = ["gpui-kit/driver"]` feature, write a short script,
+and read the screenshots back:
+
+```sh
+cat > /tmp/check.txt <<'EOF'
+click label:Settings
+appearance dark
+screenshot /tmp/settings-dark.png
+appearance light
+screenshot /tmp/settings-light.png
+EOF
+GPUI_KIT_DRIVER=stdin GPUI_KIT_DRIVER_SIZE=1200x800 cargo run --features driver < /tmp/check.txt
+```
+
+Each line gets a one-line JSON reply; `find role:button` lists what selectors
+can reach, and failures list the visible labels. The driver needs a debug
+build, does not move the user's pointer (nor take the foreground on macOS), and saves
+screenshots on macOS and Linux only. Use it to see the result; keep behavior
+that must stay correct in a UI integration test. The full protocol is at
+`https://gpui-kit.com/docs/driver.md`.
 
 ## GPUI References
 

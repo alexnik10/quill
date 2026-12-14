@@ -56,7 +56,7 @@ macro_rules! account_action {
 }
 
 /// Quote chord. On a US layout macOS GPUI reports Shift+. as the key ">"
-/// with Shift already consumed (gpui-pre-macos events.rs
+/// with Shift already consumed (gpui_platform_macos events.rs
 /// `parse_keystroke`), but the exact event depends on the keyboard layout
 /// (non-ASCII layouts fall back to the Cmd layout), and a live test of the
 /// `cmd->` form alone did nothing; so every platform binds both spellings

@@ -163,7 +163,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread::{self, ThreadId};
 
-    const FILE: &str = "third_party/gpui-pre-windows/src/platform.rs";
+    const FILE: &str = "third_party/gpui-platform-windows/src/platform.rs";
 
     fn logged() -> String {
         LOGGER.flush();

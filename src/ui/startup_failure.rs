@@ -66,7 +66,7 @@ pub(crate) fn watch_gpu_loss(platform: &Rc<dyn Platform>) {
     {
         let quit = (platform.foreground_executor(), Rc::downgrade(platform));
         QUIT.set(Some(quit));
-        gpui_wgpu::on_device_gone(gpu_gone);
+        gpui_renderer_wgpu::on_device_gone(gpu_gone);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = platform;

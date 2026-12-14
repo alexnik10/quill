@@ -8,7 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MODULE="$ROOT/third_party/gpui-pre-linux/src/linux/x11/xsettings_scale.rs"
+MODULE="$ROOT/third_party/gpui-platform-linux/src/linux/x11/xsettings_scale.rs"
 
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT

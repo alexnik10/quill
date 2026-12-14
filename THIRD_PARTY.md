@@ -21,17 +21,19 @@ Notes on specific crates:
 
 | Crate(s) | License | Notes |
 |---|---|---|
-| gpui-kit, gpui-component, gpui-pre (GPUI) and related crates | Apache-2.0 | crates.io 0.8.1 / gpui-pre 0.3.10 |
-| gpui-base 0.7.3 | Apache-2.0 | Patched copy in `third_party/gpui-base`; the changes are listed in `third_party/gpui-base/QUILL-CHANGES.md` and marked in each changed file. |
-| gpui-pre 0.3.10 | Apache-2.0 | Patched copy in `third_party/gpui-pre`; the changes are listed in `third_party/gpui-pre/QUILL-CHANGES.md` and marked in each changed file. |
-| gpui-pre-apple 0.3.10 | Apache-2.0 | Patched copy in `third_party/gpui-pre-apple`; the changes are listed in `third_party/gpui-pre-apple/QUILL-CHANGES.md` and marked in each changed file. |
-| gpui-pre-macos 0.3.10 | Apache-2.0 | Patched copy in `third_party/gpui-pre-macos`; the changes are listed in `third_party/gpui-pre-macos/QUILL-CHANGES.md` and marked in each changed file. |
-| gpui-pre-linux 0.3.10 | Apache-2.0 | Patched copy in `third_party/gpui-pre-linux`; the changes are listed in `third_party/gpui-pre-linux/QUILL-CHANGES.md` and marked in each changed file. |
-| gpui-pre-wgpu 0.3.10 | Apache-2.0 | Patched copy in `third_party/gpui-pre-wgpu`; the changes are listed in `third_party/gpui-pre-wgpu/QUILL-CHANGES.md` and marked in each changed file. |
-| gpui-pre-windows 0.3.10 | Apache-2.0 | Patched copy in `third_party/gpui-pre-windows`; the changes are listed in `third_party/gpui-pre-windows/QUILL-CHANGES.md` and marked in each changed file. |
+| gpui-kit, gpui-component, gpui (GPUI) and related crates | Apache-2.0 | crates.io gpui-kit 1.0.0 / gpui 0.3.0 |
+| gpui-base 1.0.0 | Apache-2.0 | Patched copy in `third_party/gpui-base`; the changes are listed in `third_party/gpui-base/QUILL-CHANGES.md` and marked in each changed file. |
+| gpui-component 1.0.0 | Apache-2.0 | Patched copy in `third_party/gpui-component`; the changes are listed in `third_party/gpui-component/QUILL-CHANGES.md` and marked in each changed file. |
+| gpui 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui`; the changes are listed in `third_party/gpui/QUILL-CHANGES.md` and marked in each changed file. |
+| gpui_platform_apple 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-platform-apple`; the changes are listed in `third_party/gpui-platform-apple/QUILL-CHANGES.md` and marked in each changed file. |
+| gpui_platform_macos 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-platform-macos`; the changes are listed in `third_party/gpui-platform-macos/QUILL-CHANGES.md` and marked in each changed file. |
+| gpui_platform_linux 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-platform-linux`; the changes are listed in `third_party/gpui-platform-linux/QUILL-CHANGES.md` and marked in each changed file. |
+| gpui_platform_windows 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-platform-windows`; the changes are listed in `third_party/gpui-platform-windows/QUILL-CHANGES.md` and marked in each changed file. |
+| gpui_renderer_wgpu 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-renderer-wgpu`; the changes are listed in `third_party/gpui-renderer-wgpu/QUILL-CHANGES.md` and marked in each changed file. |
+| gpui_renderer_d3d11 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-renderer-d3d11`; the changes are listed in `third_party/gpui-renderer-d3d11/QUILL-CHANGES.md` and marked in each changed file. |
 | opus-decoder 0.1.1 | MIT OR Apache-2.0 | Patched copy in `third_party/opus-decoder`; the changes are listed in `third_party/opus-decoder/QUILL-CHANGES.md` and marked in each changed file. The crates.io package has no license file; `LICENSE-MIT` and `LICENSE-APACHE` there are the upstream repository's, at the 0.1.1 release commit. |
 | blocking 1.7.0 | Apache-2.0 OR MIT | Patched copy in `third_party/blocking`; the change is listed in `third_party/blocking/QUILL-CHANGES.md` and marked `QUILL`. |
-| gpui-kit-assets 0.8.1 | Apache-2.0; bundled Lucide icons ISC, some derived from Feather (MIT) | The icon license is in `licenses/lucide-ISC.txt` (copied from the crate's `LICENSE-LUCIDE`). |
+| gpui-kit-assets 1.0.0 | Apache-2.0; bundled Lucide icons ISC, some derived from Feather (MIT) | The icon license is in `licenses/lucide-ISC.txt` (copied from the crate's `LICENSE-LUCIDE`). |
 | spellbook, symphonia (via rodio), dwrote, option-ext | MPL-2.0 | Unmodified crates.io releases. MPL-2.0 is file-level copyleft; the source of these files is on crates.io and in each project's repository (links in `THIRD_PARTY_LICENSES.md`). |
 | webpki-roots | CDLA-Permissive-2.0 | Mozilla CA certificate data. |
 | ICU4X crates (icu_*, zerovec, yoke, ...) | Unicode-3.0 | |
@@ -77,7 +79,7 @@ the exact commits and a written offer in `LGPL-SOURCES.txt`
 | English spellcheck word list `assets/spellcheck/en.txt` (compiled in) | CC BY-SA 4.0 (`licenses/spellcheck-wordlist.txt`) | Adapted from FrequencyWords by Hermit Dave (`content/2018/en/en_50k.txt`). The adapted list is also CC BY-SA 4.0; this applies to the word list only. |
 | Emoji set previews `assets/emoji/sets/emoji-set-noto-preview.png` (compiled in) and the downloadable Noto pack | Apache-2.0 (Noto Emoji, googlefonts/noto-emoji); flags from region-flags, public domain | Four faces per set for Settings → "Choose emoji set". The full pack is not shipped; it is downloaded on request from the `emoji-sets-v1` release and built by `quill-tools/emoji-sets` (`docs/decisions/emoji-set-style.md`). The pack's `LICENSE.txt` has the full Apache-2.0 text, the region-flags notice and what Quill changed. |
 | Emoji set preview `assets/emoji/sets/emoji-set-twemoji-preview.png` (compiled in) and the downloadable Twemoji pack | CC-BY 4.0 (Twemoji by Twitter, Inc. and contributors, jdecked/twemoji) | Attributed in the "Choose emoji set" box and in the pack's `LICENSE.txt`, which has the full CC-BY 4.0 text and says the art was resized and packed into sprite sheets. Downloaded on request like the Noto pack. |
-| Built-in US keyboard map `third_party/gpui-pre-linux/src/linux/wayland/default_keymap.xkb` (compiled in, Linux) | xkeyboard-config's MIT/X11-style notices (`licenses/xkeyboard-config-COPYING.txt`, the 2.41 `COPYING`) | Compiled by libxkbcommon from xkeyboard-config 2.41 (https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config). Used on Wayland only when the compositor sends no usable keymap and the system has none. |
+| Built-in US keyboard map `third_party/gpui-platform-linux/src/linux/wayland/default_keymap.xkb` (compiled in, Linux) | xkeyboard-config's MIT/X11-style notices (`licenses/xkeyboard-config-COPYING.txt`, the 2.41 `COPYING`) | Compiled by libxkbcommon from xkeyboard-config 2.41 (https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config). Used on Wayland only when the compositor sends no usable keymap and the system has none. |
 | App and tray icons (`assets/icons/`) | Quill project | Quill's own design, a "Q" with a quill feather (`docs/decisions/codex-app-icon.md`). It is not the Telegram logo. |
 | Call tones | Quill project | Synthesized in code (`src/ui/call_tones.rs`); no audio files and none of Telegram's GPL sounds. |
 | Fonts | none bundled | Quill uses the operating system's fonts. |

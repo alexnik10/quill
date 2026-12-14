@@ -450,7 +450,7 @@ fn install_main_window_tray(
     // Creating the status item takes ~30 ms of the main thread on a cold
     // launch, and ~100 ms in all, so a shown window's tray waits for the first
     // frame. On macOS it also waits for the launch's Writing Tools load
-    // (`gpui_macos::after_writing_tools_load`): made before, it held up
+    // (`gpui_platform_macos::after_writing_tools_load`): made before, it held up
     // `applicationDidFinishLaunching:`, and with it the first input events. A
     // window that starts in the tray draws nothing, and the tray is its only
     // way back.
@@ -462,7 +462,7 @@ fn install_main_window_tray(
         #[cfg(target_os = "macos")]
         let first_frame = {
             let (loaded, writing_tools) = futures_channel::oneshot::channel::<()>();
-            gpui_macos::after_writing_tools_load(move || {
+            gpui_platform_macos::after_writing_tools_load(move || {
                 let _ = loaded.send(());
             });
             async move {
@@ -583,8 +583,8 @@ fn quill_application(interface_scale_pct: u16) -> gpui_kit::Application {
     quill::startup_trace::mark("platform_ready");
     #[cfg(target_os = "macos")]
     {
-        gpui_macos::on_frame_presented(quill::startup_trace::frame_presented);
-        gpui_macos::on_launch_mark(|label| {
+        gpui_platform_macos::on_frame_presented(quill::startup_trace::frame_presented);
+        gpui_platform_macos::on_launch_mark(|label| {
             quill::startup_trace::mark(label);
         });
     }

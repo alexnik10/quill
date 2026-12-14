@@ -8,8 +8,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MACOS="$ROOT/third_party/gpui-pre-macos/src/notification_extras.rs"
-WINDOWS="$ROOT/third_party/gpui-pre-windows/src/notification_extras.rs"
+MACOS="$ROOT/third_party/gpui-platform-macos/src/notification_extras.rs"
+WINDOWS="$ROOT/third_party/gpui-platform-windows/src/notification_extras.rs"
 
 if ! cmp -s "$MACOS" "$WINDOWS"; then
   diff -u "$MACOS" "$WINDOWS" | head -40 >&2 || true

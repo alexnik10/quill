@@ -681,7 +681,7 @@ fn content_frame(fps: u32) -> Duration {
 /// `display`'s latest vsync as its display link reported it (macOS).
 #[cfg(target_os = "macos")]
 fn display_vsync(display: u64) -> Option<Vsync> {
-    let (hint, period) = gpui_macos::present_timing(display);
+    let (hint, period) = gpui_platform_macos::present_timing(display);
     let ((at, _), period) = hint.zip(period)?;
     Some(Vsync { at, period })
 }

@@ -20,7 +20,7 @@ Updates are found by a weekly watch, filed as issues, and integrated in small PR
 | Issue (marker key) | Watches | Compared with |
 | --- | --- | --- |
 | `tdlib` | tdlib/td master (`scripts/tdlib-watch.py`) | `src/pins.rs` |
-| `gpui-kit` | gpui-kit on crates.io, and `gpui-base` / `gpui-pre-*` | `=` pin in `Cargo.toml`, `third_party/*/Cargo.toml` |
+| `gpui-kit` | gpui-kit on crates.io, and the vendored `gpui-base` / `gpui-component` / `gpui` / `gpui_platform_*` / `gpui_renderer_*` | `=` pin in `Cargo.toml`, `third_party/*/Cargo.toml` |
 | `crates` | `cargo update --dry-run`, newer majors via the crates.io API | `Cargo.lock`, the resolved direct deps of every workspace member |
 | `native:ffmpeg` | FFmpeg release tags | `TAG` in `scripts/build-ffmpeg.sh` |
 | `native:thorvg` | thorvg/thorvg releases | `tag` in `third_party/thorvg/VERSION` |
@@ -29,7 +29,7 @@ Updates are found by a weekly watch, filed as issues, and integrated in small PR
 
 Why a custom check and no Dependabot: one inbox and one format for everything, no PR
 noise, and no bot that could bump the pinned or vendored GPUI family on its own.
-Do not enable auto-merge, Dependabot or Renovate PRs for `gpui-*`, `third_party/` or
+Do not enable auto-merge, Dependabot or Renovate PRs for `gpui-*`, `gpui_*`, `third_party/` or
 the `=` pinned crates. Updates there are deliberate and visually verified.
 
 ## TDLib
@@ -54,8 +54,9 @@ the `=` pinned crates. Updates there are deliberate and visually verified.
 1. Read the release notes linked in the issue
    (https://github.com/longbridge/gpui-component/releases).
 2. Bump the `=` pin of `gpui-kit` in `Cargo.toml`.
-3. Re-vendor every crate in `third_party/` (`gpui-base`, `gpui-pre-macos`,
-   `gpui-pre-linux`, `gpui-pre-windows`) at the new registry version, each as two
+3. Re-vendor every GPUI crate in `third_party/` (`gpui-base`, `gpui-component`,
+   `gpui`, `gpui_platform_{apple,macos,linux,windows}`,
+   `gpui_renderer_{wgpu,d3d11}`) at the new registry version, each as two
    commits: a **pristine** commit with the unmodified registry copy, then a **patch**
    commit re-applying Quill's changes (`QUILL-CHANGES.md` lists them; the diff
    against the pristine commit is the patch). Update the version comments next to
