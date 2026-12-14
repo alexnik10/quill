@@ -253,7 +253,7 @@ impl QuillApp {
             )
             .child(
                 crate::ui::chat_row::row_text_lines(m)
-                    .child(div().truncate().font_medium().child(label))
+                    .child(div().truncate().text_sm().font_medium().child(label))
                     .child(
                         div()
                             .text_xs()

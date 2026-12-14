@@ -80,15 +80,16 @@ pub fn clamp_font_size(px: u8) -> u8 {
     px.clamp(FONT_SIZE_MIN, FONT_SIZE_MAX)
 }
 
-/// tdesktop's interface scale range (`style::kScaleMin` / `kScaleMax`), in
-/// percent. 100 is the unscaled interface.
-pub const INTERFACE_SCALE_MIN: u16 = 100;
+/// Interface scale range, in percent. 100 is the unscaled interface; values
+/// below 100 zoom the UI out, values above 100 match tdesktop's range up to
+/// `style::kScaleMax`.
+pub const INTERFACE_SCALE_MIN: u16 = 75;
 pub const INTERFACE_SCALE_MAX: u16 = 300;
 pub const INTERFACE_SCALE_DEFAULT: u16 = 100;
 /// The scales the Appearance dialog offers.
-pub const INTERFACE_SCALE_CHOICES: [u16; 7] = [100, 125, 150, 175, 200, 250, 300];
+pub const INTERFACE_SCALE_CHOICES: [u16; 11] = [75, 80, 85, 90, 100, 125, 150, 175, 200, 250, 300];
 
-/// Clamp a stored scale into tdesktop's range and snap it to steps of 5
+/// Clamp a stored scale into the supported range and snap it to steps of 5
 /// (prefs files are user-editable).
 pub fn clamp_interface_scale(pct: u16) -> u16 {
     let clamped = pct.clamp(INTERFACE_SCALE_MIN, INTERFACE_SCALE_MAX);
@@ -219,9 +220,8 @@ pub struct AppearancePrefs {
     /// Choosing another theme turns this off.
     #[serde(default = "default_true")]
     pub follow_omarchy: bool,
-    /// Interface scale in percent (tdesktop 100-300%). Scales the kit's
-    /// rem size, so text and rem-based spacing grow together; widths drawn
-    /// in fixed pixels do not.
+    /// Interface scale in percent (75–300%). Scales whole windows through
+    /// the platform zoom decorator (`ui::interface_zoom`).
     #[serde(default = "default_interface_scale")]
     pub interface_scale_pct: u16,
     /// How tightly the chat list and conversation are laid out
@@ -545,7 +545,12 @@ mod tests {
 
     #[test]
     fn interface_scale_clamps_and_snaps() {
-        assert_eq!(clamp_interface_scale(0), 100);
+        assert_eq!(clamp_interface_scale(0), 75);
+        assert_eq!(clamp_interface_scale(50), 75);
+        assert_eq!(clamp_interface_scale(75), 75);
+        assert_eq!(clamp_interface_scale(82), 80);
+        assert_eq!(clamp_interface_scale(83), 85);
+        assert_eq!(clamp_interface_scale(90), 90);
         assert_eq!(clamp_interface_scale(100), 100);
         assert_eq!(clamp_interface_scale(133), 135);
         assert_eq!(clamp_interface_scale(150), 150);

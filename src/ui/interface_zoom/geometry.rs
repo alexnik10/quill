@@ -26,9 +26,10 @@ pub(super) const TRAFFIC_LIGHT_HALF: f32 = 8.;
 
 /// Where to put the macOS traffic lights so they stay centered on the
 /// zoomed title bar: the buttons themselves don't scale, so the point
-/// that scales is their center, not their corner.
+/// that scales is their center, not their corner. Clamped at zero so low
+/// zoom factors never push the buttons above the window's top edge.
 pub(super) fn traffic_light_out(p: Point<Pixels>, zoom: f32) -> Point<Pixels> {
-    let y = (f32::from(p.y) + TRAFFIC_LIGHT_HALF) * zoom - TRAFFIC_LIGHT_HALF;
+    let y = ((f32::from(p.y) + TRAFFIC_LIGHT_HALF) * zoom - TRAFFIC_LIGHT_HALF).max(0.);
     Point::new(out(p.x, zoom), px(y))
 }
 

@@ -177,7 +177,14 @@ impl QuillApp {
                     .child(archive_avatar(m.avatar))
                     .child(
                         row_text_lines(m)
-                            .child(div().font_semibold().min_w_0().truncate().child(title()))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(title()),
+                            )
                             .child(
                                 div()
                                     .flex()

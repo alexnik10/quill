@@ -426,6 +426,7 @@ impl QuillApp {
                                     .child(
                                         div()
                                             .flex_1()
+                                            .text_sm()
                                             .font_semibold()
                                             .min_w_0()
                                             .truncate()
