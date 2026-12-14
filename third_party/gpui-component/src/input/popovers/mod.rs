@@ -73,7 +73,6 @@ pub(super) fn editor_popover(id: impl Into<ElementId>, window: &Window, cx: &App
         .flex_none()
         .occlude()
         .popover_style(window, cx)
-        .shadow_md()
         .text_xs()
         .p_1()
 }
