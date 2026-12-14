@@ -58,7 +58,7 @@
 "qll_agent_request_raw_preview" = "请求内容：";
 "qll_agent_request_raw_later" = "只要智能体要改账号或花钱，Quill 一律先问。这次允许只管这一条请求。";
 "qll_agent_confirm_sends" = "发送前确认";
-"qll_agent_confirm_sends_hint" = "智能体发送、转发、编辑、删除、回应或置顶之前，都在这里先问你。草稿、标记已读、静音、归档和分组不问。";
+"qll_agent_confirm_sends_hint" = "智能体发送、转发、编辑、删除、回应或置顶之前，都在这里先问你。草稿、标记已读、静音、归档和文件夹不问。";
 "qll_agent_ui_driver" = "允许智能体操作 Quill 窗口";
 "qll_agent_ui_driver_hint" = "智能体能读取窗口内容，并在窗口里点击和输入，但只限于下面允许的聊天。发送仍要过这里的检查。";
 "qll_agent_connected_one" = "{agent} 已连接";
@@ -122,7 +122,7 @@
 "qll_agent_activity_clear_hint" = "清空所有账号的记录";
 "qll_agent_takeover_driving" = "{agent} 正在操作";
 "qll_agent_takeover_stop" = "停下";
-"qll_agent_takeover_stop_hint" = "暂停这个智能体在本窗口的点击和输入，直到你在设置里把「操作窗口」关掉再打开。智能体访问本身仍然开着。";
+"qll_agent_takeover_stop_hint" = "暂停这个智能体在本窗口的点击和输入，直到你在设置里把「允许智能体操作 Quill 窗口」关掉再打开。智能体访问本身仍然开着。";
 "qll_agent_takeover_paused" = "已暂停";
 "qll_agent_takeover_paused_line" = "{agent} 会等你放行再继续";
 "qll_agent_takeover_continue" = "让它继续";

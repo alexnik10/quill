@@ -113,6 +113,7 @@ fn kit_strings_follow_the_pack_where_the_kit_has_the_language() {
         ("zhcncc", "zh", "zh-CN"),
         ("zh-hant-raw", "zh", "zh-TW"),
         ("zh-hant-hk", "zh", "zh-HK"),
+        ("zh-tw", "zh", "zh-TW"),
         ("he", "he", "en"),
     ] {
         assert_eq!(super::kit_locale(pack, language), locale, "{pack}");
