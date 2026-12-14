@@ -160,7 +160,8 @@ fn a_page_is_due_three_screens_before_either_end() {
 }
 
 /// Every scroll of the list emits `MessageScrolled`, while observers are
-/// notified only when it starts or stops following the tail.
+/// notified only when it starts or stops following the tail; the event says
+/// which scrolls notified, so a view that does both handles each once.
 #[gpui_kit::test]
 fn each_scroll_emits_an_event_but_notifies_only_on_a_flip(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
@@ -170,13 +171,18 @@ fn each_scroll_emits_an_event_but_notifies_only_on_a_flip(cx: &mut TestAppContex
         move |_, _| Harness { state }
     });
     let events = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let notified_events = std::rc::Rc::new(std::cell::Cell::new(0_u32));
     let notifies = std::rc::Rc::new(std::cell::Cell::new(0_u32));
     let _subscriptions = cx.update(|_, cx| {
         let events = events.clone();
+        let notified_events = notified_events.clone();
         let notifies = notifies.clone();
         (
-            cx.subscribe(&state, move |_, _: &MessageScrolled, _| {
-                events.set(events.get() + 1)
+            cx.subscribe(&state, move |_, event: &MessageScrolled, _| {
+                events.set(events.get() + 1);
+                if event.notified {
+                    notified_events.set(notified_events.get() + 1);
+                }
             }),
             cx.observe(&state, move |_, _| notifies.set(notifies.get() + 1)),
         )
@@ -201,6 +207,11 @@ fn each_scroll_emits_an_event_but_notifies_only_on_a_flip(cx: &mut TestAppContex
     let (events_after_flip, notifies_after_flip) = (events.get(), notifies.get());
     assert!(events_after_flip >= 1, "the first scroll is reported");
     assert!(notifies_after_flip >= 1, "leaving the tail notifies");
+    assert_eq!(
+        notified_events.get(),
+        1,
+        "the scroll that left the tail says so"
+    );
     for _ in 0..3 {
         wheel(cx, 40.);
     }
@@ -214,4 +225,5 @@ fn each_scroll_emits_an_event_but_notifies_only_on_a_flip(cx: &mut TestAppContex
         notifies_after_flip,
         "scrolls that stay scrolled up do not notify"
     );
+    assert_eq!(notified_events.get(), 1, "and their events say so");
 }

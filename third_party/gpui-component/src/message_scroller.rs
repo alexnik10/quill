@@ -41,10 +41,17 @@ struct ScrolledState {
     following_tail: bool,
 }
 
-/// QUILL: emitted by [`MessageScrollerState`] after every scroll of its list.
-/// Unlike a notification, it does not redraw the views that read the state.
+/// QUILL: emitted by [`MessageScrollerState`] after every scroll of its list,
+/// for subscribers that act on each one (a saved position, a preload, a date
+/// pill). Unlike a notification, it does not redraw the views that read the
+/// state: observers are notified only when a scroll changes whether the list
+/// is scrolled up or following its tail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MessageScrolled;
+pub struct MessageScrolled {
+    /// This scroll also notified the state's observers, so a view that both
+    /// observes and subscribes handles it once by skipping this event.
+    pub notified: bool,
+}
 
 impl gpui::EventEmitter<MessageScrolled> for MessageScrollerState {}
 
@@ -107,7 +114,7 @@ impl MessageScrollerState {
         // a change to the state (no redraw), for subscribers that act on each
         // scroll (a saved position, a preload, a date pill).
         state.update(cx, |_, cx| {
-            cx.emit(MessageScrolled);
+            cx.emit(MessageScrolled { notified: changed });
             if changed {
                 cx.notify();
             }
@@ -510,6 +517,11 @@ impl MessageScroller {
 
     /// Show the jump button only once the viewport is more than `distance`
     /// above the last row's bottom (zero: as soon as it is scrolled up).
+    ///
+    /// QUILL: the distance is read when the view holding the scroller
+    /// renders. The state notifies only when the list starts or stops
+    /// following its tail, so with a nonzero distance that view has to
+    /// redraw on [`MessageScrolled`] for the button to follow the scroll.
     pub fn with_jump_button_shown_after(mut self, distance: Pixels) -> Self {
         self.jump_button_shown_after = distance;
         self
