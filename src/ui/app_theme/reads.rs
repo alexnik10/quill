@@ -3,24 +3,28 @@
 //! of milliseconds for a large picture.
 #![deny(clippy::indexing_slicing)]
 
-use super::{CustomTheme, CustomThemes, QuillApp, file_palette};
+use super::{CustomTheme, CustomThemes, QuillApp, file_palette, file_watch};
 use gpui_kit::*;
 use quill::app_theme::{Palette, ThemeId, store};
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 /// Every readable custom theme in `dir`, for the chooser's tiles.
-fn read_custom_themes(dir: &Path) -> Vec<CustomTheme> {
+fn read_custom_themes(dir: &Path, sources: &BTreeMap<String, String>) -> Vec<CustomTheme> {
     store::list(dir)
         .into_iter()
         .filter_map(|name| {
-            let file = store::load(dir, &name).ok()?;
+            let source = sources.get(&name).filter(|p| !p.is_empty()).map(Path::new);
+            let file = file_watch::load_theme_file(dir, &name, source).ok()?;
             Some(CustomTheme::of(name, &file_palette(&file)))
         })
         .collect()
 }
 
-fn read_custom_palette(dir: &Path, name: &str) -> Option<Palette> {
-    store::load(dir, name).ok().map(|file| file_palette(&file))
+fn read_custom_palette(dir: &Path, name: &str, source: Option<&Path>) -> Option<Palette> {
+    file_watch::load_theme_file(dir, name, source)
+        .ok()
+        .map(|file| file_palette(&file))
 }
 
 /// A custom theme's palette as [`QuillApp::custom_theme_palette`] has it.
@@ -38,7 +42,8 @@ impl QuillApp {
         let themes = &mut self.preferences.app_theme;
         if matches!(themes.custom, CustomThemes::Unread) {
             let dir = Self::themes_dir();
-            let read = cx.background_spawn(async move { read_custom_themes(&dir) });
+            let sources = self.appearance.custom_theme_sources.clone();
+            let read = cx.background_spawn(async move { read_custom_themes(&dir, &sources) });
             themes.custom = CustomThemes::Reading {
                 _task: cx.spawn(async move |this, cx| {
                     let read = read.await;
@@ -65,13 +70,14 @@ impl QuillApp {
         name: &str,
         cx: &mut Context<Self>,
     ) -> PaletteRead {
+        let source: Option<PathBuf> = self.custom_theme_source(name);
         let themes = &mut self.preferences.app_theme;
         if let Some(palette) = themes.cached_palette(name) {
             return PaletteRead::Read(palette);
         }
         let Some(shown) = themes.applied.clone() else {
             // A failed read is not kept: the next pass reads it again.
-            let palette = read_custom_palette(&Self::themes_dir(), name);
+            let palette = read_custom_palette(&Self::themes_dir(), name, source.as_deref());
             if palette.is_some() {
                 themes.cache_palette(name.to_string(), palette.clone());
             }
@@ -84,7 +90,9 @@ impl QuillApp {
         {
             let dir = Self::themes_dir();
             let wanted = name.to_string();
-            let read = cx.background_spawn(async move { read_custom_palette(&dir, &wanted) });
+            let read = cx.background_spawn(async move {
+                read_custom_palette(&dir, &wanted, source.as_deref())
+            });
             let wanted = name.to_string();
             // screen-scope: the palette read is an app-wide setting; it applies to whichever account is on screen.
             let task = cx.spawn(async move |this, cx| {

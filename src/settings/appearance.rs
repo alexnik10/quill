@@ -182,6 +182,10 @@ pub struct AppearancePrefs {
     /// theme (by its id), 0xRRGGBB.
     #[serde(default)]
     pub theme_accents: std::collections::BTreeMap<String, u32>,
+    /// External source paths for imported custom themes (theme name → path),
+    /// watched on disk so external theme generators reload live.
+    #[serde(default)]
+    pub custom_theme_sources: std::collections::BTreeMap<String, String>,
     /// tdesktop `systemAccentColorEnabled`: use the operating system's
     /// accent color instead of `accent_rgb` while the OS reports one.
     #[serde(default)]
@@ -363,6 +367,7 @@ impl Default for AppearancePrefs {
             day_theme: crate::app_theme::ThemeId::default_day(),
             night_theme: crate::app_theme::ThemeId::default_night(),
             theme_accents: Default::default(),
+            custom_theme_sources: Default::default(),
             system_accent: false,
             font_family: String::new(),
             power_saving: 0,
@@ -474,6 +479,9 @@ pub fn load_appearance_prefs(paths: &AccountPaths) -> AppearancePrefs {
     if !crate::app_icon::custom::is_file_name(&prefs.app_icon_custom) {
         prefs.app_icon_custom.clear();
     }
+    prefs.custom_theme_sources.retain(|name, path| {
+        !name.is_empty() && !path.contains('\0') && std::path::Path::new(path).is_absolute()
+    });
     prefs
 }
 
@@ -592,6 +600,8 @@ mod tests {
             day_theme: crate::app_theme::ThemeId::Builtin(crate::app_theme::BuiltinTheme::Day),
             night_theme: crate::app_theme::ThemeId::Custom("Ocean".into()),
             theme_accents: [("night".to_string(), 0xca7896)].into(),
+            custom_theme_sources: [("Ocean".to_string(), "/tmp/ocean.tdesktop-theme".to_string())]
+                .into(),
             system_accent: true,
             font_family: "Avenir".into(),
             power_saving: crate::power_saving::Flag::StickersChat.bit(),
@@ -731,15 +741,23 @@ mod tests {
         assert_eq!(prefs.night_end_minutes, 420);
 
         // Power saving keeps only the known bits; the font loses control
-        // characters.
+        // characters; relative or NUL theme source paths are dropped.
+        let abs_path = std::env::temp_dir().join("ok.tdesktop-theme");
+        let abs_json = serde_json::to_string(&abs_path.to_string_lossy()).unwrap();
         fs::write(
             paths.root.join("appearance_prefs.json"),
-            br#"{"power_saving": 4294967295, "font_family": " Fira\nCode "}"#,
+            format!(
+                r#"{{"power_saving": 4294967295, "font_family": " Fira\nCode ", "custom_theme_sources": {{"ok": {abs_json}, "rel": "relative.tdesktop-theme", "": {abs_json}}}}}"#
+            ),
         )
         .unwrap();
         let prefs = load_appearance_prefs(&paths);
         assert_eq!(prefs.power_saving, crate::power_saving::ALL_BITS);
         assert_eq!(prefs.font_family, "FiraCode");
+        assert_eq!(
+            prefs.custom_theme_sources,
+            [("ok".to_string(), abs_path.to_string_lossy().into_owned())].into()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

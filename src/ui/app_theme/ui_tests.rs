@@ -370,3 +370,61 @@ fn scheduled_auto_night_holds_one_timer_and_off_drops_it(cx: &mut TestAppContext
         assert!(matches!(app.preferences.night_clock, NightClock::Idle));
     });
 }
+
+/// Reloading an active custom theme file applies the new palette live to
+/// the kit, installed tokens, chat defaults and theme wallpaper.
+#[gpui_kit::test]
+fn reloading_a_custom_theme_updates_palette_live(cx: &mut TestAppContext) {
+    use quill::app_theme::{ThemeFile, store};
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    let dir = QuillApp::themes_dir();
+    let name = "quill-test-dynamic-reload".to_string();
+
+    let mut first = ThemeFile::from_palette(&BuiltinTheme::Night.palette());
+    first.set_color(PaletteKey::WindowBg, 0x1020_30ff);
+    first.set_color(PaletteKey::DialogsBg, 0x1020_30ff);
+    first.set_background(0x102030);
+    store::save(&dir, &name, &first).expect("saved first");
+
+    app.update_in(vcx, |app, _, cx| {
+        app.appearance.auto_night = quill::settings::AutoNight::Off;
+        app.appearance.theme = quill::settings::ThemeChoice::Dark;
+        app.appearance.night_theme = ThemeId::Custom(name.clone());
+        reapply(app, cx);
+    });
+    vcx.run_until_parked();
+
+    app.read_with(vcx, |app, cx| {
+        assert_eq!(applied_id(app), Some(&ThemeId::Custom(name.clone())));
+        assert_eq!(installed(PaletteKey::WindowBg), Some(0x1020_30ff));
+        assert_eq!(cx.theme().background, Hsla::from(rgb(0x102030)));
+        assert_eq!(
+            app.theme_wallpaper(),
+            Some(crate::ui::wallpaper::Wallpaper::Solid(0x102030))
+        );
+    });
+
+    let mut updated = ThemeFile::from_palette(&BuiltinTheme::Day.palette());
+    updated.set_color(PaletteKey::WindowBg, 0xf0e0_d0ff);
+    updated.set_color(PaletteKey::DialogsBg, 0xf0e0_d0ff);
+    updated.set_background(0xf0e0d0);
+    let reloaded = super::file_palette(&updated);
+
+    app.update_in(vcx, |app, _, cx| {
+        app.apply_reloaded_custom_theme(&name, reloaded, cx);
+    });
+
+    app.read_with(vcx, |app, cx| {
+        assert_eq!(applied_id(app), Some(&ThemeId::Custom(name.clone())));
+        assert_eq!(installed(PaletteKey::WindowBg), Some(0xf0e0_d0ff));
+        assert_eq!(cx.theme().background, Hsla::from(rgb(0xf0e0d0)));
+        assert!(!cx.theme().is_dark());
+        assert_eq!(
+            app.theme_wallpaper(),
+            Some(crate::ui::wallpaper::Wallpaper::Solid(0xf0e0d0))
+        );
+    });
+
+    let _ = store::delete(&dir, &name);
+}
