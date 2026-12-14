@@ -46,9 +46,7 @@ pub fn chinese(pack_id: &str) -> Option<Chinese> {
 /// gives `cn`, `hanthk` gives `hant` and `hk`.
 fn run_together_tags<'a>(mut rest: &'a str) -> impl Iterator<Item = &'a str> + 'a {
     std::iter::from_fn(move || {
-        let tag = CHINESE_TAGS
-            .into_iter()
-            .find(|tag| rest.starts_with(tag))?;
+        let tag = CHINESE_TAGS.into_iter().find(|tag| rest.starts_with(tag))?;
         rest = rest.strip_prefix(tag).unwrap_or_default();
         Some(tag)
     })
