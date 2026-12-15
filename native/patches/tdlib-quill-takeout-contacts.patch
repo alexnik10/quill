@@ -1,8 +1,8 @@
 diff --git a/td/generate/scheme/td_api.tl b/td/generate/scheme/td_api.tl
-index c2ab829dc..38d4782d0 100644
+index e5f6f6a..a2f8fe7 100644
 --- a/td/generate/scheme/td_api.tl
 +++ b/td/generate/scheme/td_api.tl
-@@ -12686,7 +12686,28 @@ testVectorString value:vector<string> = TestVectorString;
+@@ -12853,7 +12853,28 @@ testVectorString value:vector<string> = TestVectorString;
  //@description A simple object containing a vector of objects that hold a string; for testing only @value Vector of objects
  testVectorStringObject value:vector<testString> = TestVectorStringObject;
  
@@ -32,7 +32,7 @@ index c2ab829dc..38d4782d0 100644
  //@description Returns the current authorization state. This is an offline method. For informational purposes only.
  //-Use updateAuthorizationState instead to maintain the current authorization state. Can be called before initialization
 diff --git a/td/generate/scheme/telegram_api.tl b/td/generate/scheme/telegram_api.tl
-index cb0bf5510..36522e6da 100644
+index 50a582e..9e2a3f3 100644
 --- a/td/generate/scheme/telegram_api.tl
 +++ b/td/generate/scheme/telegram_api.tl
 @@ -28,6 +28,7 @@ inputStickerSetThumbLegacy#dbaeae9 stickerset:InputStickerSet volume_id:long loc
@@ -44,7 +44,7 @@ index cb0bf5510..36522e6da 100644
  invokeWithGooglePlayIntegrityPrefix#1df92984 nonce:string token:string = Error;
  invokeWithApnsSecretPrefix#0dae54f8 nonce:string secret:string = Error;
 diff --git a/td/telegram/OptionManager.cpp b/td/telegram/OptionManager.cpp
-index b46488373..dcc5c3598 100644
+index cd1789f..8071dfa 100644
 --- a/td/telegram/OptionManager.cpp
 +++ b/td/telegram/OptionManager.cpp
 @@ -44,6 +44,7 @@
@@ -55,7 +55,7 @@ index b46488373..dcc5c3598 100644
  
  #include <cmath>
  #include <functional>
-@@ -1150,10 +1151,19 @@ td_api::object_ptr<td_api::OptionValue> OptionManager::get_option_value_object(S
+@@ -1159,10 +1160,19 @@ td_api::object_ptr<td_api::OptionValue> OptionManager::get_option_value_object(S
      case 'I':
        return td_api::make_object<td_api::optionValueInteger>(to_integer<int64>(value.substr(1)));
      case 'S':
@@ -78,7 +78,7 @@ index b46488373..dcc5c3598 100644
  
  void OptionManager::get_common_state(vector<td_api::object_ptr<td_api::Update>> &updates) {
 diff --git a/td/telegram/OptionManager.h b/td/telegram/OptionManager.h
-index 0338ab53d..4654fa914 100644
+index 0338ab5..4654fa9 100644
 --- a/td/telegram/OptionManager.h
 +++ b/td/telegram/OptionManager.h
 @@ -82,6 +82,8 @@ class OptionManager {
@@ -91,10 +91,10 @@ index 0338ab53d..4654fa914 100644
  
    Td *td_;
 diff --git a/td/telegram/Requests.cpp b/td/telegram/Requests.cpp
-index 81b9d30ca..bd46981f9 100644
+index f4b7d7d..13a7778 100644
 --- a/td/telegram/Requests.cpp
 +++ b/td/telegram/Requests.cpp
-@@ -6856,6 +6856,18 @@ void Requests::on_request(uint64 id, const td_api::removeContacts &request) {
+@@ -6995,6 +6995,18 @@ void Requests::on_request(uint64 id, const td_api::removeContacts &request) {
    CREATE_REQUEST(RemoveContactsRequest, UserId::get_user_ids(request.user_ids_));
  }
  
@@ -114,10 +114,10 @@ index 81b9d30ca..bd46981f9 100644
    CHECK_IS_USER();
    CREATE_COUNT_REQUEST_PROMISE();
 diff --git a/td/telegram/Requests.h b/td/telegram/Requests.h
-index 2ead58dd7..2a1a03842 100644
+index 0355b34..13a8dde 100644
 --- a/td/telegram/Requests.h
 +++ b/td/telegram/Requests.h
-@@ -1368,6 +1368,10 @@ class Requests {
+@@ -1406,6 +1406,10 @@ class Requests {
  
    void on_request(uint64 id, const td_api::removeContacts &request);
  
@@ -129,10 +129,10 @@ index 2ead58dd7..2a1a03842 100644
  
    void on_request(uint64 id, td_api::changeImportedContacts &request);
 diff --git a/td/telegram/UserManager.cpp b/td/telegram/UserManager.cpp
-index 3745b30f0..d4fd38ae5 100644
+index 357c682..878eb2c 100644
 --- a/td/telegram/UserManager.cpp
 +++ b/td/telegram/UserManager.cpp
-@@ -118,6 +118,154 @@
+@@ -120,6 +120,154 @@
  
  namespace td {
  
@@ -287,7 +287,7 @@ index 3745b30f0..d4fd38ae5 100644
  class GetContactsQuery final : public Td::ResultHandler {
   public:
    void send(int64 hash) {
-@@ -8427,6 +8575,17 @@ void UserManager::on_deleted_contacts(const vector<UserId> &deleted_contact_user
+@@ -8544,6 +8692,17 @@ void UserManager::on_deleted_contacts(const vector<UserId> &deleted_contact_user
    }
  }
  
@@ -306,10 +306,10 @@ index 3745b30f0..d4fd38ae5 100644
    TRY_STATUS_PROMISE(promise, G()->close_status());
  
 diff --git a/td/telegram/UserManager.h b/td/telegram/UserManager.h
-index 97370588c..983d0af2a 100644
+index 913d219..93ec248 100644
 --- a/td/telegram/UserManager.h
 +++ b/td/telegram/UserManager.h
-@@ -532,6 +532,10 @@ class UserManager final : public Actor {
+@@ -544,6 +544,10 @@ class UserManager final : public Actor {
  
    void on_deleted_contacts(const vector<UserId> &deleted_contact_user_ids);
  

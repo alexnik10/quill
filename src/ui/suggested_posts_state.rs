@@ -30,8 +30,6 @@ pub(crate) struct PriceBox {
     pub(super) mode: SuggestMode,
     /// The channel's admin countering: "Request Stars", what they get.
     pub(super) admin: bool,
-    /// The Grams tab is active.
-    pub(super) ton: bool,
     pub(super) input: Entity<InputState>,
     /// The chosen time; 0 for any time.
     pub(super) send_date: i32,

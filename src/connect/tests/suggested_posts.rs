@@ -250,18 +250,32 @@ fn add_offer_carries_the_complete_terms() {
     // The first offer is answered before the next one goes out.
     let extra = sent["@extra"].as_str().unwrap_or_default().to_string();
     f.ingest(&format!(r#"{{"@type":"ok","@extra":"{extra}"}}"#));
+    // TDLib 1.8.72 no longer accepts suggestedPostPriceGram on input.
+    assert!(
+        f.driver
+            .add_offer(
+                CHAT,
+                MessageId(7 << 20),
+                SuggestTerms {
+                    price: Some(SuggestedPrice::TonCents(250)),
+                    send_date: 0,
+                },
+            )
+            .is_err()
+    );
+    assert_eq!(f.sent("addOffer").len(), 1);
     f.driver
         .add_offer(
             CHAT,
             MessageId(7 << 20),
             SuggestTerms {
-                price: Some(SuggestedPrice::TonCents(250)),
+                price: None,
                 send_date: 0,
             },
         )
         .unwrap();
     let info = f.last("addOffer")["options"]["suggested_post_info"].clone();
-    assert_eq!(info["price"]["gram_cent_count"], 250);
+    assert!(info["price"].is_null());
     assert_eq!(info["send_date"], 0);
 }
 
@@ -302,6 +316,23 @@ fn changed_content_is_a_new_reply_and_media_is_copied() {
     assert_eq!(content["copy_options"]["send_copy"], true);
     assert_eq!(content["copy_options"]["replace_caption"], true);
     assert_eq!(content["copy_options"]["new_caption"]["text"], "Caption");
+    // TDLib 1.8.72 rejects suggestedPostPriceGram on input.
+    let before = f.sent("sendMessage").len();
+    assert!(
+        f.driver
+            .send_suggested_change(
+                CHAT,
+                MessageId(8 << 20),
+                "Gram offer",
+                false,
+                SuggestTerms {
+                    price: Some(SuggestedPrice::TonCents(100)),
+                    send_date: 0,
+                },
+            )
+            .is_err()
+    );
+    assert_eq!(f.sent("sendMessage").len(), before);
 }
 
 #[test]
@@ -415,6 +446,12 @@ fn info_updates_change_the_loaded_message() {
         9 << 20
     ));
     assert_eq!(state(&f), Some(SuggestedPostState::Approved));
+    f.ingest(&format!(
+        r#"{{"@type":"updateMessageSuggestedPostInfo","chat_id":{},"message_id":{},"suggested_post_info":null}}"#,
+        CHAT.0,
+        9 << 20
+    ));
+    assert_eq!(state(&f), None);
 }
 
 /// 03-012: the bar of an edit stays up until its send answers; a refusal

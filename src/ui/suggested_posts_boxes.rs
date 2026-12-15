@@ -12,14 +12,13 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::date_picker::DatePicker;
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::input::{Input, InputState};
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::lang::{keys, tr, tr_with};
 use quill::suggested_posts::{
     BarKind, DATE_ABOUT, PriceCheck, STARS_WARNING, SuggestBar, SuggestMode, SuggestTerms,
-    SuggestedPrice, currency_tabs, field_text, price_about_member, price_section_title,
-    price_submit_label, shortfall,
+    SuggestedPrice, field_text, price_about_member, price_section_title, price_submit_label,
+    shortfall,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -69,7 +68,6 @@ impl QuillApp {
             target,
             mode,
             admin,
-            ton: terms.price.is_some_and(SuggestedPrice::is_ton),
             input,
             send_date: terms.send_date,
             error: None,
@@ -80,15 +78,6 @@ impl QuillApp {
 
     fn close_suggest_price(&mut self, cx: &mut Context<Self>) {
         self.suggested_posts.close_price();
-        cx.notify();
-    }
-
-    /// The tabs switch the currency; the typed amount carries over.
-    fn set_suggest_currency(&mut self, ton: bool, cx: &mut Context<Self>) {
-        if let Some(price) = self.suggested_posts.price_mut() {
-            price.ton = ton;
-            price.error = None;
-        }
         cx.notify();
     }
 
@@ -159,8 +148,7 @@ impl QuillApp {
             return true;
         };
         let text = price_box.input.read(cx).value().to_string();
-        let ton = price_box.ton;
-        let error = match limits.check_price(&text, ton) {
+        let error = match limits.check_price(&text) {
             PriceCheck::Ok(price) => {
                 let terms = SuggestTerms {
                     price,
@@ -175,13 +163,9 @@ impl QuillApp {
                 self.apply_suggest_terms(target, mode, terms, cx);
                 return true;
             }
-            PriceCheck::TooSmall => limits.min_price_toast(ton),
+            PriceCheck::TooSmall => limits.min_price_toast(),
             PriceCheck::TooLarge => {
-                let max = if ton {
-                    SuggestedPrice::TonCents(limits.ton_cent_max)
-                } else {
-                    SuggestedPrice::Stars(limits.star_max)
-                };
+                let max = SuggestedPrice::Stars(limits.star_max);
                 tr_with(
                     keys::Q_MONEY_MAXIMUM_PRICE_IS,
                     &[("label", &(max.label()).to_string())],
@@ -339,51 +323,25 @@ impl QuillApp {
     fn suggest_price_body(&self, price_box: &PriceBox, cx: &mut Context<Self>) -> AnyElement {
         let limits = self.suggest_limits();
         let muted = cx.theme().muted_foreground;
-        let ton = price_box.ton;
-        let (stars_tab, grams_tab) = currency_tabs(price_box.admin);
-        let owner = cx.entity().downgrade();
-        let tabs = TabBar::new("suggest-price-tabs")
-            .pill()
-            .child(Tab::new().label(stars_tab))
-            .child(Tab::new().label(grams_tab))
-            .selected_index(usize::from(ton))
-            .on_click(move |ix, _, cx| {
-                let ton = *ix == 1;
-                let _ = owner.update(cx, |this, cx| this.set_suggest_currency(ton, cx));
-            });
         let typed = price_box.input.read(cx).value().to_string();
-        let price = match limits.check_price(&typed, ton) {
+        let price = match limits.check_price(&typed) {
             PriceCheck::Ok(price) => price,
             _ => None,
         };
         let balance = (!price_box.admin)
-            .then(|| self.suggest_balance(ton, cx))
+            .then(|| self.suggest_balance(cx))
             .flatten();
-        let usd = price
-            .filter(|price| price.is_ton())
-            .zip(self.session().and_then(|s| s.ton_wallet.ton_usd_rate))
-            .map(|(price, rate)| format!("\u{2248}${:.2}", price.nanos() as f64 / 1e9 * rate));
         // tdesktop: the admin always sees their share, "0 Stars" for free.
         let about = if price_box.admin {
-            let shown = price.unwrap_or(if ton {
-                SuggestedPrice::TonCents(0)
-            } else {
-                SuggestedPrice::Stars(0)
-            });
+            let shown = price.unwrap_or(SuggestedPrice::Stars(0));
             let mut text = limits.you_get(shown);
-            if !ton {
-                text.push_str("\n\n");
-                text.push_str(STARS_WARNING);
-            }
+            text.push_str("\n\n");
+            text.push_str(STARS_WARNING);
             text
         } else {
-            price_about_member(ton).to_string()
+            price_about_member().to_string()
         };
-        let prefix = if ton {
-            super::earn::ton_icon(16., cx.theme().foreground)
-        } else {
-            super::earn::star_icon(16.)
-        };
+        let prefix = super::earn::star_icon(16.);
         let mode = price_box.mode;
         let send_date = price_box.send_date;
         let submit_label = price_submit_label(price_box.mode, price);
@@ -404,19 +362,12 @@ impl QuillApp {
             .flex_col()
             .gap_3()
             .children(balance)
-            .child(div().flex().justify_center().child(tabs))
-            .child(
-                div()
-                    .text_sm()
-                    .font_semibold()
-                    .child(price_section_title(ton)),
-            )
+            .child(div().text_sm().font_semibold().child(price_section_title()))
             .child(
                 Input::new(&price_box.input)
                     .prefix(prefix)
-                    .aria_label(price_section_title(ton)),
+                    .aria_label(price_section_title()),
             )
-            .children(usd.map(|usd| div().text_sm().text_color(muted).child(usd)))
             .children(
                 price_box
                     .error
@@ -450,19 +401,10 @@ impl QuillApp {
             .into_any_element()
     }
 
-    /// The member's balance in the active currency, when known.
-    fn suggest_balance(&self, ton: bool, cx: &App) -> Option<AnyElement> {
+    /// The member's Stars balance, when known.
+    fn suggest_balance(&self, cx: &App) -> Option<AnyElement> {
         let session = self.session()?;
-        let price = if ton {
-            let nanos = session
-                .payments
-                .suggested_posts
-                .gram_balance
-                .or_else(|| session.ton_wallet.own().map(|wallet| wallet.gram_amount))?;
-            SuggestedPrice::TonCents(nanos.checked_div(10_000_000).unwrap_or(0))
-        } else {
-            SuggestedPrice::Stars(session.payments.hub.balance?.stars)
-        };
+        let price = SuggestedPrice::Stars(session.payments.hub.balance?.stars);
         Some(
             div()
                 .flex()

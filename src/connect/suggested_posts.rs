@@ -5,7 +5,7 @@
 use super::*;
 use crate::ids::{ChatId, MessageId, RequestId};
 use crate::state::{PaymentsPurpose, RequestPurpose};
-use crate::suggested_posts::{BarSend, SuggestTerms, SuggestedPostPurpose};
+use crate::suggested_posts::{BarSend, SuggestTerms, SuggestedPostPurpose, SuggestedPrice};
 use crate::telegram::requests::{
     add_offer, approve_suggested_post, decline_suggested_post, send_suggested_change,
 };
@@ -62,6 +62,9 @@ impl<S: JsonSender> ConnectDriver<S> {
         message_id: MessageId,
         terms: SuggestTerms,
     ) -> Result<RequestId, ConnectSendError> {
+        if terms.price.is_some_and(SuggestedPrice::is_ton) {
+            return Err(ConnectSendError::InvalidRequest);
+        }
         let purpose = SuggestedPostPurpose::AddOffer {
             chat_id: chat_id.0,
             message_id: message_id.0,
@@ -82,6 +85,9 @@ impl<S: JsonSender> ConnectDriver<S> {
         is_media: bool,
         terms: SuggestTerms,
     ) -> Result<RequestId, ConnectSendError> {
+        if terms.price.is_some_and(SuggestedPrice::is_ton) {
+            return Err(ConnectSendError::InvalidRequest);
+        }
         if self
             .session
             .payments
