@@ -61,6 +61,7 @@ fn library_contract() {
     // returned strings are freed once, and each handle is destroyed once.
     unsafe {
         assert_eq!((qc.qc_api_version)(), QC_API_VERSION);
+        assert!(qc.supports_opus_dred(), "expected Opus 1.6 DRED support");
         let max_layer = (qc.qc_max_layer)();
         assert!(max_layer >= 92);
         let versions = CStr::from_ptr((qc.qc_library_versions)())
@@ -68,8 +69,8 @@ fn library_contract() {
             .unwrap()
             .to_owned();
         let versions: Vec<&str> = versions.lines().collect();
-        // One version from each of tdesktop's three 1:1 implementations.
-        for wanted in ["2.7.7", "7.0.0", "10.0.0"] {
+        // One version from each of tdesktop's two V2 1:1 implementations.
+        for wanted in ["7.0.0", "10.0.0"] {
             assert!(versions.contains(&wanted), "{versions:?} lacks {wanted}");
         }
 
@@ -79,13 +80,26 @@ fn library_contract() {
 
         let callbacks = no_callbacks();
         let bad = CString::new("{}").unwrap();
-        assert!((qc.qc_p2p_create)(bad.as_ptr(), &callbacks, std::ptr::null_mut()).is_null());
+        let bad_cfg = qc_p2p_config::from_parts(&bad, None);
+        assert!((qc.qc_p2p_create)(&bad_cfg, &callbacks, std::ptr::null_mut()).is_null());
         let unknown = CString::new(config("0.0.1", max_layer)).unwrap();
-        assert!((qc.qc_p2p_create)(unknown.as_ptr(), &callbacks, std::ptr::null_mut()).is_null());
+        let unknown_cfg = qc_p2p_config::from_parts(&unknown, None);
+        assert!((qc.qc_p2p_create)(&unknown_cfg, &callbacks, std::ptr::null_mut()).is_null());
+
+        // Null weights pointer with non-zero length must be rejected.
+        let valid_json = CString::new(config(versions[0], max_layer)).unwrap();
+        let invalid_weights = qc_p2p_config {
+            config_json: valid_json.as_ptr(),
+            opus_dnn_weights: std::ptr::null(),
+            opus_dnn_weights_length: 16,
+        };
+        assert!((qc.qc_p2p_create)(&invalid_weights, &callbacks, std::ptr::null_mut()).is_null());
 
         for version in versions {
             let good = CString::new(config(version, max_layer)).unwrap();
-            let call = (qc.qc_p2p_create)(good.as_ptr(), &callbacks, std::ptr::null_mut());
+            let sample_weights = [0xAAu8; 32];
+            let good_cfg = qc_p2p_config::from_parts(&good, Some(&sample_weights));
+            let call = (qc.qc_p2p_create)(&good_cfg, &callbacks, std::ptr::null_mut());
             assert!(!call.is_null(), "version {version} was refused");
             let silence = [0i16; QC_AUDIO_FRAME_SAMPLES];
             (qc.qc_p2p_push_audio)(call, silence.as_ptr(), silence.len());
@@ -190,7 +204,19 @@ fn group_contract() {
         let seen = Seen::default();
         let callbacks = group_callbacks(&seen);
         let bad = CString::new("[").unwrap();
-        assert!((qc.qc_group_create)(bad.as_ptr(), &callbacks, std::ptr::null_mut()).is_null());
+        let bad_cfg = qc_group_config::from_parts(&bad, None, 0, false);
+        assert!((qc.qc_group_create)(&bad_cfg, &callbacks, std::ptr::null_mut()).is_null());
+
+        // Null weights pointer with non-zero length must be rejected.
+        let ok_json = CString::new("{}").unwrap();
+        let invalid_weights = qc_group_config {
+            config_json: ok_json.as_ptr(),
+            opus_dnn_weights: std::ptr::null(),
+            opus_dnn_weights_length: 8,
+            dred_fixed_packet_loss_percent: 0,
+            dred_receive_enabled: 0,
+        };
+        assert!((qc.qc_group_create)(&invalid_weights, &callbacks, std::ptr::null_mut()).is_null());
 
         // A conference call without the callback that encrypts its frames
         // is refused: it never runs in the clear.
@@ -201,8 +227,9 @@ fn group_contract() {
         for presentation in [false, true] {
             let e2e =
                 CString::new(format!(r#"{{"presentation":{presentation},"e2e":true}}"#)).unwrap();
+            let e2e_cfg = qc_group_config::from_parts(&e2e, None, 0, false);
             assert!(
-                (qc.qc_group_create)(e2e.as_ptr(), &clear, std::ptr::null_mut()).is_null(),
+                (qc.qc_group_create)(&e2e_cfg, &clear, std::ptr::null_mut()).is_null(),
                 "presentation {presentation} ran in the clear"
             );
         }
@@ -215,9 +242,10 @@ fn group_contract() {
                 r#"{{"presentation":{presentation},"prioritize_vp8":false,"e2e":{e2e}}}"#
             ))
             .unwrap();
+            let group_cfg = qc_group_config::from_parts(&config, None, 0, false);
             let video = (qc.qc_video_capture_external)(i32::from(presentation));
             assert!(!video.is_null());
-            let group = (qc.qc_group_create)(config.as_ptr(), &callbacks, video);
+            let group = (qc.qc_group_create)(&group_cfg, &callbacks, video);
             assert!(!group.is_null(), "presentation {presentation} was refused");
 
             // tdesktop's GroupJoinPayload, as joinGroupCall carries it.
@@ -312,6 +340,198 @@ fn group_contract() {
             (qc.qc_group_set_video_capture)(group, std::ptr::null_mut());
             (qc.qc_group_set_video_capture)(group, video);
             (qc.qc_video_capture_free)(video);
+
+            (qc.qc_group_destroy)(group);
+            seen.destroyed.store(true, Ordering::SeqCst);
+            assert_eq!(seen.late.load(Ordering::SeqCst), 0);
+        }
+    }
+}
+
+#[test]
+fn config_from_parts_handles_absent_empty_and_non_empty_weights() {
+    let json = CString::new("{}").unwrap();
+
+    let absent = qc_p2p_config::from_parts(&json, None);
+    assert_eq!(absent.config_json, json.as_ptr());
+    assert!(absent.opus_dnn_weights.is_null());
+    assert_eq!(absent.opus_dnn_weights_length, 0);
+
+    let empty = qc_p2p_config::from_parts(&json, Some(&[]));
+    assert!(empty.opus_dnn_weights.is_null());
+    assert_eq!(empty.opus_dnn_weights_length, 0);
+
+    let blob = [1u8, 2, 3, 4];
+    let present = qc_p2p_config::from_parts(&json, Some(&blob));
+    assert_eq!(present.opus_dnn_weights, blob.as_ptr());
+    assert_eq!(present.opus_dnn_weights_length, blob.len());
+
+    let group_absent = qc_group_config::from_parts(&json, None, 0, false);
+    assert!(group_absent.opus_dnn_weights.is_null());
+    assert_eq!(group_absent.opus_dnn_weights_length, 0);
+    assert_eq!(group_absent.dred_fixed_packet_loss_percent, 0);
+    assert_eq!(group_absent.dred_receive_enabled, 0);
+
+    let group_present = qc_group_config::from_parts(&json, Some(&blob), 25, true);
+    assert_eq!(group_present.opus_dnn_weights, blob.as_ptr());
+    assert_eq!(group_present.opus_dnn_weights_length, blob.len());
+    assert_eq!(group_present.dred_fixed_packet_loss_percent, 25);
+    assert_eq!(group_present.dred_receive_enabled, 1);
+}
+
+/// Builds a tiny valid 48 kHz mono 16-bit PCM WAV buffer in memory for
+/// testing the clean-room FFmpeg broadcast segment decoder.
+fn tiny_wav_segment() -> Vec<u8> {
+    let num_samples: u32 = 480; // 10 ms at 48 kHz
+    let data_bytes = num_samples * 2;
+    let mut wav = Vec::with_capacity(44 + data_bytes as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&48_000u32.to_le_bytes()); // sample rate
+    wav.extend_from_slice(&(48_000u32 * 2).to_le_bytes()); // byte rate
+    wav.extend_from_slice(&2u16.to_le_bytes()); // block align
+    wav.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_bytes.to_le_bytes());
+    for i in 0..num_samples {
+        let sample = if (i / 10) % 2 == 0 { 1000i16 } else { -1000i16 };
+        wav.extend_from_slice(&sample.to_le_bytes());
+    }
+    wav
+}
+
+#[test]
+fn broadcast_controller_requests_time_and_decodes_segments() {
+    let Some(path) = built_library() else {
+        eprintln!("SKIP: libquill_calls not built; run scripts/build-tgcalls.sh");
+        return;
+    };
+    let qc =
+        Loader::load(&path).unwrap_or_else(|error| panic!("loading {}: {error}", path.display()));
+
+    struct BroadcastSeen {
+        time_tx: std::sync::mpsc::Sender<u64>,
+        part_tx: std::sync::mpsc::Sender<(u64, qc_group_broadcast_part)>,
+        connected_tx: std::sync::mpsc::Sender<bool>,
+        destroyed: AtomicBool,
+        late: AtomicUsize,
+    }
+
+    unsafe extern "C" fn on_bcast_time(user: *mut c_void, id: u64) {
+        // SAFETY: `user` is the pinned `BroadcastSeen` outliving `group`.
+        let seen = unsafe { &*user.cast::<BroadcastSeen>() };
+        if seen.destroyed.load(Ordering::SeqCst) {
+            seen.late.fetch_add(1, Ordering::SeqCst);
+            return;
+        }
+        let _ = seen.time_tx.send(id);
+    }
+
+    unsafe extern "C" fn on_bcast_part(
+        user: *mut c_void,
+        id: u64,
+        part: *const qc_group_broadcast_part,
+    ) {
+        // SAFETY: `user` is the pinned `BroadcastSeen` outliving `group`.
+        let seen = unsafe { &*user.cast::<BroadcastSeen>() };
+        if seen.destroyed.load(Ordering::SeqCst) {
+            seen.late.fetch_add(1, Ordering::SeqCst);
+            return;
+        }
+        // SAFETY: `part` is non-null and valid for the duration of this callback.
+        let copy = unsafe { *part };
+        let _ = seen.part_tx.send((id, copy));
+    }
+
+    unsafe extern "C" fn on_bcast_net(user: *mut c_void, connected: i32, _to_rtc: i32) {
+        // SAFETY: `user` is the pinned `BroadcastSeen` outliving `group`.
+        let seen = unsafe { &*user.cast::<BroadcastSeen>() };
+        if seen.destroyed.load(Ordering::SeqCst) {
+            seen.late.fetch_add(1, Ordering::SeqCst);
+            return;
+        }
+        let _ = seen.connected_tx.send(connected != 0);
+    }
+
+    for unified in [0, 1] {
+        let (time_tx, time_rx) = std::sync::mpsc::channel();
+        let (part_tx, part_rx) = std::sync::mpsc::channel();
+        let (connected_tx, connected_rx) = std::sync::mpsc::channel();
+        let seen = BroadcastSeen {
+            time_tx,
+            part_tx,
+            connected_tx,
+            destroyed: AtomicBool::new(false),
+            late: AtomicUsize::new(0),
+        };
+        let callbacks = qc_group_callbacks {
+            user: std::ptr::from_ref(&seen).cast_mut().cast::<c_void>(),
+            network_state: Some(on_bcast_net),
+            audio_levels: None,
+            audio_out: None,
+            incoming_video: None,
+            request_media_channels: None,
+            request_current_time: Some(on_bcast_time),
+            request_broadcast_part: Some(on_bcast_part),
+            request_cancelled: None,
+            e2e: None,
+        };
+        let cfg_json = CString::new(r#"{"presentation":false}"#).unwrap();
+        let cfg = qc_group_config::from_parts(&cfg_json, None, 0, false);
+
+        // SAFETY: `seen` outlives `group`; `group` is destroyed before `seen` drops.
+        unsafe {
+            let group = (qc.qc_group_create)(&cfg, &callbacks, std::ptr::null_mut());
+            assert!(!group.is_null());
+            (qc.qc_group_set_connection_mode)(group, QC_GROUP_MODE_BROADCAST, unified);
+
+            let time_id = time_rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("expected request_current_time");
+            (qc.qc_group_answer_current_time)(group, time_id, 10_000);
+
+            let (part_id, part) = part_rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("expected request_broadcast_part");
+            assert_eq!(part.is_video, unified);
+            assert_eq!(part.timestamp_ms, 10_000);
+
+            // Feed a valid in-memory WAV segment and verify broadcast connects.
+            let wav = tiny_wav_segment();
+            (qc.qc_group_answer_broadcast_part)(
+                group,
+                part_id,
+                QC_BROADCAST_PART_SUCCESS,
+                part.timestamp_ms,
+                10.0,
+                wav.as_ptr(),
+                wav.len(),
+            );
+
+            let connected = connected_rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("expected network_state connected=true");
+            assert!(connected);
+
+            // Next part: feed corrupt bytes; decoder must handle gracefully without crashing.
+            let (part_id2, part2) = part_rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("expected second request_broadcast_part");
+            let garbage = [0xFFu8; 64];
+            (qc.qc_group_answer_broadcast_part)(
+                group,
+                part_id2,
+                QC_BROADCAST_PART_SUCCESS,
+                part2.timestamp_ms,
+                11.0,
+                garbage.as_ptr(),
+                garbage.len(),
+            );
 
             (qc.qc_group_destroy)(group);
             seen.destroyed.store(true, Ordering::SeqCst);

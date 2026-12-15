@@ -103,10 +103,14 @@ impl CallEngine for TgcallsEngine {
             .camera
             .or(call.screen)
             .map_or(std::ptr::null_mut(), Native::as_ptr);
-        // SAFETY: NUL-ended config; the context behind `callbacks.user`
-        // lives in `call` until `qc_p2p_destroy` returns; the call takes
-        // its own reference to `video`, Quill keeps its own.
-        let handle = unsafe { (api.qc_p2p_create)(config.as_ptr(), &callbacks, video) };
+        let native_config =
+            quill_calls_sys::qc_p2p_config::from_parts(&config, params.opus_dnn_weights.as_deref());
+        // SAFETY: `native_config` borrows `config` and `params.opus_dnn_weights`
+        // for the synchronous `qc_p2p_create` call (the library copies the
+        // weights before returning); the context behind `callbacks.user` lives
+        // in `call` until `qc_p2p_destroy` returns; the call takes its own
+        // reference to `video`, Quill keeps its own.
+        let handle = unsafe { (api.qc_p2p_create)(&native_config, &callbacks, video) };
         crate::advanced::debug_mode::call_log(&format!(
             "[call] {call_id} tgcalls create {:?} servers {} p2p {} -> {}",
             params.library_versions.first(),

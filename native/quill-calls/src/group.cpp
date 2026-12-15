@@ -2,6 +2,7 @@
 // Telegram Desktop drives it (calls_group_call.cpp: GroupCall::tryCreateController
 // for the call, tryCreateScreencast for its presentation).
 #include "audio.h"
+#include "broadcast.h"
 #include "guard.h"
 #include "video.h"
 #include "video_frame.h"
@@ -14,6 +15,7 @@
 #include "rtc_base/logging.h"
 #include "rtc_base/thread.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <future>
@@ -33,13 +35,16 @@ constexpr auto kJoinPayloadTimeout = std::chrono::seconds(2);
 class Requests final : public std::enable_shared_from_this<Requests> {
 public:
 	using MediaChannels = std::function<void(std::vector<tgcalls::MediaChannelDescription> &&)>;
-	using CurrentTime = std::function<void(int64_t)>;
-	using Part = std::function<void(tgcalls::BroadcastPart &&)>;
-	using Answer = std::variant<MediaChannels, CurrentTime, Part>;
+	using Answer = std::variant<MediaChannels>;
 
 	Requests(std::shared_ptr<CallbackGuard> guard, qc_group_callbacks callbacks)
 	: _guard(std::move(guard))
 	, _callbacks(callbacks) {
+	}
+
+	uint64_t nextId() {
+		std::lock_guard lock(_mutex);
+		return ++_lastId;
 	}
 
 	template <typename Kind>
@@ -123,27 +128,9 @@ tgcalls::VideoChannelDescription::Quality QualityFromC(int32_t quality) {
 	}
 }
 
-int32_t QualityToC(tgcalls::VideoChannelDescription::Quality quality) {
-	switch (quality) {
-	case tgcalls::VideoChannelDescription::Quality::Full: return QC_GROUP_QUALITY_FULL;
-	case tgcalls::VideoChannelDescription::Quality::Medium: return QC_GROUP_QUALITY_MEDIUM;
-	case tgcalls::VideoChannelDescription::Quality::Thumbnail: return QC_GROUP_QUALITY_THUMBNAIL;
-	}
-	return QC_GROUP_QUALITY_THUMBNAIL;
-}
-
-tgcalls::BroadcastPart::Status StatusFromC(int32_t status) {
-	switch (status) {
-	case QC_BROADCAST_PART_SUCCESS: return tgcalls::BroadcastPart::Status::Success;
-	case QC_BROADCAST_PART_NOT_READY: return tgcalls::BroadcastPart::Status::NotReady;
-	default: return tgcalls::BroadcastPart::Status::ResyncNeeded;
-	}
-}
-
 tgcalls::GroupConnectionMode ModeFromC(int32_t mode) {
 	switch (mode) {
 	case QC_GROUP_MODE_RTC: return tgcalls::GroupConnectionMode::GroupConnectionModeRtc;
-	case QC_GROUP_MODE_BROADCAST: return tgcalls::GroupConnectionMode::GroupConnectionModeBroadcast;
 	default: return tgcalls::GroupConnectionMode::GroupConnectionModeNone;
 	}
 }
@@ -208,6 +195,8 @@ struct qc_group {
 	qc_group_callbacks callbacks = {};
 	std::shared_ptr<quill_calls::Requests> requests;
 	std::unique_ptr<quill_calls::AudioBridge> audio;
+	std::shared_ptr<quill_calls::BroadcastController> broadcast;
+	std::atomic<bool> transitioningToRtc{false};
 	std::mutex sinksMutex;
 	// tgcalls holds weak pointers to these: dropping one stops its video.
 	std::map<std::string, std::shared_ptr<quill_calls::CallbackSink>> sinks;
@@ -217,7 +206,13 @@ struct qc_group {
 namespace quill_calls {
 namespace {
 
-qc_group *Create(const std::string &configJson, const qc_group_callbacks &callbacks, qc_video_capture *video) {
+qc_group *Create(
+		const std::string &configJson,
+		std::shared_ptr<const std::vector<uint8_t>> opusDnnWeights,
+		int32_t dredFixedPacketLossPercent,
+		bool dredReceiveEnabled,
+		const qc_group_callbacks &callbacks,
+		qc_video_capture *video) {
 	auto error = std::string();
 	const auto json = configJson.empty()
 		? json11::Json(json11::Json::object())
@@ -239,6 +234,26 @@ qc_group *Create(const std::string &configJson, const qc_group_callbacks &callba
 	const auto c = result->callbacks = callbacks;
 	const auto requests = result->requests = std::make_shared<Requests>(guard, c);
 	const auto weakRequests = std::weak_ptr<Requests>(requests);
+	auto *rawGroup = result.get();
+
+	const auto broadcast = result->broadcast = std::make_shared<BroadcastController>(
+		guard,
+		c,
+		[weakRequests]() -> uint64_t {
+			if (const auto r = weakRequests.lock()) {
+				return r->nextId();
+			}
+			return 0;
+		},
+		[guard, c, rawGroup](bool connected) {
+			const bool transitioning = rawGroup->transitioningToRtc.load(std::memory_order_acquire);
+			guard->run([&] {
+				if (c.network_state) {
+					c.network_state(c.user, connected ? 1 : 0, transitioning ? 1 : 0);
+				}
+			});
+		});
+
 	result->audio = std::make_unique<AudioBridge>([=](const int16_t *samples, size_t count) {
 		if (presentation) {
 			// tdesktop's screen instance plays nothing.
@@ -260,66 +275,44 @@ qc_group *Create(const std::string &configJson, const qc_group_callbacks &callba
 		.threads = tgcalls::StaticThreads::getThreads(),
 		// Logging goes to qc_set_log's sink, not to tgcalls' own file.
 		.config = tgcalls::GroupConfig{ .need_log = false },
-		.networkStateUpdated = [=](tgcalls::GroupNetworkState state) {
+		.networkStateUpdated = [guard, c, broadcast, rawGroup](tgcalls::GroupNetworkState state) {
+			if (broadcast->active()) {
+				return;
+			}
+			const bool transitioning = rawGroup->transitioningToRtc.load(std::memory_order_acquire);
 			guard->run([&] {
 				if (c.network_state) {
-					c.network_state(c.user, state.isConnected ? 1 : 0, state.isTransitioningFromBroadcastToRtc ? 1 : 0);
+					c.network_state(c.user, state.isConnected ? 1 : 0, transitioning ? 1 : 0);
 				}
 			});
 		},
 		.createAudioDeviceModule = result->audio->creator(),
 		.videoCapture = CaptureOf(video),
-		// tdesktop leaves these out of its screen instance; they are wired
-		// in both so that a presentation in broadcast mode can't call an
-		// empty function. A request with no Quill callback stays open
-		// until tgcalls cancels it.
-		.requestCurrentTime = [=](std::function<void(int64_t)> done) {
-			const auto id = requests->add<Requests::CurrentTime>(std::move(done));
-			guard->run([&] {
-				if (c.request_current_time) {
-					c.request_current_time(c.user, id);
-				}
-			});
-			return std::make_shared<Task<tgcalls::BroadcastPartTask>>(weakRequests, id);
-		},
-		.requestAudioBroadcastPart = [=](int64_t time, int64_t period, std::function<void(tgcalls::BroadcastPart &&)> done) {
-			const auto id = requests->add<Requests::Part>(std::move(done));
-			const auto part = qc_group_broadcast_part{
-				.timestamp_ms = time,
-				.duration_ms = period,
-				.is_video = 0,
-				.video_channel = 0,
-				.video_quality = 0,
-			};
-			guard->run([&] {
-				if (c.request_broadcast_part) {
-					c.request_broadcast_part(c.user, id, &part);
-				}
-			});
-			return std::make_shared<Task<tgcalls::BroadcastPartTask>>(weakRequests, id);
-		},
-		.requestVideoBroadcastPart = [=](int64_t time, int64_t period, int32_t channel, tgcalls::VideoChannelDescription::Quality quality, std::function<void(tgcalls::BroadcastPart &&)> done) {
-			const auto id = requests->add<Requests::Part>(std::move(done));
-			const auto part = qc_group_broadcast_part{
-				.timestamp_ms = time,
-				.duration_ms = period,
-				.is_video = 1,
-				.video_channel = channel,
-				.video_quality = QualityToC(quality),
-			};
-			guard->run([&] {
-				if (c.request_broadcast_part) {
-					c.request_broadcast_part(c.user, id, &part);
-				}
-			});
-			return std::make_shared<Task<tgcalls::BroadcastPartTask>>(weakRequests, id);
-		},
+		.dredFixedPacketLossPercent = dredFixedPacketLossPercent,
+		.dredReceiveEnabled = dredReceiveEnabled,
+		.opusDnnWeights = std::move(opusDnnWeights),
 		.videoContentType = presentation
 			? tgcalls::VideoContentType::Screencast
 			: tgcalls::VideoContentType::Generic,
 		// Quill denoises the microphone itself (RNNoise) before pushing it.
 		.initialEnableNoiseSuppression = false,
 		.videoCodecPreferences = std::move(codecs),
+		.isConference = json["e2e"].bool_value(),
+		.onPlayoutFrame = [broadcast, presentation](int16_t *samples, size_t framesPerChannel, size_t channels, uint32_t sampleRate) {
+			if (!presentation) {
+				broadcast->mixPlayout(samples, framesPerChannel, channels, sampleRate);
+			}
+		},
+		.rtcConnectivityUpdated = [guard, c, broadcast, rawGroup](bool rtcReady) {
+			if (rtcReady && rawGroup->transitioningToRtc.exchange(false, std::memory_order_acq_rel)) {
+				broadcast->stop(true);
+				guard->run([&] {
+					if (c.network_state) {
+						c.network_state(c.user, 1, 0);
+					}
+				});
+			}
+		},
 	};
 	if (!presentation) {
 		// GroupCall::tryCreateController's audioLevelsUpdated: a batch of
@@ -391,11 +384,24 @@ qc_group *Create(const std::string &configJson, const qc_group_callbacks &callba
 
 extern "C" {
 
-qc_group *qc_group_create(const char *config_json, const qc_group_callbacks *callbacks, qc_video_capture *video) {
+qc_group *qc_group_create(const qc_group_config *config, const qc_group_callbacks *callbacks, qc_video_capture *video) {
 	if (!callbacks) {
 		return nullptr;
 	}
-	return quill_calls::Create(config_json ? config_json : "", *callbacks, video);
+	if (config && !config->opus_dnn_weights && config->opus_dnn_weights_length != 0) {
+		RTC_LOG(LS_ERROR) << "quill_calls: null opus_dnn_weights with non-zero length";
+		return nullptr;
+	}
+	auto weights = std::shared_ptr<const std::vector<uint8_t>>();
+	if (config && config->opus_dnn_weights && config->opus_dnn_weights_length > 0) {
+		weights = std::make_shared<std::vector<uint8_t>>(
+			config->opus_dnn_weights,
+			config->opus_dnn_weights + config->opus_dnn_weights_length);
+	}
+	const char *json = (config && config->config_json) ? config->config_json : "";
+	const int32_t dredLoss = config ? config->dred_fixed_packet_loss_percent : 0;
+	const bool dredRecv = config ? (config->dred_receive_enabled != 0) : false;
+	return quill_calls::Create(json, std::move(weights), dredLoss, dredRecv, *callbacks, video);
 }
 
 char *qc_group_join_payload(qc_group *group, uint32_t *audio_ssrc) {
@@ -432,9 +438,24 @@ void qc_group_set_join_response(qc_group *group, const char *payload_json) {
 }
 
 void qc_group_set_connection_mode(qc_group *group, int32_t mode, int32_t is_unified_broadcast) {
-	if (group) {
-		// keepBroadcastIfWasEnabled is always true in tdesktop.
-		group->instance->setConnectionMode(quill_calls::ModeFromC(mode), true, is_unified_broadcast != 0);
+	if (!group) {
+		return;
+	}
+	if (mode == QC_GROUP_MODE_BROADCAST) {
+		group->transitioningToRtc.store(false, std::memory_order_release);
+		group->instance->setConnectionMode(tgcalls::GroupConnectionMode::GroupConnectionModeNone);
+		group->instance->ensurePlayoutRunning();
+		group->broadcast->start(is_unified_broadcast != 0);
+	} else if (mode == QC_GROUP_MODE_RTC) {
+		// Keep broadcast running until RTC becomes writable, as tdesktop does.
+		if (group->broadcast->active()) {
+			group->transitioningToRtc.store(true, std::memory_order_release);
+		}
+		group->instance->setConnectionMode(tgcalls::GroupConnectionMode::GroupConnectionModeRtc);
+	} else {
+		group->transitioningToRtc.store(false, std::memory_order_release);
+		group->broadcast->stop(true);
+		group->instance->setConnectionMode(tgcalls::GroupConnectionMode::GroupConnectionModeNone);
 	}
 }
 
@@ -452,6 +473,7 @@ void qc_group_push_audio(qc_group *group, const int16_t *samples, size_t count) 
 
 void qc_group_set_volume(qc_group *group, uint32_t ssrc, double volume) {
 	if (group) {
+		group->broadcast->setVolume(ssrc, volume);
 		group->instance->setVolume(ssrc, volume);
 	}
 }
@@ -470,6 +492,24 @@ int32_t qc_group_set_requested_video(qc_group *group, const char *channels_json)
 	if (!channels) {
 		return 0;
 	}
+	auto broadcastChannels = std::vector<quill_calls::BroadcastController::RequestedVideo>();
+	broadcastChannels.reserve(channels->size());
+	for (const auto &ch : *channels) {
+		const auto toC = [](tgcalls::VideoChannelDescription::Quality q) {
+			switch (q) {
+			case tgcalls::VideoChannelDescription::Quality::Full: return QC_GROUP_QUALITY_FULL;
+			case tgcalls::VideoChannelDescription::Quality::Medium: return QC_GROUP_QUALITY_MEDIUM;
+			default: return QC_GROUP_QUALITY_THUMBNAIL;
+			}
+		};
+		broadcastChannels.push_back(quill_calls::BroadcastController::RequestedVideo{
+			.endpoint = ch.endpointId,
+			.channel = 1,
+			.min_quality = toC(ch.minQuality),
+			.max_quality = toC(ch.maxQuality),
+		});
+	}
+	group->broadcast->setRequestedVideo(std::move(broadcastChannels));
 	group->instance->setRequestedVideoChannels(std::move(*channels));
 	return 1;
 }
@@ -479,6 +519,7 @@ void qc_group_add_incoming_video(qc_group *group, const char *endpoint) {
 		return;
 	}
 	const auto id = std::string(endpoint);
+	group->broadcast->addIncomingVideo(id);
 	std::lock_guard lock(group->sinksMutex);
 	if (group->sinks.contains(id)) {
 		return;
@@ -500,6 +541,7 @@ void qc_group_remove_incoming_video(qc_group *group, const char *endpoint) {
 	if (!group || !endpoint) {
 		return;
 	}
+	group->broadcast->removeIncomingVideo(endpoint);
 	auto removed = std::shared_ptr<quill_calls::CallbackSink>();
 	std::lock_guard lock(group->sinksMutex);
 	if (const auto i = group->sinks.find(endpoint); i != group->sinks.end()) {
@@ -537,28 +579,14 @@ void qc_group_answer_current_time(qc_group *group, uint64_t request_id, int64_t 
 	if (!group) {
 		return;
 	}
-	if (auto done = group->requests->take<quill_calls::Requests::CurrentTime>(request_id)) {
-		(*done)(timestamp_ms);
-	}
+	group->broadcast->answerCurrentTime(request_id, timestamp_ms);
 }
 
 void qc_group_answer_broadcast_part(qc_group *group, uint64_t request_id, int32_t status, int64_t timestamp_ms, double response_time, const uint8_t *data, size_t length) {
 	if (!group) {
 		return;
 	}
-	auto done = group->requests->take<quill_calls::Requests::Part>(request_id);
-	if (!done) {
-		return;
-	}
-	auto part = tgcalls::BroadcastPart{
-		.timestampMilliseconds = timestamp_ms,
-		.responseTimestamp = response_time,
-		.status = quill_calls::StatusFromC(status),
-	};
-	if (part.status == tgcalls::BroadcastPart::Status::Success && data) {
-		part.data.assign(data, data + length);
-	}
-	(*done)(std::move(part));
+	group->broadcast->answerBroadcastPart(request_id, status, timestamp_ms, response_time, data, length);
 }
 
 void qc_group_destroy(qc_group *group) {
@@ -566,6 +594,7 @@ void qc_group_destroy(qc_group *group) {
 		return;
 	}
 	group->guard->close();
+	group->broadcast->stop(false);
 	group->requests->clear();
 	// As tdesktop's GroupCall::destroyController (stop, then drop the
 	// instance), except that this waits for tgcalls to finish, as
@@ -584,6 +613,7 @@ void qc_group_destroy(qc_group *group) {
 			});
 		}
 	}
+	group->broadcast = nullptr;
 	delete group;
 }
 

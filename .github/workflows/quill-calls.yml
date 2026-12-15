@@ -76,7 +76,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build git pkg-config nasm yasm \
+            build-essential cmake meson ninja-build git pkg-config nasm yasm \
             zlib1g-dev libssl-dev libpulse-dev libasound2-dev \
             libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev \
             libxrandr-dev libxrender-dev libxtst-dev libdrm-dev libgbm-dev \
@@ -84,6 +84,7 @@ jobs:
       - name: macOS build dependencies
         if: runner.os == 'macOS'
         run: |
+          brew list meson >/dev/null 2>&1 || brew install meson
           brew list ninja >/dev/null 2>&1 || brew install ninja
           brew list nasm >/dev/null 2>&1 || brew install nasm
       - name: restore OpenSSL build
@@ -116,6 +117,7 @@ jobs:
           install: >-
             git make diffutils perl which
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-meson
             mingw-w64-ucrt-x86_64-nasm
             mingw-w64-ucrt-x86_64-zlib
       # The same key as package-windows' FFmpeg, so either job's build serves both.
@@ -150,7 +152,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: vendor/quill-calls/work/deps
-          key: quill-calls-deps-${{ matrix.target }}-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'native/quill-calls/patches/libvpx-*') }}
+          key: quill-calls-deps-${{ matrix.target }}-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'native/quill-calls/patches/libvpx-*', 'native/quill-calls/patches/opus-*') }}
       - name: build libquill_calls
         if: runner.os != 'Windows'
         run: bash scripts/build-tgcalls.sh
@@ -167,7 +169,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: vendor/quill-calls/work/deps
-          key: quill-calls-deps-${{ matrix.target }}-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'native/quill-calls/patches/libvpx-*') }}
+          key: quill-calls-deps-${{ matrix.target }}-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'native/quill-calls/patches/libvpx-*', 'native/quill-calls/patches/opus-*') }}
       - name: load the library and read its protocol versions
         env:
           # The packages ship FFmpeg next to the library; here it's in the prefix.
@@ -199,11 +201,14 @@ jobs:
           lib.qc_api_version.restype = ctypes.c_uint32
           lib.qc_library_versions.restype = ctypes.c_char_p
           lib.qc_max_layer.restype = ctypes.c_int32
+          lib.qc_supports_opus_dred.restype = ctypes.c_int32
           versions = lib.qc_library_versions().decode().split("\n")
-          print("api", lib.qc_api_version(), "max layer", lib.qc_max_layer(), "versions", versions)
-          assert lib.qc_api_version() == 4
+          dred = lib.qc_supports_opus_dred()
+          print("api", lib.qc_api_version(), "max layer", lib.qc_max_layer(), "dred", dred, "versions", versions)
+          assert lib.qc_api_version() == 5
           assert lib.qc_max_layer() >= 92, "tgcalls max layer"
-          assert len(versions) >= 3 and all(versions), "tgcalls registered no protocol versions"
+          assert dred == 1, "expected Opus 1.6 DRED support"
+          assert len(versions) >= 2 and all(versions), "tgcalls registered no protocol versions"
           EOF
       - name: exported symbols are only the C API
         run: |

@@ -48,6 +48,7 @@ fn retained_call_media_preserves_screen_share_across_reconnect() {
         mic_input: Some("mic-1".into()),
         speaker_input: Some("speaker-1".into()),
         camera_input: Some("cam-1".into()),
+        opus_dnn_weights: None,
     };
     // Fresh connect: no prior entry, share starts off.
     let fresh = retained_call_media(&params, None);

@@ -53,13 +53,13 @@ public:
 	}
 
 	// The local preview, as Telegram Desktop's capturer gives it.
-	void setUncroppedOutput(std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> sink) override {
+	void setUncroppedOutput(std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> sink) override {
 		if (_uncroppedSink) {
 			_source->RemoveSink(_uncroppedSink.get());
 		}
 		_uncroppedSink = std::move(sink);
 		if (_uncroppedSink) {
-			_source->AddOrUpdateSink(_uncroppedSink.get(), rtc::VideoSinkWants());
+			_source->AddOrUpdateSink(_uncroppedSink.get(), webrtc::VideoSinkWants());
 		}
 	}
 
@@ -71,7 +71,7 @@ private:
 	webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> _source;
 	std::shared_ptr<ExternalFeed> _feed;
 	std::function<void(tgcalls::VideoState)> _stateUpdated;
-	std::shared_ptr<rtc::VideoSinkInterface<webrtc::VideoFrame>> _uncroppedSink;
+	std::shared_ptr<webrtc::VideoSinkInterface<webrtc::VideoFrame>> _uncroppedSink;
 };
 
 class QuillPlatformInterface final : public tgcalls::PlatformInterface {
@@ -84,7 +84,7 @@ public:
 		_base->configurePlatformAudio(numChannels);
 	}
 
-	std::unique_ptr<rtc::NetworkMonitorFactory> createNetworkMonitorFactory() override {
+	std::unique_ptr<webrtc::NetworkMonitorFactory> createNetworkMonitorFactory() override {
 		return _base->createNetworkMonitorFactory();
 	}
 
@@ -96,11 +96,27 @@ public:
 		return _base->makeVideoDecoderFactory();
 	}
 
+	std::unique_ptr<webrtc::VideoEncoderFactory> makeVideoEncoderFactoryWithAv1(bool preferHardwareEncoding, bool allowAv1Encoding) override {
+		return _base->makeVideoEncoderFactoryWithAv1(preferHardwareEncoding, allowAv1Encoding);
+	}
+
+	std::unique_ptr<webrtc::VideoDecoderFactory> makeVideoDecoderFactoryWithAv1() override {
+		return _base->makeVideoDecoderFactoryWithAv1();
+	}
+
+	bool canEncodeAv1Realtime() override {
+		return _base->canEncodeAv1Realtime();
+	}
+
+	std::unique_ptr<webrtc::VideoEncoderFactory> makeScreencastVideoEncoderFactoryWithAv1TopLayer(bool preferHardwareEncoding, std::shared_ptr<tgcalls::Av1TopLayerSwitch> av1TopLayer) override {
+		return _base->makeScreencastVideoEncoderFactoryWithAv1TopLayer(preferHardwareEncoding, std::move(av1TopLayer));
+	}
+
 	bool supportsEncoding(const std::string &codecName) override {
 		return _base->supportsEncoding(codecName);
 	}
 
-	webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> makeVideoSource(rtc::Thread *signalingThread, rtc::Thread *workerThread) override {
+	webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> makeVideoSource(webrtc::Thread *signalingThread, webrtc::Thread *workerThread) override {
 		return _base->makeVideoSource(signalingThread, workerThread);
 	}
 
@@ -129,14 +145,6 @@ public:
 
 	webrtc::scoped_refptr<tgcalls::WrappedAudioDeviceModule> wrapAudioDeviceModule(webrtc::scoped_refptr<webrtc::AudioDeviceModule> module) override {
 		return _base->wrapAudioDeviceModule(module);
-	}
-
-	void setupVideoDecoding(AVCodecContext *codecContext) override {
-		_base->setupVideoDecoding(codecContext);
-	}
-
-	webrtc::scoped_refptr<webrtc::VideoFrameBuffer> createPlatformFrameFromData(AVFrame const *frame) override {
-		return _base->createPlatformFrameFromData(frame);
 	}
 
 private:

@@ -17,7 +17,7 @@ void WithI420(const webrtc::VideoFrame &frame, const std::function<void(const qc
 webrtc::VideoFrame FrameFromI420(const qc_video_frame &frame);
 
 // A sink that hands every picture, in I420, to `callback`.
-class CallbackSink final : public rtc::VideoSinkInterface<webrtc::VideoFrame> {
+class CallbackSink final : public webrtc::VideoSinkInterface<webrtc::VideoFrame> {
 public:
 	using Callback = std::function<void(const qc_video_frame &)>;
 

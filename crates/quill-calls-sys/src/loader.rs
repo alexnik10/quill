@@ -11,6 +11,7 @@ use std::ffi::OsStr;
 pub struct Loader {
     _lib: std::mem::ManuallyDrop<libloading::Library>,
     pub qc_api_version: unsafe extern "C" fn() -> u32,
+    pub qc_supports_opus_dred: unsafe extern "C" fn() -> i32,
     pub qc_library_versions: unsafe extern "C" fn() -> *const c_char,
     pub qc_max_layer: unsafe extern "C" fn() -> i32,
     pub qc_string_free: unsafe extern "C" fn(*mut c_char),
@@ -26,7 +27,7 @@ pub struct Loader {
         unsafe extern "C" fn(*mut qc_video_capture, qc_video_frame_fn, *mut c_void),
     pub qc_video_capture_free: unsafe extern "C" fn(*mut qc_video_capture),
     pub qc_p2p_create: unsafe extern "C" fn(
-        *const c_char,
+        *const qc_p2p_config,
         *const qc_p2p_callbacks,
         *mut qc_video_capture,
     ) -> *mut qc_p2p,
@@ -40,7 +41,7 @@ pub struct Loader {
     pub qc_p2p_last_error: unsafe extern "C" fn(*mut qc_p2p) -> *mut c_char,
     pub qc_p2p_destroy: unsafe extern "C" fn(*mut qc_p2p),
     pub qc_group_create: unsafe extern "C" fn(
-        *const c_char,
+        *const qc_group_config,
         *const qc_group_callbacks,
         *mut qc_video_capture,
     ) -> *mut qc_group,
@@ -93,6 +94,7 @@ impl Loader {
         }
         Ok(Self {
             qc_api_version,
+            qc_supports_opus_dred: resolve!(lib, qc_supports_opus_dred),
             qc_library_versions: resolve!(lib, qc_library_versions),
             qc_max_layer: resolve!(lib, qc_max_layer),
             qc_string_free: resolve!(lib, qc_string_free),
@@ -195,6 +197,13 @@ impl Loader {
         let system = PathBuf::from(library_filename());
         searched.push(system.clone());
         Self::load(&system).map_err(|_| LoadError::LibraryMissing { searched })
+    }
+
+    /// Returns `true` when this `libquill_calls` build links Opus 1.6+ with
+    /// DRED enabled (`opus_dred_get_size() > 0`) and tgcalls' Opus DRED support.
+    pub fn supports_opus_dred(&self) -> bool {
+        // SAFETY: qc_supports_opus_dred takes no arguments and returns 0 or 1.
+        unsafe { (self.qc_supports_opus_dred)() != 0 }
     }
 }
 

@@ -54,7 +54,7 @@ cargo test --no-default-features
 cargo build --features ui --release
 ```
 
-On macOS, `bash scripts/macos-package-smoke.sh` copies the binary into `dist/Quill.app`. Nested `libtdjson` is included only when `QUILL_TDJSON_PATH` points at a locally built library (see `docs/native-bundle.md`); its OpenSSL dylibs are bundled automatically and `scripts/check-bundle-macho.sh` fails the step if anything references a non-system absolute path. `QUILL_BIN=<path>` skips the cargo build and packages an existing binary. With `vendor/quill-calls/lib/libquill_calls.dylib` (`scripts/build-tgcalls.sh`) the script also ships the call library in `Contents/Frameworks`, with the FFmpeg dylibs (`vendor/ffmpeg/prefix`) and OpenSSL (`OPENSSL_ROOT_DIR`) it links.
+On macOS, `bash scripts/macos-package-smoke.sh` copies the binary into `dist/Quill.app`. Nested `libtdjson` is included only when `QUILL_TDJSON_PATH` points at a locally built library (see `docs/native-bundle.md`); its OpenSSL dylibs are bundled automatically and `scripts/check-bundle-macho.sh` fails the step if anything references a non-system absolute path. `QUILL_BIN=<path>` skips the cargo build and packages an existing binary. With `vendor/quill-calls/lib/libquill_calls.dylib` (`scripts/build-tgcalls.sh`, which needs `cmake`, `meson`, `ninja`, and `nasm` to build Opus 1.6.1 DRED, dav1d 1.5.5, tg_owt, and tgcalls) the script also ships the call library in `Contents/Frameworks`, with the FFmpeg dylibs (`vendor/ffmpeg/prefix`) and OpenSSL (`OPENSSL_ROOT_DIR`) it links.
 
 ## Linux package
 

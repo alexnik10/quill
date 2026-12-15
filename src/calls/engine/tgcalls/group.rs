@@ -99,11 +99,12 @@ fn create_instance(
         (false, true) => c"{\"presentation\":false,\"e2e\":true}",
         (true, true) => c"{\"presentation\":true,\"e2e\":true}",
     };
+    let native_config = quill_calls_sys::qc_group_config::from_parts(config, None, 0, false);
     let callbacks = context.callbacks();
-    // SAFETY: NUL-ended config; the context behind `callbacks.user` lives
-    // until `qc_group_destroy` returns; the instance takes
-    // its own reference to `video` (or none for NULL).
-    let handle = unsafe { (api.qc_group_create)(config.as_ptr(), &callbacks, video) };
+    // SAFETY: `native_config` borrows `config` for this synchronous call; the
+    // context behind `callbacks.user` lives until `qc_group_destroy` returns;
+    // the instance takes its own reference to `video` (or none for NULL).
+    let handle = unsafe { (api.qc_group_create)(&native_config, &callbacks, video) };
     let handle = Native::new(handle)?;
     if let Some(conference) = context.conference.as_ref() {
         for (id, channels) in conference.attach(handle.as_ptr()) {

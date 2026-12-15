@@ -46,7 +46,7 @@ webrtc::VideoFrame FrameFromI420(const qc_video_frame &frame) {
 	return webrtc::VideoFrame::Builder()
 		.set_video_frame_buffer(buffer)
 		.set_rotation(rotation)
-		.set_timestamp_us(frame.timestamp_us ? frame.timestamp_us : rtc::TimeMicros())
+		.set_timestamp_us(frame.timestamp_us ? frame.timestamp_us : webrtc::TimeMicros())
 		.build();
 }
 

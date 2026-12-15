@@ -349,6 +349,7 @@ fn private_call_uses_the_chosen_microphone() {
                 mic_input: None,
                 speaker_input: None,
                 camera_input: None,
+                opus_dnn_weights: None,
             },
         )
         .unwrap();

@@ -256,6 +256,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             // The connect path refreshes the device cache before calling
             // this (cheap no-op when the engine is missing).
             camera_input,
+            opus_dnn_weights: None,
         }
     }
 
