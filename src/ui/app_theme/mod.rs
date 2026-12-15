@@ -99,8 +99,11 @@ pub(crate) struct ChatDefaults {
     /// Outgoing bubbles (`msgOutBg`) and the accent in them
     /// (`msgOutServiceFg`), as a chat theme would give them.
     pub settings: ThemeSettings,
-    /// The outgoing fill is dark (white text on it).
+    /// The outgoing fill is dark (light text on it).
     pub dark: bool,
+    /// The theme's `windowFg` when it meets WCAG AA on `msgOutBg`, matching
+    /// tdesktop's `historyTextOutFg: windowFg` default.
+    pub text_rgb: Option<u32>,
     /// The theme's chat background.
     pub background: Option<ThemeBackground>,
 }
@@ -108,6 +111,9 @@ pub(crate) struct ChatDefaults {
 impl ChatDefaults {
     fn from_palette(palette: &Palette) -> Self {
         let out = palette.rgb(PaletteKey::MsgOutBg);
+        let fg = palette.rgb(PaletteKey::WindowFg);
+        let text_rgb = (quill::theme_colorize::contrast(fg, out) >= quill::theme_colorize::WCAG_AA)
+            .then_some(fg);
         Self {
             settings: ThemeSettings {
                 accent_color: palette.rgb(PaletteKey::WindowBgActive),
@@ -116,8 +122,15 @@ impl ChatDefaults {
                 outgoing_accent_color: Some(palette.rgb(PaletteKey::MsgOutServiceFg)),
             },
             dark: quill::theme_colorize::Hsl::of(out).lightness < 0.5,
+            text_rgb,
             background: palette.background.clone(),
         }
+    }
+
+    /// Outgoing bubble fill for chats without a chat theme of their own.
+    pub(crate) fn outgoing_fill(&self) -> super::bubble_theme::OutgoingFill {
+        super::bubble_theme::OutgoingFill::from_theme(&self.settings, self.dark)
+            .with_text_rgb(self.text_rgb)
     }
 }
 
@@ -342,14 +355,10 @@ impl QuillApp {
         self.preferences.app_theme.applied = applied;
     }
 
-    /// The chat theme for chats that have none: the app theme's outgoing
-    /// bubbles, and whether their fill is dark.
-    pub(crate) fn default_chat_theme(&self) -> Option<(&ThemeSettings, bool)> {
-        self.preferences
-            .app_theme
-            .chat_defaults
-            .as_ref()
-            .map(|d| (&d.settings, d.dark))
+    /// The chat theme defaults for chats that have none: the app theme's
+    /// outgoing bubbles, lightness, readable text colour and chat background.
+    pub(crate) fn default_chat_theme(&self) -> Option<&ChatDefaults> {
+        self.preferences.app_theme.chat_defaults.as_ref()
     }
 
     /// The app theme's chat background, for chats without a wallpaper.
@@ -437,10 +446,20 @@ mod tests {
     fn chat_defaults_come_from_the_outgoing_keys() {
         let classic = ChatDefaults::from_palette(&BuiltinTheme::Classic.palette());
         assert!(!classic.dark, "light green bubbles take black text");
+        assert_eq!(classic.text_rgb, Some(0x000000));
         assert_eq!(classic.settings.outgoing_accent_color, Some(0x45a32d));
         let tinted = ChatDefaults::from_palette(&BuiltinTheme::Tinted.palette());
         assert!(tinted.dark);
+        assert_eq!(tinted.text_rgb, Some(0xf5f5f5));
         assert_eq!(tinted.settings.accent_color, 0x5288c1);
+        // Custom muted foreground stays on outgoing bubbles when AA-readable,
+        // and falls back to None when contrast is too low.
+        let mut custom = BuiltinTheme::Tinted.palette();
+        custom.set(quill::app_theme::PaletteKey::MsgOutBg, 0x2f215eff);
+        custom.set(quill::app_theme::PaletteKey::WindowFg, 0xc2c2cfff);
+        assert_eq!(ChatDefaults::from_palette(&custom).text_rgb, Some(0xc2c2cf));
+        custom.set(quill::app_theme::PaletteKey::WindowFg, 0x3a3066ff);
+        assert_eq!(ChatDefaults::from_palette(&custom).text_rgb, None);
     }
 }
 

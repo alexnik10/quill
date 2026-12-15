@@ -60,6 +60,8 @@ pub(crate) struct OutgoingFill {
     count: u8,
     /// Night palette: white text on the bubbles; day: black.
     dark: bool,
+    /// Explicit text color when an app theme supplies one (e.g. `windowFg`).
+    text_override: Option<u32>,
 }
 
 impl OutgoingFill {
@@ -91,7 +93,14 @@ impl OutgoingFill {
             colors,
             count: count.max(1) as u8,
             dark,
+            text_override: None,
         }
+    }
+
+    /// Override the bubble text color (for example, an app theme's `windowFg`).
+    pub(crate) fn with_text_rgb(mut self, text_rgb: Option<u32>) -> Self {
+        self.text_override = text_rgb;
+        self
     }
 
     pub(crate) fn colors(&self) -> &[u32] {
@@ -117,10 +126,12 @@ impl OutgoingFill {
         vertical_color_at(self.colors(), t)
     }
 
-    /// Text on these bubbles (tdesktop `historyTextOutFg`): black on day
-    /// themes, white on night ones.
+    /// Text on these bubbles (tdesktop `historyTextOutFg`): the app theme's
+    /// readable foreground when supplied, else black on day themes and white on
+    /// night ones.
     pub(crate) fn text_rgb(&self) -> u32 {
-        if self.dark { 0xffffff } else { 0x000000 }
+        self.text_override
+            .unwrap_or(if self.dark { 0xffffff } else { 0x000000 })
     }
 
     pub(crate) fn text(&self) -> Hsla {
@@ -220,6 +231,11 @@ mod tests {
         assert!(!one.is_gradient());
         assert_eq!(one.solid(), 0xabcdef);
         assert_eq!(one.text_rgb(), 0xffffff, "night: white");
+        assert_eq!(
+            one.with_text_rgb(Some(0xc2c2cf)).text_rgb(),
+            0xc2c2cf,
+            "app theme foreground override"
+        );
         assert_eq!(fill.text_rgb(), 0x000000, "day: black");
     }
 

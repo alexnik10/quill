@@ -58,11 +58,26 @@ fn built_in_themes_drive_the_kit_tokens_and_chats(cx: &mut TestAppContext) {
         );
         // Chats without a theme get the theme's outgoing bubbles and
         // background.
-        let (settings, dark) = app.default_chat_theme().expect("defaults");
-        assert!(dark);
+        let defaults = app.default_chat_theme().expect("defaults");
+        assert!(defaults.dark);
+        assert_eq!(defaults.text_rgb, Some(0xf5f5f5));
         assert_eq!(
-            settings.outgoing_fill,
+            defaults.settings.outgoing_fill,
             Some(quill::telegram::envelope::BackgroundFill::Solid(0x2a2f33))
+        );
+        assert_eq!(
+            app.bubble_look(cx).outgoing_text(),
+            Hsla::from(rgb(0xf5f5f5))
+        );
+        let look = app.chat_look(app.open_chat_id().map(|c| c.0), cx);
+        let palette = app.history_palette(&look, cx);
+        assert_eq!(
+            crate::ui::chat_palette::with_palette(
+                palette,
+                true,
+                crate::ui::chat_theme::text_on_fill
+            ),
+            rgb(0xf5f5f5)
         );
         assert!(app.theme_wallpaper().is_some());
 

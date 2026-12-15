@@ -224,7 +224,7 @@ fn reaction_chip_row(
                 this.bg(unchosen_bg)
                     .text_color(text_primary())
                     .border_1()
-                    .border_color(text_muted())
+                    .border_color(border())
             })
             .when(!chosen && outside, |this| {
                 this.bg(unchosen_bg)
