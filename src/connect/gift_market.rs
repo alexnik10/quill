@@ -66,11 +66,14 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.search_resale_page(false, false)
     }
 
-    /// Applies a new sort, payment filter or attribute pick and reloads.
+    /// Applies a new filter (collections, query, sort, payment filter or
+    /// attribute pick) within TDLib's limits and reloads from the first
+    /// page; an answer to the old filter's request is dropped.
     pub fn set_gift_resale_filter(
         &mut self,
         filter: ResaleFilter,
     ) -> Result<RequestId, ConnectSendError> {
+        let max = self.session.payments.gift_market.resale_gift_count_max();
         let search = self
             .session
             .payments
@@ -78,10 +81,9 @@ impl<S: JsonSender> ConnectDriver<S> {
             .resale
             .as_mut()
             .ok_or(ConnectSendError::InvalidRequest)?;
-        if search.filter == filter {
+        if !search.set_filter(filter, max) {
             return Err(ConnectSendError::InvalidRequest);
         }
-        search.filter = filter;
         self.search_resale_page(false, false)
     }
 
@@ -122,7 +124,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         let offset = search.next_offset.clone();
         let for_crafting = search.for_crafting;
         let result = self.send_market(GiftMarketPurpose::SearchResale { gift_id }, |extra| {
-            rq::search_gifts_for_resale(extra, gift_id, &filter, for_crafting, &offset)
+            rq::search_gifts_for_resale(extra, &filter, for_crafting, &offset)
         });
         let market = &mut self.session.payments.gift_market;
         let search = if craft {

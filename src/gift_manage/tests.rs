@@ -283,6 +283,13 @@ fn send_gate_covers_sold_out_premium_auction_limits_and_channels() {
 }
 
 #[test]
+fn available_gift_parses_is_new() {
+    assert!(!available(json!({})).is_new);
+    assert!(!available(json!({"is_new": false})).is_new);
+    assert!(available(json!({"is_new": true})).is_new);
+}
+
+#[test]
 fn premium_options_parse_and_label() {
     let value = json!({"@type": "premiumGiftPaymentOptions", "options": [
         {"currency": "USD", "amount": 999, "star_count": 1000, "discount_percentage": 0, "month_count": 3},

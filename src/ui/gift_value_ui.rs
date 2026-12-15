@@ -235,7 +235,7 @@ impl QuillApp {
         self.close_gift_value(cx);
         self.close_kit_dialog_if_done(DialogKind::GiftValue, window, cx);
         if let Some((gift_id, title)) = target {
-            self.open_gift_resale(gift_id, &title, cx);
+            self.open_gift_resale(gift_id, &title, window, cx);
         }
     }
 

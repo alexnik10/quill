@@ -110,13 +110,45 @@ pub struct ResaleSearch {
 }
 
 impl ResaleSearch {
-    pub fn new(gift_id: i64, filter: ResaleFilter, for_crafting: bool) -> Self {
+    /// A search of `gift_id`'s collection (and those `filter` adds).
+    pub fn new(gift_id: i64, mut filter: ResaleFilter, for_crafting: bool) -> Self {
+        filter.normalize(
+            gift_id,
+            for_crafting,
+            filter.gift_ids.len().saturating_add(1),
+        );
         Self {
             gift_id,
             filter,
             for_crafting,
             ..Self::default()
         }
+    }
+
+    /// Takes a new filter, brought within what TDLib accepts with at most
+    /// `max` collections: returns whether it differs from the one shown.
+    /// Another set of collections drops the attribute picks and lists of
+    /// the old one; the first page of the new set brings its own.
+    pub fn set_filter(&mut self, mut filter: ResaleFilter, max: usize) -> bool {
+        filter.normalize(self.gift_id, self.for_crafting, max);
+        if filter == self.filter {
+            return false;
+        }
+        if filter.gift_ids != self.filter.gift_ids {
+            filter.attributes.clear();
+            self.attributes = ResaleAttributes::default();
+        }
+        self.filter = filter;
+        true
+    }
+
+    /// An attribute's rarity in this search's menus, `None` where TDLib
+    /// says not to show it (see [`super::shown_rarity`]).
+    pub fn shown_rarity(
+        &self,
+        rarity: crate::premium_hub::upgraded::Rarity,
+    ) -> Option<crate::premium_hub::upgraded::Rarity> {
+        super::shown_rarity(rarity, self.filter.is_multi())
     }
 
     /// Whether another page can be asked for. A failed next page still
@@ -443,6 +475,8 @@ pub struct GiftMarketState {
     /// The one-shot events for the UI, in the order they happened; the UI
     /// drains them once ([`Session::take_gift_market_events`]).
     pub events: Vec<MarketEvent>,
+    /// `getOption("gift_resale_search_gift_count_max")`, once TDLib sent it.
+    pub resale_gift_count_max: Option<usize>,
 }
 
 /// One-shot event of the gift market for the UI.
@@ -502,6 +536,22 @@ impl AuctionFollow {
 }
 
 impl GiftMarketState {
+    /// How many collections one resale search may span.
+    pub fn resale_gift_count_max(&self) -> usize {
+        self.resale_gift_count_max
+            .unwrap_or(super::RESALE_SEARCH_GIFT_COUNT_DEFAULT)
+            .max(1)
+    }
+
+    /// `updateOption`: the gift market's limits.
+    pub fn apply_option(&mut self, name: &str, value: &crate::telegram::envelope::OptionValue) {
+        if name == "gift_resale_search_gift_count_max"
+            && let crate::telegram::envelope::OptionValue::Integer(limit) = *value
+        {
+            self.resale_gift_count_max = usize::try_from(limit).ok().filter(|max| *max > 0);
+        }
+    }
+
     /// The collection title of a regular gift, if known.
     pub fn title(&self, gift_id: i64) -> Option<&str> {
         self.titles

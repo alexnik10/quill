@@ -18,6 +18,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::input::Textarea;
+use gpui_kit::component::tag::Tag;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -407,6 +408,11 @@ fn gift_tile(
             ],
         ),
     };
+    let label = if gift.is_new {
+        format!("{}, {label}", tr(keys::Q_GIFT_BADGE_NEW))
+    } else {
+        label
+    };
     let tile = div()
         .id(("send-gift-tile", ix as u64))
         .relative()
@@ -420,6 +426,16 @@ fn gift_tile(
         .gap_1()
         .role(gpui_kit::Role::Button)
         .aria_label(label)
+        .when(gift.is_new, |tile| {
+            tile.child(
+                div().absolute().top_1().left_1().child(
+                    Tag::primary()
+                        .small()
+                        .rounded_full()
+                        .child(tr(keys::Q_GIFT_BADGE_NEW)),
+                ),
+            )
+        })
         .children(badge.map(|(text, color)| {
             div()
                 .absolute()
@@ -460,7 +476,7 @@ fn gift_tile(
             if let Some(auction_id) = auction_id.as_deref() {
                 this.open_gift_auction(id, auction_id, OpeningFrom::SendBox, cx);
             } else if resale {
-                this.open_gift_resale(id, &title, cx);
+                this.open_gift_resale(id, &title, window, cx);
             } else {
                 this.pick_send_gift(Some(id), window, cx);
             }

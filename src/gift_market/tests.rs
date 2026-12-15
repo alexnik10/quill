@@ -88,9 +88,9 @@ fn resale_filter_json_tab_labels_and_toggles() {
     assert_eq!(filter.selected(AttributeKind::Model), 0);
     filter.sort = ResaleSort::Number;
     filter.stars_only = true;
+    filter.normalize(55, false, RESALE_SEARCH_GIFT_COUNT_DEFAULT);
     let json: Value = serde_json::from_str(&crate::telegram::requests::search_gifts_for_resale(
         crate::ids::RequestId(4),
-        55,
         &filter,
         false,
         "",
@@ -698,4 +698,171 @@ fn the_buy_box_is_one_stage_from_view_to_the_purchase_and_back() {
     buy.begin_send(8);
     buy.send_failed();
     assert_eq!(buy.stage, BuyStage::Confirm);
+}
+
+#[test]
+fn a_crafting_search_keeps_one_collection_no_query_and_no_reverse_order() {
+    let mut filter = ResaleFilter {
+        gift_ids: vec![56, 57],
+        query: "gold".into(),
+        reverse_order: true,
+        ..ResaleFilter::default()
+    };
+    filter.toggle(AttributeId::Model(7));
+    filter.normalize(55, true, 5);
+    assert_eq!(filter.gift_ids, vec![55]);
+    assert_eq!(filter.query, "");
+    assert!(!filter.reverse_order);
+    // One collection keeps its model pick.
+    assert!(filter.attributes.contains(&AttributeId::Model(7)));
+    let json: Value = serde_json::from_str(&crate::telegram::requests::search_gifts_for_resale(
+        crate::ids::RequestId(1),
+        &filter,
+        true,
+        "",
+    ))
+    .unwrap();
+    assert_eq!(json["for_crafting"], true);
+    assert_eq!(json["gift_ids"], json!(["55"]));
+    assert_eq!(json["query"], "");
+    assert_eq!(json["reverse_order"], false);
+}
+
+#[test]
+fn several_collections_drop_model_picks_and_respect_the_option_max() {
+    let mut filter = ResaleFilter {
+        gift_ids: vec![0, 56, 55, 56, 57, 58],
+        query: "  pepe ".into(),
+        reverse_order: true,
+        ..ResaleFilter::default()
+    };
+    filter.toggle(AttributeId::Model(7));
+    filter.toggle(AttributeId::Backdrop(3));
+    filter.toggle(AttributeId::Symbol(9));
+    filter.normalize(55, false, 3);
+    // The opened collection first, no zero or repeat, three at most.
+    assert_eq!(filter.gift_ids, vec![55, 56, 57]);
+    assert_eq!(filter.query, "pepe");
+    assert!(filter.reverse_order);
+    assert_eq!(filter.selected(AttributeKind::Model), 0);
+    assert_eq!(filter.selected(AttributeKind::Backdrop), 1);
+    assert_eq!(filter.selected(AttributeKind::Symbol), 1);
+    let json: Value = serde_json::from_str(&crate::telegram::requests::search_gifts_for_resale(
+        crate::ids::RequestId(2),
+        &filter,
+        false,
+        "",
+    ))
+    .unwrap();
+    assert_eq!(json["gift_ids"], json!(["55", "56", "57"]));
+    assert_eq!(json["query"], "pepe");
+    assert_eq!(json["reverse_order"], true);
+    assert_eq!(json["for_crafting"], false);
+    assert_eq!(json["for_grams"], false);
+    assert_eq!(json["for_fragment"], false);
+    let attributes = json["attributes"].as_array().cloned().unwrap_or_default();
+    assert_eq!(attributes.len(), 2);
+    assert!(
+        attributes
+            .iter()
+            .all(|a| a["@type"] != "upgradedGiftAttributeIdModel")
+    );
+    // A zero or negative option still allows the opened collection.
+    filter.normalize(55, false, 0);
+    assert_eq!(filter.gift_ids, vec![55]);
+}
+
+#[test]
+fn the_collection_picker_keeps_the_opened_one_and_stops_at_the_max() {
+    let mut filter = ResaleFilter::default();
+    filter.normalize(55, false, 2);
+    assert!(!filter.toggle_gift(55, 55, 2), "the opened one stays");
+    assert!(!filter.toggle_gift(0, 55, 2));
+    assert!(filter.toggle_gift(56, 55, 2));
+    assert!(!filter.toggle_gift(57, 55, 2), "full at the max");
+    assert_eq!(filter.gift_ids, vec![55, 56]);
+    assert!(filter.toggle_gift(56, 55, 2));
+    assert_eq!(filter.gift_ids, vec![55]);
+    assert_eq!(collections_label(1), "Collections");
+    assert_eq!(collections_label(3), "3 Collections");
+}
+
+#[test]
+fn another_set_of_collections_drops_the_old_picks_and_lists() {
+    let value = json!({"@type": "giftsForResale", "total_count": 1, "gifts": [],
+        "models": [{"model": attribute("upgradedGiftModel", "A", 7), "total_count": 1}],
+        "symbols": [], "backdrops": [{"backdrop": backdrop(3, "Onyx"), "total_count": 2}],
+        "next_offset": ""});
+    let mut search = ResaleSearch::new(55, ResaleFilter::default(), false);
+    assert_eq!(search.filter.gift_ids, vec![55]);
+    search.apply(parse_resale_page(&value), None, false);
+    let mut filter = search.filter.clone();
+    filter.toggle(AttributeId::Backdrop(3));
+    assert!(search.set_filter(filter.clone(), 5));
+    assert!(!search.set_filter(filter.clone(), 5), "the same filter");
+    assert!(
+        !search.attributes.is_empty(),
+        "same collections keep the lists"
+    );
+    filter.gift_ids.push(56);
+    assert!(search.set_filter(filter, 5));
+    assert_eq!(search.filter.gift_ids, vec![55, 56]);
+    assert!(search.filter.attributes.is_empty());
+    assert!(search.attributes.is_empty());
+    // A craft search never takes a second collection, a query or reverse.
+    let mut craft = ResaleSearch::new(55, ResaleFilter::default(), true);
+    let wider = ResaleFilter {
+        gift_ids: vec![55, 56],
+        query: "x".into(),
+        reverse_order: true,
+        ..ResaleFilter::default()
+    };
+    assert!(!craft.set_filter(wider, 5));
+    assert_eq!(craft.filter.gift_ids, vec![55]);
+}
+
+#[test]
+fn a_zero_rarity_hides_only_across_several_collections() {
+    use crate::premium_hub::upgraded::Rarity;
+    assert_eq!(shown_rarity(Rarity::PerMille(0), true), None);
+    assert_eq!(
+        shown_rarity(Rarity::PerMille(0), false).map(Rarity::label),
+        Some("< 0.1%".to_string())
+    );
+    assert_eq!(
+        shown_rarity(Rarity::PerMille(15), true),
+        Some(Rarity::PerMille(15))
+    );
+    assert_eq!(shown_rarity(Rarity::Rare, true), Some(Rarity::Rare));
+    let mut search = ResaleSearch::new(55, ResaleFilter::default(), false);
+    assert!(search.shown_rarity(Rarity::PerMille(0)).is_some());
+    let mut filter = search.filter.clone();
+    filter.gift_ids.push(56);
+    search.set_filter(filter, 5);
+    assert!(search.shown_rarity(Rarity::PerMille(0)).is_none());
+}
+
+#[test]
+fn the_search_gift_count_option_sets_the_max() {
+    use crate::telegram::envelope::OptionValue;
+    let mut market = GiftMarketState::default();
+    assert_eq!(
+        market.resale_gift_count_max(),
+        RESALE_SEARCH_GIFT_COUNT_DEFAULT
+    );
+    market.apply_option(
+        "gift_resale_search_gift_count_max",
+        &OptionValue::Integer(8),
+    );
+    assert_eq!(market.resale_gift_count_max(), 8);
+    market.apply_option("other_count_max", &OptionValue::Integer(2));
+    assert_eq!(market.resale_gift_count_max(), 8);
+    market.apply_option(
+        "gift_resale_search_gift_count_max",
+        &OptionValue::Integer(0),
+    );
+    assert_eq!(
+        market.resale_gift_count_max(),
+        RESALE_SEARCH_GIFT_COUNT_DEFAULT
+    );
 }

@@ -5,25 +5,38 @@ use crate::ids::RequestId;
 use serde_json::json;
 
 /// `searchGiftsForResale gift_ids query order reverse_order for_crafting
-/// for_stars for_grams for_fragment attributes offset limit` (TDLib 1.8.72).
-/// Answer `giftsForResale`. `query` stays empty and `reverse_order` stays
-/// false for single-collection resale search; `for_grams` and `for_fragment`
-/// stay off: both list gifts bought with TON (on-chain sales and Fragment),
-/// which Quill never buys; with neither set TDLib leaves on-chain sales out.
+/// for_stars for_grams for_fragment attributes offset limit` (TDLib
+/// 1.8.72). Answer `giftsForResale`. `filter` is
+/// [`ResaleFilter::normalize`]d, so a craft search has one collection, no
+/// query and no reverse order, and a search of several has no model pick.
+/// `for_grams` and `for_fragment` stay off: both list gifts bought with
+/// TON (on-chain sales and Fragment), which Quill never buys; with neither
+/// set TDLib leaves on-chain sales out.
 pub fn search_gifts_for_resale(
     extra: RequestId,
-    gift_id: i64,
     filter: &ResaleFilter,
     for_crafting: bool,
     offset: &str,
 ) -> String {
+    let gift_ids: Vec<String> = filter
+        .gift_ids
+        .iter()
+        .take(if for_crafting {
+            1
+        } else {
+            filter.gift_ids.len()
+        })
+        .map(i64::to_string)
+        .collect();
+    let query = if for_crafting { "" } else { &filter.query };
+    let reverse_order = !for_crafting && filter.reverse_order;
     json!({
         "@type": "searchGiftsForResale",
         "@extra": extra.as_extra(),
-        "gift_ids": [gift_id.to_string()],
-        "query": "",
+        "gift_ids": gift_ids,
+        "query": query,
         "order": filter.sort.to_json(),
-        "reverse_order": false,
+        "reverse_order": reverse_order,
         "for_crafting": for_crafting,
         "for_stars": filter.stars_only,
         "for_grams": false,
