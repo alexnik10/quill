@@ -216,6 +216,7 @@ fn chat_switch_and_farewell_reset_pinned_view(cx: &mut TestAppContext) {
 fn pinned_view_renders_cleanly_across_classic_floating_glass_compact_and_narrow(
     cx: &mut TestAppContext,
 ) {
+    let _prefs = crate::ui::appearance::own_appearance_prefs("quill-pinned-modes");
     let (app, mut vcx) = new_app(cx);
     let vcx = &mut vcx;
     let chat_id = seed_rich_pinned_messages(&app, vcx);
