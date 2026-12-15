@@ -21,6 +21,7 @@ mod live_story_purpose;
 mod location_picker_purpose;
 mod media_purpose;
 mod messages_purpose;
+mod newsfeed_purpose;
 mod passkeys_purpose;
 mod payments_purpose;
 mod search_purpose;
@@ -60,6 +61,7 @@ impl RequestPurpose {
             Self::Groups(inner) => inner.kind(),
             Self::Media(inner) => inner.kind(),
             Self::Messages(inner) => inner.kind(),
+            Self::Newsfeed(inner) => inner.kind(),
             Self::Payments(inner) => inner.kind(),
             Self::Search(inner) => inner.kind(),
             Self::Settings(inner) => inner.kind(),

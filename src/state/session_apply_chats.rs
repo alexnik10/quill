@@ -287,6 +287,7 @@ impl Session {
         is_broadcast_group: bool,
         sign_messages: bool,
         show_message_sender: bool,
+        is_hidden_from_chat_lists: bool,
         _pending: Option<&PendingRequest>,
         _extra: Option<RequestId>,
         _seq: u64,
@@ -314,6 +315,7 @@ impl Session {
                 is_broadcast_group,
                 sign_messages,
                 show_message_sender,
+                is_hidden_from_chat_lists,
             ),
         );
     }
@@ -335,6 +337,7 @@ impl Session {
         is_broadcast_group: bool,
         sign_messages: bool,
         show_message_sender: bool,
+        is_hidden_from_chat_lists: bool,
         pending: Option<&PendingRequest>,
         _extra: Option<RequestId>,
         _seq: u64,
@@ -363,6 +366,7 @@ impl Session {
                     is_broadcast_group,
                     sign_messages,
                     show_message_sender,
+                    is_hidden_from_chat_lists,
                 ),
             );
         }

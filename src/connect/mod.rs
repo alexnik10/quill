@@ -69,6 +69,7 @@ mod message_link_at;
 mod message_menu;
 mod messages;
 mod moderation;
+mod newsfeed;
 mod paid_messages;
 mod paid_reaction;
 pub use paid_reaction::PaidAddError;
@@ -114,6 +115,7 @@ mod ton_wallet;
 mod translate;
 mod types;
 mod typing;
+mod view_metrics;
 mod web_apps;
 mod widgets;
 

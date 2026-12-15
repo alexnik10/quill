@@ -88,6 +88,9 @@ impl Session {
             Some(RequestPurpose::Messages(_) | RequestPurpose::GetRepliedMessage { .. }) => {
                 self.apply_messages_error(&err, pending, extra, seq)
             }
+            Some(RequestPurpose::Newsfeed(_)) => {
+                self.apply_newsfeed_error(&err, pending, extra, seq)
+            }
             Some(RequestPurpose::Payments(_)) => {
                 self.apply_payments_error(&err, pending, extra, seq)
             }

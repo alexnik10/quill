@@ -32,6 +32,9 @@ pub struct SupergroupFacts {
     pub sign_messages: bool,
     /// The "Show authors" toggle.
     pub show_message_sender: bool,
+    /// `is_hidden_from_chat_lists` (TDLib 1.8.72): a channel joined only
+    /// for the Newsfeed.
+    pub is_hidden_from_chat_lists: bool,
 }
 
 impl SupergroupFacts {
@@ -46,6 +49,7 @@ impl SupergroupFacts {
         is_broadcast_group: bool,
         sign_messages: bool,
         show_message_sender: bool,
+        is_hidden_from_chat_lists: bool,
     ) -> Self {
         let [
             can_restrict_members,
@@ -68,6 +72,7 @@ impl SupergroupFacts {
             is_broadcast_group,
             sign_messages,
             show_message_sender,
+            is_hidden_from_chat_lists,
         }
     }
 }

@@ -80,6 +80,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             system_proxy: Default::default(),
             network_seen: None,
             carrier_host: None,
+            view_metrics: Default::default(),
         }
     }
 

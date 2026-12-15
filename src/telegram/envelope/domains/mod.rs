@@ -14,6 +14,7 @@ mod communities;
 mod groups;
 mod media;
 mod messages;
+mod newsfeed;
 mod payments;
 mod search;
 mod settings;
@@ -32,6 +33,10 @@ pub use communities::CommunitiesPayload;
 pub use groups::GroupsPayload;
 pub use media::MediaPayload;
 pub use messages::{MessagesPayload, PollOptionProperties};
+pub use newsfeed::{
+    NewsfeedInterestCategories, NewsfeedInterestCategory, NewsfeedItem, NewsfeedPayload,
+    NewsfeedPosition, NewsfeedRecommendation, NewsfeedRecommendations, NewsfeedSponsoredMessages,
+};
 pub use payments::PaymentsPayload;
 pub use search::SearchPayload;
 pub use settings::SettingsPayload;
@@ -50,6 +55,7 @@ pub(crate) use communities::parse_communities_payload;
 pub(crate) use groups::parse_groups_payload;
 pub(crate) use media::parse_media_payload;
 pub(crate) use messages::parse_messages_payload;
+pub(crate) use newsfeed::parse_newsfeed_payload;
 pub(crate) use payments::parse_payments_payload;
 pub(crate) use search::parse_search_payload;
 pub(crate) use settings::parse_settings_payload;

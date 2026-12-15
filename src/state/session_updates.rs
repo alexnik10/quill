@@ -53,6 +53,7 @@ impl Session {
             self.messages.forwards.clear();
             self.messages.draft_saves.clear();
             self.messages.own_draft_dates.clear();
+            self.newsfeed.reset();
         }
         if matches!(state, AuthorizationState::LoggingOut) {
             self.settle_account_requests();
