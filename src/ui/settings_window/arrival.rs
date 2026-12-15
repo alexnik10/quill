@@ -90,6 +90,12 @@ fn centered_top(top: Pixels, height: Pixels, viewport: Pixels, max: Pixels) -> P
 impl Arrival {
     #[cfg(test)]
     #[cfg(feature = "demo-capture")]
+    pub(super) fn target(&self) -> &'static str {
+        self.target
+    }
+
+    #[cfg(test)]
+    #[cfg(feature = "demo-capture")]
     pub(super) fn landed_row(&self) -> Option<Bounds<Pixels>> {
         match self.stage {
             Stage::Washing { .. } => self.row.get(),

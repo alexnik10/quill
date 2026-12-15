@@ -585,6 +585,7 @@
 "qll_prefs_new_password" = "New password";
 "qll_prefs_new_recovery_email" = "New recovery email";
 "qll_prefs_new_two_step_verification_password" = "New two-step verification password";
+"qll_prefs_newsfeed_hidden_hint" = "Newsfeed hidden. You can show it again in Settings.";
 "qll_prefs_next_chat" = "Next chat";
 "qll_prefs_next_folder" = "Next folder";
 "qll_prefs_next_item" = "Next item";
@@ -744,6 +745,8 @@
 "qll_prefs_show_message_preview" = "Show message preview";
 "qll_prefs_show_message_preview_in_notifications" = "Show message preview in notifications";
 "qll_prefs_show_message_text" = "Show message text";
+"qll_prefs_show_newsfeed" = "Show Newsfeed";
+"qll_prefs_show_newsfeed_hint" = "Show the Newsfeed tab above the chat list when Telegram offers it for your account.";
 "qll_prefs_show_photo_previews" = "Show photo previews";
 "qll_prefs_show_qr_code" = "Show QR code";
 "qll_prefs_show_sender_and_emoji_in" = "Show sender and emoji in notification";

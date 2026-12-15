@@ -105,6 +105,16 @@ pub struct ChatPrefs {
     /// `suggestedActionSetBirthdate`.
     #[serde(default)]
     pub birthday_suggestion_hidden: bool,
+    /// The Newsfeed tab shows above the chat list when Telegram offers it
+    /// (Quill's own, default on): Settings › Appearance and the tab's own
+    /// menu turn it off.
+    #[serde(default = "default_true")]
+    pub show_newsfeed: bool,
+    /// The toast saying where a hidden Newsfeed comes back was shown (or
+    /// the user hid it from Settings, where it comes back): it never shows
+    /// again.
+    #[serde(default)]
+    pub newsfeed_hide_hint_shown: bool,
 }
 
 impl Default for ChatPrefs {
@@ -124,6 +134,8 @@ impl Default for ChatPrefs {
             message_widgets: crate::message_widget::Permission::Off,
             add_story_button_hidden: false,
             birthday_suggestion_hidden: false,
+            show_newsfeed: true,
+            newsfeed_hide_hint_shown: false,
         }
     }
 }
@@ -355,6 +367,27 @@ mod tests {
         let hidden: ChatPrefs =
             serde_json::from_str(r#"{"birthday_suggestion_hidden":true}"#).expect("reads");
         assert!(hidden.birthday_suggestion_hidden);
+    }
+
+    /// A file from before Newsfeed existed shows it and still owes the hint.
+    #[test]
+    fn newsfeed_prefs_default_on_and_roundtrip() {
+        let fresh = ChatPrefs::default();
+        assert!(fresh.show_newsfeed);
+        assert!(!fresh.newsfeed_hide_hint_shown);
+        let old: ChatPrefs =
+            serde_json::from_str(r#"{"send_key_mode":"Enter"}"#).expect("older file reads");
+        assert!(old.show_newsfeed);
+        assert!(!old.newsfeed_hide_hint_shown);
+        let hidden = ChatPrefs {
+            show_newsfeed: false,
+            newsfeed_hide_hint_shown: true,
+            ..ChatPrefs::default()
+        };
+        let json = serde_json::to_string(&hidden).expect("writes");
+        let back: ChatPrefs = serde_json::from_str(&json).expect("reads");
+        assert!(!back.show_newsfeed);
+        assert!(back.newsfeed_hide_hint_shown);
     }
 
     #[test]

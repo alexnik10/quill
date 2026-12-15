@@ -8,6 +8,7 @@ use crate::ui::glass::{GlassRole, GlassSurface as _};
 use crate::ui::status_note::{NoteClick, NoteKind, StatusNote};
 use crate::ui::surface_reveal;
 use gpui_kit::TestSupportExt;
+use gpui_kit::component::link::Link;
 use gpui_kit::component::live_region::LiveRegion;
 use quill::ids::ChatId;
 
@@ -239,11 +240,39 @@ impl QuillApp {
                         this.hover_status_toast(*hovered, cx);
                     }))
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_status_toast(cx)))
-                    .child({
-                        let text = LiveRegion::new("status-toast-text", note.text().to_string())
-                            .line_clamp(TOAST_MAX_LINES);
-                        if error { text.assertive() } else { text }
-                    }),
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap_3()
+                            .child(div().flex_shrink(1.).min_w_0().child({
+                                let text =
+                                    LiveRegion::new("status-toast-text", note.text().to_string())
+                                        .line_clamp(TOAST_MAX_LINES);
+                                if error { text.assertive() } else { text }
+                            }))
+                            .when_some(toast_action_label(note.click()), |row, label| {
+                                row.child(self.status_toast_action(label, cx))
+                            }),
+                    ),
+            )
+    }
+
+    /// The toast's link (tdesktop's toast `{link}`): accent text that does
+    /// what a click on the toast does, named for assistive technology.
+    fn status_toast_action(&self, label: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("status-toast-action")
+            .test_support()
+            .flex_none()
+            .font_semibold()
+            .child(
+                Link::new("status-toast-action-link")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.dismiss_status_toast(cx);
+                    }))
+                    .child(label),
             )
     }
 
@@ -257,7 +286,8 @@ impl QuillApp {
 
     /// A click on the toast sends it away and brings the next one; a
     /// "saved" toast first shows its file in the file manager, an emoji
-    /// status toast first undoes its change.
+    /// status toast first undoes its change, a Settings link opens Settings
+    /// on its row.
     fn dismiss_status_toast(&mut self, cx: &mut Context<Self>) {
         let click = self
             .connection
@@ -270,6 +300,9 @@ impl QuillApp {
         match click {
             Some(NoteClick::Reveal(path)) => self.reveal_in_folder(&path, cx),
             Some(NoteClick::UndoEmojiStatus(undo)) => self.undo_emoji_status(undo, cx),
+            Some(NoteClick::OpenSetting { page, target, .. }) => {
+                self.open_settings_at(page, target, cx)
+            }
             Some(NoteClick::Dismiss) | None => {}
         }
         cx.notify();
@@ -288,6 +321,15 @@ impl QuillApp {
     #[cfg(not(feature = "demo-capture"))]
     pub(super) fn demo_pins_toast(&self) -> bool {
         false
+    }
+}
+
+/// The link a toast shows beside its text, if its click does more than
+/// dismiss it.
+fn toast_action_label(click: &NoteClick) -> Option<&'static str> {
+    match click {
+        NoteClick::OpenSetting { action_label, .. } => Some(action_label),
+        NoteClick::Dismiss | NoteClick::Reveal(_) | NoteClick::UndoEmojiStatus(_) => None,
     }
 }
 
