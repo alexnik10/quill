@@ -10,21 +10,21 @@
 pub const GPUI_KIT_VERSION: &str = "1.0.0";
 
 /// Official TDLib git commit used as the schema/runtime baseline.
-pub const TDLIB_GIT_COMMIT: &str = "d18edaa2992e9caf2968d44b5fb8bec52ebd1e66";
+pub const TDLIB_GIT_COMMIT: &str = "ba53e6aefe05047ca11c476bfad519c5d580e7d5";
 
 /// CMake `project(TDLib VERSION …)` at [`TDLIB_GIT_COMMIT`].
-pub const TDLIB_CMAKE_VERSION: &str = "1.8.71";
+pub const TDLIB_CMAKE_VERSION: &str = "1.8.72";
 
 /// Official `td/generate/scheme/td_api.tl` at [`TDLIB_GIT_COMMIT`].
 /// SHA-256 of the **upstream** file (not of a locally truncated copy).
 pub const TD_API_TL_SHA256: &str =
-    "8b85d802172c82bcfce5c15630de0cd757aacd03f1b1f2f7aaca28f79589b4bc";
+    "c162f299bafd9e1ef43e33894b7be641e00d4a5c850aa839d4f9feb7c4d00a6d";
 
 /// Byte length of that official schema file.
-pub const TD_API_TL_BYTES: usize = 1_277_558;
+pub const TD_API_TL_BYTES: usize = 1_301_111;
 
 /// Raw GitHub URL for the official schema at [`TDLIB_GIT_COMMIT`].
-pub const TD_API_TL_UPSTREAM_URL: &str = "https://raw.githubusercontent.com/tdlib/td/d18edaa2992e9caf2968d44b5fb8bec52ebd1e66/td/generate/scheme/td_api.tl";
+pub const TD_API_TL_UPSTREAM_URL: &str = "https://raw.githubusercontent.com/tdlib/td/ba53e6aefe05047ca11c476bfad519c5d580e7d5/td/generate/scheme/td_api.tl";
 
 /// Relative path of the vendored schema.
 pub const TD_API_TL_PATH: &str = "schema/td_api.tl";

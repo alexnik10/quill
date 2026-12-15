@@ -138,6 +138,24 @@ fn the_price_box_fills_the_bar_and_rejects_a_too_small_price(cx: &mut TestAppCon
             bar.map(|bar| bar.terms.price),
             Some(Some(SuggestedPrice::Stars(40)))
         );
+        // Historical Gram prices open blank: TDLib 1.8.72 only accepts Stars on input.
+        app.open_suggest_price(
+            SuggestTarget::Bar(ChatId(CHAT)),
+            SuggestMode::Change,
+            SuggestTerms {
+                price: Some(SuggestedPrice::TonCents(1250)),
+                send_date: 0,
+            },
+            false,
+            window,
+            cx,
+        );
+        let input = app
+            .suggested_posts
+            .price()
+            .map(|price| price.input.clone())
+            .expect("the price box");
+        assert_eq!(input.read(cx).value(), "");
     });
     vcx.run_until_parked();
 }

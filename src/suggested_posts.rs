@@ -42,16 +42,15 @@ impl SuggestedPrice {
         (price.amount() > 0).then_some(price)
     }
 
-    pub fn to_json(self) -> Value {
+    /// `SuggestedPostPrice` for `inputSuggestedPostInfo.price`. TDLib 1.8.72
+    /// only accepts Stars on input (`suggestedPostPriceGram` returns 400).
+    pub fn to_input_json(self) -> Option<Value> {
         match self {
-            Self::Stars(count) => json!({
+            Self::Stars(count) => Some(json!({
                 "@type": "suggestedPostPriceStar",
                 "star_count": count,
-            }),
-            Self::TonCents(cents) => json!({
-                "@type": "suggestedPostPriceGram",
-                "gram_cent_count": cents,
-            }),
+            })),
+            Self::TonCents(_) => None,
         }
     }
 
@@ -181,10 +180,15 @@ impl SuggestTerms {
     }
 
     /// `inputSuggestedPostInfo` for `messageSendOptions` and drafts.
+    /// TDLib 1.8.72 rejects `suggestedPostPriceGram` on input, so only Star
+    /// prices serialize here.
     pub fn to_input_json(&self) -> Value {
         json!({
             "@type": "inputSuggestedPostInfo",
-            "price": self.price.map_or(Value::Null, SuggestedPrice::to_json),
+            "price": self
+                .price
+                .and_then(SuggestedPrice::to_input_json)
+                .unwrap_or(Value::Null),
             "send_date": self.send_date.max(0),
         })
     }
@@ -444,8 +448,6 @@ pub enum PriceCheck {
 pub struct SuggestedPostLimits {
     pub star_min: i64,
     pub star_max: i64,
-    pub ton_cent_min: i64,
-    pub ton_cent_max: i64,
     pub star_per_mille: i64,
     pub ton_per_mille: i64,
     pub send_delay_min: i64,
@@ -458,8 +460,6 @@ impl Default for SuggestedPostLimits {
         Self {
             star_min: 5,
             star_max: 100_000,
-            ton_cent_min: 1,
-            ton_cent_max: 1_000_000,
             star_per_mille: 850,
             ton_per_mille: 850,
             send_delay_min: 300,
@@ -475,8 +475,6 @@ impl SuggestedPostLimits {
         let slot = match name {
             "suggested_post_star_count_min" => &mut self.star_min,
             "suggested_post_star_count_max" => &mut self.star_max,
-            "suggested_post_gram_cent_count_min" => &mut self.ton_cent_min,
-            "suggested_post_gram_cent_count_max" => &mut self.ton_cent_max,
             "suggested_post_star_earnings_per_mille" => &mut self.star_per_mille,
             "suggested_post_gram_earnings_per_mille" => &mut self.ton_per_mille,
             "suggested_post_send_delay_min" => &mut self.send_delay_min,
@@ -516,47 +514,30 @@ impl SuggestedPostLimits {
         time.clamp(min, max)
     }
 
-    /// Checks the price field's text in the chosen currency. An empty
-    /// field is a free post.
-    pub fn check_price(&self, text: &str, ton: bool) -> PriceCheck {
+    /// Checks the price field's Star text. An empty field is a free post.
+    pub fn check_price(&self, text: &str) -> PriceCheck {
         let text = text.trim();
         if text.is_empty() {
             return PriceCheck::Ok(None);
         }
-        let amount = if ton {
-            parse_gram_cents(text)
-        } else {
-            text.parse::<i64>().ok().filter(|v| *v >= 0)
-        };
-        let Some(amount) = amount else {
+        let Some(amount) = text.parse::<i64>().ok().filter(|v| *v >= 0) else {
             return PriceCheck::Invalid;
         };
         if amount == 0 {
             return PriceCheck::Ok(None);
         }
-        let (min, max) = if ton {
-            (self.ton_cent_min, self.ton_cent_max)
-        } else {
-            (self.star_min, self.star_max)
-        };
-        if amount < min {
+        if amount < self.star_min {
             PriceCheck::TooSmall
-        } else if amount > max {
+        } else if amount > self.star_max {
             PriceCheck::TooLarge
-        } else if ton {
-            PriceCheck::Ok(Some(SuggestedPrice::TonCents(amount)))
         } else {
             PriceCheck::Ok(Some(SuggestedPrice::Stars(amount)))
         }
     }
 
     /// "Minimum price is {count} Stars." (`lng_gift_sell_min_price`).
-    pub fn min_price_toast(&self, ton: bool) -> String {
-        let price = if ton {
-            SuggestedPrice::TonCents(self.ton_cent_min)
-        } else {
-            SuggestedPrice::Stars(self.star_min)
-        };
+    pub fn min_price_toast(&self) -> String {
+        let price = SuggestedPrice::Stars(self.star_min);
         format!("Minimum price is {}.", price.label())
     }
 

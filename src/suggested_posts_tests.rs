@@ -3,7 +3,7 @@ use crate::suggested_posts::{
     BarLine, Changes, DirectMessagesRole, PriceCheck, SuggestBar, SuggestMode, SuggestTerms,
     SuggestedPostInfo, SuggestedPostLimits, SuggestedPostPayload, SuggestedPostState,
     SuggestedPostsState, SuggestedPrice, SuggestionButtons, accept_text, block_labels, block_title,
-    decline_text, field_text, parse_gram_cents, parse_payload, price_label, price_submit_label,
+    decline_text, field_text, parse_payload, price_label, price_submit_label,
 };
 use serde_json::json;
 
@@ -56,12 +56,21 @@ fn zero_price_is_free() {
 #[test]
 fn input_terms_round_trip() {
     let terms = SuggestTerms {
-        price: Some(SuggestedPrice::TonCents(5)),
+        price: Some(SuggestedPrice::Stars(50)),
         send_date: 1_900_000_000,
     };
     let json = terms.to_input_json();
-    assert_eq!(json["price"]["gram_cent_count"], 5);
+    assert_eq!(json["price"]["@type"], "suggestedPostPriceStar");
+    assert_eq!(json["price"]["star_count"], 50);
     assert_eq!(SuggestTerms::parse_input(Some(&json)), Some(terms));
+    // TDLib 1.8.72 does not accept suggestedPostPriceGram on input.
+    let gram_terms = SuggestTerms {
+        price: Some(SuggestedPrice::TonCents(5)),
+        send_date: 1_900_000_000,
+    };
+    let gram_json = gram_terms.to_input_json();
+    assert!(gram_json["price"].is_null());
+    assert_eq!(gram_json["send_date"], 1_900_000_000);
     let free = SuggestTerms::default().to_input_json();
     assert!(free["price"].is_null());
     assert_eq!(free["send_date"], 0);
@@ -202,43 +211,30 @@ fn block_titles() {
 fn limits_take_options() {
     let mut limits = SuggestedPostLimits::default();
     limits.apply_option("suggested_post_star_count_min", 10);
+    limits.apply_option("suggested_post_gram_earnings_per_mille", 900);
+    limits.apply_option("suggested_post_gram_cent_count_min", 99);
     limits.apply_option("suggested_post_gram_cent_count_max", 500);
     limits.apply_option("unrelated", 1);
     assert_eq!(limits.star_min, 10);
-    assert_eq!(limits.ton_cent_max, 500);
+    assert_eq!(limits.ton_per_mille, 900);
     assert_eq!(limits.star_max, 100_000);
 }
 
 #[test]
 fn price_check() {
     let limits = SuggestedPostLimits::default();
-    assert_eq!(limits.check_price("", false), PriceCheck::Ok(None));
-    assert_eq!(limits.check_price("0", false), PriceCheck::Ok(None));
-    assert_eq!(limits.check_price("4", false), PriceCheck::TooSmall);
+    assert_eq!(limits.check_price(""), PriceCheck::Ok(None));
+    assert_eq!(limits.check_price("0"), PriceCheck::Ok(None));
+    assert_eq!(limits.check_price("4"), PriceCheck::TooSmall);
     assert_eq!(
-        limits.check_price("5", false),
+        limits.check_price("5"),
         PriceCheck::Ok(Some(SuggestedPrice::Stars(5)))
     );
-    assert_eq!(limits.check_price("100001", false), PriceCheck::TooLarge);
-    assert_eq!(limits.check_price("abc", false), PriceCheck::Invalid);
-    assert_eq!(
-        limits.check_price("1.5", true),
-        PriceCheck::Ok(Some(SuggestedPrice::TonCents(150)))
-    );
-    assert_eq!(limits.check_price("1.555", true), PriceCheck::Invalid);
-    assert_eq!(limits.min_price_toast(false), "Minimum price is 5 Stars.");
-    assert_eq!(limits.min_price_toast(true), "Minimum price is 0.01 Grams.");
-}
-
-#[test]
-fn gram_cents_parse() {
-    assert_eq!(parse_gram_cents("12"), Some(1200));
-    assert_eq!(parse_gram_cents("12,5"), Some(1250));
-    assert_eq!(parse_gram_cents(".5"), Some(50));
-    assert_eq!(parse_gram_cents("."), None);
-    assert_eq!(parse_gram_cents("-1"), None);
-    assert_eq!(parse_gram_cents("99999999999999999999"), None);
-    assert_eq!(field_text(Some(SuggestedPrice::TonCents(1250))), "12.5");
+    assert_eq!(limits.check_price("100001"), PriceCheck::TooLarge);
+    assert_eq!(limits.check_price("abc"), PriceCheck::Invalid);
+    assert_eq!(limits.check_price("1.5"), PriceCheck::Invalid);
+    assert_eq!(limits.min_price_toast(), "Minimum price is 5 Stars.");
+    assert_eq!(field_text(Some(SuggestedPrice::TonCents(1250))), "");
     assert_eq!(field_text(Some(SuggestedPrice::Stars(7))), "7");
 }
 

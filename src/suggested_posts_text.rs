@@ -14,31 +14,14 @@ pub fn price_submit_label(mode: SuggestMode, price: Option<SuggestedPrice>) -> &
     }
 }
 
-/// The price box's tab labels: (Stars, Grams).
-pub fn currency_tabs(admin: bool) -> (&'static str, &'static str) {
-    if admin {
-        ("Request Stars", "Request Grams")
-    } else {
-        ("Offer Stars", "Offer Grams")
-    }
-}
-
 /// The section title above the price field.
-pub fn price_section_title(ton: bool) -> &'static str {
-    if ton {
-        "Enter Price in Grams"
-    } else {
-        "Enter Price in Stars"
-    }
+pub fn price_section_title() -> &'static str {
+    "Enter Price in Stars"
 }
 
 /// The member's note under the field.
-pub fn price_about_member(ton: bool) -> &'static str {
-    if ton {
-        "Choose how many Grams to pay to publish this message."
-    } else {
-        "Choose how many Stars to pay to publish this message."
-    }
+pub fn price_about_member() -> &'static str {
+    "Choose how many Stars to pay to publish this message."
 }
 
 /// `lng_suggest_options_stars_warning` (bold parts are plain here).
@@ -140,38 +123,11 @@ pub fn delete_warning(ton: bool) -> (&'static str, &'static str) {
 /// `lng_suggest_warn_delete_anyway`.
 pub const DELETE_ANYWAY: &str = "Delete Anyway";
 
-/// "12.5" or "12,5" Grams as Gram cents; more than two decimals is not a
-/// valid price.
-pub fn parse_gram_cents(text: &str) -> Option<i64> {
-    let text = text.trim().replace(',', ".");
-    let (whole, fraction) = text.split_once('.').unwrap_or((text.as_str(), ""));
-    if fraction.len() > 2
-        || !whole.chars().all(|c| c.is_ascii_digit())
-        || !fraction.chars().all(|c| c.is_ascii_digit())
-        || (whole.is_empty() && fraction.is_empty())
-    {
-        return None;
-    }
-    let whole: i64 = if whole.is_empty() {
-        0
-    } else {
-        whole.parse().ok()?
-    };
-    let cents: i64 = match fraction.len() {
-        0 => 0,
-        1 => fraction.parse::<i64>().ok()?.saturating_mul(10),
-        _ => fraction.parse().ok()?,
-    };
-    whole.checked_mul(100)?.checked_add(cents)
-}
-
-/// The text a price field shows for `price` in its own currency.
+/// The text a price field shows for `price` (Stars only; TDLib 1.8.72 no
+/// longer accepts Gram prices on input).
 pub fn field_text(price: Option<SuggestedPrice>) -> String {
     match price {
         Some(SuggestedPrice::Stars(count)) => count.to_string(),
-        Some(price @ SuggestedPrice::TonCents(_)) => {
-            crate::ton_wallet::format_gram_amount(price.nanos()).replace(',', "")
-        }
-        None => String::new(),
+        Some(SuggestedPrice::TonCents(_)) | None => String::new(),
     }
 }

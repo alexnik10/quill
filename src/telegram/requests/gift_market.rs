@@ -4,11 +4,12 @@ use crate::gift_market::{CRAFT_PAGE_SIZE, RESALE_PAGE_SIZE, ResaleFilter};
 use crate::ids::RequestId;
 use serde_json::json;
 
-/// `searchGiftsForResale gift_id order for_crafting for_stars for_grams
-/// for_fragment attributes offset limit` (TDLib 1.8.71). Answer
-/// `giftsForResale`. `for_grams` and `for_fragment` stay off: both list
-/// gifts bought with TON (on-chain sales and Fragment), which Quill never
-/// buys; with neither set TDLib leaves on-chain sales out.
+/// `searchGiftsForResale gift_ids query order reverse_order for_crafting
+/// for_stars for_grams for_fragment attributes offset limit` (TDLib 1.8.72).
+/// Answer `giftsForResale`. `query` stays empty and `reverse_order` stays
+/// false for single-collection resale search; `for_grams` and `for_fragment`
+/// stay off: both list gifts bought with TON (on-chain sales and Fragment),
+/// which Quill never buys; with neither set TDLib leaves on-chain sales out.
 pub fn search_gifts_for_resale(
     extra: RequestId,
     gift_id: i64,
@@ -19,8 +20,10 @@ pub fn search_gifts_for_resale(
     json!({
         "@type": "searchGiftsForResale",
         "@extra": extra.as_extra(),
-        "gift_id": gift_id.to_string(),
+        "gift_ids": [gift_id.to_string()],
+        "query": "",
         "order": filter.sort.to_json(),
+        "reverse_order": false,
         "for_crafting": for_crafting,
         "for_stars": filter.stars_only,
         "for_grams": false,

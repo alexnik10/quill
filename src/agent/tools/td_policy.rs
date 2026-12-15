@@ -398,6 +398,9 @@ mod tests {
             "sendGiftOnChainPurchaseOffer",
             "acceptGiftOnChainPurchaseOffer",
             "getGiftOnChainListingTransaction",
+            "getTonWalletStakingInfo",
+            "getTonWalletStakeTransaction",
+            "getTonWalletUnstakeTransaction",
         ] {
             assert!(
                 matches!(classify(method, false, false), Class::Blocked(_)),
