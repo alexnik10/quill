@@ -4,6 +4,7 @@
 //! and sponsored message interleaving.
 
 use super::media::{clamp_collapsed_preview, truncate_expanded_post};
+use super::sidebar::followed_newsfeed_channels;
 use super::sponsored::{InterleavedSlot, MIN_POSTS_PER_TWO_SCREENS, interleave_sponsored};
 use crate::ui::app::{ChatListFilter, QuillApp};
 use crate::ui::folder_extras::FolderTabTarget;
@@ -16,6 +17,7 @@ use crate::ui::status_note::NoteClick;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Entity, TestAppContext, VisualTestContext, point, px, size};
+use quill::ids::FileId;
 use quill::settings::NewsfeedViewMode;
 use quill::settings_catalog::Page;
 use quill::state::fetch::Fetch;
@@ -25,7 +27,12 @@ use quill::telegram::envelope::{
     NewsfeedRecommendations, ParsedMessage, SponsoredMessage,
 };
 
-fn new_app(cx: &mut TestAppContext, tag: &str) -> (Entity<QuillApp>, VisualTestContext) {
+fn new_app_sized(
+    cx: &mut TestAppContext,
+    tag: &str,
+    width: f32,
+    height: f32,
+) -> (Entity<QuillApp>, VisualTestContext) {
     let root = quill::scratch::process_dir(tag);
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::create_dir_all(&root);
@@ -34,7 +41,7 @@ fn new_app(cx: &mut TestAppContext, tag: &str) -> (Entity<QuillApp>, VisualTestC
     cx.update(crate::ui::bind_keys);
     let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
     let slot_in = slot.clone();
-    let handle = cx.open_window(size(px(1100.), px(800.)), move |window, cx| {
+    let handle = cx.open_window(size(px(width), px(height)), move |window, cx| {
         let view = cx.new(|cx| {
             QuillApp::new_with_demo(window, cx, None, Some(ScreenshotDemo::named("ready-chats")))
         });
@@ -50,6 +57,10 @@ fn new_app(cx: &mut TestAppContext, tag: &str) -> (Entity<QuillApp>, VisualTestC
         app.chat_prefs.newsfeed_view_mode = NewsfeedViewMode::Collapsed;
     });
     (app, vcx)
+}
+
+fn new_app(cx: &mut TestAppContext, tag: &str) -> (Entity<QuillApp>, VisualTestContext) {
+    new_app_sized(cx, tag, 1100., 800.)
 }
 
 fn frames(vcx: &mut VisualTestContext) {
@@ -484,4 +495,298 @@ fn newsfeed_toggle_collapsed_expanded_renders_posts_albums_ads_and_resets_more_o
     });
     assert!(vcx.debug_bounds("newsfeed-collapsed-row-801").is_some());
     assert!(vcx.debug_bounds("newsfeed-ad-collapsed-901").is_some());
+}
+
+#[test]
+fn text_clamping_preserves_zwj_emoji_grapheme_clusters() {
+    // 135 ASCII chars + 1 multi-codepoint ZWJ family emoji + trailing word
+    // straddles the 136-grapheme Collapsed-with-media limit.
+    let prefix = "a".repeat(135);
+    let text = format!("{prefix}👨‍👩‍👧‍👦extra");
+    let clamped = clamp_collapsed_preview(&text, true);
+    assert!(clamped.ends_with('…'));
+    let without_ellipsis = clamped.trim_end_matches('…');
+    // Must not leave a dangling ZWJ or split the emoji cluster.
+    assert!(!without_ellipsis.ends_with('\u{200d}'));
+    assert_eq!(without_ellipsis, format!("{prefix}👨‍👩‍👧‍👦"));
+}
+
+#[gpui_kit::test]
+fn newsfeed_narrow_one_column_shows_back_button_and_compact_controls(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app_sized(cx, "quill-newsfeed-narrow", 540., 800.);
+    let vcx = &mut vcx;
+    frames(vcx);
+
+    app.update(vcx, |app, cx| {
+        if let Some(session) = app.demo_session.as_mut() {
+            session.newsfeed.availability.available = true;
+            session.newsfeed.interests = Fetch::Ready(NewsfeedInterestCategories {
+                categories: vec![NewsfeedInterestCategory {
+                    id: 1,
+                    title: "Tech".into(),
+                    emoji: "💻".into(),
+                    custom_emoji_id: 0,
+                }],
+                selected_category_ids: vec![1],
+            });
+            session.newsfeed.recommended = Fetch::Ready(vec![NewsfeedRecommendations {
+                recommendation_id: 55,
+                items: vec![NewsfeedItem::Message {
+                    message: Box::new(sample_msg(13, 811, "Narrow window post")),
+                    recommendation_rank: 1,
+                }],
+            }]);
+        }
+        app.open_newsfeed(cx);
+    });
+    frames(vcx);
+
+    // At one-column width, the sidebar is hidden and compact controls + Back button appear.
+    app.read_with(vcx, |app, _| {
+        assert!(app.shell_layout().list.is_none());
+        assert!(app.shell_layout().chat_back());
+    });
+    assert!(vcx.debug_bounds("newsfeed-back").is_some());
+    assert!(vcx.debug_bounds("newsfeed-compact-controls").is_some());
+    assert!(vcx.debug_bounds("newsfeed-compact-search").is_some());
+    assert!(vcx.debug_bounds("newsfeed-compact-channels").is_some());
+
+    // Switch to Channels via the compact control bar.
+    vcx.update(|window, cx| window.click("newsfeed-compact-channels-btn", cx));
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            app.newsfeed.active_tab(),
+            NewsfeedTab::Channels { folder_id: 0 }
+        );
+    });
+
+    // Open compact Interests panel via the compact Interests button.
+    vcx.update(|window, cx| window.click("newsfeed-compact-interests-btn", cx));
+    frames(vcx);
+    assert!(
+        vcx.debug_bounds("newsfeed-compact-interests-panel")
+            .is_some()
+    );
+
+    // Back button exits Newsfeed cleanly back to the chat list.
+    vcx.update(|window, cx| window.click("newsfeed-back-btn", cx));
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        assert!(!app.newsfeed.is_open());
+    });
+}
+
+fn apply_test_update(session: &mut quill::state::Session, json: &str) {
+    let sink: std::sync::Arc<dyn quill::diagnostics::DiagnosticSink> =
+        std::sync::Arc::new(quill::diagnostics::MemorySink::new());
+    let seq = std::sync::atomic::AtomicU64::new(1);
+    let mut owned =
+        quill::telegram::client::copy_and_parse(json, &seq, &sink).expect("parse test update");
+    owned.seq = quill::telegram::client::LOCAL_ANSWER_SEQ;
+    session.apply(owned);
+}
+
+#[gpui_kit::test]
+fn newsfeed_visible_uncached_media_queues_downloads_once_and_clears_on_farewell(
+    cx: &mut TestAppContext,
+) {
+    let (app, mut vcx) = new_app(cx, "quill-newsfeed-media-dl");
+    let vcx = &mut vcx;
+    frames(vcx);
+
+    app.update(vcx, |app, cx| {
+        let file_json = r#"{"@type":"updateFile","file":{"@type":"file","id":822,"size":100,"expected_size":100,"local":{"@type":"localFile","path":"","can_be_downloaded":true,"can_be_deleted":false,"is_downloading_active":true,"is_downloading_completed":false,"download_offset":0,"downloaded_prefix_size":0,"downloaded_size":0},"remote":{"@type":"remoteFile","id":"r822","unique_id":"u822","is_uploading_active":false,"is_uploading_completed":true,"uploaded_size":0}}}"#;
+        if let Some(session) = app.demo_session.as_mut() {
+            session.newsfeed.availability.available = true;
+            // Photo 821 is uncached and downloadable; photo 822 is already actively downloading.
+            let uncached = sample_photo_msg(13, 821, "Uncached photo");
+            let mut active = sample_photo_msg(13, 822, "Active download photo");
+            apply_test_update(session, file_json);
+            active.id = quill::ids::MessageId(822);
+            session.newsfeed.recommended = Fetch::Ready(vec![NewsfeedRecommendations {
+                recommendation_id: 66,
+                items: vec![
+                    NewsfeedItem::Message {
+                        message: Box::new(uncached),
+                        recommendation_rank: 1,
+                    },
+                    NewsfeedItem::Message {
+                        message: Box::new(active),
+                        recommendation_rank: 2,
+                    },
+                ],
+            }]);
+        }
+        app.open_newsfeed(cx);
+    });
+    frames(vcx);
+
+    app.read_with(vcx, |app, _| {
+        assert!(
+            app.newsfeed
+                .requested_media_downloads
+                .contains(&FileId(821))
+        );
+        assert!(
+            !app.newsfeed
+                .requested_media_downloads
+                .contains(&FileId(822))
+        );
+        assert_eq!(app.newsfeed.requested_media_downloads.len(), 1);
+    });
+
+    // Farewell clears requested_media_downloads.
+    vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            NewsfeedUi::farewell(app, window, cx);
+        });
+    });
+    app.read_with(vcx, |app, _| {
+        assert!(app.newsfeed.requested_media_downloads.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn newsfeed_sidebar_channels_excludes_unfollowed_and_left_and_keeps_all_followed(
+    cx: &mut TestAppContext,
+) {
+    let (app, mut vcx) = new_app(cx, "quill-newsfeed-followed-channels");
+    let vcx = &mut vcx;
+    frames(vcx);
+
+    app.update(vcx, |app, _| {
+        let Some(session) = app.demo_session.as_mut() else {
+            panic!("demo session");
+        };
+        let template = session.chats.values().next().cloned().expect("template chat");
+
+        let mut add_channel = |chat_id: i64, sg_id: i64, title: &str, status_type: Option<&str>, hidden: bool| {
+            let mut chat = template.clone();
+            chat.id = quill::ids::ChatId(chat_id);
+            chat.title = title.to_string();
+            chat.main = None;
+            chat.archive = None;
+            chat.kind = quill::telegram::envelope::ChatKind::Supergroup {
+                supergroup_id: sg_id,
+                is_channel: true,
+            };
+            session.chats.insert(chat_id, chat);
+            if let Some(st) = status_type {
+                let json = format!(
+                    r#"{{"@type":"updateSupergroup","supergroup":{{"@type":"supergroup","id":{sg_id},"is_channel":true,"is_hidden_from_chat_lists":{hidden},"status":{{"@type":"{st}"}}}}}}"#
+                );
+                apply_test_update(session, &json);
+            }
+        };
+
+        // 1 News-only joined channel + 26 regular joined channels = 27 followed channels (>24).
+        add_channel(-1007000, 7000, "Zeta News Only", Some("chatMemberStatusMember"), true);
+        for i in 1..=26 {
+            add_channel(
+                -1007000 - i,
+                7000 + i,
+                &format!("Joined Channel {i:02}"),
+                Some("chatMemberStatusMember"),
+                false,
+            );
+        }
+        // Excluded: Left, Banned, and unfollowed recommendation-only channel.
+        add_channel(-1008001, 8001, "Left Channel", Some("chatMemberStatusLeft"), false);
+        add_channel(-1008002, 8002, "Banned Channel", Some("chatMemberStatusBanned"), false);
+        add_channel(-1008003, 8003, "Recommended Unfollowed", None, false);
+
+        let rows = followed_newsfeed_channels(session, &[]);
+        let titles: Vec<&str> = rows.iter().map(|r| r.title.as_str()).collect();
+        assert!(!titles.contains(&"Left Channel"));
+        assert!(!titles.contains(&"Banned Channel"));
+        assert!(!titles.contains(&"Recommended Unfollowed"));
+        // News-only channel sorts first.
+        assert_eq!(rows.first().map(|r| r.title.as_str()), Some("Zeta News Only"));
+        assert!(rows.first().is_some_and(|r| r.news_only));
+        // All 27 followed channels (+ any seeded followed demo channel) are kept without 24-item truncation.
+        assert!(rows.len() >= 27);
+    });
+}
+
+#[gpui_kit::test]
+fn newsfeed_floating_glass_compact_and_left_rail_matrix(cx: &mut TestAppContext) {
+    // Wide: Floating + Glass + Compact + Vertical Left folder rail.
+    let (app, mut vcx) = new_app_sized(cx, "quill-newsfeed-floating-matrix", 1280., 860.);
+    let vcx = &mut vcx;
+    frames(vcx);
+
+    app.update(vcx, |app, cx| {
+        app.appearance.layout = quill::layout_style::LayoutStyle::Floating;
+        app.appearance.density = quill::density::Density::Compact;
+        app.appearance.glassiness =
+            quill::glass::GlassCoverage::Notch(quill::glass::Glassiness::Full);
+        app.appearance.folder_tabs_view = quill::folder_icons::FolderTabsView::Left;
+        if let Some(session) = app.demo_session.as_mut() {
+            session.newsfeed.availability.available = true;
+            session.newsfeed.recommended = Fetch::Ready(vec![NewsfeedRecommendations {
+                recommendation_id: 73,
+                items: vec![NewsfeedItem::Message {
+                    message: Box::new(sample_msg(13, 831, "Floating glass compact post")),
+                    recommendation_rank: 1,
+                }],
+            }]);
+        }
+        app.open_newsfeed(cx);
+        app.notify_sidebar(cx);
+        cx.notify();
+    });
+    frames(vcx);
+
+    let header_bounds = vcx
+        .debug_bounds("newsfeed-floating-header")
+        .expect("floating newsfeed header pill should render");
+    let first_card_bounds = vcx
+        .debug_bounds("newsfeed-collapsed-row-831")
+        .expect("first post row should render");
+    assert!(
+        first_card_bounds.origin.y >= header_bounds.bottom(),
+        "first post row ({:?}) must clear floating header pill ({:?})",
+        first_card_bounds.origin.y,
+        header_bounds.bottom()
+    );
+    assert!(vcx.debug_bounds("newsfeed-navigator").is_some());
+    assert!(vcx.debug_bounds("chat-list-rows").is_none());
+
+    // Narrow one-column: Floating + Glass + Compact.
+    let (narrow_app, mut narrow_vcx) =
+        new_app_sized(cx, "quill-newsfeed-floating-narrow", 540., 800.);
+    let narrow_vcx = &mut narrow_vcx;
+    frames(narrow_vcx);
+    narrow_app.update(narrow_vcx, |app, cx| {
+        app.appearance.layout = quill::layout_style::LayoutStyle::Floating;
+        app.appearance.density = quill::density::Density::Compact;
+        app.appearance.glassiness =
+            quill::glass::GlassCoverage::Notch(quill::glass::Glassiness::Full);
+        if let Some(session) = app.demo_session.as_mut() {
+            session.newsfeed.availability.available = true;
+            session.newsfeed.recommended = Fetch::Ready(vec![NewsfeedRecommendations {
+                recommendation_id: 74,
+                items: vec![NewsfeedItem::Message {
+                    message: Box::new(sample_msg(13, 832, "Narrow floating compact post")),
+                    recommendation_rank: 1,
+                }],
+            }]);
+        }
+        app.open_newsfeed(cx);
+        cx.notify();
+    });
+    frames(narrow_vcx);
+
+    assert!(narrow_vcx.debug_bounds("newsfeed-back").is_some());
+    assert!(
+        narrow_vcx
+            .debug_bounds("newsfeed-compact-controls")
+            .is_some()
+    );
+    narrow_vcx.update(|window, cx| window.click("newsfeed-back-btn", cx));
+    frames(narrow_vcx);
+    narrow_app.read_with(narrow_vcx, |app, _| {
+        assert!(!app.newsfeed.is_open());
+    });
 }

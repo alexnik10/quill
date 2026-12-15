@@ -13,10 +13,11 @@ use quill::lang::{keys, tr_with};
 use quill::local_path::sandboxed_display_path;
 use quill::state::Session;
 use quill::telegram::envelope::{
-    MessageContent, MiniThumbnail, ParsedMessage, PhotoContent, format_duration,
+    MessageContent, MiniThumbnail, ParsedMessage, PhotoContent, SponsoredMessage, format_duration,
 };
 use quill::telegram::requests::NewsfeedMediaType;
 use std::path::PathBuf;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Maximum character budget for Collapsed snippets when a media thumbnail sits
 /// on the right (matches tdesktop's 2-line preview cap).
@@ -93,6 +94,114 @@ fn resolve_file_id(
     session
         .and_then(|s| s.media.files.get(&fid.0))
         .and_then(|f| sandboxed_display_path(f.local.path(), media_roots))
+}
+
+/// Returns true when `file_id` should be requested via `download_file`:
+/// non-zero, not already on disk, not actively downloading, and downloadable.
+fn file_needs_download(session: &Session, file_id: FileId, media_roots: &[PathBuf]) -> bool {
+    if file_id.0 == 0 {
+        return false;
+    }
+    match session.media.files.get(&file_id.0) {
+        Some(file) => {
+            if sandboxed_display_path(file.local.path(), media_roots).is_some() {
+                return false;
+            }
+            !file.local.is_downloading_active()
+                && !file.local.is_downloading_completed()
+                && file.local.can_be_downloaded()
+        }
+        None => true,
+    }
+}
+
+/// Picks the preferred photo `FileId` to download when a photo is not yet local.
+fn preferred_photo_file_id(photo: &PhotoContent, prefer_large: bool) -> Option<FileId> {
+    let preferred = if prefer_large {
+        photo
+            .sizes
+            .iter()
+            .max_by_key(|s| (s.width.max(0) as i64) * (s.height.max(0) as i64))
+    } else {
+        photo.thumb_size().or_else(|| photo.sizes.first())
+    };
+    preferred.map(|s| s.file_id).filter(|id| id.0 != 0)
+}
+
+/// Extracts the primary uncached thumbnail/photo `FileId` for one `MessageContent`.
+fn content_download_file_id(
+    content: &MessageContent,
+    session: &Session,
+    media_roots: &[PathBuf],
+    prefer_large: bool,
+) -> Option<FileId> {
+    let candidate = match content {
+        MessageContent::Photo(photo) => {
+            if photo.has_spoiler || photo.is_secret {
+                None
+            } else {
+                preferred_photo_file_id(photo, prefer_large)
+            }
+        }
+        MessageContent::Video(video) => {
+            if video.has_spoiler || video.is_secret {
+                None
+            } else {
+                video.thumb.file_id()
+            }
+        }
+        MessageContent::Animation(anim) => {
+            if anim.has_spoiler || anim.is_secret {
+                None
+            } else {
+                anim.thumb.file_id()
+            }
+        }
+        MessageContent::VideoNote(note) => {
+            (!note.is_secret).then_some(note.thumb_file_id).flatten()
+        }
+        MessageContent::Audio(audio) => audio.album_cover_thumbnail.as_ref().map(|t| t.file_id),
+        MessageContent::Document(doc) => doc.thumbnail.as_ref().map(|t| t.file_id),
+        _ => None,
+    }?;
+    file_needs_download(session, candidate, media_roots).then_some(candidate)
+}
+
+/// Collects deduplicated uncached media `FileId`s for visible Newsfeed posts
+/// and sponsored messages so the view can queue `download_file` requests.
+pub(super) fn collect_uncached_media_files(
+    messages: &[ParsedMessage],
+    ads: &[SponsoredMessage],
+    session: &Session,
+    media_roots: &[PathBuf],
+    prefer_large: bool,
+) -> Vec<FileId> {
+    let mut out = Vec::new();
+    let mut push_unique = |id: FileId| {
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    };
+    for msg in messages {
+        if let Some(fid) =
+            content_download_file_id(&msg.content, session, media_roots, prefer_large)
+        {
+            push_unique(fid);
+        }
+    }
+    for ad in ads {
+        if let Some(ref photo) = ad.sponsor.photo
+            && let Some(fid) = preferred_photo_file_id(photo, false)
+            && file_needs_download(session, fid, media_roots)
+        {
+            push_unique(fid);
+        }
+        if let Some(fid) = content_download_file_id(&ad.content, session, media_roots, prefer_large)
+        {
+            push_unique(fid);
+        }
+    }
+    out
 }
 
 /// Extracts renderable preview metadata from one `MessageContent`, if it
@@ -332,17 +441,11 @@ pub(super) fn truncate_expanded_post(text: &str) -> Option<String> {
     None
 }
 
-fn truncate_on_word_boundary(text: &str, max_chars: usize) -> Option<String> {
-    if text.chars().count() <= max_chars {
+fn truncate_on_word_boundary(text: &str, max_graphemes: usize) -> Option<String> {
+    let mut iter = text.grapheme_indices(true);
+    let Some((byte_end, _)) = iter.nth(max_graphemes) else {
         return None;
-    }
-    let mut byte_end = text.len();
-    for (idx, (byte_ix, _)) in text.char_indices().enumerate() {
-        if idx == max_chars {
-            byte_end = byte_ix;
-            break;
-        }
-    }
+    };
     let slice = text.get(..byte_end).unwrap_or(text);
     let trimmed = match slice.rfind(|c: char| c.is_whitespace()) {
         Some(ws) if ws > byte_end / 2 => slice.get(..ws).unwrap_or(slice),
@@ -375,15 +478,15 @@ pub(super) fn format_newsfeed_time(unix_secs: i32) -> String {
     format!("{:02}:{:02}", civil.hour, civil.minute)
 }
 
-/// Renders the small 56×56px right-side media thumbnail for Collapsed rows,
-/// with an optional duration or album-count overlay pill.
+/// Renders the small right-side media thumbnail for Collapsed rows (sized from
+/// the active density), with an optional duration or album-count overlay pill.
 pub(super) fn render_collapsed_media_thumb(
     id: impl Into<ElementId>,
     preview: &MediaPreview,
     album_count: usize,
+    side: Pixels,
     theme: &Theme,
 ) -> Stateful<Div> {
-    let side = px(56.);
     let mut tile = div()
         .id(id)
         .relative()

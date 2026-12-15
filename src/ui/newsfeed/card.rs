@@ -193,12 +193,15 @@ impl QuillApp {
         }
 
         let mut right_side = div().flex().items_center().gap_1p5().flex_none();
+        let m = self.density();
+        let thumb_side = px((m.avatar + 12.).clamp(44., 56.));
         if let Some(preview) = first_media {
             let file_type = preview.file_type;
             let thumb = render_collapsed_media_thumb(
                 ("newsfeed-collapsed-thumb", message_id.0 as u64),
                 preview,
                 messages.len(),
+                thumb_side,
                 &theme,
             )
             .cursor_pointer()
@@ -218,6 +221,13 @@ impl QuillApp {
         right_side = right_side.child(self.build_post_menu_button(meta, recommendation, true, cx));
 
         let row_selector = format!("newsfeed-collapsed-row-{}", message_id.0);
+        let pad_x = px(m.row_inset.max(10.));
+        let pad_y = px((m.row_inset * 0.75).max(8.));
+        let card_bg = if self.card_glass(cx).is_some() {
+            theme.secondary.opacity(0.84)
+        } else {
+            theme.secondary
+        };
         div()
             .id(("newsfeed-post-card", message_id.0 as u64))
             .debug_selector(move || row_selector.clone())
@@ -225,11 +235,11 @@ impl QuillApp {
             .flex()
             .items_start()
             .justify_between()
-            .gap_3()
-            .px_3()
-            .py_2p5()
+            .gap(px(m.row_gap.max(8.)))
+            .px(pad_x)
+            .py(pad_y)
             .rounded_lg()
-            .bg(theme.secondary)
+            .bg(card_bg)
             .border_1()
             .border_color(theme.border)
             .child(left_col)
@@ -538,16 +548,23 @@ impl QuillApp {
             );
 
         let card_selector = format!("newsfeed-expanded-card-{}", message_id.0);
+        let m = self.density();
+        let pad = px(m.row_inset.max(10.));
+        let card_bg = if self.card_glass(cx).is_some() {
+            theme.secondary.opacity(0.84)
+        } else {
+            theme.secondary
+        };
         div()
             .id(("newsfeed-post-card", message_id.0 as u64))
             .debug_selector(move || card_selector.clone())
             .test_support()
             .flex()
             .flex_col()
-            .gap_2p5()
-            .p_3()
+            .gap(px(m.row_gap.max(8.)))
+            .p(pad)
             .rounded_lg()
-            .bg(theme.secondary)
+            .bg(card_bg)
             .border_1()
             .border_color(theme.border)
             .child(header)

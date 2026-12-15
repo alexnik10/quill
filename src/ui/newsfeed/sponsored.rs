@@ -275,6 +275,8 @@ impl QuillApp {
         }
 
         let mut right_side = div().flex().items_center().gap_1p5().flex_none();
+        let m = self.density();
+        let thumb_side = px((m.avatar + 12.).clamp(44., 56.));
         if let Some(ref preview) = media {
             let media_url = url.clone();
             right_side = right_side.child(
@@ -282,6 +284,7 @@ impl QuillApp {
                     ("newsfeed-ad-collapsed-thumb", ad_id as u64),
                     preview,
                     1,
+                    thumb_side,
                     &theme,
                 )
                 .cursor_pointer()
@@ -304,6 +307,13 @@ impl QuillApp {
             .child(self.build_sponsored_menu_button(message, cx));
 
         let row_selector = format!("newsfeed-ad-collapsed-{ad_id}");
+        let pad_x = px(m.row_inset.max(10.));
+        let pad_y = px((m.row_inset * 0.75).max(8.));
+        let card_bg = if self.card_glass(cx).is_some() {
+            theme.secondary.opacity(0.84)
+        } else {
+            theme.secondary
+        };
         let mut container = div()
             .id(("newsfeed-ad-card", ad_id as u64))
             .debug_selector(move || row_selector.clone())
@@ -311,10 +321,10 @@ impl QuillApp {
             .flex()
             .flex_col()
             .gap_2()
-            .px_3()
-            .py_2p5()
+            .px(pad_x)
+            .py(pad_y)
             .rounded_lg()
-            .bg(theme.secondary)
+            .bg(card_bg)
             .border_1()
             .border_color(theme.border)
             .child(
@@ -399,16 +409,23 @@ impl QuillApp {
             .child(self.build_sponsored_menu_button(message, cx));
 
         let card_selector = format!("newsfeed-ad-expanded-{ad_id}");
+        let m = self.density();
+        let pad = px(m.row_inset.max(10.));
+        let card_bg = if self.card_glass(cx).is_some() {
+            theme.secondary.opacity(0.84)
+        } else {
+            theme.secondary
+        };
         let mut card = div()
             .id(("newsfeed-ad-card", ad_id as u64))
             .debug_selector(move || card_selector.clone())
             .test_support()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_3()
+            .gap(px(m.row_gap.max(8.)))
+            .p(pad)
             .rounded_lg()
-            .bg(theme.secondary)
+            .bg(card_bg)
             .border_1()
             .border_color(theme.border)
             .child(header);

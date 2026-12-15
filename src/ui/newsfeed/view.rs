@@ -6,49 +6,60 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::super::app::QuillApp;
-use super::super::newsfeed_state::{InlineInterestsCard, NewsfeedTab};
+use super::super::chrome::bars::BarLine;
+use super::super::newsfeed_state::{CompactInterestsDrawer, InlineInterestsCard, NewsfeedTab};
+use super::media::collect_uncached_media_files;
 use super::sponsored::{InterleavedSlot, MIN_POSTS_PER_TWO_SCREENS, interleave_sponsored};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
+use gpui_kit::component::input::Input;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::lang::{keys, tr};
 use quill::settings::NewsfeedViewMode;
 use quill::state::fetch::Fetch;
 use quill::state::{FeedEdge, FeedPage, RecommendedSearch};
-use quill::telegram::envelope::{NewsfeedItem, NewsfeedRecommendation, ParsedMessage};
+use quill::telegram::envelope::{
+    NewsfeedItem, NewsfeedRecommendation, ParsedMessage, SponsoredMessage,
+};
 
 const READING_COLUMN_MAX_WIDTH: f32 = 720.0;
 
 impl QuillApp {
     /// Renders the full Newsfeed reading canvas inside the main conversation slot.
     pub(in crate::ui) fn newsfeed_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let active_tab = self.newsfeed.active_tab();
+        let layout = self.shell_layout();
+        let sidebar_hidden = layout.list.is_none() || layout.list_column_hidden();
         let need_premium_gate = self
             .session()
             .is_some_and(|s| s.newsfeed.availability.need_premium && !s.my_is_premium());
 
-        let header = self.render_newsfeed_header(active_tab, cx);
+        let header = self.render_newsfeed_header(active_tab, layout.chat_back(), cx);
 
         if need_premium_gate {
-            return div()
-                .id("newsfeed-pane")
-                .debug_selector(|| "newsfeed-pane".into())
-                .test_support()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_w_0()
-                .min_h_0()
-                .bg(theme.background)
-                .child(header)
-                .child(self.render_newsfeed_premium_gate(cx))
-                .into_any_element();
+            let gate = self.render_newsfeed_premium_gate(cx);
+            return self.chrome_pane_with_header(
+                "newsfeed-pane",
+                "newsfeed-floating-header",
+                header,
+                None,
+                move |top_inset| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .pt(top_inset)
+                        .child(gate)
+                        .into_any_element()
+                },
+                cx,
+            );
         }
 
-        // Collect visible messages for ViewMetricsTracker + sponsored views.
-        let (body, visible_msgs, viewed_ad_ids, read_mark) = match active_tab {
+        // Collect visible messages for ViewMetricsTracker, media downloads, and sponsored views.
+        let (body, visible_msgs, viewed_ads, read_mark) = match active_tab {
             NewsfeedTab::ForYou => self.render_for_you_body(cx),
             NewsfeedTab::Channels { folder_id } => self.render_channels_body(folder_id, cx),
         };
@@ -57,39 +68,56 @@ impl QuillApp {
             let refs: Vec<&ParsedMessage> = visible_msgs.iter().collect();
             self.record_newsfeed_visible(&refs);
         }
-        for ad_id in viewed_ad_ids {
-            self.mark_newsfeed_sponsored_viewed(ad_id);
+        if let Some(session) = self.session() {
+            let media_roots = self.media_display_roots();
+            let prefer_large = self.newsfeed_view_mode() == NewsfeedViewMode::Expanded;
+            let wanted = collect_uncached_media_files(
+                &visible_msgs,
+                &viewed_ads,
+                session,
+                &media_roots,
+                prefer_large,
+            );
+            self.request_newsfeed_media_downloads(&wanted);
+        }
+        for ad in &viewed_ads {
+            self.mark_newsfeed_sponsored_viewed(ad.message_id);
         }
         if let Some((folder_id, newest)) = read_mark {
             self.mark_newsfeed_read(folder_id, &newest);
         }
 
-        div()
-            .id("newsfeed-pane")
-            .debug_selector(|| "newsfeed-pane".into())
-            .test_support()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .bg(theme.background)
-            .child(header)
-            .child(
+        let compact_bar =
+            sidebar_hidden.then(|| self.render_compact_narrow_controls(active_tab, cx));
+        let m = self.density();
+        let pad_x = px((m.header_inset_x + 4.).max(12.));
+        let pad_y = px((m.header_inset_y + 4.).max(8.));
+        let scroll_handle = self.newsfeed.scroll.clone();
+        let on_scroll = cx.listener(|this, _, _, _| {
+            this.record_newsfeed_activity();
+        });
+
+        self.chrome_pane_with_header(
+            "newsfeed-pane",
+            "newsfeed-floating-header",
+            header,
+            compact_bar,
+            move |top_inset| {
                 div()
                     .id("newsfeed-scroll")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .track_scroll(&self.newsfeed.scroll)
-                    .on_scroll(cx.listener(|this, _, _, _| {
-                        this.record_newsfeed_activity();
-                    }))
-                    .px_6()
-                    .py_4()
-                    .child(body),
-            )
-            .into_any_element()
+                    .track_scroll(&scroll_handle)
+                    .on_scroll(on_scroll)
+                    .px(pad_x)
+                    .pt(top_inset + pad_y)
+                    .pb(pad_y)
+                    .child(body)
+                    .into_any_element()
+            },
+            cx,
+        )
     }
 
     fn active_feed_title(&self, active_tab: NewsfeedTab) -> String {
@@ -113,9 +141,10 @@ impl QuillApp {
     fn render_newsfeed_header(
         &self,
         active_tab: NewsfeedTab,
+        show_back: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        let theme = cx.theme().clone();
         let feed_title = self.active_feed_title(active_tab);
         let view_mode = self.newsfeed_view_mode();
         let (toggle_icon, toggle_tooltip) = match view_mode {
@@ -123,29 +152,52 @@ impl QuillApp {
             NewsfeedViewMode::Expanded => (IconName::Minimize, tr(keys::Q_NEWSFEED_COLLAPSE_VIEW)),
         };
 
-        div()
+        let mut left = div().flex().items_center().gap_2().min_w_0();
+        if show_back {
+            left = left.child(
+                div()
+                    .id("newsfeed-back")
+                    .debug_selector(|| "newsfeed-back".into())
+                    .test_support()
+                    .child(
+                        Button::new("newsfeed-back-btn")
+                            .icon(IconName::ChevronLeft)
+                            .small()
+                            .ghost()
+                            .tooltip(tr(keys::Q_CHAT_BACK))
+                            .accessibility_label(tr(keys::Q_CHAT_BACK))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.step_back(window, cx);
+                            })),
+                    ),
+            );
+        } else if let Some(sidebar_toggle) = self.sidebar_toggle_button(cx) {
+            left = left.child(sidebar_toggle);
+        }
+        left = left.child(
+            div()
+                .id("newsfeed-header-title")
+                .debug_selector(|| "newsfeed-header-title".into())
+                .test_support()
+                .text_base()
+                .font_semibold()
+                .truncate()
+                .text_color(theme.foreground)
+                .child(feed_title),
+        );
+
+        let m = self.density();
+        let header = div()
             .id("newsfeed-header")
             .flex()
             .items_center()
             .justify_between()
             .flex_none()
-            .gap_3()
-            .px_6()
-            .py_3()
-            .border_b_1()
-            .border_color(theme.border)
+            .gap(px(m.row_gap))
+            .px(px(m.header_inset_x))
+            .py(px(m.header_inset_y))
             .bg(theme.sidebar)
-            .child(
-                div()
-                    .id("newsfeed-header-title")
-                    .debug_selector(|| "newsfeed-header-title".into())
-                    .test_support()
-                    .text_base()
-                    .font_semibold()
-                    .truncate()
-                    .text_color(theme.foreground)
-                    .child(feed_title),
-            )
+            .child(left)
             .child(
                 div()
                     .flex()
@@ -177,8 +229,165 @@ impl QuillApp {
                                 this.refresh_newsfeed(cx);
                             })),
                     ),
-            )
+            );
+        self.bar_frame(header, BarLine::Under, cx)
             .into_any_element()
+    }
+
+    /// Compact feed controls rendered below the header whenever the left
+    /// sidebar (Newsfeed Navigator) is hidden (narrow one-column windows or
+    /// user-hidden sidebar).
+    fn render_compact_narrow_controls(
+        &self,
+        active_tab: NewsfeedTab,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let for_you_active = active_tab == NewsfeedTab::ForYou;
+        let channels_active = active_tab == (NewsfeedTab::Channels { folder_id: 0 });
+        let interests_open = self.newsfeed.compact_interests == CompactInterestsDrawer::Open;
+        let folders: Vec<(i32, String)> = self
+            .session()
+            .map(|s| {
+                s.chat_list
+                    .chat_folders
+                    .iter()
+                    .map(|f| (f.id, f.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let for_you_btn = {
+            let b = Button::new("newsfeed-compact-for-you-btn")
+                .label(tr(keys::Q_NEWSFEED_TAB_FOR_YOU))
+                .xsmall()
+                .rounded_full();
+            if for_you_active {
+                b.primary()
+            } else {
+                b.outline()
+            }
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.switch_newsfeed_tab(NewsfeedTab::ForYou, cx);
+            }))
+        };
+        let channels_btn = {
+            let b = Button::new("newsfeed-compact-channels-btn")
+                .label(tr(keys::FILTERS_TYPE_CHANNELS))
+                .xsmall()
+                .rounded_full();
+            if channels_active {
+                b.primary()
+            } else {
+                b.outline()
+            }
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.switch_newsfeed_tab(NewsfeedTab::Channels { folder_id: 0 }, cx);
+            }))
+        };
+        let interests_btn = {
+            let b = Button::new("newsfeed-compact-interests-btn")
+                .label(tr(keys::Q_NEWSFEED_INTERESTS))
+                .xsmall()
+                .rounded_full();
+            if interests_open {
+                b.primary()
+            } else {
+                b.outline()
+            }
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.toggle_compact_newsfeed_interests(cx);
+            }))
+        };
+
+        let mut pills = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_1p5()
+            .child(
+                div()
+                    .id("newsfeed-compact-for-you")
+                    .debug_selector(|| "newsfeed-compact-for-you".into())
+                    .test_support()
+                    .child(for_you_btn),
+            )
+            .child(
+                div()
+                    .id("newsfeed-compact-channels")
+                    .debug_selector(|| "newsfeed-compact-channels".into())
+                    .test_support()
+                    .child(channels_btn),
+            );
+        for (fid, name) in folders {
+            let active = active_tab == (NewsfeedTab::Channels { folder_id: fid });
+            let b = Button::new(format!("newsfeed-compact-folder-btn-{fid}"))
+                .label(name)
+                .xsmall()
+                .rounded_full();
+            let b = if active { b.primary() } else { b.outline() };
+            pills = pills.child(b.on_click(cx.listener(move |this, _, _, cx| {
+                this.select_newsfeed_folder(fid, cx);
+            })));
+        }
+        pills = pills.child(
+            div()
+                .id("newsfeed-compact-interests")
+                .debug_selector(|| "newsfeed-compact-interests".into())
+                .test_support()
+                .child(interests_btn),
+        );
+
+        let search_value = self.newsfeed.search_input.read(cx).value().to_string();
+        let search_has_text = !search_value.trim().is_empty();
+        let submit_text = search_value.clone();
+        let search_row = div()
+            .id("newsfeed-compact-search")
+            .debug_selector(|| "newsfeed-compact-search".into())
+            .test_support()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(&self.newsfeed.search_input).cleanable(true)),
+            )
+            .child(
+                Button::new("newsfeed-compact-search-submit")
+                    .icon(IconName::Search)
+                    .small()
+                    .ghost()
+                    .disabled(!search_has_text)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.submit_newsfeed_search(&submit_text, cx);
+                    })),
+            );
+
+        let m = self.density();
+        let mut bar = div()
+            .id("newsfeed-compact-controls")
+            .debug_selector(|| "newsfeed-compact-controls".into())
+            .test_support()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(px(m.sidebar_gap))
+            .px(px(m.header_inset_x))
+            .py(px(m.header_inset_y))
+            .bg(theme.sidebar)
+            .child(pills)
+            .child(search_row);
+
+        if interests_open {
+            bar = bar.child(self.render_newsfeed_interests_card(
+                "newsfeed-compact-interests-panel",
+                true,
+                cx,
+            ));
+        }
+        self.bar_frame(bar, BarLine::Under, cx).into_any_element()
     }
 
     fn render_newsfeed_premium_gate(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -231,14 +440,15 @@ impl QuillApp {
     ) -> (
         AnyElement,
         Vec<ParsedMessage>,
-        Vec<i64>,
+        Vec<SponsoredMessage>,
         Option<(i32, ParsedMessage)>,
     ) {
         let theme = cx.theme();
         let view_mode = self.newsfeed_view_mode();
+        let m = self.density();
         let list_gap = match view_mode {
-            NewsfeedViewMode::Collapsed => px(8.),
-            NewsfeedViewMode::Expanded => px(14.),
+            NewsfeedViewMode::Collapsed => px((m.message_gap + 2.).max(4.)),
+            NewsfeedViewMode::Expanded => px((m.sender_gap + 4.).max(8.)),
         };
         let mut col = div()
             .flex()
@@ -373,7 +583,7 @@ impl QuillApp {
                             }
                             InterleavedSlot::Sponsored(ad_ix) => {
                                 if let Some(ad) = ads.as_ref().and_then(|a| a.messages.get(ad_ix)) {
-                                    viewed_ads.push(ad.message_id);
+                                    viewed_ads.push(ad.clone());
                                     col = col.child(self.render_newsfeed_sponsored_card(ad, cx));
                                 }
                             }
@@ -460,14 +670,15 @@ impl QuillApp {
     ) -> (
         AnyElement,
         Vec<ParsedMessage>,
-        Vec<i64>,
+        Vec<SponsoredMessage>,
         Option<(i32, ParsedMessage)>,
     ) {
         let theme = cx.theme();
         let view_mode = self.newsfeed_view_mode();
+        let m = self.density();
         let list_gap = match view_mode {
-            NewsfeedViewMode::Collapsed => px(8.),
-            NewsfeedViewMode::Expanded => px(14.),
+            NewsfeedViewMode::Collapsed => px((m.message_gap + 2.).max(4.)),
+            NewsfeedViewMode::Expanded => px((m.sender_gap + 4.).max(8.)),
         };
         let mut col = div()
             .flex()
@@ -551,7 +762,7 @@ impl QuillApp {
                     }
                     InterleavedSlot::Sponsored(ad_ix) => {
                         if let Some(ad) = ads.as_ref().and_then(|a| a.messages.get(ad_ix)) {
-                            viewed_ads.push(ad.message_id);
+                            viewed_ads.push(ad.clone());
                             col = col.child(self.render_newsfeed_sponsored_card(ad, cx));
                         }
                     }

@@ -17,11 +17,11 @@ mod tests;
 
 use super::app::QuillApp;
 use super::newsfeed_state::{
-    InlineInterestsCard, NewsfeedReportSheet, NewsfeedScreen, NewsfeedTab,
+    CompactInterestsDrawer, InlineInterestsCard, NewsfeedReportSheet, NewsfeedScreen, NewsfeedTab,
 };
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
-use quill::ids::ChatId;
+use quill::ids::{ChatId, FileId};
 use quill::lang::{keys, tr};
 use quill::settings::NewsfeedViewMode;
 use quill::state::{FeedPage, NewsfeedOutcome, RecommendedSearch};
@@ -29,6 +29,7 @@ use quill::telegram::envelope::ChatKind;
 
 const DEFAULT_RECOMMENDED_LIMIT: i32 = 30;
 const DEFAULT_CHANNEL_PAGE_LIMIT: i32 = 30;
+const NEWSFEED_MEDIA_DOWNLOAD_PRIORITY: i32 = 8;
 
 impl QuillApp {
     /// Opens the Newsfeed pane on the last/default tab and ensures initial data
@@ -106,6 +107,54 @@ impl QuillApp {
     pub(super) fn dismiss_inline_newsfeed_interests(&mut self, cx: &mut Context<Self>) {
         self.newsfeed.inline_interests = InlineInterestsCard::Dismissed;
         cx.notify();
+    }
+
+    /// Toggles the narrow-window compact Interests panel (used when the
+    /// Navigator sidebar is hidden in one-column layouts).
+    pub(super) fn toggle_compact_newsfeed_interests(&mut self, cx: &mut Context<Self>) {
+        self.newsfeed.compact_interests = match self.newsfeed.compact_interests {
+            CompactInterestsDrawer::Closed => {
+                if let Some(live) = self.live.as_mut()
+                    && live.driver.session.newsfeed.interests.is_idle()
+                {
+                    let _ = live.driver.fetch_newsfeed_interest_categories();
+                }
+                CompactInterestsDrawer::Open
+            }
+            CompactInterestsDrawer::Open => {
+                self.newsfeed.draft_interests = None;
+                CompactInterestsDrawer::Closed
+            }
+        };
+        cx.notify();
+    }
+
+    /// Queues deduplicated `download_file` requests for visible uncached
+    /// Newsfeed media (post photos, album tiles, video thumbnails, and
+    /// sponsored media) at medium-low priority.
+    pub(super) fn request_newsfeed_media_downloads(&mut self, wanted: &[FileId]) {
+        let mut to_fetch = Vec::new();
+        for &file_id in wanted {
+            if file_id.0 != 0 && self.newsfeed.requested_media_downloads.insert(file_id) {
+                to_fetch.push(file_id);
+            }
+        }
+        if to_fetch.is_empty() {
+            return;
+        }
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        for file_id in to_fetch {
+            if live
+                .driver
+                .download_file(file_id, NEWSFEED_MEDIA_DOWNLOAD_PRIORITY)
+                .is_err()
+            {
+                self.newsfeed.requested_media_downloads.remove(&file_id);
+                break;
+            }
+        }
     }
 
     /// Switches between "For You" and "Channels" inside the Newsfeed view.
