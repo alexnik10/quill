@@ -46,15 +46,21 @@ fn move_to(vcx: &mut VisualTestContext, at: gpui_kit::Point<Pixels>) {
 /// A menu with a submenu row (whose first row opens a submenu of its own), a
 /// disabled row and a plain one, drawn with the submenu open under the
 /// pointer.
-fn open_more(cx: &mut TestAppContext) -> (Entity<PopupMenu>, &mut VisualTestContext) {
+/// Returns the menu and the submenu nested in its submenu.
+fn open_more(
+    cx: &mut TestAppContext,
+) -> (Entity<PopupMenu>, Entity<PopupMenu>, &mut VisualTestContext) {
     cx.update(gpui_kit::init);
-    let (host, vcx) = cx.add_window_view(|window, cx| {
+    let nested = std::rc::Rc::new(std::cell::Cell::new(None));
+    let nested_in = nested.clone();
+    let (host, vcx) = cx.add_window_view(move |window, cx| {
         let menu = PopupMenu::build(window, cx, |menu, window, cx| {
             let submenu = PopupMenu::build(window, cx, |menu, window, cx| {
                 let deeper = PopupMenu::build(window, cx, |menu, _, _| {
                     menu.item(PopupMenuItem::new("Inner one"))
                         .item(PopupMenuItem::new("Inner two"))
                 });
+                nested_in.set(Some(deeper.clone()));
                 menu.item(PopupMenuItem::submenu("Deeper", deeper))
                     .item(PopupMenuItem::new("Child two"))
                     .item(PopupMenuItem::new("Child three"))
@@ -66,6 +72,9 @@ fn open_more(cx: &mut TestAppContext) -> (Entity<PopupMenu>, &mut VisualTestCont
         Host { menu }
     });
     let menu = host.read_with(vcx, |host, _| host.menu.clone());
+    let Some(deeper) = nested.take() else {
+        panic!("the nested submenu was built");
+    };
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     let more = row(vcx, "More").expect("the submenu row");
     // Two moves on the submenu row: the first opens the submenu, which the
@@ -73,7 +82,7 @@ fn open_more(cx: &mut TestAppContext) -> (Entity<PopupMenu>, &mut VisualTestCont
     move_to(vcx, more.center());
     move_to(vcx, more.center() + point(px(1.), px(0.)));
     assert!(row(vcx, "Child two").is_some(), "the submenu opens");
-    (menu, vcx)
+    (menu, deeper, vcx)
 }
 
 /// Visible menu rows marked selected for assistive technology.
@@ -91,7 +100,7 @@ fn selected_rows(vcx: &mut VisualTestContext) -> Vec<String> {
 
 #[gpui_kit::test]
 fn crossing_a_disabled_row_toward_a_submenu_keeps_it_open(cx: &mut TestAppContext) {
-    let (_, vcx) = open_more(cx);
+    let (_, _, vcx) = open_more(cx);
     // Down and right, onto the disabled row near the menu's edge.
     let disabled = row(vcx, "Disabled").expect("the disabled row");
     move_to(
@@ -110,7 +119,7 @@ fn crossing_a_disabled_row_toward_a_submenu_keeps_it_open(cx: &mut TestAppContex
 /// the row the keyboard selected in it, so they reopen with nothing selected.
 #[gpui_kit::test]
 fn settling_on_a_disabled_row_closes_the_submenu_chain_clean(cx: &mut TestAppContext) {
-    let (menu, vcx) = open_more(cx);
+    let (menu, deeper, vcx) = open_more(cx);
     vcx.update(|window, cx| {
         let handle = gpui_kit::Focusable::focus_handle(menu.read(cx), cx);
         handle.focus(window, cx);
@@ -123,6 +132,12 @@ fn settling_on_a_disabled_row_closes_the_submenu_chain_clean(cx: &mut TestAppCon
         selected.iter().any(|label| label == "Inner two"),
         "the keyboard selected a row two levels down: {selected:?}"
     );
+    let focused = |vcx: &mut VisualTestContext, menu: &Entity<PopupMenu>| {
+        vcx.update(|window, cx| {
+            gpui_kit::Focusable::focus_handle(menu.read(cx), cx).is_focused(window)
+        })
+    };
+    assert!(focused(vcx, &deeper), "the focus is two levels down");
 
     // Straight down from the submenu row: the pointer settles on the
     // disabled row at once.
@@ -131,10 +146,7 @@ fn settling_on_a_disabled_row_closes_the_submenu_chain_clean(cx: &mut TestAppCon
     move_to(vcx, point(more.left() + px(8.), disabled.center().y));
     assert!(row(vcx, "Child two").is_none(), "the submenu closed");
     assert!(row(vcx, "Inner one").is_none(), "its submenu closed");
-    let parent_focused = vcx.update(|window, cx| {
-        gpui_kit::Focusable::focus_handle(menu.read(cx), cx).is_focused(window)
-    });
-    assert!(parent_focused, "the focus went back to the menu");
+    assert!(focused(vcx, &menu), "the focus went back to the menu");
 
     move_to(vcx, more.center());
     move_to(vcx, more.center() + point(px(1.), px(0.)));
