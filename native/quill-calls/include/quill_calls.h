@@ -33,9 +33,15 @@ extern "C" {
 #endif
 
 /* Bumped on every incompatible change; the loader refuses a mismatch. */
-#define QC_API_VERSION 4
+#define QC_API_VERSION 5
 
 QC_EXPORT uint32_t qc_api_version(void);
+
+/*
+ * 1 when this build links Opus 1.6+ with DRED enabled (opus_dred_get_size() > 0)
+ * and tgcalls' Opus DRED support compiled in; 0 otherwise.
+ */
+QC_EXPORT int32_t qc_supports_opus_dred(void);
 
 /*
  * The call protocol versions this build of tgcalls speaks, separated by
@@ -193,7 +199,18 @@ typedef struct qc_p2p_callbacks {
  * reason when tgcalls can't create the call (an unknown version, a malformed
  * key).
  */
-QC_EXPORT qc_p2p *qc_p2p_create(const char *config_json, const qc_p2p_callbacks *callbacks, qc_video_capture *video);
+/*
+ * Configuration for qc_p2p_create.
+ * `opus_dnn_weights` is optional: pass NULL and 0 when absent. When provided,
+ * the library copies the blob synchronously before qc_p2p_create returns.
+ */
+typedef struct qc_p2p_config {
+	const char *config_json;
+	const uint8_t *opus_dnn_weights;
+	size_t opus_dnn_weights_length;
+} qc_p2p_config;
+
+QC_EXPORT qc_p2p *qc_p2p_create(const qc_p2p_config *config, const qc_p2p_callbacks *callbacks, qc_video_capture *video);
 
 /* TDLib updateNewCallSignalingData. */
 QC_EXPORT void qc_p2p_receive_signaling(qc_p2p *call, const uint8_t *data, size_t length);
@@ -395,7 +412,20 @@ typedef struct qc_group_callbacks {
  * logs the reason for a malformed config, and for "e2e": true without
  * callbacks.e2e (a conference call never runs in the clear).
  */
-QC_EXPORT qc_group *qc_group_create(const char *config_json, const qc_group_callbacks *callbacks, qc_video_capture *video);
+/*
+ * Configuration for qc_group_create.
+ * `opus_dnn_weights` is optional: pass NULL and 0 when absent. When provided,
+ * the library copies the blob synchronously before qc_group_create returns.
+ */
+typedef struct qc_group_config {
+	const char *config_json;
+	const uint8_t *opus_dnn_weights;
+	size_t opus_dnn_weights_length;
+	int32_t dred_fixed_packet_loss_percent;
+	int32_t dred_receive_enabled;
+} qc_group_config;
+
+QC_EXPORT qc_group *qc_group_create(const qc_group_config *config, const qc_group_callbacks *callbacks, qc_video_capture *video);
 
 /*
  * The join payload for TDLib joinGroupCall (or startGroupCallScreenSharing),

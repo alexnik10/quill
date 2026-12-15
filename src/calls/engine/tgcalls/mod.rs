@@ -127,6 +127,11 @@ impl TgcallsEngine {
         Self::load_with(reaper::shared())
     }
 
+    /// Returns `true` when the loaded `libquill_calls` supports Opus 1.6 DRED.
+    pub fn supports_opus_dred(&self) -> bool {
+        self.api.supports_opus_dred()
+    }
+
     fn load_with(reaper: Arc<Reaper>) -> Result<Self, EngineError> {
         let api = library()?;
         // SAFETY: the library returns a NUL-ended string it keeps for the
@@ -422,6 +427,7 @@ mod tests {
             mic_input: None,
             speaker_input: None,
             camera_input: None,
+            opus_dnn_weights: None,
         }
     }
 
@@ -431,8 +437,29 @@ mod tests {
         let protocol = engine.protocol();
         assert!(protocol.udp_p2p && protocol.udp_reflector);
         assert!(protocol.max_layer >= 92);
-        for version in ["2.7.7", "7.0.0", "11.0.0"] {
-            assert!(protocol.library_versions.iter().any(|v| v == version));
+        assert!(engine.supports_opus_dred());
+        for version in ["7.0.0", "11.0.0"] {
+            assert!(
+                protocol.library_versions.iter().any(|v| v == version),
+                "{:?} lacks {version}",
+                protocol.library_versions
+            );
+        }
+    }
+
+    #[test]
+    fn p2p_call_accepts_empty_and_non_empty_opus_dnn_weights() {
+        let Some(mut engine) = engine() else { return };
+        for (call_id, weights) in [
+            (20, None),
+            (21, Some(Vec::new())),
+            (22, Some(vec![0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02])),
+        ] {
+            let mut params = params(&engine);
+            params.opus_dnn_weights = weights;
+            engine.start_call(call_id, 77, true).unwrap();
+            engine.connect(call_id, &params).unwrap();
+            engine.hangup(call_id).unwrap();
         }
     }
 

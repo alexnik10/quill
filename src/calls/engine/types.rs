@@ -121,6 +121,8 @@ pub struct ConnectParams {
     /// Phase C2e: the camera sent from the start, by enumerated device
     /// id; `None` connects without video.
     pub camera_input: Option<String>,
+    /// Optional libopus neural weights blob for Opus 1.6 DRED.
+    pub opus_dnn_weights: Option<Vec<u8>>,
 }
 
 /// Phase C2b: the exact `callProtocol` capability reported to TDLib.

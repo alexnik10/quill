@@ -7,9 +7,9 @@
 # Everything is built from source at the commits and tags Telegram Desktop
 # pins (tdesktop Telegram/build/prepare/prepare.py and the
 # Telegram/ThirdParty/tgcalls submodule), with the same tg_owt options:
-#   tg_owt   07fb35bc  static, no audio backends (Quill brings its own device module)
-#   tgcalls  1c236c09
-#   Opus 1.5.2, libvpx 1.14.1, OpenH264 2.6.0, mozjpeg 4.1.5, rnnoise d8ea2b0, all static
+#   tg_owt   b0f60203  static, no audio backends (Quill brings its own device module)
+#   tgcalls  dfd598e4
+#   Opus 1.6.1 (DRED + weights file), dav1d 1.5.5, libvpx 1.14.1, OpenH264 2.6.0, mozjpeg 4.1.5, rnnoise d8ea2b0, all static
 # FFmpeg comes from scripts/build-ffmpeg.sh (shared, LGPL) and OpenSSL 3 from
 # the system or OPENSSL_ROOT_DIR, both linked dynamically and bundled as today.
 #
@@ -49,10 +49,11 @@ BUILD="$(winpath "${QUILL_CALLS_BUILD:-$WORK/quill-calls}")"
 FFMPEG_PREFIX="$(winpath "${QUILL_FFMPEG_PREFIX:-$ROOT/vendor/ffmpeg/prefix}")"
 JOBS="${JOBS:-$( (nproc || sysctl -n hw.ncpu) 2>/dev/null || echo 4)}"
 
-TG_OWT_COMMIT=07fb35bc33b3e79125a1beab7690e830f183f5d8
-TGCALLS_COMMIT=1c236c09f8d8569fead14bd68000618a52051225
+TG_OWT_COMMIT=b0f60203a4348eb4062346a18276170a499f9234
+TGCALLS_COMMIT=dfd598e4397bd152e6a7910b535607a62de3abf6
 # Tags as tdesktop names them, pinned to the commits they point at.
-OPUS_TAG=v1.5.2 OPUS_COMMIT=ddbe48383984d56acd9e1ab6a090c54ca6b735a6
+OPUS_TAG=v1.6.1 OPUS_COMMIT=22244de5a79bd1d6d623c32e72bf1954b56235be
+DAV1D_TAG=1.5.5 DAV1D_COMMIT=6c7bee685677fd997a431302be4fea8ea4017606
 LIBVPX_TAG=v1.14.1 LIBVPX_COMMIT=12f3a2ac603e8f10742105519e0cd03c3b8f71dd
 OPENH264_TAG=v2.6.0 OPENH264_COMMIT=652bdb7719f30b52b08e506645a7322ff1b2cc6f
 MOZJPEG_TAG=v4.1.5 MOZJPEG_COMMIT=6c9f0897afa1c2738d7222a0a9ab49e8b536a267
@@ -122,7 +123,7 @@ if [[ "$OS" == windows ]]; then
     sdk_bin="$(cygpath -u "$WindowsSdkVerBinPath")"
     PATH="${sdk_bin%/}/x64:$PATH"
   fi
-  for tool in cmake ninja nasm make MSBuild.exe which lib dumpbin rc mt; do
+  for tool in cmake meson ninja nasm make MSBuild.exe which lib dumpbin rc mt; do
     command -v "$tool" >/dev/null || { echo "error: $tool not found on PATH" >&2; exit 2; }
   done
   VCPKG_DIR="$(winpath "${VCPKG_INSTALLATION_ROOT:-C:/vcpkg}")"
@@ -189,7 +190,7 @@ apply_patches() {
 # installed, and is skipped while that stamp still matches: a rerun after a
 # failure resumes where it stopped, and a changed pin rebuilds.
 # STAMP_LAYOUT changes when what a build leaves in $DEPS changes.
-STAMP_LAYOUT=3
+STAMP_LAYOUT=4
 # built <name> <key> <library>: the stamp matches and the library is still there.
 built() { [[ "$(cat "$DEPS/.stamp-$1" 2>/dev/null)" == "$STAMP_LAYOUT $2" && -f "$DEPS/lib/$3" ]]; }
 stamp() { printf '%s\n' "$STAMP_LAYOUT $2" > "$DEPS/.stamp-$1"; }
@@ -205,19 +206,68 @@ license() {
 }
 
 build_opus() {
-  built opus "$OPUS_COMMIT" "$(slib opus)" && return
+  local key="$OPUS_COMMIT patches-$(cat "$ROOT"/native/quill-calls/patches/opus-*.patch | sha256 | cut -c1-16)"
+  built opus "$key" "$(slib opus)" && return
   fetch opus https://github.com/xiph/opus.git "$OPUS_COMMIT"
+  # Write package_version and disable Git lookup in CMake so OpusPackageVersion.cmake
+  # embeds "1.6.1" in opus_get_version_string() deterministically on every OS.
+  printf 'PACKAGE_VERSION="%s"\n' "${OPUS_TAG#v}" > "$WORK/opus/package_version"
+  apply_patches opus "$ROOT"/native/quill-calls/patches/opus-*.patch
+  # Opus's CMakeLists references dnn/*_data.{c,h} even with -DUSE_WEIGHTS_FILE;
+  # download_model.sh fetches and SHA-256 verifies them from autogen.sh's pin.
+  if [[ ! -f "$WORK/opus/dnn/fargan_data.h" ]]; then
+    local model_hash
+    model_hash="$(sed -n 's/^dnn\/download_model\.sh "\([0-9a-f]*\)".*/\1/p' "$WORK/opus/autogen.sh" | head -n 1)"
+    [[ -n "$model_hash" ]] || { echo "error: could not read Opus model hash from autogen.sh" >&2; exit 1; }
+    (cd "$WORK/opus" && sh dnn/download_model.sh "$model_hash")
+  fi
   local extra=()
   [[ "$OS" == windows ]] && extra=(-DOPUS_STATIC_RUNTIME=ON)
+  local cflags="${CFLAGS:+$CFLAGS }-DUSE_WEIGHTS_FILE"
+  rm -rf "$WORK/opus/out"
   cmake -S "$WORK/opus" -B "$WORK/opus/out" -G Ninja \
+    -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF \
     -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF \
+    -DOPUS_DRED=ON -DCMAKE_C_FLAGS="$cflags" \
     ${extra[@]+"${extra[@]}"} ${CMAKE_EXTRA[@]+"${CMAKE_EXTRA[@]}"}
   cmake --build "$WORK/opus/out" --parallel "$JOBS"
   cmake --install "$WORK/opus/out"
   license opus "$WORK/opus/COPYING"
-  stamp opus "$OPUS_COMMIT"
+  stamp opus "$key"
+}
+
+build_dav1d() {
+  built dav1d "$DAV1D_COMMIT" "$(slib dav1d)" && return
+  fetch dav1d https://code.videolan.org/videolan/dav1d.git "$DAV1D_COMMIT"
+  rm -rf "$WORK/dav1d/out"
+  local extra=()
+  if [[ "$OS" == windows ]]; then
+    extra=(-Db_vscrt=mt)
+    # Force MSVC cl.exe ahead of MSYS2 gcc when Meson probes the compiler.
+    CC=cl meson setup "$WORK/dav1d/out" "$WORK/dav1d" \
+      --buildtype=release --default-library=static \
+      --prefix="$DEPS" --libdir=lib \
+      -Denable_tools=false -Denable_tests=false \
+      -Denable_examples=false -Denable_docs=false \
+      "${extra[@]}"
+  else
+    extra=(-Db_staticpic=true)
+    meson setup "$WORK/dav1d/out" "$WORK/dav1d" \
+      --buildtype=release --default-library=static \
+      --prefix="$DEPS" --libdir=lib \
+      -Denable_tools=false -Denable_tests=false \
+      -Denable_examples=false -Denable_docs=false \
+      "${extra[@]}"
+  fi
+  meson compile -C "$WORK/dav1d/out" -j "$JOBS"
+  meson install -C "$WORK/dav1d/out"
+  if [[ "$OS" == windows && ! -f "$DEPS/lib/dav1d.lib" && -f "$DEPS/lib/libdav1d.a" ]]; then
+    cp "$DEPS/lib/libdav1d.a" "$DEPS/lib/dav1d.lib"
+  fi
+  license dav1d "$WORK/dav1d/COPYING"
+  stamp dav1d "$DAV1D_COMMIT"
 }
 
 build_libvpx() {
@@ -385,6 +435,7 @@ build_tg_owt() {
   built tg_owt "$TG_OWT_KEY" "$(slib tg_owt)" && return
   fetch tg_owt https://github.com/desktop-app/tg_owt.git "$TG_OWT_COMMIT"
   git -C "$WORK/tg_owt" submodule update -q --init --recursive --depth 1
+  apply_patches tg_owt "$ROOT"/native/quill-calls/patches/tg_owt-*.patch
   if [[ "$OS" == linux ]]; then
     # tg_owt reads these ahead of the system's, which are too old on
     # Ubuntu 22.04 (0.3.48) for its camera code.
@@ -412,6 +463,7 @@ build_tg_owt() {
     -DTG_OWT_LIBJPEG_INCLUDE_PATH="$DEPS/include" \
     -DTG_OWT_OPENSSL_INCLUDE_PATH="$OPENSSL_INCLUDE" \
     -DTG_OWT_OPUS_INCLUDE_PATH="$DEPS/include/opus" \
+    -DTG_OWT_DAV1D_INCLUDE_PATH="$DEPS/include" \
     -DTG_OWT_LIBVPX_INCLUDE_PATH="$DEPS/include" \
     -DTG_OWT_OPENH264_INCLUDE_PATH="$DEPS/include" \
     -DTG_OWT_FFMPEG_INCLUDE_PATH="$FFMPEG_PREFIX/include" \
@@ -421,19 +473,17 @@ build_tg_owt() {
   local owt="$WORK/tg_owt"
   license tg_owt "$owt/LICENSE" "$owt/src/PATENTS"
   license abseil-cpp "$owt/src/third_party/abseil-cpp/LICENSE"
-  license crc32c "$owt/src/third_party/crc32c/src/LICENSE"
   license libsrtp "$owt/src/third_party/libsrtp/LICENSE"
   license libyuv "$owt/src/third_party/libyuv/LICENSE" "$owt/src/third_party/libyuv/PATENTS"
   license pffft "$owt/src/third_party/pffft/LICENSE"
   license rnnoise-tg_owt "$owt/src/third_party/rnnoise/COPYING"
+  license sframe "$owt/src/third_party/sframe/src/LICENSE"
   license ooura "$owt/src/common_audio/third_party/ooura/LICENSE"
   license spl_sqrt_floor "$owt/src/common_audio/third_party/spl_sqrt_floor/LICENSE"
-  license base64 "$owt/src/rtc_base/third_party/base64/LICENSE"
-  license sigslot "$owt/src/rtc_base/third_party/sigslot/LICENSE"
   # WebRTC's modules/third_party code that tg_owt compiles in (the G.711
-  # and G.722 codecs, iSAC's FFT, PortAudio's ring buffer).
+  # and G.722 codecs, iSAC's FFT).
   local part
-  for part in fft g711 g722 portaudio; do
+  for part in fft g711 g722; do
     license "$part" "$owt/src/modules/third_party/$part/LICENSE"
   done
   if [[ "$OS" == linux ]]; then
@@ -444,7 +494,7 @@ build_tg_owt() {
 
 # tg_owt compiles against the codecs' and FFmpeg's headers, so a new pin of
 # any of them rebuilds it.
-TG_OWT_KEY="$TG_OWT_COMMIT pipewire-$PIPEWIRE_COMMIT opus-$OPUS_COMMIT libvpx-$LIBVPX_COMMIT"
+TG_OWT_KEY="$TG_OWT_COMMIT patches-$(cat "$ROOT"/native/quill-calls/patches/tg_owt-*.patch | sha256 | cut -c1-16) pipewire-$PIPEWIRE_COMMIT opus-$OPUS_COMMIT dav1d-$DAV1D_COMMIT libvpx-$LIBVPX_COMMIT"
 TG_OWT_KEY+=" openh264-$OPENH264_COMMIT mozjpeg-$MOZJPEG_COMMIT"
 TG_OWT_KEY+=" ffmpeg-$(cat "$FFMPEG_PREFIX"/include/libav*/version*.h | sha256 | cut -c1-16)"
 
@@ -453,6 +503,7 @@ if [[ "$OS" == windows ]]; then
   ffmpeg_import_libs
 fi
 build_opus
+build_dav1d
 build_libvpx
 build_openh264
 build_mozjpeg
@@ -482,6 +533,7 @@ libquill_calls is built from these sources (scripts/build-tgcalls.sh):
 tgcalls  https://github.com/TelegramMessenger/tgcalls  $TGCALLS_COMMIT  (LGPL-3.0)
 tg_owt   https://github.com/desktop-app/tg_owt         $TG_OWT_COMMIT  (BSD-3-Clause)
 opus     https://github.com/xiph/opus                  $OPUS_TAG ($OPUS_COMMIT)
+dav1d    https://code.videolan.org/videolan/dav1d      $DAV1D_TAG ($DAV1D_COMMIT)
 libvpx   https://github.com/webmproject/libvpx         $LIBVPX_TAG ($LIBVPX_COMMIT)
 openh264 https://github.com/cisco/openh264             $OPENH264_TAG ($OPENH264_COMMIT)
 mozjpeg  https://github.com/mozilla/mozjpeg            $MOZJPEG_TAG ($MOZJPEG_COMMIT)

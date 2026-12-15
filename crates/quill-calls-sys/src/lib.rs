@@ -18,7 +18,7 @@ use std::path::PathBuf;
 mod loader;
 pub use loader::*;
 
-pub const QC_API_VERSION: u32 = 4;
+pub const QC_API_VERSION: u32 = 5;
 
 pub const QC_LOG_VERBOSE: i32 = 0;
 pub const QC_LOG_INFO: i32 = 1;
@@ -84,6 +84,30 @@ pub struct qc_p2p {
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
+pub struct qc_p2p_config {
+    pub config_json: *const c_char,
+    pub opus_dnn_weights: *const u8,
+    pub opus_dnn_weights_length: usize,
+}
+
+impl qc_p2p_config {
+    /// Builds a config borrowing `config_json` and optional `opus_dnn_weights`.
+    /// Empty or `None` weights map to `(null, 0)`.
+    pub fn from_parts(config_json: &std::ffi::CStr, opus_dnn_weights: Option<&[u8]>) -> Self {
+        let (ptr, len) = match opus_dnn_weights {
+            Some(bytes) if !bytes.is_empty() => (bytes.as_ptr(), bytes.len()),
+            _ => (std::ptr::null(), 0),
+        };
+        Self {
+            config_json: config_json.as_ptr(),
+            opus_dnn_weights: ptr,
+            opus_dnn_weights_length: len,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
 pub struct qc_p2p_callbacks {
     pub user: *mut c_void,
     pub state: Option<unsafe extern "C" fn(user: *mut c_void, state: i32)>,
@@ -138,6 +162,39 @@ pub struct qc_group_e2e_frame {
 
 pub type qc_group_e2e_result_fn =
     unsafe extern "C" fn(result: *mut c_void, data: *const u8, length: usize);
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct qc_group_config {
+    pub config_json: *const c_char,
+    pub opus_dnn_weights: *const u8,
+    pub opus_dnn_weights_length: usize,
+    pub dred_fixed_packet_loss_percent: i32,
+    pub dred_receive_enabled: i32,
+}
+
+impl qc_group_config {
+    /// Builds a group config borrowing `config_json` and optional `opus_dnn_weights`.
+    /// Empty or `None` weights map to `(null, 0)`.
+    pub fn from_parts(
+        config_json: &std::ffi::CStr,
+        opus_dnn_weights: Option<&[u8]>,
+        dred_fixed_packet_loss_percent: i32,
+        dred_receive_enabled: bool,
+    ) -> Self {
+        let (ptr, len) = match opus_dnn_weights {
+            Some(bytes) if !bytes.is_empty() => (bytes.as_ptr(), bytes.len()),
+            _ => (std::ptr::null(), 0),
+        };
+        Self {
+            config_json: config_json.as_ptr(),
+            opus_dnn_weights: ptr,
+            opus_dnn_weights_length: len,
+            dred_fixed_packet_loss_percent,
+            dred_receive_enabled: i32::from(dred_receive_enabled),
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]

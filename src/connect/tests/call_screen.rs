@@ -378,6 +378,7 @@ fn a_private_call_shares_without_pause_requests() {
                 mic_input: None,
                 speaker_input: None,
                 camera_input: None,
+                opus_dnn_weights: None,
             },
         )
         .unwrap();

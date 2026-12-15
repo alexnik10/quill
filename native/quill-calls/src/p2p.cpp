@@ -211,7 +211,11 @@ int32_t StateToC(tgcalls::State state) {
 	return QC_P2P_FAILED;
 }
 
-qc_p2p *Create(const std::string &configJson, const qc_p2p_callbacks &callbacks, qc_video_capture *video) {
+qc_p2p *Create(
+		const std::string &configJson,
+		std::shared_ptr<const std::vector<uint8_t>> opusDnnWeights,
+		const qc_p2p_callbacks &callbacks,
+		qc_video_capture *video) {
 	auto error = std::string();
 	const auto json = json11::Json::parse(configJson, error);
 	if (!json.is_object()) {
@@ -306,6 +310,7 @@ qc_p2p *Create(const std::string &configJson, const qc_p2p_callbacks &callbacks,
 			});
 		},
 		.createAudioDeviceModule = result->audio->creator(),
+		.opusDnnWeights = std::move(opusDnnWeights),
 	};
 
 	auto ids = std::set<int64_t>();
@@ -344,11 +349,21 @@ qc_p2p *Create(const std::string &configJson, const qc_p2p_callbacks &callbacks,
 
 extern "C" {
 
-qc_p2p *qc_p2p_create(const char *config_json, const qc_p2p_callbacks *callbacks, qc_video_capture *video) {
-	if (!config_json || !callbacks) {
+qc_p2p *qc_p2p_create(const qc_p2p_config *config, const qc_p2p_callbacks *callbacks, qc_video_capture *video) {
+	if (!config || !config->config_json || !callbacks) {
 		return nullptr;
 	}
-	return quill_calls::Create(config_json, *callbacks, video);
+	if (!config->opus_dnn_weights && config->opus_dnn_weights_length != 0) {
+		RTC_LOG(LS_ERROR) << "quill_calls: null opus_dnn_weights with non-zero length";
+		return nullptr;
+	}
+	auto weights = std::shared_ptr<const std::vector<uint8_t>>();
+	if (config->opus_dnn_weights && config->opus_dnn_weights_length > 0) {
+		weights = std::make_shared<std::vector<uint8_t>>(
+			config->opus_dnn_weights,
+			config->opus_dnn_weights + config->opus_dnn_weights_length);
+	}
+	return quill_calls::Create(config->config_json, std::move(weights), *callbacks, video);
 }
 
 void qc_p2p_receive_signaling(qc_p2p *call, const uint8_t *data, size_t length) {

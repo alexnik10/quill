@@ -55,25 +55,30 @@ set(tgcalls_sources
     EncryptedConnection.cpp
     FakeAudioDeviceModule.cpp
     FieldTrialsConfig.cpp
-    InstanceImpl.cpp
     LogSinkImpl.cpp
-    Manager.cpp
-    MediaManager.cpp
     Message.cpp
-    NetworkManager.cpp
     SctpDataChannelProviderInterfaceImpl.cpp
     StaticThreads.cpp
+    ThreadLocalObject.cpp
     TurnCustomizerImpl.cpp
     VideoCaptureInterface.cpp
     VideoCaptureInterfaceImpl.cpp
     utils/gzip.cpp
+    av1/Av1DeviceGate.cpp
+    av1/Av1EncoderFallback.cpp
+    av1/Av1Obu.cpp
+    av1/Av1SendCodec.cpp
+    av1/Av1TopLayerFactory.cpp
+    av1/Av1TopStreamEncoder.cpp
+    av1/Av1VideoCodecFactories.cpp
+    av1/SvtAv1Encoder.cpp
     v2/ContentNegotiation.cpp
     v2/CustomDcSctpSocket.cpp
-    v2/DirectNetworkingImpl.cpp
     v2/ExternalSignalingConnection.cpp
-    v2/InstanceV2ReferenceImpl.cpp
+    v2/InstanceNetworking.cpp
     v2/InstanceV2Impl.cpp
-    v2/MtProtoIceTransport.cpp
+    v2/InstanceV2ReferenceImpl.cpp
+    v2/MtProtoDtlsTransport.cpp
     v2/NativeNetworkingImpl.cpp
     v2/RawTcpSocket.cpp
     v2/ReflectorPort.cpp
@@ -82,19 +87,21 @@ set(tgcalls_sources
     v2/SignalingConnection.cpp
     v2/SignalingEncryption.cpp
     v2/SignalingSctpConnection.cpp
+    v2/SignalingTranslator.cpp
+    v2/VideoStatsLog.cpp
     desktop_capturer/DesktopCaptureSource.cpp
     desktop_capturer/DesktopCaptureSourceHelper.cpp
     desktop_capturer/DesktopCaptureSourceManager.cpp
-    group/AVIOContextImpl.cpp
-    group/AudioStreamingPart.cpp
-    group/AudioStreamingPartInternal.cpp
-    group/AudioStreamingPartPersistentDecoder.cpp
+    group/GroupAudioCapturePostProcessor.cpp
+    group/GroupAv1Decision.cpp
+    group/GroupExternalAudio.cpp
+    group/GroupFrameTransformer.cpp
     group/GroupInstanceCustomImpl.cpp
     group/GroupJoinPayloadInternal.cpp
     group/GroupNetworkManager.cpp
-    group/StreamingAudioRenderer.cpp
-    group/StreamingMediaContext.cpp
-    group/VideoStreamingPart.cpp
+    group/GroupOpusDred.cpp
+    group/GroupVideoPayloadTypes.cpp
+    group/ScreencastSendParameters.cpp
     third-party/json11.cpp
 )
 
@@ -102,12 +109,11 @@ if (APPLE)
     # tdesktop on macOS: the darwin platform layer minus the iOS camera and
     # Metal views, and none of platform/tdesktop.
     list(APPEND tgcalls_sources
+        platform/darwin/Av1VideoToolboxDecoder.cpp
         platform/darwin/CustomSimulcastEncoderAdapter.cpp
-        platform/darwin/DarwinFFMpeg.mm
         platform/darwin/DarwinInterface.mm
         platform/darwin/DarwinVideoSource.mm
         platform/darwin/DesktopSharingCapturer.mm
-        platform/darwin/ExtractCVPixelBuffer.mm
         platform/darwin/h265_nalu_rewriter.cc
         platform/darwin/objc_video_encoder_factory.mm
         platform/darwin/objc_video_decoder_factory.mm
@@ -118,6 +124,7 @@ if (APPLE)
         platform/darwin/TGRTCCVPixelBuffer.mm
         platform/darwin/TGRTCDefaultVideoDecoderFactory.mm
         platform/darwin/TGRTCDefaultVideoEncoderFactory.mm
+        platform/darwin/TGRTCVideoDecoderAV1.mm
         platform/darwin/TGRTCVideoDecoderH264.mm
         platform/darwin/TGRTCVideoDecoderH265.mm
         platform/darwin/TGRTCVideoEncoderH264.mm
@@ -138,6 +145,7 @@ list(TRANSFORM tgcalls_sources PREPEND ${tgcalls_loc}/)
 
 set(quill_sources
     src/audio.cpp
+    src/broadcast.cpp
     src/group.cpp
     src/p2p.cpp
     src/platform.cpp
@@ -169,6 +177,7 @@ PRIVATE
     ${QUILL_CALLS_TGCALLS}
     ${tgcalls_loc}
     ${QUILL_CALLS_DEPS}/include
+    ${QUILL_CALLS_DEPS}/include/opus
     ${QUILL_CALLS_FFMPEG}/include
     ${QUILL_CALLS_OPENSSL_INCLUDE}
 )
@@ -177,13 +186,21 @@ target_compile_definitions(quill_calls
 PRIVATE
     QUILL_CALLS_BUILD
     TGCALLS_USE_STD_OPTIONAL
+    TGCALLS_ENABLE_OPUS_DRED
+    TGCALLS_AV1_DECODE_ONLY=1
     WEBRTC_APP_TDESKTOP
     RTC_ENABLE_H265
     RTC_ENABLE_VP9
 )
 
 if (APPLE)
-    target_compile_options(quill_calls PRIVATE $<$<COMPILE_LANGUAGE:OBJC,OBJCXX>:-fobjc-arc>)
+    target_compile_options(quill_calls PRIVATE
+        $<$<COMPILE_LANGUAGE:OBJC,OBJCXX>:-fobjc-arc>
+        # AppleClang 17 (Xcode 16) requires ABSL_NULLABILITY_COMPATIBLE on the
+        # first declaration of webrtc::scoped_refptr; ensure api/scoped_refptr.h
+        # is seen before any forward declaration in tgcalls headers.
+        $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-include api/scoped_refptr.h>
+    )
 endif()
 if (MSVC)
     # Telegram Desktop's Windows options for tgcalls (cmake_helpers
@@ -220,7 +237,7 @@ find_library(FFMPEG_SWSCALE swscale PATHS ${QUILL_CALLS_FFMPEG_LIB} NO_DEFAULT_P
 
 # The codecs the build script installs: libNAME.a, or NAME.lib with MSVC.
 set(qc_codecs "")
-foreach (name opus vpx openh264 jpeg rnnoise)
+foreach (name opus dav1d vpx openh264 jpeg rnnoise)
     list(APPEND qc_codecs
         ${QUILL_CALLS_DEPS}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}${name}${CMAKE_STATIC_LIBRARY_SUFFIX})
 endforeach()

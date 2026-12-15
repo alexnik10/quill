@@ -7,6 +7,7 @@
 #include "quill_calls.h"
 
 #include "FakeAudioDeviceModule.h"
+#include "api/scoped_refptr.h"
 
 #include <deque>
 #include <functional>
@@ -17,8 +18,6 @@
 namespace webrtc {
 class AudioDeviceModule;
 class TaskQueueFactory;
-template <class T>
-class scoped_refptr;
 } // namespace webrtc
 
 namespace quill_calls {
