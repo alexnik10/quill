@@ -15,6 +15,11 @@ pub const TDLIB_GIT_COMMIT: &str = "ba53e6aefe05047ca11c476bfad519c5d580e7d5";
 /// CMake `project(TDLib VERSION …)` at [`TDLIB_GIT_COMMIT`].
 pub const TDLIB_CMAKE_VERSION: &str = "1.8.72";
 
+/// `MTPROTO_LAYER` in `td/telegram/Version.h` at [`TDLIB_GIT_COMMIT`]: the
+/// Telegram API layer this TDLib speaks. `scripts/vendor-td-schema.sh` prints
+/// the upstream value; the compatibility card on the site reads it from here.
+pub const TDLIB_MTPROTO_LAYER: u32 = 236;
+
 /// Official `td/generate/scheme/td_api.tl` at [`TDLIB_GIT_COMMIT`].
 /// SHA-256 of the **upstream** file (not of a locally truncated copy).
 pub const TD_API_TL_SHA256: &str =

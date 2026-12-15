@@ -69,6 +69,11 @@ jobs:
       # The release guard, AUR and Chocolatey trust releases through this script.
       - name: release verify tests
         run: python3 -m unittest discover -s scripts -p 'test_release_verify.py'
+      # The site's TDLib compatibility card is measured from src/ and the schema.
+      - name: tdlib compat
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_tdlib_compat.py'
+          python3 scripts/tdlib_compat.py generate --out-dir "$RUNNER_TEMP/tdlib-compat"
       # src/ui/dismiss_layer.rs: click-to-dismiss layers never pass clicks through.
       - name: click through
         run: python3 scripts/check-click-through.py

@@ -35,3 +35,6 @@ db.sqlite-shm
 !third_party/*/vendor/
 
 __pycache__/
+
+# Written by scripts/tdlib_compat.py in the Pages workflow.
+site/data/tdlib-compat*

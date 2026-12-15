@@ -4,10 +4,13 @@ name: pages
 # version line and download sizes come from the latest published release,
 # so the page is rebuilt whenever a release is published. site/flatpak is
 # Quill's Flatpak repo, rebuilt from the latest release's bundles.
+# data/tdlib-compat.json and the README's compatibility cards are measured
+# from the code at the deployed commit (scripts/tdlib_compat.py), so a push
+# that changes src/ or the schema redeploys too. Nothing is committed back.
 on:
   push:
     branches: [main]
-    paths: ["site/**", "scripts/site-release-data.py", "scripts/release_verify.py", "scripts/site-flatpak-repo.sh", ".github/workflows/pages.yml"]
+    paths: ["site/**", "src/**", "schema/**", "scripts/tdlib_compat.py", "scripts/tdlib-compat-domains.json", "scripts/site-release-data.py", "scripts/release_verify.py", "scripts/site-flatpak-repo.sh", ".github/workflows/pages.yml"]
   repository_dispatch:
     types: [site-refresh]
   workflow_dispatch:
@@ -32,6 +35,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/site-release-data.py site/data/release.json
+      - name: TDLib compatibility
+        run: python3 scripts/tdlib_compat.py generate --out-dir site/data
       - name: Flatpak repo
         env:
           GH_TOKEN: ${{ github.token }}
