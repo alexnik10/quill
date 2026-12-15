@@ -213,6 +213,9 @@ def load_manifest(text):
         raise ValueError("fallback domain is not in the manifest")
     if sorted(manifest["display"]) != sorted(ids):
         raise ValueError("display must list every domain once")
+    for b in manifest["excluded"]:
+        if b["rule"] != "policy-words" and not b["rule"].startswith("description:"):
+            raise ValueError(f"excluded bucket {b['id']}: unknown rule {b['rule']!r}")
     for d in manifest["domains"]:
         d["_patterns"] = [re.compile(p) for p in d["match"]]
     return manifest
@@ -332,7 +335,7 @@ def build_report(*, pins, schema, schema_bytes, previous, manifest, ton_words, s
             else:
                 unmatched.append({"domain": spec["id"], "text": h["text"]})
     for ex in excluded.values():
-        ex["count"] = ex["methods"] + ex["updates"] if ex["rule"] != "none" else None
+        ex["count"] = ex["methods"] + ex["updates"]
         ex["examples"] = sorted(ex["examples"])[:12]
         del ex["rule"]
 
@@ -465,7 +468,7 @@ def render_svg(report, theme):
         ]
     ex = [e for e in report["excluded"]]
     ex_text = "Excluded by design: " + ", ".join(
-        f"{e['label']} ({e['count']})" if e["count"] is not None else e["label"] for e in ex
+        f"{e['label']} ({e['count']})" for e in ex
     )
     commit = (report["source"]["commit"] or "")[:7]
     out += [

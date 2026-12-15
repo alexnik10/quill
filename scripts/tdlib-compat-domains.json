@@ -23,12 +23,6 @@
       "label": "TDLib self-tests",
       "rule": "description:for testing only",
       "reason": "TDLib's own test objects and calls. They have no use in an app."
-    },
-    {
-      "id": "touch-bar",
-      "label": "Touch Bar",
-      "rule": "none",
-      "reason": "Not a TDLib API and not a supported Quill surface. Everything is in the window on every platform."
     }
   ],
   "fallback": "system",

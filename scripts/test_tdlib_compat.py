@@ -75,7 +75,6 @@ MANIFEST = {
         {"id": "ton", "label": "TON & <Wallet>", "rule": "policy-words", "reason": "r"},
         {"id": "bots", "label": "Bot-only", "rule": "description:; for bots only", "reason": "r"},
         {"id": "tests", "label": "Self-tests", "rule": "description:for testing only", "reason": "r"},
-        {"id": "bar", "label": "Touch Bar", "rule": "none", "reason": "r"},
     ],
     "fallback": "system",
     "display": ["messaging", "stories", "system"],
@@ -222,7 +221,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(doms["messaging"]["updates"], {"total": 1, "handled": 1})
         ex = {e["id"]: e for e in r["excluded"]}
         self.assertEqual((ex["ton"]["methods"], ex["bots"]["methods"], ex["bots"]["updates"], ex["tests"]["methods"]), (1, 1, 1, 1))
-        self.assertIsNone(ex["bar"]["count"])
+        self.assertEqual(set(ex), {"ton", "bots", "tests"})
         s = r["summary"]
         self.assertEqual((s["client_methods"], s["methods_used"], s["excluded_methods"]), (3, 1, 3))
         self.assertEqual(s["client_methods"] + s["excluded_methods"], r["schema"]["functions"])
@@ -280,6 +279,11 @@ class RealRepoTests(unittest.TestCase):
         for e in entries:
             where, bucket = tc.classify(e, self.manifest, self.words)
             self.assertIn(bucket, domains if where == "domain" else excluded, e["name"])
+
+    def test_unknown_rule_fails(self):
+        bad = dict(MANIFEST, excluded=[{"id": "x", "label": "X", "rule": "none", "reason": "r"}])
+        with self.assertRaises(ValueError):
+            tc.load_manifest(json.dumps(bad))
 
     def test_known_names(self):
         def where(name):

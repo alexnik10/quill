@@ -428,7 +428,7 @@ function excludedPanel(data) {
     el("p", { class: "cp-blurb" }, "Left out on purpose, and kept out of every total above."),
   ];
   for (const e of data.excluded) {
-    const count = e.count == null ? "" : ` · ${e.methods} methods, ${e.updates} updates`;
+    const count = ` · ${e.methods} methods, ${e.updates} updates`;
     const block = el("div", { class: "cp-excluded" },
       el("h4", {}, e.label, el("span", {}, count)),
       el("p", {}, e.reason));
