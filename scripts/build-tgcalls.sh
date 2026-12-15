@@ -209,9 +209,9 @@ build_opus() {
   local key="$OPUS_COMMIT patches-$(cat "$ROOT"/native/quill-calls/patches/opus-*.patch | sha256 | cut -c1-16)"
   built opus "$key" "$(slib opus)" && return
   fetch opus https://github.com/xiph/opus.git "$OPUS_COMMIT"
-  # Shallow commit checkouts lack tags; tag the pinned commit so CMake's
-  # OpusPackageVersion.cmake embeds "1.6.1" in opus_get_version_string().
-  git -C "$WORK/opus" tag -f "$OPUS_TAG" "$OPUS_COMMIT"
+  # Write package_version and disable Git lookup in CMake so OpusPackageVersion.cmake
+  # embeds "1.6.1" in opus_get_version_string() deterministically on every OS.
+  printf 'PACKAGE_VERSION="%s"\n' "${OPUS_TAG#v}" > "$WORK/opus/package_version"
   apply_patches opus "$ROOT"/native/quill-calls/patches/opus-*.patch
   # Opus's CMakeLists references dnn/*_data.{c,h} even with -DUSE_WEIGHTS_FILE;
   # download_model.sh fetches and SHA-256 verifies them from autogen.sh's pin.
@@ -226,6 +226,7 @@ build_opus() {
   local cflags="${CFLAGS:+$CFLAGS }-DUSE_WEIGHTS_FILE"
   rm -rf "$WORK/opus/out"
   cmake -S "$WORK/opus" -B "$WORK/opus/out" -G Ninja \
+    -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$DEPS" \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF \
     -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF \
@@ -434,6 +435,7 @@ build_tg_owt() {
   built tg_owt "$TG_OWT_KEY" "$(slib tg_owt)" && return
   fetch tg_owt https://github.com/desktop-app/tg_owt.git "$TG_OWT_COMMIT"
   git -C "$WORK/tg_owt" submodule update -q --init --recursive --depth 1
+  apply_patches tg_owt "$ROOT"/native/quill-calls/patches/tg_owt-*.patch
   if [[ "$OS" == linux ]]; then
     # tg_owt reads these ahead of the system's, which are too old on
     # Ubuntu 22.04 (0.3.48) for its camera code.
@@ -492,7 +494,7 @@ build_tg_owt() {
 
 # tg_owt compiles against the codecs' and FFmpeg's headers, so a new pin of
 # any of them rebuilds it.
-TG_OWT_KEY="$TG_OWT_COMMIT pipewire-$PIPEWIRE_COMMIT opus-$OPUS_COMMIT dav1d-$DAV1D_COMMIT libvpx-$LIBVPX_COMMIT"
+TG_OWT_KEY="$TG_OWT_COMMIT patches-$(cat "$ROOT"/native/quill-calls/patches/tg_owt-*.patch | sha256 | cut -c1-16) pipewire-$PIPEWIRE_COMMIT opus-$OPUS_COMMIT dav1d-$DAV1D_COMMIT libvpx-$LIBVPX_COMMIT"
 TG_OWT_KEY+=" openh264-$OPENH264_COMMIT mozjpeg-$MOZJPEG_COMMIT"
 TG_OWT_KEY+=" ffmpeg-$(cat "$FFMPEG_PREFIX"/include/libav*/version*.h | sha256 | cut -c1-16)"
 
