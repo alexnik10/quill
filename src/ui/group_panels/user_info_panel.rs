@@ -454,6 +454,26 @@ impl QuillApp {
         // section (an empty header) is left out.
         let not_joined = join_row.is_some();
         body = body.children(join_row);
+        if is_channel && self.newsfeed_tab_visible() {
+            let hidden = session.is_some_and(|s| s.chat_is_hidden_from_chat_lists(chat_id));
+            let target_hidden = if not_joined { true } else { !hidden };
+            let label = if not_joined {
+                tr(keys::Q_NEWSFEED_ADD_TO_NEWS)
+            } else if hidden {
+                tr(keys::Q_NEWSFEED_ADD_TO_CHATS)
+            } else {
+                tr(keys::Q_NEWSFEED_HIDE_FROM_CHATS)
+            };
+            body = body.child(
+                Button::new("channel-newsfeed-visibility")
+                    .label(label)
+                    .outline()
+                    .w_full()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_channel_hidden_from_chats(chat_id, target_hidden, cx);
+                    })),
+            );
+        }
         if !not_joined {
             body = body.child(self.group_management_section(chat_id, is_channel, false, cx));
         }

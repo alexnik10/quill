@@ -654,7 +654,7 @@ fn opening_a_menu_replaces_the_one_open(cx: &mut TestAppContext) {
         app.message_ui
             .menu
             .open_folder_tab(crate::ui::folder_extras::FolderTabMenu {
-                folder_id: None,
+                target: crate::ui::folder_extras::FolderTabTarget::All,
                 position: point(px(5.), px(5.)),
             });
         assert!(app.message_ui.menu.archive().is_none());

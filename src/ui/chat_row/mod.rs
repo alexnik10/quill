@@ -191,7 +191,7 @@ pub(super) fn initials_avatar(name: &str, size: f32) -> impl IntoElement {
 /// fallback colors. Used by chat-list rows, the conversation header, and
 /// info panels.
 /// kit Phase 4: kit `Avatar`; the old `chat_avatar_color` palette is gone.
-pub(super) fn chat_avatar(
+pub(in crate::ui) fn chat_avatar(
     name: &str,
     photo_path: Option<&std::path::Path>,
     size: f32,

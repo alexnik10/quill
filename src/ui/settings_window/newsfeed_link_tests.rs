@@ -54,7 +54,11 @@ fn the_first_hide_links_to_the_switch_and_later_hides_stay_quiet(cx: &mut TestAp
     let (app, mut vcx) = new_app(cx);
     let vcx = &mut vcx;
     frames(vcx);
-    app.update(vcx, |app, cx| app.hide_newsfeed(cx));
+    app.update(vcx, |app, cx| {
+        app.chat_prefs.show_newsfeed = true;
+        app.chat_prefs.newsfeed_hide_hint_shown = false;
+        app.hide_newsfeed(cx);
+    });
     frames(vcx);
     app.read_with(vcx, |app, _| {
         assert!(!app.chat_prefs.show_newsfeed);

@@ -165,6 +165,9 @@ impl QuillApp {
         let Some(open) = self.route_chat_open(open, cx) else {
             return false;
         };
+        if self.newsfeed.is_open() {
+            self.close_newsfeed_view(cx);
+        }
         let super::chat_window::ChatOpen {
             chat_id,
             thread_switch,

@@ -126,6 +126,20 @@ impl QuillApp {
         self.ensure_story_tick(cx);
         self.ensure_story_download(cx);
         self.fetch_story_repost_origin();
+        if let Some(areas) = self.current_story().map(|story| story.areas) {
+            for area in areas {
+                if let quill::telegram::envelope::StoryAreaKind::Message {
+                    chat_id,
+                    message_id,
+                } = area.kind
+                {
+                    self.record_story_repost_message_view(
+                        quill::ids::ChatId(chat_id),
+                        quill::ids::MessageId(message_id),
+                    );
+                }
+            }
+        }
         self.ensure_story_custom_emoji_downloads();
         self.sync_live_story(cx);
         cx.notify();

@@ -169,6 +169,8 @@ on_screen_fields! {
     notify: super::notify_state::NotifyUi,
     /// Chat folders UI: the tab strip, editor, manager, share and invite boxes.
     folders: super::folders_state::FolderUi,
+    /// Newsfeed screen: active tab, search field, interests drawer and hidden cards (`ui/newsfeed_state.rs`).
+    newsfeed: super::newsfeed_state::NewsfeedUi,
     /// Standalone boxes: profiles, contacts, chat look, export, tags and call rating (`ui/dialogs_state.rs`).
     dialogs: Box<super::dialogs_state::DialogUi>,
     /// Group and channel management boxes: invite links, admins, members, permissions (`ui/admin_state.rs`).
@@ -360,6 +362,7 @@ impl OnScreen {
             message_ui,
             notify: super::notify_state::NotifyUi::new(),
             folders: super::folders_state::FolderUi::new(),
+            newsfeed: super::newsfeed_state::NewsfeedUi::new(window, cx),
             dialogs: Box::new(super::dialogs_state::DialogUi::new(window, cx)),
             admin: Box::new(super::admin_state::AdminUi::new()),
             payments: super::payments_state::PaymentUi::new(window, cx),

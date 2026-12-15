@@ -29,11 +29,18 @@ use quill::folder_limits::{
 use quill::lang::{keys, tr, tr_with, trn};
 use std::collections::HashSet;
 
-/// The right-click menu of a folder tab: which folder (`None` = the All
-/// tab) and where the click landed.
+/// Which tab a folder context menu targets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FolderTabTarget {
+    All,
+    Folder(i32),
+    Newsfeed,
+}
+
+/// The right-click menu of a folder tab: which tab and where the click landed.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FolderTabMenu {
-    pub folder_id: Option<i32>,
+    pub target: FolderTabTarget,
     pub position: Point<Pixels>,
 }
 
@@ -98,14 +105,13 @@ impl QuillApp {
 
     pub(super) fn open_folder_tab_menu(
         &mut self,
-        folder_id: Option<i32>,
+        target: FolderTabTarget,
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        self.message_ui.menu.open_folder_tab(FolderTabMenu {
-            folder_id,
-            position,
-        });
+        self.message_ui
+            .menu
+            .open_folder_tab(FolderTabMenu { target, position });
         cx.notify();
     }
 
@@ -163,6 +169,7 @@ impl QuillApp {
                 Hsla::from(text_menu())
             };
             context_menu_item(id, icon, label, color, true, &self.frame.menu.items, cx)
+                .test_support()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.message_ui.menu.close_menu();
                     on_click(this, window, cx);
@@ -170,10 +177,10 @@ impl QuillApp {
                 }))
                 .into_any_element()
         };
-        let unread = self.folder_has_unread(menu.folder_id);
         let mut rows: Vec<AnyElement> = Vec::new();
-        match menu.folder_id {
-            Some(folder_id) => {
+        match menu.target {
+            FolderTabTarget::Folder(folder_id) => {
+                let unread = self.folder_has_unread(Some(folder_id));
                 rows.push(item(
                     "folder-menu-edit",
                     IconName::Pencil,
@@ -209,7 +216,8 @@ impl QuillApp {
                     cx,
                 ));
             }
-            None => {
+            FolderTabTarget::All => {
+                let unread = self.folder_has_unread(None);
                 if unread {
                     rows.push(item(
                         "folder-menu-read-all",
@@ -226,6 +234,16 @@ impl QuillApp {
                     tr(keys::FILTERS_SETUP_MENU),
                     false,
                     Box::new(|this, _, cx| this.open_folder_manage(cx)),
+                    cx,
+                ));
+            }
+            FolderTabTarget::Newsfeed => {
+                rows.push(item(
+                    "folder-menu-hide-newsfeed",
+                    IconName::EyeOff,
+                    tr(keys::Q_NEWSFEED_HIDE),
+                    false,
+                    Box::new(|this, _, cx| this.hide_newsfeed(cx)),
                     cx,
                 ));
             }
