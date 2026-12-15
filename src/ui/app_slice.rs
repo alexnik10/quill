@@ -630,6 +630,9 @@ impl QuillApp {
     /// and the composer slice below (painted after the layer, so its
     /// popups cover the history's animations).
     pub(super) fn conversation_slot(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if self.newsfeed.is_open() {
+            return self.newsfeed_view(cx);
+        }
         let drop_state = self.visible_drop_state(cx);
         let drop_overlay = drop_state.map(|state| self.drop_zone_overlay(state, cx));
         let emoji_effects = self.emoji_effect_overlay(self.effects_window_active(), cx);

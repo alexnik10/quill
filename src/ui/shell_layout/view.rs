@@ -43,7 +43,8 @@ impl QuillApp {
             width,
             rail: self.folder_rail_width(),
             list_width: f32::from(self.frame.sidebar_width),
-            chat_open: session.is_some_and(|s| s.open_chat_id().is_some()),
+            chat_open: session.is_some_and(|s| s.open_chat_id().is_some())
+                || self.newsfeed.is_open(),
             forum: session.map_or(ForumColumn::Hidden, |s| {
                 s.forum_column(width, self.forum_peeking())
             }),
@@ -62,6 +63,10 @@ impl QuillApp {
     /// Back from the conversation (Escape, the header's back button): the
     /// topic list first in a one-column forum, else the chat list.
     pub(in crate::ui) fn step_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.newsfeed.is_open() {
+            self.close_newsfeed_view(cx);
+            return;
+        }
         if self.shell_input().back_to_topics() {
             self.deselect_topic_ui(cx);
         } else {

@@ -5,6 +5,7 @@
 
 use super::app::{ChatListFilter, QuillApp};
 use super::chat_theme::{accent, accent_strong, text_on_fill};
+use super::folder_extras::FolderTabTarget;
 use super::folder_glyphs::folder_glyph;
 use super::folder_tabs_drag::folder_tab_drag;
 use super::folder_tabs_fit::{FADE_WIDTH, FadeEdges, RevealKey, fade_edges, needs_reveal};
@@ -33,6 +34,7 @@ const RAIL_NAME_WIDTH: f32 = 54.;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FolderSlotKind {
     All,
+    Newsfeed,
     Folder(i32),
     Unread,
     Archived,
@@ -169,18 +171,19 @@ fn folder_tab(
         tab = tab.suffix(folder_badge_pill(badge, on_accent, cx));
     }
     // Right-click: Edit / Mark as read / Remove (the All tab:
-    // Mark all as read / Edit folders).
-    let menu_folder = match slot.kind {
-        FolderSlotKind::All => Some(None),
-        FolderSlotKind::Folder(id) => Some(Some(id)),
+    // Mark all as read / Edit folders; Newsfeed: Hide Newsfeed).
+    let menu_target = match slot.kind {
+        FolderSlotKind::All => Some(FolderTabTarget::All),
+        FolderSlotKind::Newsfeed => Some(FolderTabTarget::Newsfeed),
+        FolderSlotKind::Folder(id) => Some(FolderTabTarget::Folder(id)),
         FolderSlotKind::Unread | FolderSlotKind::Archived => None,
     };
-    if let Some(folder) = menu_folder {
+    if let Some(target) = menu_target {
         let menu_weak = weak.clone();
         tab = tab.on_mouse_down(MouseButton::Right, move |event, _, cx| {
             let position = event.position;
             let _ = menu_weak.update(cx, |this, cx| {
-                this.open_folder_tab_menu(folder, position, cx)
+                this.open_folder_tab_menu(target, position, cx)
             });
         });
     }
@@ -261,6 +264,14 @@ fn folder_manage_button(weak: WeakEntity<QuillApp>) -> AnyElement {
 }
 
 impl QuillApp {
+    /// Whether the Newsfeed tab appears in the folder picker and channel
+    /// News/Chats actions are shown.
+    pub(in crate::ui) fn newsfeed_tab_visible(&self) -> bool {
+        self.session()
+            .is_some_and(|s| s.newsfeed.availability.available)
+            && self.chat_prefs.show_newsfeed
+    }
+
     pub(super) fn folder_slots(&self) -> Vec<FolderSlot> {
         let folders: Vec<(i32, String, String)> = self
             .session()
@@ -274,6 +285,21 @@ impl QuillApp {
             .unwrap_or_default();
         let main_position = self.session().map_or(0, |s| s.chat_list.main_list_position);
         let mut slots = build_slots(&folders, main_position);
+        if self.newsfeed_tab_visible() {
+            let insert_at = slots
+                .iter()
+                .position(|s| s.kind == FolderSlotKind::All)
+                .map_or(0, |pos| pos.saturating_add(1));
+            slots.insert(
+                insert_at.min(slots.len()),
+                FolderSlot {
+                    kind: FolderSlotKind::Newsfeed,
+                    name: tr(keys::Q_NEWSFEED_TITLE).into(),
+                    glyph: IconName::Sparkles,
+                    badge: None,
+                },
+            );
+        }
         if let Some(session) = self.session() {
             let include_muted = session.settings.badge_prefs.include_muted_folders;
             for slot in &mut slots {
@@ -282,12 +308,29 @@ impl QuillApp {
                     FolderSlotKind::Folder(id) => {
                         session.chat_list.folder_unread_chats.get(&id).copied()
                     }
-                    FolderSlotKind::Unread | FolderSlotKind::Archived => None,
+                    FolderSlotKind::Newsfeed
+                    | FolderSlotKind::Unread
+                    | FolderSlotKind::Archived => None,
                 };
                 slot.badge = pair.and_then(|pair| pair.folder_badge(include_muted));
             }
         }
         slots
+    }
+
+    pub(super) fn selected_folder_slot(&self, slots: &[FolderSlot]) -> usize {
+        if self.newsfeed.is_open()
+            && let Some(ix) = slots
+                .iter()
+                .position(|s| s.kind == FolderSlotKind::Newsfeed)
+        {
+            return ix;
+        }
+        selected_slot(
+            slots,
+            self.chat_list.view.filter(),
+            self.chat_list.view.folder(),
+        )
     }
 
     /// Whether the folders sit in a column left of the chat list.
@@ -315,18 +358,27 @@ impl QuillApp {
         }
     }
 
-    fn select_folder_slot(&mut self, kind: FolderSlotKind, cx: &mut Context<Self>) {
+    pub(super) fn select_folder_slot(&mut self, kind: FolderSlotKind, cx: &mut Context<Self>) {
         match kind {
+            FolderSlotKind::Newsfeed => self.open_newsfeed(cx),
             FolderSlotKind::Unread => {
+                self.close_newsfeed_view(cx);
                 self.set_chat_list_view(ChatListFilter::Unread, self.chat_list.view.folder());
                 self.notify_chat_list(cx);
             }
             FolderSlotKind::Archived => {
+                self.close_newsfeed_view(cx);
                 self.set_chat_list_view(ChatListFilter::Archived, None);
                 self.notify_chat_list(cx);
             }
-            FolderSlotKind::All => self.open_folder_tab(None, cx),
-            FolderSlotKind::Folder(id) => self.open_folder_tab(Some(id), cx),
+            FolderSlotKind::All => {
+                self.close_newsfeed_view(cx);
+                self.open_folder_tab(None, cx);
+            }
+            FolderSlotKind::Folder(id) => {
+                self.close_newsfeed_view(cx);
+                self.open_folder_tab(Some(id), cx);
+            }
         }
     }
 
@@ -348,11 +400,7 @@ impl QuillApp {
     /// (docs/decisions/main-thread-stack.md).
     pub(super) fn folder_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let slots = self.folder_slots();
-        let selected = selected_slot(
-            &slots,
-            self.chat_list.view.filter(),
-            self.chat_list.view.folder(),
-        );
+        let selected = self.selected_folder_slot(&slots);
         let scroll = self.folders.tabs_scroll.clone();
         let key = RevealKey {
             selected,
@@ -510,11 +558,7 @@ impl QuillApp {
             .appearance
             .folder_tabs_mode
             .resolved(self.appearance.folder_tabs_view);
-        let selected = selected_slot(
-            &slots,
-            self.chat_list.view.filter(),
-            self.chat_list.view.folder(),
-        );
+        let selected = self.selected_folder_slot(&slots);
         let width = self.folder_rail_width();
         let premium = self.session().is_some_and(|s| s.my_is_premium());
         let weak = cx.weak_entity();
@@ -535,9 +579,10 @@ impl QuillApp {
             };
             let kind = slot.kind;
             let name = slot.name.clone();
-            let menu_folder = match kind {
-                FolderSlotKind::All => Some(None),
-                FolderSlotKind::Folder(id) => Some(Some(id)),
+            let menu_target = match kind {
+                FolderSlotKind::All => Some(FolderTabTarget::All),
+                FolderSlotKind::Newsfeed => Some(FolderTabTarget::Newsfeed),
+                FolderSlotKind::Folder(id) => Some(FolderTabTarget::Folder(id)),
                 FolderSlotKind::Unread | FolderSlotKind::Archived => None,
             };
             let item = div()
@@ -558,11 +603,11 @@ impl QuillApp {
                 .aria_label(name.clone())
                 .tab_index(0)
                 .on_click(cx.listener(move |this, _, _, cx| this.select_folder_slot(kind, cx)))
-                .when_some(menu_folder, |this, folder| {
+                .when_some(menu_target, |this, target| {
                     this.on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            this.open_folder_tab_menu(folder, event.position, cx);
+                            this.open_folder_tab_menu(target, event.position, cx);
                         }),
                     )
                 })

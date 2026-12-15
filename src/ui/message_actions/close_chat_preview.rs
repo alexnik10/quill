@@ -359,6 +359,31 @@ impl QuillApp {
             );
         }
         if promotion.is_none() {
+            if chat.is_channel() && self.newsfeed_tab_visible() {
+                let hidden = self
+                    .session()
+                    .is_some_and(|s| s.chat_is_hidden_from_chat_lists(chat_id));
+                item!(
+                    9,
+                    if hidden {
+                        Lucide::Sparkles
+                    } else {
+                        Lucide::EyeOff
+                    },
+                    "chat-menu-newsfeed-visibility",
+                    if hidden {
+                        tr(keys::Q_NEWSFEED_ADD_TO_CHATS)
+                    } else {
+                        tr(keys::Q_NEWSFEED_HIDE_FROM_CHATS)
+                    },
+                    this,
+                    cx,
+                    {
+                        this.message_ui.menu.close_menu();
+                        this.toggle_channel_hidden_from_chats(chat_id, !hidden, cx);
+                    }
+                );
+            }
             item!(
                 10,
                 if archived {

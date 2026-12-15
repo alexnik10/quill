@@ -1,0 +1,358 @@
+//! Newsfeed sponsored messages: deterministic interleaving planner honoring
+//! `messages_before_first`, `messages_between`, and at-least-two-screens
+//! spacing, plus display/click/report wiring.
+#![deny(clippy::indexing_slicing)]
+
+use super::super::app::QuillApp;
+use super::super::chat_theme::{accent_strong, text_on_fill};
+use super::super::newsfeed_state::NewsfeedReportSheet;
+use crate::ui::status_note::StatusNote;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::*;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::*;
+use gpui_kit::*;
+use quill::lang::{keys, tr};
+use quill::state::NewsfeedAds;
+use quill::state::fetch::Fetch;
+use quill::telegram::envelope::{ReportSponsoredResult, SponsoredMessage};
+
+/// One entry in the interleaved Newsfeed list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum InterleavedSlot {
+    FeedItem(usize),
+    Sponsored(usize),
+}
+
+/// Minimum feed items between two ads to guarantee at least two screens of
+/// posts between consecutive ads (assuming ~2 posts per screen).
+pub(super) const MIN_POSTS_PER_TWO_SCREENS: usize = 4;
+
+/// Interleaves `ads` into `feed_len` posts honoring `messages_before_first`,
+/// `messages_between`, and at-least-two-screens spacing (`two_screen_posts`).
+pub(super) fn interleave_sponsored(
+    feed_len: usize,
+    ads: Option<&NewsfeedAds>,
+    two_screen_posts: usize,
+) -> Vec<InterleavedSlot> {
+    let mut out = Vec::with_capacity(feed_len + ads.map_or(0, |a| a.messages.len()));
+    let Some(ads) = ads.filter(|a| !a.messages.is_empty()) else {
+        for i in 0..feed_len {
+            out.push(InterleavedSlot::FeedItem(i));
+        }
+        return out;
+    };
+    let before_first = usize::try_from(ads.messages_before_first.max(0)).unwrap_or(0);
+    let between = usize::try_from(ads.messages_between.max(0))
+        .unwrap_or(0)
+        .max(two_screen_posts);
+    let mut next_ad = 0usize;
+    let mut posts_since_ad = 0usize;
+
+    for i in 0..feed_len {
+        if next_ad < ads.messages.len() {
+            let due = if next_ad == 0 {
+                i >= before_first
+            } else {
+                posts_since_ad >= between
+            };
+            if due {
+                out.push(InterleavedSlot::Sponsored(next_ad));
+                next_ad += 1;
+                posts_since_ad = 0;
+            }
+        }
+        out.push(InterleavedSlot::FeedItem(i));
+        posts_since_ad += 1;
+    }
+    // If the feed had exactly `before_first` posts, still allow the first ad at end.
+    if next_ad == 0 && feed_len >= before_first && !ads.messages.is_empty() {
+        out.push(InterleavedSlot::Sponsored(0));
+    }
+    out
+}
+
+impl QuillApp {
+    /// Marks a Newsfeed sponsored message as viewed once per Newsfeed session.
+    pub(super) fn mark_newsfeed_sponsored_viewed(&mut self, message_id: i64) {
+        if let Some(live) = self.live.as_mut() {
+            let _ = live.driver.view_newsfeed_sponsored_message(message_id);
+        } else if let Some(session) = self.demo_session.as_mut() {
+            session.newsfeed.viewed_ads.insert(message_id);
+        }
+    }
+
+    /// Reports a click on a Newsfeed sponsored message and opens its URL.
+    pub(super) fn click_newsfeed_sponsored(
+        &mut self,
+        message_id: i64,
+        url: &str,
+        is_media_click: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.record_newsfeed_activity();
+        if let Some(live) = self.live.as_mut() {
+            let _ = live
+                .driver
+                .click_newsfeed_sponsored_message(message_id, is_media_click, false);
+        }
+        if !url.is_empty() {
+            self.open_link(url, cx);
+        }
+        cx.notify();
+    }
+
+    /// Starts or advances `reportNewsfeedSponsoredMessage`.
+    pub(super) fn report_newsfeed_sponsored(
+        &mut self,
+        message_id: i64,
+        option_id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.newsfeed.report_sheet = NewsfeedReportSheet::Open { message_id };
+        if let Some(live) = self.live.as_mut() {
+            let _ = live
+                .driver
+                .report_newsfeed_sponsored_message(message_id, option_id);
+        } else if let Some(session) = self.demo_session.as_mut() {
+            if option_id.is_empty() {
+                session.newsfeed.reports.insert(
+                    message_id,
+                    Fetch::Ready(ReportSponsoredResult::OptionRequired {
+                        title: tr(keys::Q_NEWSFEED_REPORT_AD_TITLE).into(),
+                        options: vec![
+                            quill::telegram::envelope::ReportOption {
+                                id: "spam".into(),
+                                text: "Spam".into(),
+                            },
+                            quill::telegram::envelope::ReportOption {
+                                id: "misleading".into(),
+                                text: "Misleading".into(),
+                            },
+                        ],
+                    }),
+                );
+            } else {
+                session
+                    .newsfeed
+                    .reports
+                    .insert(message_id, Fetch::Ready(ReportSponsoredResult::Ok));
+                self.newsfeed.report_sheet = NewsfeedReportSheet::Closed;
+                self.set_note(StatusNote::info(tr(keys::Q_NEWSFEED_REPORT_SENT)));
+            }
+        }
+        cx.notify();
+    }
+
+    /// Renders one Newsfeed sponsored message card.
+    pub(super) fn render_newsfeed_sponsored_card(
+        &self,
+        message: &SponsoredMessage,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let ad_id = message.message_id;
+        let can_report = message.can_be_reported;
+        let url = message.sponsor.url.clone();
+        let button_label = if message.button_text.is_empty() {
+            tr(keys::Q_NEWSFEED_OPEN_CHANNEL).to_string()
+        } else {
+            message.button_text.clone()
+        };
+        let preview = message.content.preview();
+        let owner = cx.entity().downgrade();
+        let about_msg = message.clone();
+
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_xs()
+                            .px_2()
+                            .py_0p5()
+                            .rounded_md()
+                            .bg(accent_strong())
+                            .text_color(text_on_fill())
+                            .child(message.badge_label()),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .truncate()
+                            .text_color(theme.foreground)
+                            .child(message.title.clone()),
+                    ),
+            )
+            .child(
+                Button::new(format!("newsfeed-ad-menu-{ad_id}"))
+                    .icon(IconName::Ellipsis)
+                    .small()
+                    .ghost()
+                    .dropdown_menu(move |menu, _, _| {
+                        let about = owner.clone();
+                        let about_msg = about_msg.clone();
+                        let report = owner.clone();
+                        let mut menu =
+                            menu.item(PopupMenuItem::new(tr(keys::Q_OPS_ABOUT_THIS_AD)).on_click(
+                                move |_, _, cx| {
+                                    let _ = about.update(cx, |this, cx| {
+                                        this.open_sponsored_about(&about_msg, cx);
+                                    });
+                                },
+                            ));
+                        if can_report {
+                            menu = menu.item(
+                                PopupMenuItem::new(tr(keys::SPONSORED_MENU_REVENUED_REPORT))
+                                    .on_click(move |_, _, cx| {
+                                        let _ = report.update(cx, |this, cx| {
+                                            this.report_newsfeed_sponsored(ad_id, "", cx);
+                                        });
+                                    }),
+                            );
+                        }
+                        menu
+                    }),
+            );
+
+        let mut card = div()
+            .id(("newsfeed-ad-card", ad_id as u64))
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .rounded_lg()
+            .bg(theme.secondary)
+            .border_1()
+            .border_color(theme.border)
+            .child(header);
+
+        if !preview.is_empty() {
+            card = card.child(div().text_sm().text_color(theme.foreground).child(preview));
+        }
+
+        if !message.additional_info.is_empty() {
+            card = card.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(message.additional_info.clone()),
+            );
+        }
+
+        let click_url = url.clone();
+        card = card.child(
+            div().flex().justify_end().child(
+                Button::new(format!("newsfeed-ad-cta-{ad_id}"))
+                    .label(button_label)
+                    .small()
+                    .outline()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.click_newsfeed_sponsored(ad_id, &click_url, false, cx);
+                    })),
+            ),
+        );
+
+        // Inline report options when reporting this sponsored post.
+        if self.newsfeed.report_sheet == (NewsfeedReportSheet::Open { message_id: ad_id })
+            && let Some(report_panel) = self.render_newsfeed_report_sheet(ad_id, cx)
+        {
+            card = card.child(report_panel);
+        }
+
+        card.into_any_element()
+    }
+
+    fn render_newsfeed_report_sheet(
+        &self,
+        ad_id: i64,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let theme = cx.theme();
+        let fetch = self.session()?.newsfeed.reports.get(&ad_id)?;
+        let mut sheet = div()
+            .id(("newsfeed-ad-report", ad_id as u64))
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_2()
+            .rounded_md()
+            .bg(theme.background)
+            .border_1()
+            .border_color(theme.border);
+
+        match fetch {
+            Fetch::Ready(ReportSponsoredResult::OptionRequired { title, options }) => {
+                sheet = sheet.child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .text_color(theme.foreground)
+                        .child(title.clone()),
+                );
+                let mut row = div().flex().flex_wrap().gap_1p5();
+                for opt in options {
+                    let opt_id = opt.id.clone();
+                    row = row.child(
+                        Button::new(format!("newsfeed-report-opt-{ad_id}-{opt_id}"))
+                            .label(opt.text.clone())
+                            .xsmall()
+                            .outline()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.report_newsfeed_sponsored(ad_id, &opt_id, cx);
+                            })),
+                    );
+                }
+                sheet = sheet.child(row);
+            }
+            Fetch::Ready(ReportSponsoredResult::Ok) => {
+                sheet = sheet.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(tr(keys::Q_NEWSFEED_REPORT_SENT)),
+                );
+            }
+            Fetch::Failed { error, .. } => {
+                sheet = sheet.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.danger)
+                        .child(error.clone()),
+                );
+            }
+            _ => {
+                sheet = sheet.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(tr(keys::Q_NEWSFEED_LOADING)),
+                );
+            }
+        }
+
+        sheet = sheet.child(
+            div().flex().justify_end().child(
+                Button::new(format!("newsfeed-report-cancel-{ad_id}"))
+                    .label(tr(keys::CANCEL))
+                    .xsmall()
+                    .ghost()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.newsfeed.report_sheet = NewsfeedReportSheet::Closed;
+                        cx.notify();
+                    })),
+            ),
+        );
+        Some(sheet.into_any_element())
+    }
+}

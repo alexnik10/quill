@@ -217,7 +217,7 @@ fn a_field_no_list_named_goes_too(cx: &mut TestAppContext) {
         app.message_ui
             .menu
             .open_folder_tab(crate::ui::folder_extras::FolderTabMenu {
-                folder_id: Some(2),
+                target: crate::ui::folder_extras::FolderTabTarget::Folder(2),
                 position: point(px(10.), px(10.)),
             });
     });

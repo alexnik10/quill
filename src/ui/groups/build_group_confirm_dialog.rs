@@ -373,28 +373,40 @@ impl QuillApp {
                     )
                     .into_any_element(),
             ),
-            // Not subscribed: one clear action.
-            Some(ChannelMemberStatus::Left) => Some(
-                bar(
-                    Button::new("channel-join")
-                        .label(tr(keys::PROFILE_JOIN_CHANNEL))
-                        .primary()
-                        .rounded(crate::ui::chrome::bars::action_rounding(
-                            self.chrome_metrics(),
-                        ))
-                        .w_full()
-                        .max_w(px(360.))
+            // Not subscribed: Join Channel, plus Add to News when Newsfeed is shown.
+            Some(ChannelMemberStatus::Left) => {
+                let add_to_news = self.newsfeed_tab_visible().then(|| {
+                    Button::new("channel-add-to-news")
+                        .label(tr(keys::Q_NEWSFEED_ADD_TO_NEWS))
+                        .ghost()
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.join_channel(open, cx);
+                            this.toggle_channel_hidden_from_chats(open, true, cx);
                         }))
-                        .into_any_element(),
-                    None,
+                });
+                Some(
+                    bar(
+                        Button::new("channel-join")
+                            .label(tr(keys::PROFILE_JOIN_CHANNEL))
+                            .primary()
+                            .rounded(crate::ui::chrome::bars::action_rounding(
+                                self.chrome_metrics(),
+                            ))
+                            .w_full()
+                            .max_w(px(360.))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.join_channel(open, cx);
+                            }))
+                            .into_any_element(),
+                        add_to_news,
+                    )
+                    .into_any_element(),
                 )
-                .into_any_element(),
-            ),
-            // Subscribers can't post: the bar mutes / unmutes the channel.
-            // Leaving lives in the info panel (with confirmation).
+            }
+            // Subscribers can't post: the bar mutes / unmutes the channel, or
+            // offers Add to Chats when the channel is hidden in Newsfeed only.
             Some(ChannelMemberStatus::Member) => {
+                let hidden_from_chats =
+                    self.newsfeed_tab_visible() && session.chat_is_hidden_from_chat_lists(open);
                 let discuss = session.discussion_chat_id(open).map(|discussion| {
                     Button::new("channel-discuss")
                         .label(tr(keys::Q_PEOPLE_DISCUSS))
@@ -405,6 +417,20 @@ impl QuillApp {
                             this.select_listed_chat(ChatId(discussion), window, cx);
                         }))
                 });
+                if hidden_from_chats {
+                    let add_to_chats = Button::new("channel-add-to-chats")
+                        .label(tr(keys::Q_NEWSFEED_ADD_TO_CHATS))
+                        .primary()
+                        .rounded(crate::ui::chrome::bars::action_rounding(
+                            self.chrome_metrics(),
+                        ))
+                        .w_full()
+                        .max_w(px(360.))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_channel_hidden_from_chats(open, false, cx);
+                        }));
+                    return Some(bar(add_to_chats.into_any_element(), discuss).into_any_element());
+                }
                 let mute = Button::new("channel-mute-toggle")
                     .label(quill::chat_bottom_bar::BottomBar::MuteUnmute { muted }.label())
                     .ghost()

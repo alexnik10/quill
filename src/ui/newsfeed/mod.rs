@@ -1,0 +1,355 @@
+//! TDLib 1.8.72 Newsfeed UI: "For You" recommended feed, chronological
+//! "Channels" feed with chat-folder filter pills, inline search, interest
+//! categories picker, sponsored message interleaving, and view metrics.
+#![deny(clippy::indexing_slicing)]
+
+mod card;
+mod events;
+mod interests;
+mod sponsored;
+mod view;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod tests;
+
+use super::app::QuillApp;
+use super::newsfeed_state::{InterestsDrawer, NewsfeedReportSheet, NewsfeedScreen, NewsfeedTab};
+use crate::ui::status_note::StatusNote;
+use gpui_kit::*;
+use quill::ids::ChatId;
+use quill::lang::{keys, tr};
+use quill::state::{FeedPage, NewsfeedOutcome, RecommendedSearch};
+use quill::telegram::envelope::ChatKind;
+
+const DEFAULT_RECOMMENDED_LIMIT: i32 = 30;
+const DEFAULT_CHANNEL_PAGE_LIMIT: i32 = 30;
+
+impl QuillApp {
+    /// Opens the Newsfeed pane on the last/default tab and ensures initial data
+    /// (feed, sponsored messages, interest categories) is fetched when usable.
+    pub(in crate::ui) fn open_newsfeed(&mut self, cx: &mut Context<Self>) {
+        if !self.newsfeed_tab_visible() {
+            return;
+        }
+        let tab = match self.newsfeed.screen {
+            NewsfeedScreen::Open { tab } => tab,
+            NewsfeedScreen::Closed => {
+                if let Some(live) = self.live.as_mut() {
+                    live.driver.session.newsfeed.reopen();
+                } else if let Some(session) = self.demo_session.as_mut() {
+                    session.newsfeed.reopen();
+                }
+                NewsfeedTab::ForYou
+            }
+        };
+        self.newsfeed.screen = NewsfeedScreen::Open { tab };
+        self.ensure_newsfeed_loaded(tab);
+        self.notify_sidebar(cx);
+        cx.notify();
+    }
+
+    /// Leaves the Newsfeed view cleanly, flushing view metrics and resetting
+    /// transient UI state.
+    pub(in crate::ui) fn close_newsfeed_view(&mut self, cx: &mut Context<Self>) {
+        if !self.newsfeed.is_open() {
+            return;
+        }
+        self.flush_newsfeed_view_metrics();
+        self.newsfeed.screen = NewsfeedScreen::Closed;
+        self.newsfeed.reset_transient();
+        if let Some(live) = self.live.as_mut() {
+            live.driver.session.newsfeed.reopen();
+        } else if let Some(session) = self.demo_session.as_mut() {
+            session.newsfeed.reopen();
+        }
+        self.notify_sidebar(cx);
+        cx.notify();
+    }
+
+    /// Switches between "For You" and "Channels" inside the Newsfeed view.
+    pub(super) fn switch_newsfeed_tab(&mut self, tab: NewsfeedTab, cx: &mut Context<Self>) {
+        if self.newsfeed.screen == (NewsfeedScreen::Open { tab }) {
+            return;
+        }
+        self.flush_newsfeed_view_metrics();
+        self.newsfeed.screen = NewsfeedScreen::Open { tab };
+        self.newsfeed.report_sheet = NewsfeedReportSheet::Closed;
+        self.ensure_newsfeed_loaded(tab);
+        cx.notify();
+    }
+
+    /// Picks a chat folder filter (`0` = all joined channels) on the Channels tab.
+    pub(super) fn select_newsfeed_folder(&mut self, folder_id: i32, cx: &mut Context<Self>) {
+        let tab = NewsfeedTab::Channels { folder_id };
+        self.flush_newsfeed_view_metrics();
+        self.newsfeed.screen = NewsfeedScreen::Open { tab };
+        self.ensure_newsfeed_loaded(tab);
+        cx.notify();
+    }
+
+    /// Refreshes the currently active Newsfeed tab.
+    pub(super) fn refresh_newsfeed(&mut self, cx: &mut Context<Self>) {
+        let NewsfeedScreen::Open { tab } = self.newsfeed.screen else {
+            return;
+        };
+        self.record_newsfeed_activity();
+        let Some(live) = self.live.as_mut() else {
+            cx.notify();
+            return;
+        };
+        match tab {
+            NewsfeedTab::ForYou => {
+                let _ =
+                    live.driver
+                        .fetch_recommended_newsfeed(DEFAULT_RECOMMENDED_LIMIT, true, false);
+                let _ = live.driver.fetch_newsfeed_sponsored_messages(true);
+            }
+            NewsfeedTab::Channels { folder_id } => {
+                let _ = live.driver.fetch_newsfeed(
+                    folder_id,
+                    FeedPage::Newest,
+                    DEFAULT_CHANNEL_PAGE_LIMIT,
+                );
+                let _ = live.driver.fetch_newsfeed_sponsored_messages(false);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Loads more items for the active Newsfeed tab (append for For You,
+    /// older/newer page for Channels).
+    pub(super) fn load_more_newsfeed(&mut self, page: FeedPage, cx: &mut Context<Self>) {
+        let NewsfeedScreen::Open { tab } = self.newsfeed.screen else {
+            return;
+        };
+        self.record_newsfeed_activity();
+        let Some(live) = self.live.as_mut() else {
+            cx.notify();
+            return;
+        };
+        match tab {
+            NewsfeedTab::ForYou => {
+                let _ =
+                    live.driver
+                        .fetch_recommended_newsfeed(DEFAULT_RECOMMENDED_LIMIT, false, true);
+            }
+            NewsfeedTab::Channels { folder_id } => {
+                let _ = live
+                    .driver
+                    .fetch_newsfeed(folder_id, page, DEFAULT_CHANNEL_PAGE_LIMIT);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Submits a search query on the recommended Newsfeed.
+    pub(in crate::ui) fn submit_newsfeed_search(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.record_newsfeed_activity();
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            self.clear_newsfeed_search(cx);
+            return;
+        }
+        if let Some(live) = self.live.as_mut() {
+            let _ = live
+                .driver
+                .search_recommended_newsfeed(trimmed, DEFAULT_RECOMMENDED_LIMIT);
+        } else if let Some(session) = self.demo_session.as_mut() {
+            let needle = trimmed.to_lowercase();
+            let items = session
+                .newsfeed
+                .recommended
+                .data()
+                .into_iter()
+                .flatten()
+                .flat_map(|list| list.items.iter())
+                .filter(|item| {
+                    item.messages().iter().any(|msg| {
+                        let text = msg.content.preview().to_lowercase();
+                        let title = session
+                            .chats
+                            .get(&msg.chat_id.0)
+                            .map(|c| c.title.to_lowercase())
+                            .unwrap_or_default();
+                        text.contains(&needle) || title.contains(&needle)
+                    })
+                })
+                .cloned()
+                .collect();
+            session.newsfeed.search = RecommendedSearch::Ready {
+                query: trimmed.to_string(),
+                results: quill::telegram::envelope::NewsfeedRecommendations {
+                    recommendation_id: 0,
+                    items,
+                },
+            };
+        }
+        cx.notify();
+    }
+
+    /// Clears the inline Newsfeed search back to `Inactive`.
+    pub(in crate::ui) fn clear_newsfeed_search(&mut self, cx: &mut Context<Self>) {
+        if let Some(live) = self.live.as_mut() {
+            live.driver.session.newsfeed.search = RecommendedSearch::Inactive;
+        } else if let Some(session) = self.demo_session.as_mut() {
+            session.newsfeed.search = RecommendedSearch::Inactive;
+        }
+        cx.notify();
+    }
+
+    /// Toggles the header Interests picker panel.
+    pub(super) fn toggle_newsfeed_interests_drawer(&mut self, cx: &mut Context<Self>) {
+        self.newsfeed.interests_drawer = match self.newsfeed.interests_drawer {
+            InterestsDrawer::Closed => {
+                if let Some(live) = self.live.as_mut()
+                    && live.driver.session.newsfeed.interests.is_idle()
+                {
+                    let _ = live.driver.fetch_newsfeed_interest_categories();
+                }
+                InterestsDrawer::Open
+            }
+            InterestsDrawer::Open => {
+                self.newsfeed.draft_interests = None;
+                InterestsDrawer::Closed
+            }
+        };
+        cx.notify();
+    }
+
+    /// Toggles `toggleChatIsHiddenFromChatLists` for a channel ("Add to News" /
+    /// "Hide from Chats" / "Add to Chats").
+    pub(in crate::ui) fn toggle_channel_hidden_from_chats(
+        &mut self,
+        chat_id: ChatId,
+        is_hidden: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.newsfeed_tab_visible() {
+            return;
+        }
+        if let Some(live) = self.live.as_mut() {
+            if live
+                .driver
+                .toggle_chat_is_hidden_from_chat_lists(chat_id.0, is_hidden)
+                .is_err()
+            {
+                self.set_note(StatusNote::error(tr(keys::Q_NEWSFEED_FAILED_TOGGLE_HIDDEN)));
+            }
+        } else if let Some(session) = self.demo_session.as_mut() {
+            if let Some(ChatKind::Supergroup { supergroup_id, .. }) =
+                session.chats.get(&chat_id.0).map(|c| c.kind.clone())
+            {
+                let json = format!(
+                    r#"{{"@type":"updateSupergroup","supergroup":{{"@type":"supergroup","id":{supergroup_id},"is_channel":true,"is_hidden_from_chat_lists":{is_hidden}}}}}"#
+                );
+                let dyn_sink: std::sync::Arc<dyn quill::diagnostics::DiagnosticSink> =
+                    self.demo_ui.sink.clone();
+                if let Some(owned) =
+                    quill::telegram::client::copy_and_parse(&json, &self.demo_ui.seq, &dyn_sink)
+                {
+                    session.apply(owned);
+                }
+            }
+            self.set_note(StatusNote::info(tr(if is_hidden {
+                keys::Q_NEWSFEED_ADDED_TO_NEWS
+            } else {
+                keys::Q_NEWSFEED_ADDED_TO_CHATS
+            })));
+        }
+        cx.notify();
+    }
+
+    /// Poll drain: surfaces `NewsfeedOutcome` toasts and advances the
+    /// deterministic `ViewMetricsTracker` clock.
+    pub(in crate::ui) fn drain_newsfeed(&mut self, _cx: &mut Context<Self>) -> bool {
+        let mut progressed = false;
+        let now_ms = self.newsfeed.now_ms();
+        if let Some(live) = self.live.as_mut()
+            && live.driver.view_metrics_tick(now_ms)
+        {
+            progressed = true;
+        }
+        loop {
+            let outcome = if let Some(live) = self.live.as_mut() {
+                live.driver.session.newsfeed.take_outcome()
+            } else if let Some(session) = self.demo_session.as_mut() {
+                session.newsfeed.take_outcome()
+            } else {
+                None
+            };
+            let Some(outcome) = outcome else {
+                break;
+            };
+            progressed = true;
+            match outcome {
+                NewsfeedOutcome::HiddenToggled { is_hidden, .. } => {
+                    self.set_note(StatusNote::info(tr(if is_hidden {
+                        keys::Q_NEWSFEED_ADDED_TO_NEWS
+                    } else {
+                        keys::Q_NEWSFEED_ADDED_TO_CHATS
+                    })));
+                }
+                NewsfeedOutcome::HiddenToggleFailed { reason, .. } => {
+                    let text = if reason.is_empty() {
+                        tr(keys::Q_NEWSFEED_FAILED_TOGGLE_HIDDEN).to_string()
+                    } else {
+                        reason
+                    };
+                    self.set_note(StatusNote::error(text));
+                }
+            }
+        }
+        progressed
+    }
+
+    fn ensure_newsfeed_loaded(&mut self, tab: NewsfeedTab) {
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        if !live.driver.session.newsfeed_available() {
+            return;
+        }
+        match tab {
+            NewsfeedTab::ForYou => {
+                if live.driver.session.newsfeed.recommended.is_idle() {
+                    let _ = live.driver.fetch_recommended_newsfeed(
+                        DEFAULT_RECOMMENDED_LIMIT,
+                        false,
+                        false,
+                    );
+                }
+                if live.driver.session.newsfeed.interests.is_idle() {
+                    let _ = live.driver.fetch_newsfeed_interest_categories();
+                }
+                if live
+                    .driver
+                    .session
+                    .newsfeed
+                    .sponsored_recommended
+                    .may_fetch()
+                {
+                    let _ = live.driver.fetch_newsfeed_sponsored_messages(true);
+                }
+            }
+            NewsfeedTab::Channels { folder_id } => {
+                let needs_fetch = live
+                    .driver
+                    .session
+                    .newsfeed
+                    .feed(folder_id)
+                    .is_none_or(|f| f.page.is_idle());
+                if needs_fetch {
+                    let _ = live.driver.fetch_newsfeed(
+                        folder_id,
+                        FeedPage::FromRead,
+                        DEFAULT_CHANNEL_PAGE_LIMIT,
+                    );
+                }
+                if live.driver.session.newsfeed.sponsored_feed.may_fetch() {
+                    let _ = live.driver.fetch_newsfeed_sponsored_messages(false);
+                }
+            }
+        }
+    }
+}

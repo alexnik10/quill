@@ -90,7 +90,7 @@ fn centered_top(top: Pixels, height: Pixels, viewport: Pixels, max: Pixels) -> P
 impl Arrival {
     #[cfg(test)]
     #[cfg(feature = "demo-capture")]
-    pub(super) fn target(&self) -> &'static str {
+    pub(in crate::ui) fn target(&self) -> &'static str {
         self.target
     }
 

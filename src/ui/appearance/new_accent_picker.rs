@@ -341,6 +341,10 @@ impl QuillApp {
                     c.show_newsfeed = on;
                     c.newsfeed_hide_hint_shown |= !on;
                 });
+                if !on && this.newsfeed.is_open() {
+                    this.close_newsfeed_view(cx);
+                    this.open_folder_tab(None, cx);
+                }
             }));
         let row = self.appearance_toggle_section(
             cx,
@@ -353,13 +357,16 @@ impl QuillApp {
 
     /// Hide the Newsfeed tab (its menu's Hide). The first time, a toast
     /// says it comes back in Settings, with a link to the switch.
-    #[allow(dead_code, reason = "the Newsfeed tab's menu calls it (#1605)")]
     pub(in crate::ui) fn hide_newsfeed(&mut self, cx: &mut Context<Self>) {
         let hint = !self.chat_prefs.newsfeed_hide_hint_shown;
         self.set_chat_prefs(cx, |c| {
             c.show_newsfeed = false;
             c.newsfeed_hide_hint_shown = true;
         });
+        if self.newsfeed.is_open() {
+            self.close_newsfeed_view(cx);
+            self.open_folder_tab(None, cx);
+        }
         if hint {
             self.set_note(
                 StatusNote::info(tr(keys::Q_PREFS_NEWSFEED_HIDDEN_HINT)).with_click(

@@ -318,6 +318,8 @@ impl QuillApp {
         message_id: MessageId,
         cx: &mut Context<Self>,
     ) {
+        self.record_story_repost_message_view(chat_id, message_id);
+        self.flush_newsfeed_view_metrics();
         self.close_story_viewer(cx);
         // A chat in a window of its own shows the message there.
         let open = super::chat_window::ChatOpen::new(chat_id).at(message_id);
