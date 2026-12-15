@@ -144,6 +144,7 @@ mod photo_editor_save;
 mod photo_editor_set;
 mod pickers_state;
 mod pin_box;
+mod pinned_messages;
 mod platform_cursor;
 mod play_intent;
 mod playback_state;

@@ -24,6 +24,9 @@ pub enum MessagesPurpose {
     /// `searchMessagesFilterPinned` (schema 1.8.67, line 6316), newest
     /// first. Feeds the pinned bar (Telegram Desktop's pinned tracker).
     GetPinnedMessages,
+    /// Older page of pinned messages (`searchChatMessages` with
+    /// `searchMessagesFilterPinned` and `from_message_id` = cursor).
+    GetPinnedMessagesMore,
     /// The corner "@" / heart button: `searchChatMessages` with
     /// `searchMessagesFilterUnreadMention` / `…UnreadReaction`; the oldest
     /// hit becomes the jump target (`Session::accept_unread_jump`).

@@ -84,7 +84,7 @@ impl QuillApp {
 
 /// A confirmation in Telegram Desktop's style: the question, Cancel and
 /// a primary action that runs `on_confirm`.
-fn confirm(
+pub(in crate::ui) fn confirm(
     window: &mut Window,
     cx: &mut App,
     question: &'static str,
@@ -108,7 +108,7 @@ fn confirm(
 
 /// Hide the pinned bar until a newer message is pinned (Telegram
 /// Desktop's "Don't show pinned messages" for readers).
-fn confirm_hide_pinned(
+pub(in crate::ui) fn confirm_hide_pinned(
     window: &mut Window,
     cx: &mut App,
     app: crate::ui::chat_window::ScopedApp,
@@ -125,7 +125,7 @@ fn confirm_hide_pinned(
                 if let Some(key) = this.pinned_key(chat_id) {
                     this.history.hidden_pinned.insert(key, newest);
                 }
-                this.set_pinned_list_open(chat_id, false);
+                this.close_pinned_messages_view(cx);
                 cx.notify();
             });
         },

@@ -511,6 +511,35 @@ impl Session {
         }
     }
 
+    /// Total pinned messages in `chat_id` (`foundChatMessages.total_count`),
+    /// falling back to the loaded pinned count before the first fetch answers.
+    pub fn pinned_total_count(&self, chat_id: ChatId) -> usize {
+        self.messages.pinned_page(chat_id.0).map_or_else(
+            || self.pinned_list(chat_id).len(),
+            |page| page.total_count.max(page.messages.len()),
+        )
+    }
+
+    /// Look up a single pinned message by id (preferring the loaded history
+    /// copy which carries live edits).
+    pub fn pinned_message(
+        &self,
+        chat_id: ChatId,
+        message_id: MessageId,
+    ) -> Option<&HistoryMessage> {
+        if let Some(msg) = self
+            .histories
+            .get(&chat_id.0)
+            .and_then(|history| history.messages.get(&message_id.0))
+        {
+            return Some(msg);
+        }
+        self.messages
+            .pinned_data(chat_id.0)?
+            .iter()
+            .find(|message| message.id == message_id)
+    }
+
     /// Whether the chat's content is protected from saving, forwarding
     /// and copying (`chat.has_protected_content`).
     pub fn chat_has_protected_content(&self, chat_id: ChatId) -> bool {

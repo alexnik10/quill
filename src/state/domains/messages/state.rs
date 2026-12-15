@@ -152,11 +152,11 @@ pub struct MessagesState {
     /// Share box search (local `searchChats` + `searchChatsOnServer`).
     pub share_search: ShareSearch,
     /// Each chat's pinned messages, newest first, as last fetched
-    /// (`RequestPurpose::GetPinnedMessages`). Absent or not answered yet,
-    /// the pinned bar falls back to pinned rows in loaded history; a failed
-    /// fetch stays `Failed` and is not asked again by the next pull, only by
-    /// the chat opening.
-    pub pinned_messages: HashMap<i64, crate::state::fetch::Fetch<Vec<HistoryMessage>>>,
+    /// (`RequestPurpose::GetPinnedMessages`) plus `total_count` and older-page
+    /// cursor. Absent or not answered yet, the pinned bar falls back to pinned
+    /// rows in loaded history; a failed fetch stays `Failed` and is not asked
+    /// again by the next pull, only by the chat opening.
+    pub pinned_messages: HashMap<i64, crate::state::fetch::Fetch<PinnedMessagesData>>,
     /// B4: `getPollVoters` fetch state for the poll-voters dialog, keyed
     /// by (chat id, message id, 0-based option index). One page per key.
     pub poll_voters: HashMap<(i64, i64, i32), PollVotersFetch>,
@@ -218,6 +218,14 @@ pub struct MessagesState {
 impl MessagesState {
     /// The fetched pinned messages of a chat, when an answer is held.
     pub fn pinned_data(&self, chat_id: i64) -> Option<&Vec<HistoryMessage>> {
+        self.pinned_messages
+            .get(&chat_id)?
+            .data()
+            .map(|data| &data.messages)
+    }
+
+    /// The fetched pinned page metadata (messages, `total_count`, older cursor).
+    pub fn pinned_page(&self, chat_id: i64) -> Option<&PinnedMessagesData> {
         self.pinned_messages.get(&chat_id)?.data()
     }
 
@@ -229,7 +237,7 @@ impl MessagesState {
         self.pinned_messages
             .entry(chat_id)
             .or_default()
-            .pushed(Vec::new());
+            .pushed(PinnedMessagesData::complete(Vec::new()));
     }
 
     pub(crate) fn new() -> Self {

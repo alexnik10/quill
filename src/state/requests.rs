@@ -134,6 +134,7 @@ impl RequestPurpose {
                 | RequestPurpose::Media(MediaPurpose::GetSharedMediaMore { .. })
                 | RequestPurpose::Media(MediaPurpose::SearchDiskPausedDownloads)
                 | RequestPurpose::GetPinnedMessages
+                | RequestPurpose::Messages(MessagesPurpose::GetPinnedMessagesMore)
                 // The composer's link chip and reply bar wait on these:
                 // a lost one settles as a failure they draw and ask again.
                 | RequestPurpose::GetLinkPreview

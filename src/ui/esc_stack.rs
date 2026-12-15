@@ -293,6 +293,11 @@ pub(super) static ESC_LAYERS: &[EscLayer] = &[
         }
     ),
     layer!(
+        "pinned-messages",
+        |app| app.open_pinned_view_chat().is_some(),
+        |app, _, cx| app.close_pinned_messages_view(cx)
+    ),
+    layer!(
         "chat-search-list",
         |app| app.chat_search_is_open()
             && app
@@ -486,6 +491,7 @@ pub(super) static WINDOW_LAYERS: &[&str] = &[
     "send-as",
     "reply-panels",
     "forward-picker",
+    "pinned-messages",
     "chat-search",
     "selection-mode",
     "pending-reply",

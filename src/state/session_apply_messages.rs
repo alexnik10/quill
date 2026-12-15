@@ -268,15 +268,42 @@ impl Session {
                 for message in &messages {
                     self.remember_files(&message.files);
                 }
-                let mut rows: Vec<HistoryMessage> = messages
+                let rows: Vec<HistoryMessage> = messages
                     .into_iter()
                     .map(|message| history_message(message, false))
                     .collect();
-                rows.sort_by_key(|row| std::cmp::Reverse(row.id.0));
+                let page =
+                    PinnedMessagesData::from_first_page(rows, total_count, next_from_message_id);
                 // Only the request the bar waits for lands: an older one,
                 // answered after a newer fetch began, is dropped.
                 if let Some(fetch) = self.messages.pinned_messages.get_mut(&chat_id.0) {
-                    fetch.answered(pending.map(|p| p.id), rows);
+                    fetch.answered(pending.map(|p| p.id), page);
+                }
+            }
+            return;
+        }
+        if pending.map(|p| p.purpose)
+            == Some(RequestPurpose::Messages(
+                MessagesPurpose::GetPinnedMessagesMore,
+            ))
+        {
+            if let Some(pending) = pending
+                && let Some(chat_id) = pending.chat_id
+            {
+                for message in &messages {
+                    self.remember_files(&message.files);
+                }
+                let rows: Vec<HistoryMessage> = messages
+                    .into_iter()
+                    .map(|message| history_message(message, false))
+                    .collect();
+                if let Some(page) = self
+                    .messages
+                    .pinned_messages
+                    .get_mut(&chat_id.0)
+                    .and_then(|fetch| fetch.data_mut())
+                {
+                    page.accept_older_page(pending.id, rows, total_count, next_from_message_id);
                 }
             }
             return;

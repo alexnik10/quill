@@ -140,6 +140,11 @@ impl QuillApp {
     /// The composer, or the note in its place, and the chat's ends under
     /// it (the channel footer, the bottom action bar), top to bottom.
     fn composer_rows(&mut self, mode: PaneMode, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if matches!(mode, PaneMode::Ready)
+            && let Some(chat_id) = self.open_pinned_view_chat()
+        {
+            return vec![self.pinned_messages_footer(chat_id, cx)];
+        }
         let composer = self.composer_available(mode);
         let mut rows = Vec::new();
         if composer {
@@ -535,6 +540,9 @@ impl QuillApp {
         forum_on_screen: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Some(chat_id) = self.open_pinned_view_chat() {
+            return self.pinned_messages_body(chat_id, cx);
+        }
         let session = self.session();
         let open = session.and_then(|s| s.open_chat_id());
         let title = open

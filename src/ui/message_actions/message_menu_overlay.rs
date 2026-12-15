@@ -19,8 +19,7 @@ impl QuillApp {
         let (chat_id, message_id) = (menu.chat_id, menu.message_id);
         let message = self
             .session()
-            .and_then(|session| session.histories.get(&chat_id.0))
-            .and_then(|history| history.messages.get(&message_id.0))
+            .and_then(|session| session.pinned_message(chat_id, message_id))
             .cloned();
         let Some(message) = message else {
             return div().into_any_element();
@@ -126,6 +125,29 @@ impl QuillApp {
                         .into_any_element(),
                 ));
             };
+        }
+        // Full-pane Pinned Messages view: "Go to Message" jumps straight to
+        // this message in the main chat timeline (tdesktop `PinnedSection`).
+        if self.pinned_view_open_for(chat_id)
+            && quill::go_to_message::go_to_message_offered(
+                quill::go_to_message::MessageListContext::Pinned,
+                message_id,
+                pending,
+            )
+        {
+            item!(
+                5,
+                gpui_kit::assets::IconName::ArrowUpRight,
+                "menu-go-to-message",
+                tr(keys::Q_CHAT_GO_TO_MESSAGE),
+                this,
+                _window,
+                cx,
+                {
+                    this.close_message_menu();
+                    this.pinned_messages_go_to(chat_id, message_id, cx);
+                }
+            );
         }
         // Over a text selection, Reply quotes it and Copy copies it
         // (Telegram Desktop: "Quote & Reply", "Copy Selected Text").
