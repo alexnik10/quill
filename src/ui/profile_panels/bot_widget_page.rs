@@ -11,11 +11,14 @@
 #![deny(clippy::indexing_slicing)]
 
 use crate::ui::app::QuillApp;
+use crate::ui::profile_modal::MODAL_WIDTH;
+use crate::ui::shell_layout::INFO_PANEL_WIDTH;
 use crate::ui::widget_bubble::{
     cursor_style, fallback_card, frame_scale, stopped_pill, widget_input_layer,
 };
 use crate::ui::widgets_state::{
-    Identity, Poll, PresenceChange, ProfileNoted, ProfilePass, Showing, WidgetEntry,
+    Identity, Poll, PresenceChange, ProfileHost, ProfileNoted, ProfilePass, ProfileViewport,
+    Showing, WidgetEntry,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -35,10 +38,8 @@ use quill::telegram::envelope::BotProfileWidget;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Default width (CSS px) of the bot profile widget canvas inside the info
-/// panel / profile modal.
-const DEFAULT_PROFILE_WIDTH: f32 = 340.0;
-/// Default viewport height (CSS px) passed to `Surface::Profile`.
+/// Default viewport height (CSS px) passed to `Surface::Profile` before the
+/// viewport paint probe reports the container's measured height.
 const DEFAULT_VIEWPORT_HEIGHT: f64 = 480.0;
 /// Height of the bot widget page top bar (CSS px), reported as
 /// `contentSafeArea.top`.
@@ -252,6 +253,7 @@ impl QuillApp {
             if let Some(live) = entry.live_mut() {
                 if came_back {
                     live.runtime.set_visible(true);
+                    live.runtime.set_width(f64::from(noted.width));
                 }
                 if live.theme != theme {
                     live.runtime.set_theme(theme.0.clone(), theme.1);
@@ -402,6 +404,80 @@ impl QuillApp {
         self.press_bot_start(chat_id, bot_user_id, String::new(), cx);
     }
 
+    /// Current presenter of the bot profile widget (`InfoPanel` vs `Modal`)
+    /// and its best-known inner `(width, viewport_height)` in CSS px: the
+    /// paint probe's measurement once painted for this host, otherwise a
+    /// conservative fallback that fits inside the host without clipping.
+    fn profile_widget_viewport(&self) -> (ProfileHost, f32, f64) {
+        let host = if self.profile_modal_active() {
+            ProfileHost::Modal
+        } else {
+            ProfileHost::InfoPanel
+        };
+        if let Some(measured) = self.widgets.profile_viewport.get()
+            && measured.host == host
+        {
+            return (host, measured.width, f64::from(measured.height));
+        }
+        let fallback_width = match host {
+            // Info panel is `INFO_PANEL_WIDTH` wide minus 1–2px chrome border.
+            ProfileHost::InfoPanel => (INFO_PANEL_WIDTH - 2.0).max(1.0),
+            // Profile modal is `MODAL_WIDTH` wide minus 2px `border_1()`.
+            ProfileHost::Modal => (MODAL_WIDTH - 2.0).max(1.0),
+        };
+        (host, fallback_width, DEFAULT_VIEWPORT_HEIGHT)
+    }
+
+    /// Measures the actual inner bounds of the bot profile widget viewport
+    /// during paint and requests a redraw when width or height changes (on
+    /// first paint, panel/window resize, Start bar toggle, or modal switch).
+    fn profile_widget_viewport_probe(
+        &self,
+        host: ProfileHost,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let viewport = self.widgets.profile_viewport.clone();
+        let app = cx.weak_entity();
+        let screen = self.screen_epoch();
+        canvas(
+            |_, _, _| {},
+            move |bounds, _, window, cx| {
+                let raw_width = f32::from(bounds.size.width);
+                let raw_height = f32::from(bounds.size.height);
+                if raw_width < 1.0 || raw_height < 1.0 {
+                    return;
+                }
+                let next = ProfileViewport {
+                    host,
+                    width: raw_width.floor().max(1.0),
+                    height: raw_height.floor().clamp(MIN_HEIGHT, PAGE_MAX_HEIGHT),
+                };
+                let changed = match viewport.get() {
+                    Some(prev) => {
+                        prev.host != next.host
+                            || (prev.width - next.width).abs() > 0.5
+                            || (prev.height - next.height).abs() > 0.5
+                    }
+                    None => true,
+                };
+                if changed {
+                    viewport.set(Some(next));
+                    let app = app.clone();
+                    window.defer(cx, move |_, cx| {
+                        let _ = app.update(cx, |this, cx| {
+                            this.in_screen_scope(screen, cx, |_, cx| {
+                                cx.notify();
+                            });
+                        });
+                    });
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+        .size_full()
+    }
+
     /// Interactive Bot Profile Widget page: top bar (bot name + actions menu),
     /// scrollable widget canvas, and sticky bottom **Start** bar when
     /// `!profile_widget.is_bot_started`.
@@ -522,8 +598,7 @@ impl QuillApp {
             );
 
         let key = WidgetKey::bot_profile(user_id);
-        let width = DEFAULT_PROFILE_WIDTH;
-        let viewport_height = DEFAULT_VIEWPORT_HEIGHT;
+        let (host, width, viewport_height) = self.profile_widget_viewport();
         let content_safe_area = ContentSafeArea {
             top: HEADER_SAFE_TOP,
             bottom: if is_bot_started {
@@ -604,12 +679,27 @@ impl QuillApp {
             .child(header)
             .child(
                 div()
-                    .id(("bot-widget-page-scroll", id))
+                    .id(("bot-widget-page-viewport", id))
+                    .debug_selector(|| "bot-widget-page-viewport".to_string())
+                    .relative()
                     .flex_1()
                     .min_h_0()
+                    .min_w_0()
                     .w_full()
-                    .overflow_y_scroll()
-                    .child(canvas_el),
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .child(self.profile_widget_viewport_probe(host, cx))
+                    .child(
+                        div()
+                            .id(("bot-widget-page-scroll", id))
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            .w_full()
+                            .overflow_y_scroll()
+                            .child(canvas_el),
+                    ),
             );
 
         if !is_bot_started {
