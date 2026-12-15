@@ -128,7 +128,7 @@ impl QuillApp {
     }
 
     /// Request the next older page of pinned messages when scrolled to the top
-    /// of the Pinned Messages view.
+    /// of the Pinned Messages view (only when `PinnedOlder::More`).
     pub(in crate::ui) fn maybe_load_more_pinned_messages(
         &mut self,
         chat_id: ChatId,
@@ -139,6 +139,23 @@ impl QuillApp {
         }
         if let Some(live) = self.live.as_mut()
             && matches!(live.driver.fetch_more_pinned_messages(chat_id), Ok(true))
+        {
+            cx.notify();
+        }
+    }
+
+    /// Explicitly retry a failed older-page pinned messages request (Retry
+    /// button click).
+    pub(in crate::ui) fn retry_more_pinned_messages(
+        &mut self,
+        chat_id: ChatId,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.pinned_view_open_for(chat_id) {
+            return;
+        }
+        if let Some(live) = self.live.as_mut()
+            && matches!(live.driver.retry_more_pinned_messages(chat_id), Ok(true))
         {
             cx.notify();
         }

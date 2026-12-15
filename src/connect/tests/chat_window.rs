@@ -579,6 +579,59 @@ fn pinned_messages_paginate_older_pages_and_preserve_total_count() {
     assert!(!h.driver.fetch_more_pinned_messages(ALICE).unwrap());
 }
 
+#[test]
+fn failed_pinned_older_page_does_not_auto_retry_until_explicit_retry() {
+    let mut h = Harness::two_chats();
+    h.driver.select_chat(ALICE).unwrap();
+    let pinned_fetches = |h: &Harness| {
+        h.sent("searchChatMessages", ALICE)
+            .into_iter()
+            .filter(|v| v["filter"]["@type"] == "searchMessagesFilterPinned")
+            .collect::<Vec<_>>()
+    };
+    let first = pinned_fetches(&h);
+    let extra1 = first[0]["@extra"].as_str().expect("id").to_string();
+    h.ingest(&format!(
+        r#"{{"@type":"foundChatMessages","@extra":"{extra1}","total_count":145,"next_from_message_id":200,"messages":[
+            {{"@type":"message","id":300,"chat_id":7,"is_pinned":true,"date":3,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"newest","entities":[]}}}}}},
+            {{"@type":"message","id":200,"chat_id":7,"is_pinned":true,"date":2,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"middle","entities":[]}}}}}}
+        ]}}"#
+    ));
+
+    // Auto-load older page succeeds in sending the request.
+    assert!(h.driver.fetch_more_pinned_messages(ALICE).unwrap());
+    let asked = pinned_fetches(&h);
+    assert_eq!(asked.len(), 2);
+    let extra2 = asked[1]["@extra"].as_str().expect("id").to_string();
+
+    // TDLib rejects the older page.
+    h.ingest(&format!(
+        r#"{{"@type":"error","@extra":"{extra2}","code":500,"message":"temporary failure"}}"#
+    ));
+    let older = h
+        .driver
+        .session
+        .messages
+        .pinned_page(ALICE.0)
+        .expect("page")
+        .older;
+    assert_eq!(
+        older,
+        crate::state::PinnedOlder::Failed {
+            next_from_message_id: MessageId(200)
+        }
+    );
+
+    // Scrolling/re-rendering row 0 calls `fetch_more_pinned_messages`:
+    // MUST NOT resend on Failed (prevents infinite retry loop).
+    assert!(!h.driver.fetch_more_pinned_messages(ALICE).unwrap());
+    assert_eq!(pinned_fetches(&h).len(), 2);
+
+    // Explicit Retry button click DOES resend the older page request.
+    assert!(h.driver.retry_more_pinned_messages(ALICE).unwrap());
+    assert_eq!(pinned_fetches(&h).len(), 3);
+}
+
 /// One debounced draft save waits at a time. Text typed in Bob's window
 /// and then in the main window's Alice within the quiet second both
 /// reach TDLib, and a send in Alice keeps Bob's waiting save.

@@ -320,11 +320,29 @@ impl<S: JsonSender> ConnectDriver<S> {
     }
 
     /// Fetch the next older page of pinned messages for `chat_id` when
-    /// `PinnedOlder::More` or `PinnedOlder::Failed` holds a cursor. Returns
-    /// `Ok(true)` if a request was sent.
+    /// `PinnedOlder::More` holds a cursor. Does NOT auto-retry `Failed`
+    /// (use [`Self::retry_more_pinned_messages`] for an explicit Retry click).
+    /// Returns `Ok(true)` if a request was sent.
     pub fn fetch_more_pinned_messages(
         &mut self,
         chat_id: ChatId,
+    ) -> Result<bool, ConnectSendError> {
+        self.send_more_pinned_messages(chat_id, false)
+    }
+
+    /// Explicitly retry a failed older-page pinned messages request.
+    /// Returns `Ok(true)` if a request was sent.
+    pub fn retry_more_pinned_messages(
+        &mut self,
+        chat_id: ChatId,
+    ) -> Result<bool, ConnectSendError> {
+        self.send_more_pinned_messages(chat_id, true)
+    }
+
+    fn send_more_pinned_messages(
+        &mut self,
+        chat_id: ChatId,
+        allow_retry: bool,
     ) -> Result<bool, ConnectSendError> {
         if !self.chats_path_active() {
             return Ok(false);
@@ -336,7 +354,13 @@ impl<S: JsonSender> ConnectDriver<S> {
             if fetch.is_loading() {
                 return Ok(false);
             }
-            let Some(cursor) = fetch.data().and_then(|page| page.older.next_cursor()) else {
+            let Some(cursor) = fetch.data().and_then(|page| {
+                if allow_retry {
+                    page.older.retry_cursor()
+                } else {
+                    page.older.auto_cursor()
+                }
+            }) else {
                 return Ok(false);
             };
             cursor
@@ -362,7 +386,11 @@ impl<S: JsonSender> ConnectDriver<S> {
             .get_mut(&chat_id.0)
             .and_then(|fetch| fetch.data_mut())
         {
-            page.begin_older(extra);
+            if allow_retry {
+                page.begin_older_retry(extra);
+            } else {
+                page.begin_older(extra);
+            }
         }
         if let Err(err) = self.sender.send_json(&json) {
             self.session.requests.take(extra);

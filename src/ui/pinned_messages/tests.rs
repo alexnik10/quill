@@ -302,3 +302,44 @@ fn pinned_view_renders_cleanly_across_classic_floating_glass_compact_and_narrow(
         assert_eq!(view.rows.len(), 3);
     });
 }
+
+#[gpui_kit::test]
+fn failed_older_page_renders_retry_without_auto_reloading_row_zero(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    let chat_id = seed_rich_pinned_messages(&app, vcx);
+
+    app.update(vcx, |app, cx| {
+        if let Some(page) = app
+            .session_mut()
+            .and_then(|s| s.messages.pinned_messages.get_mut(&chat_id.0))
+            .and_then(|f| f.data_mut())
+        {
+            page.older = PinnedOlder::Failed {
+                next_from_message_id: MessageId(9001),
+            };
+        }
+        app.open_pinned_messages_view(chat_id, cx);
+    });
+    frames(vcx);
+    vcx.run_until_parked();
+    frames(vcx);
+
+    app.read_with(vcx, |app, _| {
+        let older = app
+            .session()
+            .expect("session")
+            .messages
+            .pinned_page(chat_id.0)
+            .expect("page")
+            .older;
+        assert_eq!(
+            older,
+            PinnedOlder::Failed {
+                next_from_message_id: MessageId(9001)
+            },
+            "re-rendering row 0 must leave Failed untouched until explicit Retry"
+        );
+        assert!(!older.can_auto_load());
+    });
+}

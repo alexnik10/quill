@@ -71,14 +71,15 @@ impl QuillApp {
         } else {
             tr(keys::Q_CHAT_PINNED_MESSAGES).to_string()
         };
+        let m = self.density();
         div()
             .id("pinned-messages-header")
-            .px(px(self.density().header_inset_x))
-            .py(px(self.density().header_inset_y))
+            .px(px(m.header_inset_x))
+            .py(px(m.header_inset_y))
             .map(|this| self.header_frame(this, cx))
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(m.composer_gap))
             .child(
                 Button::new("pinned-messages-back")
                     .icon(IconName::ArrowLeft)
@@ -148,10 +149,11 @@ impl QuillApp {
                 }),
             )
         };
+        let m = self.density();
         div()
             .id("pinned-messages-footer")
-            .px_3()
-            .py(px(self.density().composer_inset_y))
+            .px(px(m.header_inset_x))
+            .py(px(m.composer_inset_y))
             .map(|this| self.bar_frame(this, BarLine::Over, cx))
             .flex()
             .items_center()
@@ -314,7 +316,9 @@ impl QuillApp {
         let weak = cx.weak_entity();
         let window_chat = self.windows.scope;
         let screen = self.screen_epoch();
-        let has_more_older = older_state.has_more();
+        // Auto-load on scroll ONLY for `PinnedOlder::More` — never `Failed`,
+        // which must wait for an explicit Retry click so row 0 cannot loop.
+        let can_auto_load_older = older_state.can_auto_load();
 
         let top_banner: Option<AnyElement> = match older_state {
             PinnedOlder::Loading { .. } => Some(
@@ -356,7 +360,7 @@ impl QuillApp {
                             .ghost()
                             .small()
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.maybe_load_more_pinned_messages(chat_id, cx);
+                                this.retry_more_pinned_messages(chat_id, cx);
                             })),
                     )
                     .into_any_element(),
@@ -391,7 +395,7 @@ impl QuillApp {
                 "pinned-messages-scroller",
                 scroller,
                 move |ix, window, cx| {
-                    if ix == 0 && has_more_older {
+                    if ix == 0 && can_auto_load_older {
                         let weak = weak.clone();
                         cx.defer(move |cx| {
                             let _ = weak.update(cx, |this, cx| {

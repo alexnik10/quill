@@ -41,9 +41,30 @@ impl PinnedOlder {
         !matches!(self, Self::Complete)
     }
 
-    /// Cursor for the next older page when one can be requested (not loading
-    /// and not complete).
-    pub fn next_cursor(self) -> Option<MessageId> {
+    /// Whether scrolling to the top should automatically request the next
+    /// older page (`More` only — never `Failed`, which requires an explicit
+    /// user Retry click).
+    pub fn can_auto_load(self) -> bool {
+        matches!(
+            self,
+            Self::More {
+                next_from_message_id
+            } if next_from_message_id.0 != 0
+        )
+    }
+
+    /// Cursor for an automatic scroll-triggered older page (`More` only).
+    pub fn auto_cursor(self) -> Option<MessageId> {
+        match self {
+            Self::More {
+                next_from_message_id,
+            } if next_from_message_id.0 != 0 => Some(next_from_message_id),
+            _ => None,
+        }
+    }
+
+    /// Cursor for an explicit Retry click (`More` or `Failed`).
+    pub fn retry_cursor(self) -> Option<MessageId> {
         match self {
             Self::More {
                 next_from_message_id,
@@ -107,9 +128,21 @@ impl PinnedMessagesData {
         }
     }
 
-    /// Mark an older-page request as in flight under `request`.
+    /// Mark an automatic scroll-triggered older-page request as in flight
+    /// under `request` (`More` only; returns `None` when `Failed`).
     pub fn begin_older(&mut self, request: RequestId) -> Option<MessageId> {
-        let cursor = self.older.next_cursor()?;
+        let cursor = self.older.auto_cursor()?;
+        self.older = PinnedOlder::Loading {
+            request,
+            next_from_message_id: cursor,
+        };
+        Some(cursor)
+    }
+
+    /// Mark an explicit user-triggered retry of a failed older-page request as
+    /// in flight under `request`.
+    pub fn begin_older_retry(&mut self, request: RequestId) -> Option<MessageId> {
+        let cursor = self.older.retry_cursor()?;
         self.older = PinnedOlder::Loading {
             request,
             next_from_message_id: cursor,
@@ -296,10 +329,13 @@ mod tests {
         assert!(!page.fail_older(RequestId(99)));
         assert!(page.fail_older(req1));
         assert!(page.older.is_failed());
+        assert!(!page.older.can_auto_load());
+        // Automatic scroll load must NOT fire on Failed (no infinite retry loop).
+        assert_eq!(page.begin_older(RequestId(98)), None);
 
-        // Retry works from Failed.
+        // Explicit Retry works from Failed.
         let req2 = RequestId(2);
-        assert_eq!(page.begin_older(req2), Some(MessageId(150)));
+        assert_eq!(page.begin_older_retry(req2), Some(MessageId(150)));
         assert!(page.older.is_loading());
 
         // Unpinning while loading decrements total_count and invalidates req2.
