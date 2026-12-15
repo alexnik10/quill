@@ -8,9 +8,10 @@
 //! - Inside outgoing bubbles every chromatic token moves to the outgoing
 //!   accent (`outgoing_message_accent_color`, else the base accent toned
 //!   by the outgoing fill: `bubblesAccentColorizer`). Text on the bubble is
-//!   black on day themes and white on night ones; if that text or the
-//!   accent cannot be read on one of the fill colours (contrast under
-//!   1.14), every accent colour becomes the text colour.
+//!   the app theme's readable `windowFg` when supplied, else black on day
+//!   themes and white on night ones; if that text or the accent cannot be
+//!   read on one of the fill colours (contrast under 1.14), every accent
+//!   colour becomes the text colour.
 //! - Service pills (dates, the unread bar) take the hue and saturation of
 //!   the wallpaper's average colour (`msgServiceBg` adjusted by the
 //!   background), for any wallpaper.
@@ -49,12 +50,15 @@ pub(crate) struct ChatPalette {
 impl ChatPalette {
     /// The palette for a chat showing `theme` (the light or dark half) over
     /// a wallpaper whose average is `wallpaper_tone`. `base` is the
-    /// palette's own accent. `None` when nothing changes.
+    /// palette's own accent. `outgoing_text` overrides the black/white
+    /// default on outgoing bubbles (an app theme's readable `windowFg`).
+    /// `None` when nothing changes.
     pub(crate) fn build(
         theme: Option<&ThemeSettings>,
         wallpaper_tone: Option<u32>,
         dark: bool,
         base: u32,
+        outgoing_text: Option<u32>,
     ) -> Option<Self> {
         let mut palette = Self {
             service_tone: wallpaper_tone,
@@ -65,7 +69,7 @@ impl ChatPalette {
             // defaults for chats without a theme of their own).
             palette.accent = (theme.accent_color != base)
                 .then(|| Colorizer::from_accent(base, theme.accent_color, dark));
-            let fill = OutgoingFill::from_theme(theme, dark);
+            let fill = OutgoingFill::from_theme(theme, dark).with_text_rgb(outgoing_text);
             let text = fill.text_rgb();
             let accent = theme
                 .outgoing_accent_color
@@ -150,15 +154,16 @@ impl super::app::QuillApp {
         }
         let dark = cx.theme().is_dark();
         // The chat's emoji theme, else the app theme's outgoing bubbles
-        // (whose text follows the fill's lightness).
-        let (theme, dark) = match self
+        // (whose text takes its readable `windowFg`, else follows the fill's
+        // lightness).
+        let (theme, dark, outgoing_text) = match self
             .viewed_chat()
             .and_then(|chat| self.session()?.chat_theme_settings(chat.0, dark))
         {
-            Some(theme) => (Some(theme), dark),
+            Some(theme) => (Some(theme), dark, None),
             None => match self.default_chat_theme() {
-                Some((theme, fill_dark)) => (Some(theme), fill_dark),
-                None => (None, dark),
+                Some(defaults) => (Some(&defaults.settings), defaults.dark, defaults.text_rgb),
+                None => (None, dark, None),
             },
         };
         let tone = look
@@ -166,7 +171,13 @@ impl super::app::QuillApp {
             .as_ref()
             .filter(|w| !matches!(w, super::wallpaper::Wallpaper::Image { .. }))
             .map(super::wallpaper::Wallpaper::backdrop);
-        ChatPalette::build(theme, tone, dark, super::chat_theme::base_accent_hex())
+        ChatPalette::build(
+            theme,
+            tone,
+            dark,
+            super::chat_theme::base_accent_hex(),
+            outgoing_text,
+        )
     }
 }
 
@@ -252,14 +263,20 @@ mod tests {
 
     #[test]
     fn no_theme_and_no_wallpaper_change_nothing() {
-        assert_eq!(ChatPalette::build(None, None, false, 0x0969da), None);
-        let only_tone = ChatPalette::build(None, Some(0x336699), false, 0x0969da).unwrap();
+        assert_eq!(ChatPalette::build(None, None, false, 0x0969da, None), None);
+        let only_tone = ChatPalette::build(None, Some(0x336699), false, 0x0969da, None).unwrap();
         assert_eq!(only_tone.apply(0x0969da, false), 0x0969da);
     }
 
     #[test]
     fn the_theme_accent_recolours_tokens_only_inside_the_scope() {
-        let palette = ChatPalette::build(Some(&theme(0xffd6ec, 0xe0569b)), None, false, 0x0969da);
+        let palette = ChatPalette::build(
+            Some(&theme(0xffd6ec, 0xe0569b)),
+            None,
+            false,
+            0x0969da,
+            None,
+        );
         let blue = rgba(0x0969da);
         let inside = with_palette(palette, false, || recolor(blue));
         assert_ne!(inside, blue);
@@ -271,14 +288,31 @@ mod tests {
 
     #[test]
     fn light_theme_bubbles_get_black_text_and_dark_ones_white() {
-        let light = ChatPalette::build(Some(&theme(0xffd6ec, 0xe0569b)), None, false, 0x0969da);
+        let light = ChatPalette::build(
+            Some(&theme(0xffd6ec, 0xe0569b)),
+            None,
+            false,
+            0x0969da,
+            None,
+        );
         assert_eq!(
             with_palette(light, true, on_fill_text),
             Some(rgba(0x000000))
         );
         assert_eq!(with_palette(light, false, on_fill_text), None, "incoming");
-        let dark = ChatPalette::build(Some(&theme(0x5b2a86, 0xb98cff)), None, true, 0x1f6feb);
+        let dark = ChatPalette::build(Some(&theme(0x5b2a86, 0xb98cff)), None, true, 0x1f6feb, None);
         assert_eq!(with_palette(dark, true, on_fill_text), Some(rgba(0xffffff)));
+        let muted = ChatPalette::build(
+            Some(&theme(0x2f215e, 0x7447d0)),
+            None,
+            true,
+            0x7447d0,
+            Some(0xc2c2cf),
+        );
+        assert_eq!(
+            with_palette(muted, true, on_fill_text),
+            Some(rgba(0xc2c2cf))
+        );
     }
 
     #[test]
@@ -286,13 +320,19 @@ mod tests {
         // A white outgoing accent on a white fill in a light theme.
         let mut settings = theme(0xffffff, 0xe0569b);
         settings.outgoing_accent_color = Some(0xfefefe);
-        let palette = ChatPalette::build(Some(&settings), None, false, 0x0969da).unwrap();
+        let palette = ChatPalette::build(Some(&settings), None, false, 0x0969da, None).unwrap();
         assert_eq!(palette.outgoing, Some(OutgoingTone::Flat(0x000000)));
         assert_eq!(palette.apply(0x0969da, true), 0x000000);
         assert_eq!(palette.apply(0x777777, true), 0x777777, "greys stay");
         // A readable accent shifts instead.
-        let fine =
-            ChatPalette::build(Some(&theme(0xffd6ec, 0xe0569b)), None, false, 0x0969da).unwrap();
+        let fine = ChatPalette::build(
+            Some(&theme(0xffd6ec, 0xe0569b)),
+            None,
+            false,
+            0x0969da,
+            None,
+        )
+        .unwrap();
         assert!(matches!(fine.outgoing, Some(OutgoingTone::Shift(_))));
     }
 
@@ -300,8 +340,14 @@ mod tests {
     /// outgoing bubbles: incoming rows keep every token as it is.
     #[test]
     fn the_palettes_own_accent_recolours_nothing_outside_bubbles() {
-        let palette =
-            ChatPalette::build(Some(&theme(0xeffdde, 0x40a7e3)), None, false, 0x40a7e3).unwrap();
+        let palette = ChatPalette::build(
+            Some(&theme(0xeffdde, 0x40a7e3)),
+            None,
+            false,
+            0x40a7e3,
+            None,
+        )
+        .unwrap();
         assert_eq!(palette.accent, None);
         assert_eq!(palette.apply(0x168acd, false), 0x168acd);
         assert!(palette.outgoing.is_some());
@@ -309,7 +355,7 @@ mod tests {
 
     #[test]
     fn service_pills_take_the_wallpaper_tone() {
-        let palette = ChatPalette::build(None, Some(0x2e7d32), false, 0x0969da);
+        let palette = ChatPalette::build(None, Some(0x2e7d32), false, 0x0969da, None);
         let pill: Hsla = rgba(0xdddddd).into();
         let toned = with_palette(palette, false, || service_bg(pill));
         assert_ne!(toned, pill);

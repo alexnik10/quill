@@ -471,7 +471,7 @@ impl QuillApp {
             // No chat theme: the app theme's outgoing bubbles.
             .or_else(|| {
                 self.default_chat_theme()
-                    .map(|(theme, fill_dark)| OutgoingFill::from_theme(theme, fill_dark))
+                    .map(super::app_theme::ChatDefaults::outgoing_fill)
             });
         match own {
             Some((wallpaper, dimming)) => ChatLook {
