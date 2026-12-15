@@ -74,6 +74,9 @@ impl QuillApp {
         user_id: i64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.should_show_bot_widget_page(user_id) {
+            return self.bot_widget_page(user_id, cx);
+        }
         let session = self.session();
         let is_self = session
             .and_then(|s| s.my_user_id)
@@ -184,6 +187,9 @@ impl QuillApp {
         }
         if let Some(warning) = self.unofficial_client_warning(user_id, cx) {
             body = body.child(warning);
+        }
+        if let Some(banner) = self.bot_profile_widget_banner(user_id, cx) {
+            body = body.child(banner);
         }
         // Details: value over label, left-aligned like a contact card.
         // Rows copy on tap and in the right-click menu (B10).

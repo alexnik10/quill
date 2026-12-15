@@ -11,8 +11,8 @@ use super::owned_image::OwnedImage;
 use super::status_note::StatusNote;
 use super::widget_runtime::{AreaName, Launch, LinkKind, Runtime, RuntimeEvent, WIDGETS};
 use super::widgets_state::{
-    Identity, Lander, Live, Noted, Poll, PresenceChange, Showing, WidgetEntry, WidgetStorage,
-    prune_hidden, write_pending,
+    Identity, Lander, Live, Noted, Poll, PresenceChange, ProfilePass, Showing, WidgetEntry,
+    WidgetStorage, prune_hidden, write_pending,
 };
 use gpui_kit::*;
 use quill::ids::ChatId;
@@ -39,19 +39,48 @@ impl super::on_screen::Farewell for super::widgets_state::WidgetsUi {
 impl QuillApp {
     /// The widget message `key` and its content, from the session.
     fn widget_message(&self, key: WidgetKey) -> Option<(&WidgetContent, bool)> {
+        let WidgetKey::Message {
+            chat_id,
+            message_id,
+        } = key
+        else {
+            return None;
+        };
         let message = self
             .session()?
             .histories
-            .get(&key.chat_id.0)?
+            .get(&chat_id.0)?
             .messages
-            .get(&key.message_id.0)?;
+            .get(&message_id.0)?;
         match &message.content {
             MessageContent::Widget(widget) => Some((widget, message.is_outgoing)),
             _ => None,
         }
     }
 
-    fn widget_dir(&self) -> Option<std::path::PathBuf> {
+    /// Whether `key` is allowed to poll its public data when it asks to watch.
+    fn widget_can_poll(&self, key: WidgetKey) -> bool {
+        match key {
+            WidgetKey::Message { .. } => self
+                .widget_message(key)
+                .is_some_and(|(content, _)| content.widget_id != 0),
+            WidgetKey::BotProfile { bot_user_id } => self.bot_profile_widget(bot_user_id).is_some(),
+        }
+    }
+
+    /// Current `(chat_data, public_data)` for `key` from the session.
+    fn widget_data_fields(&self, key: WidgetKey) -> Option<(String, String)> {
+        match key {
+            WidgetKey::Message { .. } => self
+                .widget_message(key)
+                .map(|(content, _)| (content.chat_data.clone(), content.public_data.clone())),
+            WidgetKey::BotProfile { bot_user_id } => self
+                .bot_profile_widget(bot_user_id)
+                .map(|widget| (widget.chat_data.clone(), widget.public_data.clone())),
+        }
+    }
+
+    pub(in crate::ui) fn widget_dir(&self) -> Option<std::path::PathBuf> {
         // No account, no folder: never `widgets/default`. A logged-out
         // account's folder is gone and stays gone.
         self.session()?;
@@ -140,7 +169,7 @@ impl QuillApp {
 
     /// Drops the hidden widgets past [`Self::KEEP_HIDDEN`], oldest first,
     /// writing what they still had to keep ([`prune_hidden`]).
-    fn prune_hidden_widgets(&mut self) {
+    pub(in crate::ui) fn prune_hidden_widgets(&mut self) {
         let dir = self.widget_dir();
         prune_hidden(
             &mut self.widgets.entries,
@@ -155,7 +184,7 @@ impl QuillApp {
     /// `window` (`None`: the main one) stopped drawing the widget `key`:
     /// another window that draws it takes it over at its width, or it goes
     /// off screen, stops drawing and drops what it can rebuild.
-    fn widget_left(&mut self, key: WidgetKey, window: Option<ChatId>) {
+    pub(in crate::ui) fn widget_left(&mut self, key: WidgetKey, window: Option<ChatId>) {
         let clock = self.widgets.clock.saturating_add(1);
         let Some(entry) = self.widgets.entries.get_mut(&key) else {
             return;
@@ -182,21 +211,35 @@ impl QuillApp {
         }
     }
 
-    /// The window `window` (`None`: the main one) closed or shows no
-    /// history: it draws none of its widgets now, not at the next pass of
-    /// some other window.
+    /// Message widgets in `window`'s history left (e.g. main window shows no
+    /// conversation), while any open bot profile widget stays alive.
+    pub(super) fn widgets_left_history(&mut self, window: Option<ChatId>) {
+        self.widgets_leave(window, false);
+    }
+
+    /// The window `window` (`None`: the main one) closed or locked: it draws
+    /// none of its widgets now, not at the next pass of some other window.
     pub(super) fn widgets_left_window(&mut self, window: Option<ChatId>) {
+        self.widgets_leave(window, true);
+    }
+
+    fn widgets_leave(&mut self, window: Option<ChatId>, include_profile: bool) {
         {
             let passes = self.widgets.passes.get_mut();
             passes.seen.remove(&window);
             passes.views.remove(&window);
             passes.queued.remove(&window);
         }
+        if include_profile && window.is_none() {
+            self.widgets.profile_pass.set(ProfilePass::Idle);
+        }
         let left: Vec<WidgetKey> = self
             .widgets
             .entries
             .iter()
-            .filter(|(_, entry)| entry.presence.drawn_in(window))
+            .filter(|(key, entry)| {
+                (include_profile || !key.is_profile()) && entry.presence.drawn_in(window)
+            })
             .map(|(key, _)| *key)
             .collect();
         if left.is_empty() {
@@ -227,7 +270,9 @@ impl QuillApp {
             .widgets
             .entries
             .iter()
-            .filter(|(key, entry)| entry.presence.drawn_in(window) && !seen.contains_key(*key))
+            .filter(|(key, entry)| {
+                !key.is_profile() && entry.presence.drawn_in(window) && !seen.contains_key(*key)
+            })
             .map(|(key, _)| *key)
             .collect();
         for key in left {
@@ -243,6 +288,7 @@ impl QuillApp {
                 is_copy: content.is_copy,
                 can_send_queries: content.can_send_queries,
                 can_send_background_queries: content.can_send_background_queries,
+                has_viewer: false,
             };
             let fixed_height = content.height;
             let has_id = content.widget_id != 0;
@@ -315,18 +361,17 @@ impl QuillApp {
     }
 
     /// New `chat_data` / `public_data` reach the runtimes that run.
-    fn sync_widget_data(&mut self) {
+    pub(in crate::ui) fn sync_widget_data(&mut self) {
         let keys: Vec<WidgetKey> = self.widgets.entries.keys().copied().collect();
         for key in keys {
-            let Some(data) = self.widget_message(key).map(|(content, _)| content.clone()) else {
+            let Some((chat_data, public_data)) = self.widget_data_fields(key) else {
                 continue;
             };
             let Some(entry) = self.widgets.entries.get_mut(&key) else {
                 continue;
             };
-            let public = entry.polled.clone().unwrap_or(data.public_data);
-            let json =
-                serde_json::json!({"chatData": data.chat_data, "publicData": public}).to_string();
+            let public = entry.polled.clone().unwrap_or(public_data);
+            let json = serde_json::json!({"chatData": chat_data, "publicData": public}).to_string();
             if entry.data != json {
                 if let Some(runtime) = entry.runtime() {
                     runtime.set_data(json.clone());
@@ -337,7 +382,7 @@ impl QuillApp {
     }
 
     /// Starts the due widgets, releasing hidden ones to stay in the limit.
-    fn start_waiting_widgets(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn start_waiting_widgets(&mut self, cx: &mut Context<Self>) {
         // Every shown due widget starts in this pass when there is room (the
         // capacity grows with the shown ones), so the order decides nothing
         // but which of them a release makes room for first: by key.
@@ -404,23 +449,6 @@ impl QuillApp {
         if self.widgets.storage == WidgetStorage::Forgotten || !self.widgets_allowed() {
             return;
         }
-        let Some((content, outgoing)) = self.widget_message(key) else {
-            return;
-        };
-        let content = content.clone();
-        let (theme, background) = self.widget_theme(outgoing, cx);
-        let chat_type = self
-            .session()
-            .and_then(|s| s.chats.get(&key.chat_id.0))
-            .map(|chat| match chat.kind {
-                ChatKind::Private { .. } | ChatKind::Secret { .. } => "private",
-                ChatKind::BasicGroup { .. } => "group",
-                ChatKind::Supergroup {
-                    is_channel: true, ..
-                } => "channel",
-                ChatKind::Supergroup { .. } => "supergroup",
-                ChatKind::Unknown => "",
-            });
         let session_area = self.widgets.session.get(&key).cloned().unwrap_or_default();
         // A frame with device pixels the window that shows it has: 2× until
         // that window drew one.
@@ -431,6 +459,61 @@ impl QuillApp {
             .and_then(|entry| entry.presence.owner())
             .and_then(|window| self.widgets.scales.get(&window))
             .map_or(2.0, |scale| scale.clamp(1.0, 4.0));
+        let (
+            html,
+            chat_data,
+            public_data,
+            context_json,
+            surface,
+            content_safe_area,
+            theme,
+            background,
+            surface_layout,
+        ) = match key {
+            WidgetKey::Message { chat_id, .. } => {
+                let Some((content, outgoing)) = self.widget_message(key) else {
+                    return;
+                };
+                let content = content.clone();
+                let (theme, background) = self.widget_theme(outgoing, cx);
+                let chat_type = self
+                    .session()
+                    .and_then(|s| s.chats.get(&chat_id.0))
+                    .map(|chat| match chat.kind {
+                        ChatKind::Private { .. } | ChatKind::Secret { .. } => "private",
+                        ChatKind::BasicGroup { .. } => "group",
+                        ChatKind::Supergroup {
+                            is_channel: true, ..
+                        } => "channel",
+                        ChatKind::Supergroup { .. } => "supergroup",
+                        ChatKind::Unknown => "",
+                    });
+                let ctx = serde_json::json!({
+                    "isCopy": content.is_copy,
+                    "canQuery": content.can_send_queries,
+                    "backgroundQuery": content.can_send_background_queries,
+                    // A copy does not say where it is (Telegram Desktop).
+                    "chatType": if content.is_copy { "" } else { chat_type.unwrap_or("") },
+                });
+                (
+                    content.html,
+                    content.chat_data,
+                    content.public_data,
+                    ctx,
+                    Surface::Message,
+                    ContentSafeArea::default(),
+                    theme,
+                    background,
+                    None,
+                )
+            }
+            WidgetKey::BotProfile { bot_user_id } => {
+                let Some(parts) = self.bot_profile_launch_parts(key, bot_user_id, cx) else {
+                    return;
+                };
+                parts
+            }
+        };
         let Some(entry) = self.widgets.entries.get_mut(&key) else {
             return;
         };
@@ -441,24 +524,20 @@ impl QuillApp {
             "locale": quill::lang::current_pack_id(),
             "theme": serde_json::from_str::<serde_json::Value>(&theme).unwrap_or_default(),
             "storage": {"local": entry.stored.local, "session": session_area},
-            "data": {"chatData": content.chat_data, "publicData": entry.polled.clone().unwrap_or(content.public_data)},
-            "context": {
-                "isCopy": content.is_copy,
-                "canQuery": content.can_send_queries,
-                "backgroundQuery": content.can_send_background_queries,
-                // A copy does not say where it is (Telegram Desktop).
-                "chatType": if content.is_copy { "" } else { chat_type.unwrap_or("") },
-            },
+            "data": {"chatData": chat_data, "publicData": entry.polled.clone().unwrap_or(public_data)},
+            "context": context_json,
         });
-        Surface::Message.write_options(ContentSafeArea::default(), &mut options);
+        surface.write_options(content_safe_area, &mut options);
         let streak = entry.lifecycle.streak();
         let runtime = Runtime::start(Launch {
-            html: content.html,
+            html,
             options: options.to_string(),
             background,
         });
+        let mut live = Live::new(runtime, (theme, background));
+        live.surface_layout = surface_layout;
         entry.lifecycle = Lifecycle::Loading {
-            runtime: Live::new(runtime, (theme, background)),
+            runtime: live,
             streak,
         };
         self.watch_widget_runtimes(cx);
@@ -540,7 +619,7 @@ impl QuillApp {
                 views.extend(entry.presence.views());
             }
         }
-        if all {
+        if all || views.iter().any(Option::is_none) {
             cx.notify();
         } else {
             let app: &mut App = cx;
@@ -671,11 +750,9 @@ impl QuillApp {
                 }
             }
             RuntimeEvent::Watch(on) => {
-                let has_id = self
-                    .widget_message(key)
-                    .is_some_and(|(content, _)| content.widget_id != 0);
+                let can_poll = self.widget_can_poll(key);
                 if let Some(entry) = self.widgets.entries.get_mut(&key) {
-                    entry.poll = match (on && has_id, entry.poll) {
+                    entry.poll = match (on && can_poll, entry.poll) {
                         (false, _) => Poll::Off,
                         (true, Poll::Off) => Poll::Due(Instant::now()),
                         (true, poll) => poll,
@@ -774,7 +851,7 @@ impl QuillApp {
     }
 
     /// Polls what is due on screen and sets the timer for the next one.
-    pub(super) fn schedule_widget_polls(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn schedule_widget_polls(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
         // A poll whose request left flight with no answer was dropped: its
         // widget polls again after a period, as after a refused ask.
@@ -905,85 +982,6 @@ impl QuillApp {
                 storage::save(&dir, *key, &entry.stored)
             });
         }
-    }
-
-    /// The widget's theme (`WidgetTheme` JSON) on its bubble, and the
-    /// bubble's color, from Quill's theme (the mapping Telegram Desktop
-    /// uses, every color flattened onto the bubble).
-    pub(super) fn widget_theme(&self, outgoing: bool, cx: &App) -> (String, [u8; 3]) {
-        use super::chat_theme as t;
-        let look = self.bubble_look(cx);
-        let bg = if outgoing {
-            look.outgoing_fill()
-        } else {
-            t::bg_bubble_incoming()
-        };
-        let text: Rgba = if outgoing {
-            look.outgoing_text().into()
-        } else {
-            t::text_primary()
-        };
-        let flat = |c: Rgba, alpha: f32| -> Rgba {
-            let a = c.a * alpha;
-            Rgba {
-                r: c.r * a + bg.r * (1.0 - a),
-                g: c.g * a + bg.g * (1.0 - a),
-                b: c.b * a + bg.b * (1.0 - a),
-                a: 1.0,
-            }
-        };
-        let hex = |c: Rgba| {
-            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-            format!("#{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b))
-        };
-        let (hint, accent, button, button_text) = if outgoing {
-            (flat(text, 0.7), text, text, bg)
-        } else {
-            (
-                t::text_muted(),
-                t::accent(),
-                t::accent_strong(),
-                t::text_on_fill(),
-            )
-        };
-        let luminance = |c: Rgba| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-        let dark = luminance(bg) < 0.45;
-        let font = f32::from(look.font).clamp(8.0, 64.0);
-        let theme = serde_json::json!({
-            "colorScheme": if dark { "dark" } else { "light" },
-            "params": {
-                "bg_color": hex(bg),
-                "text_color": hex(flat(text, 1.0)),
-                "hint_color": hex(flat(hint, 1.0)),
-                "link_color": hex(flat(accent, 1.0)),
-                "button_color": hex(flat(button, 1.0)),
-                "button_text_color": hex(flat(button_text, 1.0)),
-                "secondary_bg_color": hex(flat(accent, 0.12)),
-                "accent_text_color": hex(flat(accent, 1.0)),
-                "subtitle_text_color": hex(flat(hint, 1.0)),
-                "destructive_text_color": hex(flat(t::danger(), 1.0)),
-                "section_bg_color": hex(flat(t::bg_subtle(), 1.0)),
-                "section_header_text_color": hex(flat(accent, 1.0)),
-                "section_separator_color": hex(flat(hint, 0.3)),
-                "header_bg_color": hex(flat(t::bg_subtle(), 1.0)),
-                "bottom_bar_bg_color": hex(flat(t::bg_subtle(), 1.0)),
-            },
-            // The default `<button>` is the app's primary button, as in
-            // Telegram Desktop (`--tg-button-*`); the body margin is a
-            // text bubble's padding.
-            "button": {
-                "bg": hex(flat(button, 1.0)),
-                "text": hex(flat(button_text, 1.0)),
-                "radius": format!("{}px", f32::from(gpui_kit::component::theme::ActiveTheme::theme(cx).radius).round()),
-                "padding": "8px 16px",
-                "height": "36px",
-                "pressedOpacity": 0.8,
-                "disabledOpacity": 0.5,
-            },
-            "text": {"fontSize": font, "lineHeight": 1.35, "padding": "8px 12px"},
-        });
-        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        (theme.to_string(), [byte(bg.r), byte(bg.g), byte(bg.b)])
     }
 
     /// The card width of a widget in a bubble at most `max` CSS px wide.

@@ -25,7 +25,7 @@ fn locking_takes_every_widget_off_screen(cx: &mut TestAppContext) {
     });
     let app: Entity<QuillApp> = slot.borrow().clone().expect("window built");
     let mut vcx = VisualTestContext::from_window(handle.into(), cx);
-    let key = WidgetKey {
+    let key = WidgetKey::Message {
         chat_id: ChatId(11),
         message_id: MessageId(5),
     };
@@ -68,7 +68,7 @@ fn a_poll_whose_request_was_dropped_is_due_again(cx: &mut TestAppContext) {
     });
     let app: Entity<QuillApp> = slot.borrow().clone().expect("window built");
     let mut vcx = VisualTestContext::from_window(handle.into(), cx);
-    let key = WidgetKey {
+    let key = WidgetKey::Message {
         chat_id: ChatId(11),
         message_id: MessageId(6),
     };
@@ -115,7 +115,7 @@ fn an_answer_waiting_for_the_drain_is_not_a_dropped_poll(cx: &mut TestAppContext
     });
     let app: Entity<QuillApp> = slot.borrow().clone().expect("window built");
     let mut vcx = VisualTestContext::from_window(handle.into(), cx);
-    let key = WidgetKey {
+    let key = WidgetKey::Message {
         chat_id: ChatId(11),
         message_id: MessageId(7),
     };

@@ -65,20 +65,31 @@ impl Stored {
     /// The same, held to the bounds a widget may keep: an area over the
     /// quota is dropped whole (the sandbox never commits one, so it is a
     /// damaged or foreign file), a height out of bounds is forgotten.
-    pub fn bounded(mut self) -> Self {
+    pub fn bounded(self) -> Self {
+        self.bounded_max_height(MAX_HEIGHT)
+    }
+
+    /// Like [`Self::bounded`], with a surface-specific height ceiling.
+    pub fn bounded_max_height(mut self, max_height: f32) -> Self {
         if area_bytes(&self.local) > QUOTA_BYTES {
             self.local.clear();
         }
         self.height = self
             .height
-            .filter(|height| height.is_finite() && (MIN_HEIGHT..=MAX_HEIGHT).contains(height));
+            .filter(|height| height.is_finite() && (MIN_HEIGHT..=max_height).contains(height));
         self
     }
 }
 
 /// The file of `key`'s widget in `dir`.
 pub fn file(dir: &Path, key: WidgetKey) -> PathBuf {
-    dir.join(format!("{}_{}.json", key.chat_id.0, key.message_id.0))
+    match key {
+        WidgetKey::Message {
+            chat_id,
+            message_id,
+        } => dir.join(format!("{}_{}.json", chat_id.0, message_id.0)),
+        WidgetKey::BotProfile { bot_user_id } => dir.join(format!("profile_{bot_user_id}.json")),
+    }
 }
 
 /// What `key`'s widget left, or nothing for a new one or an unreadable file.
@@ -86,14 +97,14 @@ pub fn load(dir: &Path, key: WidgetKey) -> Stored {
     std::fs::read(file(dir, key))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Stored>(&bytes).ok())
-        .map(Stored::bounded)
+        .map(|stored| stored.bounded_max_height(key.max_height()))
         .unwrap_or_default()
 }
 
 /// Keep `stored` for `key`'s widget; an empty one removes the file.
 pub fn save(dir: &Path, key: WidgetKey, stored: &Stored) -> std::io::Result<()> {
     let path = file(dir, key);
-    let stored = stored.clone().bounded();
+    let stored = stored.clone().bounded_max_height(key.max_height());
     if stored == Stored::default() {
         return match std::fs::remove_file(&path) {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),

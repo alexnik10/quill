@@ -122,7 +122,7 @@ impl QuillApp {
             })
             // A widget's selection lives in its runtime (`widgets_ui.rs`).
             .or_else(|| {
-                let key = quill::message_widget::WidgetKey {
+                let key = quill::message_widget::WidgetKey::Message {
                     chat_id: menu.chat_id,
                     message_id: menu.message_id,
                 };

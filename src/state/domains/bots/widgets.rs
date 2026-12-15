@@ -5,12 +5,23 @@ use crate::message_widget::{QueryFailure, QueryOutcome, WidgetAnswer, WidgetKey,
 use crate::state::*;
 use crate::telegram::envelope::BotsPayload;
 
-/// The widget message a pending widget request was made for.
+/// The widget a pending widget request was made for.
 fn widget_key(pending: &PendingRequest) -> Option<WidgetKey> {
-    Some(WidgetKey {
-        chat_id: pending.chat_id?,
-        message_id: pending.around_message_id()?,
-    })
+    match pending.purpose {
+        RequestPurpose::Bots(
+            BotsPurpose::GetWidgetQueryAnswer | BotsPurpose::GetWidgetPublicData,
+        ) => Some(WidgetKey::Message {
+            chat_id: pending.chat_id?,
+            message_id: pending.around_message_id()?,
+        }),
+        RequestPurpose::Bots(
+            BotsPurpose::GetBotProfileWidgetQueryAnswer
+            | BotsPurpose::GetBotProfileWidgetPublicData,
+        ) => Some(WidgetKey::BotProfile {
+            bot_user_id: pending.user_id()?,
+        }),
+        _ => None,
+    }
 }
 
 impl Session {
@@ -27,7 +38,9 @@ impl Session {
         let answer = match (payload, pending.purpose) {
             (
                 BotsPayload::WidgetQueryAnswer { data },
-                RequestPurpose::Bots(BotsPurpose::GetWidgetQueryAnswer),
+                RequestPurpose::Bots(
+                    BotsPurpose::GetWidgetQueryAnswer | BotsPurpose::GetBotProfileWidgetQueryAnswer,
+                ),
             ) => WidgetAnswer::Query {
                 key,
                 request: pending.id,
@@ -38,7 +51,9 @@ impl Session {
                     data,
                     poll_period: period,
                 },
-                RequestPurpose::Bots(BotsPurpose::GetWidgetPublicData),
+                RequestPurpose::Bots(
+                    BotsPurpose::GetWidgetPublicData | BotsPurpose::GetBotProfileWidgetPublicData,
+                ),
             ) => WidgetAnswer::PublicData {
                 key,
                 request: pending.id,
@@ -58,20 +73,20 @@ impl Session {
     ) -> bool {
         let Some(pending) = pending else { return false };
         let answer = match pending.purpose {
-            RequestPurpose::Bots(BotsPurpose::GetWidgetQueryAnswer) => {
-                widget_key(pending).map(|key| WidgetAnswer::Query {
-                    key,
-                    request: pending.id,
-                    outcome: QueryOutcome::Failed(QueryFailure::of(err)),
-                })
-            }
-            RequestPurpose::Bots(BotsPurpose::GetWidgetPublicData) => {
-                widget_key(pending).map(|key| WidgetAnswer::PublicData {
-                    key,
-                    request: pending.id,
-                    data: None,
-                })
-            }
+            RequestPurpose::Bots(
+                BotsPurpose::GetWidgetQueryAnswer | BotsPurpose::GetBotProfileWidgetQueryAnswer,
+            ) => widget_key(pending).map(|key| WidgetAnswer::Query {
+                key,
+                request: pending.id,
+                outcome: QueryOutcome::Failed(QueryFailure::of(err)),
+            }),
+            RequestPurpose::Bots(
+                BotsPurpose::GetWidgetPublicData | BotsPurpose::GetBotProfileWidgetPublicData,
+            ) => widget_key(pending).map(|key| WidgetAnswer::PublicData {
+                key,
+                request: pending.id,
+                data: None,
+            }),
             _ => return false,
         };
         self.bots.widget_answers.extend(answer);
@@ -93,7 +108,7 @@ impl Session {
             });
         if was_widget {
             self.bots.widget_answers.push(WidgetAnswer::Deleted {
-                key: WidgetKey {
+                key: WidgetKey::Message {
                     chat_id,
                     message_id,
                 },

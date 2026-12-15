@@ -180,6 +180,9 @@ pub struct ParsedUser {
     /// the user has no status at all. A collectible status has this but
     /// no `emoji_status_id`. Undo after a change puts it back.
     pub emoji_status_until: Option<i32>,
+    /// `user.restriction_info.restriction_reason`: non-empty when the user
+    /// or bot is restricted (bot profile widgets are suppressed when set).
+    pub restriction_reason: String,
 }
 
 impl ParsedUser {
@@ -448,6 +451,12 @@ pub(crate) fn parse_user(value: &Value) -> Option<ParsedUser> {
                 .and_then(|t| i32::try_from(t).ok())
                 .unwrap_or(0)
         });
+    let restriction_reason = value
+        .get("restriction_info")
+        .and_then(|info| info.get("restriction_reason"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     Some(ParsedUser {
         id,
         first_name,
@@ -488,6 +497,7 @@ pub(crate) fn parse_user(value: &Value) -> Option<ParsedUser> {
         verification,
         emoji_status_id,
         emoji_status_until,
+        restriction_reason,
     })
 }
 

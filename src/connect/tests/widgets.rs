@@ -14,7 +14,7 @@ use std::time::Duration;
 
 type Recorder = Arc<RecordingSender>;
 
-const KEY: WidgetKey = WidgetKey {
+const KEY: WidgetKey = WidgetKey::Message {
     chat_id: ChatId(-100),
     message_id: MessageId(7 << 20),
 };
@@ -112,9 +112,9 @@ fn an_empty_or_oversized_query_is_refused_before_tdlib() {
     let (mut driver, recorder, _sink, _seq) = driver_parts();
     assert!(driver.send_widget_query(KEY, b"").is_err());
     assert!(driver.send_widget_query(KEY, &[b'x'; 65]).is_err());
-    let pending = WidgetKey {
+    let pending = WidgetKey::Message {
+        chat_id: ChatId(-100),
         message_id: MessageId(-5),
-        ..KEY
     };
     assert!(driver.send_widget_query(pending, b"x").is_err());
     assert!(
@@ -200,5 +200,90 @@ fn a_deleted_widget_message_tells_the_ui_to_drop_its_storage() {
     assert_eq!(
         driver.take_widget_answers(),
         vec![WidgetAnswer::Deleted { key: KEY }]
+    );
+}
+
+#[test]
+fn bot_profile_widget_query_uses_bot_user_id_never_exposes_wallet_and_maps_502() {
+    let (mut driver, recorder, sink, seq) = driver_parts();
+    let key = WidgetKey::BotProfile { bot_user_id: 909 };
+
+    // Invalid bot_user_id is refused before TDLib.
+    assert!(
+        driver
+            .send_widget_query(WidgetKey::BotProfile { bot_user_id: 0 }, b"hi")
+            .is_err()
+    );
+
+    let asked = driver.send_widget_query(key, b"ping").unwrap();
+    let sent = sent_request(&recorder, "getBotProfileWidgetQueryAnswer");
+    assert_eq!(sent["bot_user_id"], 909);
+    assert_eq!(sent["data"], "cGluZw==");
+    assert_eq!(
+        sent["query_type"],
+        json!({"@type": "widgetQueryTypeData", "with_wallet": false}),
+        "with_wallet must always be false"
+    );
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        json!({"@type": "widgetQueryAnswer", "@extra": sent["@extra"], "data": "{\"ok\":true}"}),
+    );
+    assert_eq!(
+        driver.take_widget_answers(),
+        vec![WidgetAnswer::Query {
+            key,
+            request: asked,
+            outcome: QueryOutcome::Answered("{\"ok\":true}".into()),
+        }]
+    );
+
+    // 502 timeout error maps identically to message widgets.
+    let timed_out = driver.send_widget_query(key, b"slow").unwrap();
+    let sent = sent_request(&recorder, "getBotProfileWidgetQueryAnswer");
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        json!({"@type": "error", "@extra": sent["@extra"], "code": 502, "message": "WIDGET_RESPONSE_TIMEOUT"}),
+    );
+    assert_eq!(
+        driver.take_widget_answers(),
+        vec![WidgetAnswer::Query {
+            key,
+            request: timed_out,
+            outcome: QueryOutcome::Failed(QueryFailure::Timeout),
+        }]
+    );
+}
+
+#[test]
+fn bot_profile_widget_public_data_poll_matches_request_id_and_clamps_period() {
+    let (mut driver, recorder, sink, seq) = driver_parts();
+    let key = WidgetKey::BotProfile { bot_user_id: 777 };
+
+    assert!(
+        driver
+            .poll_widget_public_data(WidgetKey::BotProfile { bot_user_id: -1 })
+            .is_err()
+    );
+
+    let first = driver.poll_widget_public_data(key).unwrap();
+    let sent = sent_request(&recorder, "getBotProfileWidgetPublicData");
+    assert_eq!(sent["bot_user_id"], 777);
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        json!({"@type": "widgetPublicData", "@extra": sent["@extra"], "data": "{\"count\":9}", "poll_period": 2}),
+    );
+    assert_eq!(
+        driver.take_widget_answers(),
+        vec![WidgetAnswer::PublicData {
+            key,
+            request: first,
+            data: Some(("{\"count\":9}".into(), Duration::from_secs(5))),
+        }]
     );
 }

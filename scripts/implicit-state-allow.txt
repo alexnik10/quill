@@ -17,3 +17,4 @@ ReceivedGift::is_saved TDLib's receivedGift.is_saved: whether the gift is shown 
 Step::started the one-shot answer of a wheel call (a pull began this call): returned to the caller, merged per call, never stored, so it is no stage
 Readings::saving_power a snapshot of what the OS reports (battery saver or heat) for quill::glass::resolve, not a stage of anything
 ChatRowInput::saved the row's chat is Saved Messages (the chat with yourself): a fact about the chat read when the list builds the row, not a stage
+BotProfileWidget::is_bot_started TDLib's botProfileWidget.is_bot_started wire field: whether the current user has started this bot, mirrored as is; not a stage Quill runs

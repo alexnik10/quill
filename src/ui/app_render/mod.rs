@@ -86,10 +86,11 @@ impl Render for QuillApp {
             window.is_window_active() && !self.account.passcode.is_locked(),
         );
         // A main window that drew no history (no chat open, a gated pane)
-        // shows none of its widgets.
+        // shows none of its message widgets; profile widgets have their own pass.
         if !self.slices.window.conversation_shown() {
-            self.widgets_left_window(None);
+            self.widgets_left_history(None);
         }
+        self.begin_profile_widget_pass(cx);
         let history_drawn = self.slices.window.history_drawn();
         self.players.inline_videos.set_scale(window.scale_factor());
         self.widgets.scales.insert(None, window.scale_factor());

@@ -27,7 +27,9 @@ impl BotsPurpose {
             | Self::GetGrossingWebAppBots
             | Self::GetBotEditText { .. }
             | Self::GetWidgetQueryAnswer
-            | Self::GetWidgetPublicData => RequestKind::Lookup,
+            | Self::GetWidgetPublicData
+            | Self::GetBotProfileWidgetQueryAnswer
+            | Self::GetBotProfileWidgetPublicData => RequestKind::Lookup,
             Self::GroupBotUser
             | Self::StopPendingMessage { .. }
             | Self::SendInlineQueryResult

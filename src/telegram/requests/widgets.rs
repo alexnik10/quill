@@ -36,3 +36,36 @@ pub fn get_widget_public_data(extra: RequestId, chat_id: ChatId, message_id: Mes
     })
     .to_string()
 }
+
+/// `getBotProfileWidgetQueryAnswer bot_user_id query_type data` (TDLib 1.8.72):
+/// a bot profile widget's request to its bot. The type is always
+/// `widgetQueryTypeData` with `with_wallet: false`: Quill never takes part in
+/// TON wallet queries. `data` is `bytes`, base64 in JSON. TDLib answers
+/// `widgetQueryAnswer`, or error 502 when the bot is late.
+pub fn get_bot_profile_widget_query_answer(
+    extra: RequestId,
+    bot_user_id: i64,
+    data: &[u8],
+) -> String {
+    use base64::Engine;
+    json!({
+        "@type": "getBotProfileWidgetQueryAnswer",
+        "@extra": extra.as_extra(),
+        "bot_user_id": bot_user_id,
+        "query_type": {"@type": "widgetQueryTypeData", "with_wallet": false},
+        "data": base64::engine::general_purpose::STANDARD.encode(data),
+    })
+    .to_string()
+}
+
+/// `getBotProfileWidgetPublicData bot_user_id` (TDLib 1.8.72): only while the
+/// bot profile widget is on screen and asked to poll. TDLib answers
+/// `widgetPublicData`.
+pub fn get_bot_profile_widget_public_data(extra: RequestId, bot_user_id: i64) -> String {
+    json!({
+        "@type": "getBotProfileWidgetPublicData",
+        "@extra": extra.as_extra(),
+        "bot_user_id": bot_user_id,
+    })
+    .to_string()
+}

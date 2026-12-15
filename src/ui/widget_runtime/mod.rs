@@ -68,11 +68,9 @@ enum Inbox {
     },
     Data(String),
     Width(f64),
-    #[expect(dead_code, reason = "sent by the bot profile page (#1605)")]
     ContentSafeArea(ContentSafeArea),
-    #[expect(dead_code, reason = "sent by the bot profile page (#1605)")]
+    #[expect(dead_code, reason = "desktop windows have zero device safe area")]
     SafeArea(SafeArea),
-    #[expect(dead_code, reason = "sent by the bot profile page (#1605)")]
     ViewportHeight(f64),
     Respond {
         token: u64,
@@ -183,17 +181,15 @@ impl Runtime {
         self.send(Inbox::Width(width));
     }
     /// What the client draws over the widget changed with the layout.
-    #[expect(dead_code, reason = "called by the bot profile page (#1605)")]
     pub fn set_content_safe_area(&self, area: ContentSafeArea) {
         self.send(Inbox::ContentSafeArea(area));
     }
     /// The device's edges over a profile page changed (ignored in a bubble).
-    #[expect(dead_code, reason = "called by the bot profile page (#1605)")]
+    #[expect(dead_code, reason = "desktop windows have zero device safe area")]
     pub fn set_safe_area(&self, area: SafeArea) {
         self.send(Inbox::SafeArea(area));
     }
     /// A profile page's viewport changed, CSS px (ignored in a bubble).
-    #[expect(dead_code, reason = "called by the bot profile page (#1605)")]
     pub fn set_viewport_height(&self, height: f64) {
         self.send(Inbox::ViewportHeight(height));
     }

@@ -746,3 +746,8 @@
 "lng_bot_invite_already_many" = "The chosen users already have a chat with this bot.";
 "lng_bot_invite_failed" = "None of the chosen users could be invited.";
 "lng_profile_invite_to_bot" = "Invite to Bot";
+"qll_people_bot_widget_off_title" = "Interactive profile widget";
+"qll_people_bot_widget_off_text" = "This bot has an interactive profile widget. Turn on widgets to view it.";
+"qll_people_bot_widget_standard_info" = "View standard info";
+"qll_people_bot_widget_show" = "Show interactive widget";
+"qll_people_bot_widget_actions" = "Bot actions";

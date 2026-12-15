@@ -101,3 +101,62 @@ impl Surface {
         }
     }
 }
+
+/// Viewer identity passed to a bot profile widget once the user has started
+/// the bot (`context.viewer` in `qw_create`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WidgetViewer {
+    pub id: i64,
+    pub first_name: String,
+    pub last_name: String,
+    pub username: String,
+    pub is_premium: bool,
+}
+
+/// Build the `context` JSON object for a bot profile widget (`qw_create`).
+///
+/// Security invariants:
+/// - `wallet` is never exposed (`false` unconditionally, omitted from JSON).
+/// - When `!widget.is_bot_started`, `viewer` is omitted (`None`), `canQuery`
+///   is `false`, and `backgroundQuery` is `false`.
+pub fn bot_profile_context_json(
+    widget: &crate::telegram::envelope::BotProfileWidget,
+    viewer: Option<&WidgetViewer>,
+) -> Value {
+    if !widget.is_bot_started {
+        return json!({
+            "isCopy": false,
+            "canQuery": false,
+            "backgroundQuery": false,
+            "chatType": "",
+        });
+    }
+    let mut ctx = json!({
+        "isCopy": false,
+        "canQuery": widget.can_send_queries,
+        "backgroundQuery": widget.can_send_background_queries,
+        "chatType": "",
+    });
+    if let Some(viewer) = viewer
+        && let Some(map) = ctx.as_object_mut()
+    {
+        let opt_str = |s: &str| {
+            if s.is_empty() {
+                Value::Null
+            } else {
+                Value::String(s.to_owned())
+            }
+        };
+        map.insert(
+            "viewer".into(),
+            json!({
+                "id": viewer.id,
+                "firstName": opt_str(&viewer.first_name),
+                "lastName": opt_str(&viewer.last_name),
+                "username": opt_str(&viewer.username),
+                "isPremium": viewer.is_premium,
+            }),
+        );
+    }
+    ctx
+}

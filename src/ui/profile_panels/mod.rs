@@ -450,6 +450,7 @@ pub(super) mod bot_rows;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod bot_rows_tests;
+mod bot_widget_page;
 mod change_phone_dialog;
 pub(in crate::ui) mod common_groups;
 pub(in crate::ui) mod contact_photo_rows;
@@ -475,6 +476,9 @@ mod about_text_tests;
 #[cfg(feature = "demo-capture")]
 mod action_row_tests;
 
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod bot_widget_page_tests;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod common_groups_tests;
