@@ -147,6 +147,13 @@ impl QuillApp {
                 .into_any_element();
             return self.chat_list_header_over(list, calls, cx);
         }
+        // When Newsfeed is active, keep the top chrome and folder strip intact
+        // and replace the unrelated DM chat list with the Newsfeed Navigator.
+        if self.newsfeed.is_open() {
+            list = list.child(self.folder_tabs_with_community_banner(cx));
+            let navigator = self.newsfeed_sidebar(cx);
+            return self.chat_list_header_over(list, navigator, cx);
+        }
         // Searching spans every chat: the folder tabs fold away.
         let motion = self.search_field_frame(window, cx);
         if motion.open < 1. {

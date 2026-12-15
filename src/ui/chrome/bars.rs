@@ -125,6 +125,95 @@ impl QuillApp {
             Look::Cards => pill(this, &chrome, cx.theme(), self.card_glass(cx).as_ref()),
         }
     }
+
+    /// Wraps a scrollable full-pane view (such as Newsfeed) with its header
+    /// and optional compact narrow-window bar:
+    /// - Classic (`Look::Lines`): stacks the header above the scroll area;
+    ///   drops the opaque pane fill when Glass is active so vibrancy shows.
+    /// - Floating (`Look::Cards`): floats the header inside a glass/pill
+    ///   `stack_card` over the scrolling body and passes a top scroll inset
+    ///   so the first item clears the floating pill with zero overlap.
+    pub(in crate::ui) fn chrome_pane_with_header(
+        &self,
+        pane_id: &'static str,
+        floating_header_id: &'static str,
+        header: AnyElement,
+        compact_bar: Option<AnyElement>,
+        scroll_body: impl FnOnce(Pixels) -> AnyElement,
+        cx: &App,
+    ) -> AnyElement {
+        let theme = cx.theme();
+        let chrome = self.chrome();
+        let m = self.density();
+        let has_glass = self.card_glass(cx).is_some();
+        let pane_bg = if has_glass {
+            transparent_black()
+        } else {
+            theme.background
+        };
+
+        match chrome.metrics.look {
+            Look::Lines => div()
+                .id(pane_id)
+                .debug_selector(move || pane_id.into())
+                .test_support()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .min_h_0()
+                .bg(pane_bg)
+                .child(header)
+                .children(compact_bar)
+                .child(scroll_body(px(0.)))
+                .into_any_element(),
+            Look::Cards => {
+                let gutter = chrome.metrics.gutter;
+                let bar_gap = chrome.metrics.bar_gap;
+                let header_h = m.icon_button + 2. * m.header_inset_y;
+                let compact_h = if compact_bar.is_some() {
+                    m.search_field + m.icon_button + 2. * m.header_inset_y + m.sidebar_gap + 16.
+                } else {
+                    0.
+                };
+                let top_inset = px(gutter + header_h + compact_h + bar_gap + 6.);
+                let inset = px(m.header_inset_x);
+                let mut card = div()
+                    .id(floating_header_id)
+                    .debug_selector(move || floating_header_id.into())
+                    .test_support()
+                    .flex()
+                    .flex_col()
+                    .block_mouse_except_scroll()
+                    .map(|this| self.stack_card(this, cx))
+                    .map(super::frames::card_clip)
+                    .child(header);
+                if let Some(compact) = compact_bar {
+                    card = card.child(card_divider(inset, theme)).child(compact);
+                }
+                let floating_bar = div()
+                    .absolute()
+                    .top(px(gutter))
+                    .left(px(gutter))
+                    .right(px(gutter))
+                    .child(card);
+                div()
+                    .id(pane_id)
+                    .debug_selector(move || pane_id.into())
+                    .test_support()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .bg(pane_bg)
+                    .child(scroll_body(top_inset))
+                    .child(floating_bar)
+                    .into_any_element()
+            }
+        }
+    }
 }
 
 /// The corners of the one wide button that takes the composer's place

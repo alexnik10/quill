@@ -6,6 +6,7 @@ use super::app::QuillApp;
 use super::on_screen::Farewell;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
+use quill::ids::FileId;
 use quill::lang::{keys, tr};
 use quill::telegram::envelope::NewsfeedRecommendation;
 use std::collections::{HashMap, HashSet};
@@ -32,9 +33,17 @@ pub(crate) enum NewsfeedScreen {
     },
 }
 
-/// Whether the header Interests picker panel is open.
+/// Whether the first-run inline interests card was dismissed in this session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum InterestsDrawer {
+pub(crate) enum InlineInterestsCard {
+    #[default]
+    Visible,
+    Dismissed,
+}
+
+/// Whether the narrow-window compact Interests panel is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum CompactInterestsDrawer {
     #[default]
     Closed,
     Open,
@@ -63,7 +72,8 @@ pub(crate) enum NewsfeedReportSheet {
 /// Per-account Newsfeed UI state.
 pub(crate) struct NewsfeedUi {
     pub screen: NewsfeedScreen,
-    pub interests_drawer: InterestsDrawer,
+    pub inline_interests: InlineInterestsCard,
+    pub compact_interests: CompactInterestsDrawer,
     /// Local toggle edits before Save is pressed; `None` mirrors TDLib's
     /// current `selected_category_ids`.
     pub draft_interests: Option<HashSet<i32>>,
@@ -71,12 +81,20 @@ pub(crate) struct NewsfeedUi {
     pub hidden_channels: HashMap<i64, HiddenChannelEntry>,
     /// Per-message interest feedback chosen during this session.
     pub message_feedback: HashMap<(i64, i64), bool>,
+    /// Long posts whose "Show more" cutoff was expanded in Expanded view
+    /// (keyed by `(chat_id, message_id)`), cleared on `Farewell` / close.
+    pub expanded_posts: HashSet<(i64, i64)>,
+    /// Media file IDs already requested via `download_file` in this session
+    /// so visible Newsfeed items do not spam duplicate download calls.
+    pub requested_media_downloads: HashSet<FileId>,
     /// Sponsored report option sheet when reporting a Newsfeed ad.
     pub report_sheet: NewsfeedReportSheet,
     /// Inline search field for `searchRecommendedNewsfeed`.
     pub search_input: Entity<InputState>,
     /// Scroll handle for the Newsfeed list.
     pub scroll: ScrollHandle,
+    /// Scroll handle for the Newsfeed Navigator sidebar.
+    pub sidebar_scroll: ScrollHandle,
     /// Monotonic origin for deterministic view-metrics timestamps.
     pub clock_origin: Instant,
 }
@@ -109,13 +127,17 @@ impl NewsfeedUi {
         .detach();
         Self {
             screen: NewsfeedScreen::Closed,
-            interests_drawer: InterestsDrawer::Closed,
+            inline_interests: InlineInterestsCard::Visible,
+            compact_interests: CompactInterestsDrawer::Closed,
             draft_interests: None,
             hidden_channels: HashMap::new(),
             message_feedback: HashMap::new(),
+            expanded_posts: HashSet::new(),
+            requested_media_downloads: HashSet::new(),
             report_sheet: NewsfeedReportSheet::Closed,
             search_input,
             scroll: ScrollHandle::new(),
+            sidebar_scroll: ScrollHandle::new(),
             clock_origin: Instant::now(),
         }
     }
@@ -139,10 +161,13 @@ impl NewsfeedUi {
     }
 
     pub(crate) fn reset_transient(&mut self) {
-        self.interests_drawer = InterestsDrawer::Closed;
+        self.inline_interests = InlineInterestsCard::Visible;
+        self.compact_interests = CompactInterestsDrawer::Closed;
         self.draft_interests = None;
         self.hidden_channels.clear();
         self.message_feedback.clear();
+        self.expanded_posts.clear();
+        self.requested_media_downloads.clear();
         self.report_sheet = NewsfeedReportSheet::Closed;
     }
 }
@@ -150,6 +175,7 @@ impl NewsfeedUi {
 impl Farewell for NewsfeedUi {
     fn farewell(app: &mut QuillApp, _window: &mut Window, _cx: &mut Context<QuillApp>) {
         app.flush_newsfeed_view_metrics();
+        app.newsfeed.reset_transient();
         if let Some(live) = app.live.as_mut() {
             live.driver.session.newsfeed.reopen();
         }

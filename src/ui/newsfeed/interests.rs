@@ -4,7 +4,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::super::app::QuillApp;
-use super::super::newsfeed_state::InterestsDrawer;
+use super::super::newsfeed_state::CompactInterestsDrawer;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -35,6 +35,7 @@ impl QuillApp {
             selected.insert(category_id);
         }
         self.newsfeed.draft_interests = Some(selected);
+        self.notify_sidebar(cx);
         cx.notify();
     }
 
@@ -49,8 +50,9 @@ impl QuillApp {
             cats.selected_category_ids = ids;
         }
         self.newsfeed.draft_interests = None;
-        self.newsfeed.interests_drawer = InterestsDrawer::Closed;
+        self.newsfeed.compact_interests = CompactInterestsDrawer::Closed;
         self.set_note(StatusNote::info(tr(keys::Q_NEWSFEED_INTERESTS_SAVED)));
+        self.notify_sidebar(cx);
         cx.notify();
     }
 
@@ -101,8 +103,12 @@ impl QuillApp {
                         .icon(IconName::X)
                         .small()
                         .ghost()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_newsfeed_interests_drawer(cx);
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if id_prefix == "newsfeed-compact-interests-panel" {
+                                this.toggle_compact_newsfeed_interests(cx);
+                            } else {
+                                this.dismiss_inline_newsfeed_interests(cx);
+                            }
                         })),
                 )
             });

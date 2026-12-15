@@ -4,8 +4,13 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::super::app::QuillApp;
+use super::super::chat_row::chat_avatar;
 use super::super::chat_theme::{accent_strong, text_on_fill};
 use super::super::newsfeed_state::NewsfeedReportSheet;
+use super::media::{
+    clamp_collapsed_preview, content_body_text, extract_media_preview,
+    render_collapsed_media_thumb, render_expanded_media_preview, resolve_photo_path,
+};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -13,6 +18,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::lang::{keys, tr};
+use quill::settings::NewsfeedViewMode;
 use quill::state::NewsfeedAds;
 use quill::state::fetch::Fetch;
 use quill::telegram::envelope::{ReportSponsoredResult, SponsoredMessage};
@@ -144,24 +150,222 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// Renders one Newsfeed sponsored message card.
+    /// Renders one Newsfeed sponsored message card adapted to the active
+    /// `NewsfeedViewMode` (compact row in Collapsed, full card in Expanded).
     pub(super) fn render_newsfeed_sponsored_card(
         &self,
         message: &SponsoredMessage,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = cx.theme();
+        match self.newsfeed_view_mode() {
+            NewsfeedViewMode::Collapsed => self.render_collapsed_sponsored_row(message, cx),
+            NewsfeedViewMode::Expanded => self.render_expanded_sponsored_card(message, cx),
+        }
+    }
+
+    fn build_sponsored_menu_button(
+        &self,
+        message: &SponsoredMessage,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let ad_id = message.message_id;
         let can_report = message.can_be_reported;
+        let owner = cx.entity().downgrade();
+        let about_msg = message.clone();
+        Button::new(format!("newsfeed-ad-menu-{ad_id}"))
+            .icon(IconName::Ellipsis)
+            .xsmall()
+            .ghost()
+            .dropdown_menu(move |menu, _, _| {
+                let about = owner.clone();
+                let about_msg = about_msg.clone();
+                let report = owner.clone();
+                let mut menu = menu.item(
+                    PopupMenuItem::new(tr(keys::Q_OPS_ABOUT_THIS_AD)).on_click(move |_, _, cx| {
+                        let _ = about.update(cx, |this, cx| {
+                            this.open_sponsored_about(&about_msg, cx);
+                        });
+                    }),
+                );
+                if can_report {
+                    menu = menu.item(
+                        PopupMenuItem::new(tr(keys::SPONSORED_MENU_REVENUED_REPORT)).on_click(
+                            move |_, _, cx| {
+                                let _ = report.update(cx, |this, cx| {
+                                    this.report_newsfeed_sponsored(ad_id, "", cx);
+                                });
+                            },
+                        ),
+                    );
+                }
+                menu
+            })
+    }
+
+    fn render_collapsed_sponsored_row(
+        &self,
+        message: &SponsoredMessage,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let ad_id = message.message_id;
         let url = message.sponsor.url.clone();
         let button_label = if message.button_text.is_empty() {
             tr(keys::Q_NEWSFEED_OPEN_CHANNEL).to_string()
         } else {
             message.button_text.clone()
         };
-        let preview = message.content.preview();
-        let owner = cx.entity().downgrade();
-        let about_msg = message.clone();
+        let media_roots = self.media_display_roots();
+        let avatar_path = message
+            .sponsor
+            .photo
+            .as_ref()
+            .and_then(|p| resolve_photo_path(p, self.session(), &media_roots, false).0);
+        let media = extract_media_preview(&message.content, self.session(), &media_roots, false);
+        let body = content_body_text(&message.content);
+        let snippet = clamp_collapsed_preview(&body, media.is_some());
+
+        let header_line = div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .min_w_0()
+            .child(chat_avatar(&message.title, avatar_path.as_deref(), 20.))
+            .child(
+                div()
+                    .text_xs()
+                    .font_semibold()
+                    .truncate()
+                    .text_color(theme.foreground)
+                    .child(message.title.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(10.))
+                    .font_medium()
+                    .px_1p5()
+                    .py(px(1.))
+                    .rounded_sm()
+                    .bg(accent_strong())
+                    .text_color(text_on_fill())
+                    .child(message.badge_label()),
+            );
+
+        let mut left_col = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .child(header_line);
+        if !snippet.is_empty() {
+            let click_url = url.clone();
+            left_col = left_col.child(
+                div()
+                    .id(("newsfeed-ad-collapsed-open", ad_id as u64))
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.click_newsfeed_sponsored(ad_id, &click_url, false, cx);
+                    }))
+                    .child(snippet),
+            );
+        }
+
+        let mut right_side = div().flex().items_center().gap_1p5().flex_none();
+        let m = self.density();
+        let thumb_side = px((m.avatar + 12.).clamp(44., 56.));
+        if let Some(ref preview) = media {
+            let media_url = url.clone();
+            right_side = right_side.child(
+                render_collapsed_media_thumb(
+                    ("newsfeed-ad-collapsed-thumb", ad_id as u64),
+                    preview,
+                    1,
+                    thumb_side,
+                    &theme,
+                )
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.click_newsfeed_sponsored(ad_id, &media_url, true, cx);
+                })),
+            );
+        }
+        let cta_url = url.clone();
+        right_side = right_side
+            .child(
+                Button::new(format!("newsfeed-ad-cta-{ad_id}"))
+                    .label(button_label)
+                    .xsmall()
+                    .outline()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.click_newsfeed_sponsored(ad_id, &cta_url, false, cx);
+                    })),
+            )
+            .child(self.build_sponsored_menu_button(message, cx));
+
+        let row_selector = format!("newsfeed-ad-collapsed-{ad_id}");
+        let pad_x = px(m.row_inset.max(10.));
+        let pad_y = px((m.row_inset * 0.75).max(8.));
+        let card_bg = if self.card_glass(cx).is_some() {
+            theme.secondary.opacity(0.84)
+        } else {
+            theme.secondary
+        };
+        let mut container = div()
+            .id(("newsfeed-ad-card", ad_id as u64))
+            .debug_selector(move || row_selector.clone())
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px(pad_x)
+            .py(pad_y)
+            .rounded_lg()
+            .bg(card_bg)
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .flex()
+                    .items_start()
+                    .justify_between()
+                    .gap_3()
+                    .child(left_col)
+                    .child(right_side),
+            );
+
+        if self.newsfeed.report_sheet == (NewsfeedReportSheet::Open { message_id: ad_id })
+            && let Some(report_panel) = self.render_newsfeed_report_sheet(ad_id, cx)
+        {
+            container = container.child(report_panel);
+        }
+        container.into_any_element()
+    }
+
+    fn render_expanded_sponsored_card(
+        &self,
+        message: &SponsoredMessage,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let ad_id = message.message_id;
+        let url = message.sponsor.url.clone();
+        let button_label = if message.button_text.is_empty() {
+            tr(keys::Q_NEWSFEED_OPEN_CHANNEL).to_string()
+        } else {
+            message.button_text.clone()
+        };
+        let preview = content_body_text(&message.content);
+        let media_roots = self.media_display_roots();
+        let avatar_path = message
+            .sponsor
+            .photo
+            .as_ref()
+            .and_then(|p| resolve_photo_path(p, self.session(), &media_roots, false).0);
+        let media = extract_media_preview(&message.content, self.session(), &media_roots, true);
 
         let header = div()
             .flex()
@@ -174,71 +378,76 @@ impl QuillApp {
                     .items_center()
                     .gap_2()
                     .min_w_0()
+                    .child(chat_avatar(&message.title, avatar_path.as_deref(), 32.))
                     .child(
                         div()
-                            .text_xs()
-                            .px_2()
-                            .py_0p5()
-                            .rounded_md()
-                            .bg(accent_strong())
-                            .text_color(text_on_fill())
-                            .child(message.badge_label()),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_semibold()
-                            .truncate()
-                            .text_color(theme.foreground)
-                            .child(message.title.clone()),
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_semibold()
+                                    .truncate()
+                                    .text_color(theme.foreground)
+                                    .child(message.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_xs()
+                                    .px_2()
+                                    .py_0p5()
+                                    .rounded_md()
+                                    .bg(accent_strong())
+                                    .text_color(text_on_fill())
+                                    .child(message.badge_label()),
+                            ),
                     ),
             )
-            .child(
-                Button::new(format!("newsfeed-ad-menu-{ad_id}"))
-                    .icon(IconName::Ellipsis)
-                    .small()
-                    .ghost()
-                    .dropdown_menu(move |menu, _, _| {
-                        let about = owner.clone();
-                        let about_msg = about_msg.clone();
-                        let report = owner.clone();
-                        let mut menu =
-                            menu.item(PopupMenuItem::new(tr(keys::Q_OPS_ABOUT_THIS_AD)).on_click(
-                                move |_, _, cx| {
-                                    let _ = about.update(cx, |this, cx| {
-                                        this.open_sponsored_about(&about_msg, cx);
-                                    });
-                                },
-                            ));
-                        if can_report {
-                            menu = menu.item(
-                                PopupMenuItem::new(tr(keys::SPONSORED_MENU_REVENUED_REPORT))
-                                    .on_click(move |_, _, cx| {
-                                        let _ = report.update(cx, |this, cx| {
-                                            this.report_newsfeed_sponsored(ad_id, "", cx);
-                                        });
-                                    }),
-                            );
-                        }
-                        menu
-                    }),
-            );
+            .child(self.build_sponsored_menu_button(message, cx));
 
+        let card_selector = format!("newsfeed-ad-expanded-{ad_id}");
+        let m = self.density();
+        let pad = px(m.row_inset.max(10.));
+        let card_bg = if self.card_glass(cx).is_some() {
+            theme.secondary.opacity(0.84)
+        } else {
+            theme.secondary
+        };
         let mut card = div()
             .id(("newsfeed-ad-card", ad_id as u64))
+            .debug_selector(move || card_selector.clone())
             .test_support()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_3()
+            .gap(px(m.row_gap.max(8.)))
+            .p(pad)
             .rounded_lg()
-            .bg(theme.secondary)
+            .bg(card_bg)
             .border_1()
             .border_color(theme.border)
             .child(header);
 
         if !preview.is_empty() {
             card = card.child(div().text_sm().text_color(theme.foreground).child(preview));
+        }
+
+        if let Some(media_preview) = media
+            && let Some(media_el) = render_expanded_media_preview(
+                format!("newsfeed-ad-exp-{ad_id}"),
+                std::slice::from_ref(&media_preview),
+                1,
+                &theme,
+            )
+        {
+            let media_url = url.clone();
+            card = card.child(media_el.cursor_pointer().on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.click_newsfeed_sponsored(ad_id, &media_url, true, cx);
+                },
+            )));
         }
 
         if !message.additional_info.is_empty() {

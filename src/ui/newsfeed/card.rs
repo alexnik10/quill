@@ -1,26 +1,46 @@
-//! Post & album cards for the Newsfeed, plus the inline Undo card matching
-//! tdesktop's `NewsHiddenCard`.
+//! Post & album cards for the Newsfeed in both Collapsed (compact scannable
+//! rows) and Expanded (full post cards with "Show more" cutoff and inline media)
+//! modes, plus the inline Undo card matching tdesktop's `NewsHiddenCard`.
 #![deny(clippy::indexing_slicing)]
 
 use super::super::app::QuillApp;
 use super::super::chat_row::chat_avatar;
 use super::super::newsfeed_state::HiddenChannelEntry;
-use super::events::media_type_of;
+use super::media::{
+    clamp_collapsed_preview, collect_post_media, format_compact_count, format_newsfeed_time,
+    post_body_text, render_collapsed_media_thumb, render_expanded_media_preview,
+    truncate_expanded_post,
+};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr, tr_with};
 use quill::local_path::sandboxed_display_path;
+use quill::settings::NewsfeedViewMode;
 use quill::telegram::envelope::{
     ChannelMemberStatus, MessageContent, NewsfeedRecommendation, ParsedMessage,
 };
 use std::path::PathBuf;
 
+/// Channel metadata resolved once per rendered post or album.
+struct PostChannelMeta {
+    chat_id: ChatId,
+    message_id: MessageId,
+    channel_title: String,
+    avatar_path: Option<PathBuf>,
+    member_status: Option<ChannelMemberStatus>,
+    is_hidden_from_chats: bool,
+    time_text: String,
+    view_count: i32,
+}
+
 impl QuillApp {
-    /// Renders either a single post card, an album card, or an inline Undo card
-    /// if the channel was hidden in this session.
+    /// Renders either a Collapsed post row, an Expanded post/album card, or an
+    /// inline Undo card if the channel was hidden in this session.
     pub(super) fn render_newsfeed_post_card(
         &self,
         messages: &[ParsedMessage],
@@ -33,8 +53,19 @@ impl QuillApp {
             return Some(self.render_hidden_channel_card(hidden, cx));
         }
 
-        let theme = cx.theme();
-        let message_id = primary.id;
+        let meta = self.resolve_post_channel_meta(primary);
+        match self.newsfeed_view_mode() {
+            NewsfeedViewMode::Collapsed => {
+                Some(self.render_collapsed_post_row(messages, &meta, recommendation, cx))
+            }
+            NewsfeedViewMode::Expanded => {
+                Some(self.render_expanded_post_card(messages, &meta, recommendation, cx))
+            }
+        }
+    }
+
+    fn resolve_post_channel_meta(&self, primary: &ParsedMessage) -> PostChannelMeta {
+        let chat_id = primary.chat_id;
         let session = self.session();
         let chat = session.and_then(|s| s.chats.get(&chat_id.0));
         let channel_title = chat
@@ -48,11 +79,188 @@ impl QuillApp {
         let member_status = chat.and_then(|c| c.member_status());
         let is_hidden_from_chats =
             session.is_some_and(|s| s.chat_is_hidden_from_chat_lists(chat_id));
-        let is_toggle_in_flight =
-            session.is_some_and(|s| s.newsfeed.hidden_toggle_in_flight(chat_id.0));
+        let view_count = primary
+            .interaction_info
+            .as_ref()
+            .map(|info| info.view_count)
+            .unwrap_or(0);
 
-        // Header: avatar + channel title + channel News/Chats action + `⋯` menu.
-        let open_chat_title = channel_title.clone();
+        PostChannelMeta {
+            chat_id,
+            message_id: primary.id,
+            channel_title,
+            avatar_path,
+            member_status,
+            is_hidden_from_chats,
+            time_text: format_newsfeed_time(primary.date),
+            view_count,
+        }
+    }
+
+    /// Compact scannable row matching Telegram Desktop's `NewsShortLayout`.
+    fn render_collapsed_post_row(
+        &self,
+        messages: &[ParsedMessage],
+        meta: &PostChannelMeta,
+        recommendation: Option<NewsfeedRecommendation>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let chat_id = meta.chat_id;
+        let message_id = meta.message_id;
+        let media_roots = self.media_display_roots();
+        let previews = collect_post_media(messages, self.session(), &media_roots, false);
+        let first_media = previews.first();
+        let has_media = first_media.is_some();
+
+        let body_raw = post_body_text(messages);
+        let snippet = clamp_collapsed_preview(&body_raw, has_media);
+
+        // Top line: small avatar, channel name, timestamp, optional views.
+        let mut header_line = div().flex().items_center().gap_1p5().min_w_0().child(
+            div()
+                .id(("newsfeed-collapsed-channel", message_id.0 as u64))
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .min_w_0()
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.newsfeed_open_chat(chat_id, message_id.0, recommendation, window, cx);
+                }))
+                .child(chat_avatar(
+                    &meta.channel_title,
+                    meta.avatar_path.as_deref(),
+                    20.,
+                ))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_semibold()
+                        .truncate()
+                        .text_color(theme.foreground)
+                        .child(meta.channel_title.clone()),
+                ),
+        );
+
+        if !meta.time_text.is_empty() {
+            header_line = header_line.child(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(meta.time_text.clone()),
+            );
+        }
+        if meta.view_count > 0 {
+            header_line = header_line.child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_0p5()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(
+                        Icon::new(IconName::Eye)
+                            .size(px(11.))
+                            .text_color(theme.muted_foreground),
+                    )
+                    .child(format_compact_count(meta.view_count)),
+            );
+        }
+
+        let mut left_col = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .child(header_line);
+
+        if !snippet.is_empty() {
+            left_col = left_col.child(
+                div()
+                    .id(("newsfeed-collapsed-open", message_id.0 as u64))
+                    .cursor_pointer()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.newsfeed_open_message(chat_id, message_id, recommendation, window, cx);
+                    }))
+                    .child(snippet),
+            );
+        }
+
+        let mut right_side = div().flex().items_center().gap_1p5().flex_none();
+        let m = self.density();
+        let thumb_side = px((m.avatar + 12.).clamp(44., 56.));
+        if let Some(preview) = first_media {
+            let file_type = preview.file_type;
+            let thumb = render_collapsed_media_thumb(
+                ("newsfeed-collapsed-thumb", message_id.0 as u64),
+                preview,
+                messages.len(),
+                thumb_side,
+                &theme,
+            )
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.newsfeed_open_media(
+                    chat_id,
+                    message_id,
+                    file_type,
+                    recommendation,
+                    window,
+                    cx,
+                );
+            }));
+            right_side = right_side.child(thumb);
+        }
+
+        right_side = right_side.child(self.build_post_menu_button(meta, recommendation, true, cx));
+
+        let row_selector = format!("newsfeed-collapsed-row-{}", message_id.0);
+        let pad_x = px(m.row_inset.max(10.));
+        let pad_y = px((m.row_inset * 0.75).max(8.));
+        let card_bg = if self.card_glass(cx).is_some() {
+            theme.secondary.opacity(0.84)
+        } else {
+            theme.secondary
+        };
+        div()
+            .id(("newsfeed-post-card", message_id.0 as u64))
+            .debug_selector(move || row_selector.clone())
+            .test_support()
+            .flex()
+            .items_start()
+            .justify_between()
+            .gap(px(m.row_gap.max(8.)))
+            .px(pad_x)
+            .py(pad_y)
+            .rounded_lg()
+            .bg(card_bg)
+            .border_1()
+            .border_color(theme.border)
+            .child(left_col)
+            .child(right_side)
+            .into_any_element()
+    }
+
+    /// Full post card matching Telegram Desktop's `NewsExpandedLayout`.
+    fn render_expanded_post_card(
+        &self,
+        messages: &[ParsedMessage],
+        meta: &PostChannelMeta,
+        recommendation: Option<NewsfeedRecommendation>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let chat_id = meta.chat_id;
+        let message_id = meta.message_id;
+        let primary = messages.first();
+
+        // Header: 32px avatar + channel title + News/Chats action + `⋯` menu.
         let title_button = div()
             .id(("newsfeed-channel-open", message_id.0 as u64))
             .flex()
@@ -64,28 +272,329 @@ impl QuillApp {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.newsfeed_open_chat(chat_id, message_id.0, recommendation, window, cx);
             }))
-            .child(chat_avatar(&open_chat_title, avatar_path.as_deref(), 28.))
+            .child(chat_avatar(
+                &meta.channel_title,
+                meta.avatar_path.as_deref(),
+                32.,
+            ))
             .child(
                 div()
-                    .text_sm()
-                    .font_semibold()
-                    .truncate()
-                    .text_color(theme.foreground)
-                    .child(channel_title.clone()),
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_semibold()
+                            .truncate()
+                            .text_color(theme.foreground)
+                            .child(meta.channel_title.clone()),
+                    )
+                    .when(!meta.time_text.is_empty(), |col| {
+                        col.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(meta.time_text.clone()),
+                        )
+                    }),
             );
 
-        let channel_action = match member_status {
+        let channel_action = self.build_channel_action_button(meta, cx);
+        let menu_button = self.build_post_menu_button(meta, recommendation, false, cx);
+
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(title_button)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(channel_action)
+                    .child(menu_button),
+            );
+
+        // Post / album text with "Show more" cutoff for long posts.
+        let mut content_col = div().flex().flex_col().gap_2();
+        let body_text = post_body_text(messages);
+        if !body_text.is_empty() {
+            let is_expanded_text = self
+                .newsfeed
+                .expanded_posts
+                .contains(&(chat_id.0, message_id.0));
+            let truncated = if is_expanded_text {
+                None
+            } else {
+                truncate_expanded_post(&body_text)
+            };
+            let display_text = truncated.clone().unwrap_or(body_text);
+            content_col = content_col.child(
+                div()
+                    .text_sm()
+                    .text_color(theme.foreground)
+                    .child(display_text),
+            );
+            if truncated.is_some() {
+                let more_selector = format!("newsfeed-show-more-{}", message_id.0);
+                content_col = content_col.child(
+                    div()
+                        .id(("newsfeed-show-more-wrap", message_id.0 as u64))
+                        .debug_selector(move || more_selector.clone())
+                        .test_support()
+                        .flex()
+                        .child(
+                            Button::new(format!("newsfeed-show-more-btn-{}", message_id.0))
+                                .label(tr(keys::CHANNELS_YOUR_MORE))
+                                .xsmall()
+                                .ghost()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.expand_newsfeed_post(chat_id.0, message_id.0, cx);
+                                })),
+                        ),
+                );
+            }
+        }
+
+        // Large inline media / album preview when the post carries media.
+        let media_roots = self.media_display_roots();
+        let previews = collect_post_media(messages, self.session(), &media_roots, true);
+        if let Some(first_media) = previews.first() {
+            let file_type = first_media.file_type;
+            if let Some(media_el) = render_expanded_media_preview(
+                format!("newsfeed-exp-{}", message_id.0),
+                &previews,
+                messages.len(),
+                &theme,
+            ) {
+                content_col = content_col.child(media_el.cursor_pointer().on_click(cx.listener(
+                    move |this, _, window, cx| {
+                        this.newsfeed_open_media(
+                            chat_id,
+                            message_id,
+                            file_type,
+                            recommendation,
+                            window,
+                            cx,
+                        );
+                    },
+                )));
+            }
+        }
+
+        // Web preview / Instant View link when present.
+        if let Some(primary) = primary
+            && let MessageContent::Text(ref text) = primary.content
+            && let Some(ref preview) = text.link_preview
+            && !preview.url.is_empty()
+        {
+            let link_url = preview.url.clone();
+            let iv_url = preview.url.clone();
+            let has_iv = preview.instant_view_version > 0;
+            let mut link_row = div().flex().items_center().gap_1p5().child(
+                Button::new(format!("newsfeed-open-link-{}", message_id.0))
+                    .label(if preview.title.is_empty() {
+                        preview.url.clone()
+                    } else {
+                        preview.title.clone()
+                    })
+                    .xsmall()
+                    .ghost()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.newsfeed_open_link(
+                            chat_id.0,
+                            message_id.0,
+                            &link_url,
+                            recommendation,
+                            cx,
+                        );
+                    })),
+            );
+            if has_iv {
+                link_row = link_row.child(
+                    Button::new(format!("newsfeed-instant-view-{}", message_id.0))
+                        .label(tr(keys::Q_NEWSFEED_INSTANT_VIEW))
+                        .xsmall()
+                        .outline()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.newsfeed_open_instant_view(
+                                chat_id.0,
+                                message_id.0,
+                                &iv_url,
+                                recommendation,
+                                cx,
+                            );
+                        })),
+                );
+            }
+            content_col = content_col.child(link_row);
+        }
+
+        // Reactions row when present.
+        if let Some(primary) = primary
+            && let Some(ref info) = primary.interaction_info
+        {
+            let chips = info.display_chips();
+            if !chips.is_empty() {
+                let mut row = div().flex().flex_wrap().gap_1();
+                for chip in chips.iter().take(6) {
+                    let Some(emoji) = chip.reaction_type.emoji_text() else {
+                        continue;
+                    };
+                    row = row.child(
+                        div()
+                            .px_1p5()
+                            .py_0p5()
+                            .rounded_full()
+                            .bg(theme.muted)
+                            .border_1()
+                            .border_color(theme.border)
+                            .text_xs()
+                            .text_color(theme.foreground)
+                            .child(format!(
+                                "{} {}",
+                                emoji,
+                                format_compact_count(chip.total_count)
+                            )),
+                    );
+                }
+                content_col = content_col.child(row);
+            }
+        }
+
+        // Footer: metadata (views) + Open / Copy Link / Share actions.
+        let mut footer_left = div().flex().items_center().gap_2();
+        if meta.view_count > 0 {
+            footer_left = footer_left.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(
+                        Icon::new(IconName::Eye)
+                            .size(px(12.))
+                            .text_color(theme.muted_foreground),
+                    )
+                    .child(format_compact_count(meta.view_count)),
+            );
+        } else if !meta.time_text.is_empty() {
+            footer_left = footer_left.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(meta.time_text.clone()),
+            );
+        }
+
+        let footer = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .pt_1p5()
+            .border_t_1()
+            .border_color(theme.border)
+            .child(footer_left)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        Button::new(format!("newsfeed-open-{}", message_id.0))
+                            .label(tr(keys::Q_NEWSFEED_OPEN_MESSAGE))
+                            .xsmall()
+                            .ghost()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.newsfeed_open_message(
+                                    chat_id,
+                                    message_id,
+                                    recommendation,
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    )
+                    .child(
+                        Button::new(format!("newsfeed-copy-{}", message_id.0))
+                            .icon(IconName::Link)
+                            .xsmall()
+                            .ghost()
+                            .tooltip(tr(keys::CONTEXT_COPY_LINK))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.newsfeed_copy_link(chat_id, message_id, recommendation, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new(format!("newsfeed-share-{}", message_id.0))
+                            .label(tr(keys::BACKGROUND_SHARE))
+                            .xsmall()
+                            .ghost()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.newsfeed_share_message(
+                                    chat_id,
+                                    message_id,
+                                    recommendation,
+                                    window,
+                                    cx,
+                                );
+                            })),
+                    ),
+            );
+
+        let card_selector = format!("newsfeed-expanded-card-{}", message_id.0);
+        let m = self.density();
+        let pad = px(m.row_inset.max(10.));
+        let card_bg = if self.card_glass(cx).is_some() {
+            theme.secondary.opacity(0.84)
+        } else {
+            theme.secondary
+        };
+        div()
+            .id(("newsfeed-post-card", message_id.0 as u64))
+            .debug_selector(move || card_selector.clone())
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap(px(m.row_gap.max(8.)))
+            .p(pad)
+            .rounded_lg()
+            .bg(card_bg)
+            .border_1()
+            .border_color(theme.border)
+            .child(header)
+            .child(content_col)
+            .child(footer)
+            .into_any_element()
+    }
+
+    fn build_channel_action_button(
+        &self,
+        meta: &PostChannelMeta,
+        cx: &mut Context<Self>,
+    ) -> Button {
+        let chat_id = meta.chat_id;
+        let message_id = meta.message_id;
+        let disabled = self
+            .session()
+            .is_some_and(|s| s.newsfeed.hidden_toggle_in_flight(chat_id.0));
+        match meta.member_status {
             Some(
                 ChannelMemberStatus::Member
                 | ChannelMemberStatus::Administrator
                 | ChannelMemberStatus::Creator
                 | ChannelMemberStatus::Restricted,
-            ) if is_hidden_from_chats => {
+            ) if meta.is_hidden_from_chats => {
                 Button::new(format!("newsfeed-channel-act-{}", message_id.0))
                     .label(tr(keys::Q_NEWSFEED_ADD_TO_CHATS))
                     .xsmall()
                     .outline()
-                    .disabled(is_toggle_in_flight)
+                    .disabled(disabled)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toggle_channel_hidden_from_chats(chat_id, false, cx);
                     }))
@@ -99,7 +608,7 @@ impl QuillApp {
                 .label(tr(keys::Q_NEWSFEED_HIDE_FROM_CHATS))
                 .xsmall()
                 .ghost()
-                .disabled(is_toggle_in_flight)
+                .disabled(disabled)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_channel_hidden_from_chats(chat_id, true, cx);
                 })),
@@ -107,19 +616,45 @@ impl QuillApp {
                 .label(tr(keys::Q_NEWSFEED_ADD_TO_NEWS))
                 .xsmall()
                 .outline()
-                .disabled(is_toggle_in_flight)
+                .disabled(disabled)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_channel_hidden_from_chats(chat_id, true, cx);
                 })),
-        };
+        }
+    }
 
+    fn build_post_menu_button(
+        &self,
+        meta: &PostChannelMeta,
+        recommendation: Option<NewsfeedRecommendation>,
+        include_channel_toggle: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let chat_id = meta.chat_id;
+        let message_id = meta.message_id;
         let owner = cx.entity().downgrade();
         let hide_label = tr_with(
             keys::Q_NEWSFEED_HIDE_CHANNEL,
-            &[("channel", &channel_title)],
+            &[("channel", &meta.channel_title)],
         );
-        let hide_title = channel_title.clone();
-        let menu_button = Button::new(format!("newsfeed-card-menu-{}", message_id.0))
+        let hide_title = meta.channel_title.clone();
+        let (toggle_label, toggle_target) = match meta.member_status {
+            Some(
+                ChannelMemberStatus::Member
+                | ChannelMemberStatus::Administrator
+                | ChannelMemberStatus::Creator
+                | ChannelMemberStatus::Restricted,
+            ) if meta.is_hidden_from_chats => (tr(keys::Q_NEWSFEED_ADD_TO_CHATS), false),
+            Some(
+                ChannelMemberStatus::Member
+                | ChannelMemberStatus::Administrator
+                | ChannelMemberStatus::Creator
+                | ChannelMemberStatus::Restricted,
+            ) => (tr(keys::Q_NEWSFEED_HIDE_FROM_CHATS), true),
+            _ => (tr(keys::Q_NEWSFEED_ADD_TO_NEWS), true),
+        };
+
+        Button::new(format!("newsfeed-card-menu-{}", message_id.0))
             .icon(IconName::Ellipsis)
             .xsmall()
             .ghost()
@@ -130,36 +665,45 @@ impl QuillApp {
                 let w4 = owner.clone();
                 let w5 = owner.clone();
                 let w6 = owner.clone();
+                let w7 = owner.clone();
                 let hide_title = hide_title.clone();
+                let mut menu = menu
+                    .item(
+                        PopupMenuItem::new(tr(keys::Q_NEWSFEED_INTERESTING)).on_click(
+                            move |_, _, cx| {
+                                let _ = w1.update(cx, |this, cx| {
+                                    this.newsfeed_set_message_interest(
+                                        chat_id.0,
+                                        message_id.0,
+                                        true,
+                                        cx,
+                                    );
+                                });
+                            },
+                        ),
+                    )
+                    .item(
+                        PopupMenuItem::new(tr(keys::Q_NEWSFEED_FEWER_LIKE_THIS)).on_click(
+                            move |_, _, cx| {
+                                let _ = w2.update(cx, |this, cx| {
+                                    this.newsfeed_set_message_interest(
+                                        chat_id.0,
+                                        message_id.0,
+                                        false,
+                                        cx,
+                                    );
+                                });
+                            },
+                        ),
+                    );
+                if include_channel_toggle {
+                    menu = menu.item(PopupMenuItem::new(toggle_label).on_click(move |_, _, cx| {
+                        let _ = w7.update(cx, |this, cx| {
+                            this.toggle_channel_hidden_from_chats(chat_id, toggle_target, cx);
+                        });
+                    }));
+                }
                 menu.item(
-                    PopupMenuItem::new(tr(keys::Q_NEWSFEED_INTERESTING)).on_click(
-                        move |_, _, cx| {
-                            let _ = w1.update(cx, |this, cx| {
-                                this.newsfeed_set_message_interest(
-                                    chat_id.0,
-                                    message_id.0,
-                                    true,
-                                    cx,
-                                );
-                            });
-                        },
-                    ),
-                )
-                .item(
-                    PopupMenuItem::new(tr(keys::Q_NEWSFEED_FEWER_LIKE_THIS)).on_click(
-                        move |_, _, cx| {
-                            let _ = w2.update(cx, |this, cx| {
-                                this.newsfeed_set_message_interest(
-                                    chat_id.0,
-                                    message_id.0,
-                                    false,
-                                    cx,
-                                );
-                            });
-                        },
-                    ),
-                )
-                .item(
                     PopupMenuItem::new(hide_label.clone()).on_click(move |_, _, cx| {
                         let title = hide_title.clone();
                         let _ = w3.update(cx, |this, cx| {
@@ -208,200 +752,7 @@ impl QuillApp {
                         });
                     },
                 ))
-            });
-
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(title_button)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(channel_action)
-                    .child(menu_button),
-            );
-
-        // Post / album content.
-        let mut content_col = div().flex().flex_col().gap_1p5();
-        if messages.len() > 1 {
-            content_col = content_col.child(
-                div()
-                    .text_xs()
-                    .font_medium()
-                    .text_color(theme.muted_foreground)
-                    .child(tr_with(
-                        keys::Q_NEWSFEED_ALBUM_COUNT,
-                        &[("count", &messages.len().to_string())],
-                    )),
-            );
-        }
-
-        let preview_text = messages
-            .iter()
-            .map(|m| m.content.preview())
-            .find(|t| !t.is_empty())
-            .unwrap_or_default();
-        if !preview_text.is_empty() {
-            content_col = content_col.child(
-                div()
-                    .text_sm()
-                    .text_color(theme.foreground)
-                    .child(preview_text),
-            );
-        }
-
-        // Media badge / open-media trigger when the post carries media.
-        if let Some(file_type) = media_type_of(&primary.content) {
-            content_col = content_col.child(
-                div().flex().items_center().gap_2().child(
-                    Button::new(format!("newsfeed-open-media-{}", message_id.0))
-                        .label(tr(keys::Q_NEWSFEED_OPEN_MESSAGE))
-                        .xsmall()
-                        .outline()
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.newsfeed_open_media(
-                                chat_id,
-                                message_id,
-                                file_type,
-                                recommendation,
-                                window,
-                                cx,
-                            );
-                        })),
-                ),
-            );
-        }
-
-        // Web preview / Instant View link when present.
-        if let MessageContent::Text(ref text) = primary.content
-            && let Some(ref preview) = text.link_preview
-            && !preview.url.is_empty()
-        {
-            let link_url = preview.url.clone();
-            let iv_url = preview.url.clone();
-            let has_iv = preview.instant_view_version > 0;
-            let mut link_row = div().flex().items_center().gap_1p5().child(
-                Button::new(format!("newsfeed-open-link-{}", message_id.0))
-                    .label(if preview.title.is_empty() {
-                        preview.url.clone()
-                    } else {
-                        preview.title.clone()
-                    })
-                    .xsmall()
-                    .ghost()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.newsfeed_open_link(
-                            chat_id.0,
-                            message_id.0,
-                            &link_url,
-                            recommendation,
-                            cx,
-                        );
-                    })),
-            );
-            if has_iv {
-                link_row = link_row.child(
-                    Button::new(format!("newsfeed-instant-view-{}", message_id.0))
-                        .label(tr(keys::Q_NEWSFEED_INSTANT_VIEW))
-                        .xsmall()
-                        .outline()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.newsfeed_open_instant_view(
-                                chat_id.0,
-                                message_id.0,
-                                &iv_url,
-                                recommendation,
-                                cx,
-                            );
-                        })),
-                );
-            }
-            content_col = content_col.child(link_row);
-        }
-
-        // Footer: quick Open / Copy Link / Share actions.
-        let footer = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .pt_1()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(format_newsfeed_time(primary.date)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        Button::new(format!("newsfeed-open-{}", message_id.0))
-                            .label(tr(keys::Q_NEWSFEED_OPEN_MESSAGE))
-                            .xsmall()
-                            .ghost()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.newsfeed_open_message(
-                                    chat_id,
-                                    message_id,
-                                    recommendation,
-                                    window,
-                                    cx,
-                                );
-                            })),
-                    )
-                    .child(
-                        Button::new(format!("newsfeed-copy-{}", message_id.0))
-                            .icon(IconName::Link)
-                            .xsmall()
-                            .ghost()
-                            .tooltip(tr(keys::CONTEXT_COPY_LINK))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.newsfeed_copy_link(chat_id, message_id, recommendation, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new(format!("newsfeed-share-{}", message_id.0))
-                            .label(tr(keys::BACKGROUND_SHARE))
-                            .xsmall()
-                            .ghost()
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.newsfeed_share_message(
-                                    chat_id,
-                                    message_id,
-                                    recommendation,
-                                    window,
-                                    cx,
-                                );
-                            })),
-                    ),
-            );
-
-        Some(
-            div()
-                .id(("newsfeed-post-card", message_id.0 as u64))
-                .test_support()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_3()
-                .rounded_lg()
-                .bg(theme.secondary)
-                .border_1()
-                .border_color(theme.border)
-                .child(header)
-                .child(content_col)
-                .child(footer)
-                .into_any_element(),
-        )
+            })
     }
 
     /// Inline Undo card matching tdesktop's `NewsHiddenCard`.
@@ -458,12 +809,4 @@ impl QuillApp {
             )
             .into_any_element()
     }
-}
-
-fn format_newsfeed_time(unix_secs: i32) -> String {
-    if unix_secs <= 0 {
-        return String::new();
-    }
-    let civil = quill::local_time::civil_local(unix_secs as i64);
-    format!("{:02}:{:02}", civil.hour, civil.minute)
 }
