@@ -194,7 +194,13 @@ PRIVATE
 )
 
 if (APPLE)
-    target_compile_options(quill_calls PRIVATE $<$<COMPILE_LANGUAGE:OBJC,OBJCXX>:-fobjc-arc>)
+    target_compile_options(quill_calls PRIVATE
+        $<$<COMPILE_LANGUAGE:OBJC,OBJCXX>:-fobjc-arc>
+        # AppleClang 17 (Xcode 16) requires ABSL_NULLABILITY_COMPATIBLE on the
+        # first declaration of webrtc::scoped_refptr; ensure api/scoped_refptr.h
+        # is seen before any forward declaration in tgcalls headers.
+        $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:SHELL:-include api/scoped_refptr.h>
+    )
 endif()
 if (MSVC)
     # Telegram Desktop's Windows options for tgcalls (cmake_helpers
