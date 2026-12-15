@@ -24,6 +24,7 @@ impl Session {
             sign_messages,
             show_message_sender,
             join_to_send_messages,
+            is_hidden_from_chat_lists,
             paid_message_star_count,
             direct_messages,
         } = payload
@@ -78,6 +79,7 @@ impl Session {
             is_broadcast_group,
             sign_messages,
             show_message_sender,
+            is_hidden_from_chat_lists,
             pending,
             extra,
             seq,

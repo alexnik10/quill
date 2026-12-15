@@ -51,6 +51,7 @@ impl Session {
                 // `replies_bot_chat_id` can name a chat that already loaded.
                 self.localize_titles();
                 self.communities.apply_option(&name, &value);
+                self.newsfeed.availability.apply_option(&name, &value);
                 self.apply_quick_replies_option(&name, &value);
                 self.apply_business_option(&name, &value);
                 self.apply_earn_option(&name, &value);

@@ -71,6 +71,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         // so a switch inside the window neither holds them nor sends them
         // late with no Undo on return.
         let now_ms = crate::state::unix_ms_now();
+        outcome.progress(self.view_metrics_tick(now_ms));
         let committed = self.paid_reaction_tick(now_ms);
         self.paid_trust_tick(now_ms);
         // A live story's Stars too: the story may play on in

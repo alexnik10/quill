@@ -116,6 +116,10 @@ pub(crate) fn parse_groups_payload(
                     .get("join_to_send_messages")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                is_hidden_from_chat_lists: json_bool(
+                    supergroup.get("is_hidden_from_chat_lists"),
+                    false,
+                ),
                 paid_message_star_count: int53_or_zero(supergroup.get("paid_message_star_count")),
                 restricted: supergroup
                     .get("restriction_info")
@@ -172,6 +176,7 @@ pub(crate) fn parse_groups_payload(
                 .get("join_to_send_messages")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
+            is_hidden_from_chat_lists: json_bool(value.get("is_hidden_from_chat_lists"), false),
             paid_message_star_count: int53_or_zero(value.get("paid_message_star_count")),
             direct_messages: direct_messages_role(value),
         })),

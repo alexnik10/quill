@@ -387,6 +387,8 @@ pub struct ConnectDriver<S: JsonSender> {
     /// Where this client's web proxy carriers run (`connect::proxy_carrier`);
     /// `None` refuses them.
     pub(crate) carrier_host: Option<Box<dyn crate::proxy_carrier::CarrierHost>>,
+    /// Deterministic manual-clock tracker for `sendMessageViewMetrics`.
+    pub view_metrics: crate::view_metrics::ViewMetricsTracker,
 }
 
 pub(crate) struct OutgoingTyping {

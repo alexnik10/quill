@@ -88,6 +88,12 @@ impl Session {
         // A box waiting on this request takes its end from here.
         self.chat_list.dialog_answers.note(pending, &payload);
         self.settle_composer_link_preview(pending, &payload);
+        if let Some(asked) = pending
+            && let RequestPurpose::Newsfeed(purpose) = asked.purpose
+            && !matches!(payload, EnvelopePayload::Error(_))
+        {
+            return self.apply_newsfeed_answer(purpose, payload, asked, seq);
+        }
         match payload {
             // Each domain applies its own payloads
             // (`src/state/domains/<domain>/apply.rs`).
@@ -116,6 +122,9 @@ impl Session {
             }
             EnvelopePayload::Messages(payload) => {
                 self.apply_messages_payload(payload, pending, extra, seq)
+            }
+            EnvelopePayload::Newsfeed(payload) => {
+                self.apply_newsfeed_payload(payload, pending, extra, seq)
             }
             EnvelopePayload::Payments(payload) => {
                 self.apply_payments_payload(payload, pending, extra, seq)

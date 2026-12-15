@@ -46,6 +46,8 @@ pub enum EnvelopePayload {
     Media(MediaPayload),
     /// History, sending, editing, reactions, polls, translation and message menus.
     Messages(MessagesPayload),
+    /// The Newsfeed: read positions, recommendations, interests, its ads (TDLib 1.8.72).
+    Newsfeed(NewsfeedPayload),
     /// Payments, Premium, Stars and gifts.
     Payments(PaymentsPayload),
     /// Global and in-chat search, top chats and date jumps.
@@ -81,6 +83,7 @@ impl std::fmt::Debug for EnvelopePayload {
             Self::Groups(inner) => inner.fmt(f),
             Self::Media(inner) => inner.fmt(f),
             Self::Messages(inner) => inner.fmt(f),
+            Self::Newsfeed(inner) => inner.fmt(f),
             Self::Payments(inner) => inner.fmt(f),
             Self::Search(inner) => inner.fmt(f),
             Self::Settings(inner) => inner.fmt(f),
@@ -118,6 +121,7 @@ payload_domains!(
     Groups(GroupsPayload),
     Media(MediaPayload),
     Messages(MessagesPayload),
+    Newsfeed(NewsfeedPayload),
     Payments(PaymentsPayload),
     Search(SearchPayload),
     Settings(SettingsPayload),

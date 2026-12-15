@@ -30,6 +30,8 @@ pub enum RequestPurpose {
     Media(MediaPurpose),
     /// Requests for history, sending, editing, reactions, polls, translation and message menus.
     Messages(MessagesPurpose),
+    /// Requests for the TDLib 1.8.72 Newsfeed and hiding channels from chat lists.
+    Newsfeed(NewsfeedPurpose),
     /// Requests for payments, Premium, Stars and gifts.
     Payments(PaymentsPurpose),
     /// Requests for global and in-chat search, top chats and date jumps.
@@ -123,6 +125,7 @@ impl std::fmt::Debug for RequestPurpose {
             Self::Groups(inner) => inner.fmt(f),
             Self::Media(inner) => inner.fmt(f),
             Self::Messages(inner) => inner.fmt(f),
+            Self::Newsfeed(inner) => inner.fmt(f),
             Self::Payments(inner) => inner.fmt(f),
             Self::Search(inner) => inner.fmt(f),
             Self::Settings(inner) => inner.fmt(f),
@@ -200,6 +203,7 @@ purpose_domains!(
     Groups(GroupsPurpose),
     Media(MediaPurpose),
     Messages(MessagesPurpose),
+    Newsfeed(NewsfeedPurpose),
     Payments(PaymentsPurpose),
     Search(SearchPurpose),
     Settings(SettingsPurpose),

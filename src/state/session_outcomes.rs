@@ -10,6 +10,7 @@ impl Session {
     /// The account comes back on screen: what finished while it was away
     /// is not reported on the screen it comes back to.
     pub fn forget_screen_outcomes(&mut self) {
+        self.newsfeed.forget_screen();
         self.payments.verification_url = None;
         self.payments.receipt_error = None;
         self.payments.unlocked_notice = None;

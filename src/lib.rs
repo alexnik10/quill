@@ -324,6 +324,7 @@ pub mod video_decode;
 pub mod video_edit;
 pub mod video_encoder;
 pub mod video_timeline;
+pub mod view_metrics;
 pub mod viewer_extras;
 pub mod voice;
 #[cfg(feature = "ui")]

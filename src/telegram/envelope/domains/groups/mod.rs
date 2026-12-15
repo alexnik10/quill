@@ -72,6 +72,9 @@ pub enum GroupsPayload {
         /// B7: `supergroup.join_to_send_messages` (schema 1.8.67, line
         /// 2746) — discussion group members must join to write.
         join_to_send_messages: bool,
+        /// `supergroup.is_hidden_from_chat_lists` (TDLib 1.8.72): the
+        /// channel was joined only for the Newsfeed.
+        is_hidden_from_chat_lists: bool,
         /// `supergroup.paid_message_star_count`: Stars non-administrators
         /// pay per message (a channel's direct messages group).
         paid_message_star_count: i64,
@@ -117,6 +120,8 @@ pub enum GroupsPayload {
         /// B7: `supergroup.join_to_send_messages` (schema 1.8.67, line
         /// 2746).
         join_to_send_messages: bool,
+        /// `supergroup.is_hidden_from_chat_lists` (TDLib 1.8.72).
+        is_hidden_from_chat_lists: bool,
         /// `supergroup.paid_message_star_count`.
         paid_message_star_count: i64,
         /// The viewer's side in a channel's direct messages.

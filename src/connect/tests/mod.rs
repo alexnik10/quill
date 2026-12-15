@@ -90,6 +90,7 @@ mod messaging;
 mod network_ticks;
 mod new_chat;
 mod new_contact;
+mod newsfeed;
 mod owned_bots;
 mod paid_messages;
 mod paid_messages_guard;

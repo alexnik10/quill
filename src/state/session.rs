@@ -120,6 +120,8 @@ pub struct Session {
     pub bots: Box<BotsState>,
     /// TDLib 1.8.70 community requests; `src/state/domains/communities/state.rs`.
     pub communities: Box<CommunitiesState>,
+    /// TDLib 1.8.72 Newsfeed; `src/state/domains/newsfeed/state.rs`.
+    pub newsfeed: Box<NewsfeedState>,
     /// Payments, receipts, Stars subscriptions, Premium and gifts.
     /// Declared in `src/state/domains/payments/state.rs`.
     pub payments: Box<PaymentsState>,
