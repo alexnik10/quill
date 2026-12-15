@@ -404,3 +404,10 @@ Added in PR #1552: `Cargo.toml` enables `ashpd` on `target_os = "freebsd"`
 alongside Linux, `src/reduce_motion.rs` reads the portal setting on FreeBSD,
 and `src/input/base/state.rs` (including its keybinding tests) shares Linux's
 non-macOS word/block-selection bindings on FreeBSD.
+
+## Shift+Insert pastes
+
+Changed by the Quill project in 2026
+(`docs/decisions/feat-shift-insert-paste.md`): `input/base/state.rs` binds
+`shift-insert` to `Paste` everywhere but macOS, next to `ctrl-v`;
+`input/base/text_spans.rs` tests it.
