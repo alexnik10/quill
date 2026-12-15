@@ -20,6 +20,7 @@ mod thread;
 use gpui_kit::RenderImage;
 pub use quill::message_widget::link::LinkKind;
 pub use quill::message_widget::storage::AreaName;
+use quill::message_widget::surface::{ContentSafeArea, SafeArea};
 use quill::wake::Signal;
 use std::collections::BTreeMap;
 use std::sync::mpsc::{Sender, channel};
@@ -67,6 +68,12 @@ enum Inbox {
     },
     Data(String),
     Width(f64),
+    #[expect(dead_code, reason = "sent by the bot profile page (#1605)")]
+    ContentSafeArea(ContentSafeArea),
+    #[expect(dead_code, reason = "sent by the bot profile page (#1605)")]
+    SafeArea(SafeArea),
+    #[expect(dead_code, reason = "sent by the bot profile page (#1605)")]
+    ViewportHeight(f64),
     Respond {
         token: u64,
         outcome: Result<String, i32>,
@@ -85,7 +92,8 @@ enum Inbox {
 pub enum RuntimeEvent {
     /// The widget's scripts ran and it drew.
     Started,
-    /// The height it wants, CSS px (already within 50–600).
+    /// The height it wants, CSS px (already within its surface's bounds:
+    /// 50–600 in a bubble, the viewport to the page ceiling on a profile page).
     Height(f32),
     /// It stopped on a limit (CPU, memory, the validator); its last frame stays.
     Stopped(String),
@@ -173,6 +181,21 @@ impl Runtime {
     }
     pub fn set_width(&self, width: f64) {
         self.send(Inbox::Width(width));
+    }
+    /// What the client draws over the widget changed with the layout.
+    #[expect(dead_code, reason = "called by the bot profile page (#1605)")]
+    pub fn set_content_safe_area(&self, area: ContentSafeArea) {
+        self.send(Inbox::ContentSafeArea(area));
+    }
+    /// The device's edges over a profile page changed (ignored in a bubble).
+    #[expect(dead_code, reason = "called by the bot profile page (#1605)")]
+    pub fn set_safe_area(&self, area: SafeArea) {
+        self.send(Inbox::SafeArea(area));
+    }
+    /// A profile page's viewport changed, CSS px (ignored in a bubble).
+    #[expect(dead_code, reason = "called by the bot profile page (#1605)")]
+    pub fn set_viewport_height(&self, height: f64) {
+        self.send(Inbox::ViewportHeight(height));
     }
     pub fn respond(&self, token: u64, outcome: Result<String, i32>) {
         self.send(Inbox::Respond { token, outcome });

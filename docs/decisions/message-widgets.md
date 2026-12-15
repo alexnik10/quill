@@ -112,7 +112,8 @@ and pthread. build.rs compiles it optimized in every profile.
 - widget-sandbox publishes no license. At v0.6.1 and on `main` the
   repository has no LICENSE file, its `package.json` is private with no
   license field, and GitHub reports none (checked 2026-11-09, and again at
-  the 2026-11-13 bump to `a6cf612`). The owner
+  the 2026-11-13 bump to `a6cf612` and the 2026-12-14 bump to `733594c`).
+  The owner
   cleared shipping it as is on 2026-11-09. If upstream adds a license
   later, its text goes into `licenses/message-widgets.txt`.
 - Telegram Desktop's `tgw/` (GPLv3) was read for behavior only. No code was
@@ -276,6 +277,29 @@ Most are in the engine; the rest are in Telegram Desktop's own glue
 - Not needed in Quill: the damaged-PNG bit-depth check (Quill has no
   partial-PNG path; the decoder refuses the file) and the Qt-specific
   stroker costs.
+
+### Profile surface bump 2026-12-14
+
+The engine moved on for bot profile widgets (#1605), the runtime only; the
+profile page itself comes with TDLib's `botInfo.profile_widget`.
+
+- widget-sandbox `733594c`: three commits after `a6cf612` that add the
+  profile page as a second place (`WidgetSurface::Profile`), the device's
+  edges as a second safe-area layer (`WidgetSafeArea`) and a page's
+  viewport (`viewportHeight`). Not `622dab1`, which Telegram Desktop pins:
+  it replaces QuickJS with Nova (MPL-2.0, a global allocator of its own).
+- twidget `7716f61`, the commit Telegram Desktop pins: 168 commits of
+  layout, canvas, selection and parser work and the renderer side of the
+  profile page. Its two ends over a byte channel (`remote`, `wire`,
+  `platform_end`, `renderer_end`) are not vendored: Quill's renderer runs
+  in process.
+- The C ABI takes `surface`, `contentSafeArea`, `safeArea` and
+  `viewportHeight` in `qw_create`'s options and has
+  `qw_set_content_safe_area`, `qw_set_safe_area` and
+  `qw_set_viewport_height`; Rust builds the options from
+  `message_widget::surface::Surface`. A page has no chat type, and
+  `context.wallet` stays false on both places. Bubbles launch exactly as
+  before.
 
 ## Verification
 

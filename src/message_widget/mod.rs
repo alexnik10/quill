@@ -7,6 +7,7 @@
 
 pub mod link;
 pub mod storage;
+pub mod surface;
 
 use crate::ids::{ChatId, MessageId};
 use crate::telegram::envelope::TdError;

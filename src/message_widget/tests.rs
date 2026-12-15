@@ -1,4 +1,5 @@
 use super::storage::{self, QUOTA_BYTES, Stored};
+use super::surface::{ContentSafeArea, PAGE_MAX_HEIGHT, SafeArea, Surface};
 use super::*;
 use crate::telegram::envelope::TdError;
 
@@ -16,6 +17,63 @@ fn entry(message: i64, live: bool, visible: bool, hidden_at: u64) -> PoolEntry {
         visible,
         hidden_at,
     }
+}
+
+#[test]
+fn a_bubble_launches_in_its_chat_place_with_no_page_fields() {
+    let mut options = serde_json::json!({"width": 320});
+    let band = ContentSafeArea {
+        bottom: 18.0,
+        corner_right: 46.0,
+        ..ContentSafeArea::default()
+    };
+    Surface::Message.write_options(band, &mut options);
+    assert_eq!(
+        options,
+        serde_json::json!({
+            "width": 320,
+            "surface": "message",
+            "maxHeight": 600.0,
+            "contentSafeArea": {"top": 0.0, "right": 0.0, "bottom": 18.0, "left": 0.0,
+                                "cornerLeft": 0.0, "cornerRight": 46.0},
+        })
+    );
+}
+
+#[test]
+fn a_profile_page_launches_with_its_edges_viewport_and_page_ceiling() {
+    let mut options = serde_json::json!({"width": 390});
+    let page = Surface::Profile {
+        safe_area: SafeArea {
+            top: 44.0,
+            bottom: 34.0,
+            ..SafeArea::default()
+        },
+        viewport_height: 844.0,
+    };
+    let chrome = ContentSafeArea {
+        top: 56.0,
+        bottom: 72.0,
+        ..ContentSafeArea::default()
+    };
+    page.write_options(chrome, &mut options);
+    assert_eq!(options["surface"], "profile");
+    assert_eq!(options["maxHeight"], f64::from(PAGE_MAX_HEIGHT));
+    assert_eq!(
+        options["safeArea"],
+        serde_json::json!({"top": 44.0, "right": 0.0, "bottom": 34.0, "left": 0.0})
+    );
+    assert_eq!(options["viewportHeight"], 844.0);
+    assert_eq!(options["contentSafeArea"]["top"], 56.0);
+    assert_eq!(options["contentSafeArea"]["bottom"], 72.0);
+    assert_eq!(options["width"], 390);
+}
+
+#[test]
+fn the_place_never_turns_options_that_are_not_an_object_into_one() {
+    let mut options = serde_json::Value::Null;
+    Surface::Message.write_options(ContentSafeArea::default(), &mut options);
+    assert!(options.is_null());
 }
 
 #[test]

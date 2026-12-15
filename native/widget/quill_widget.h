@@ -63,6 +63,21 @@ void qw_set_theme(qw_widget *widget, const char *theme, size_t len);
 void qw_set_data(qw_widget *widget, const char *data, size_t len);
 void qw_set_width(qw_widget *widget, double width);
 void qw_set_max_height(qw_widget *widget, double height);
+/// What the client draws over the widget, CSS px (twidget::WidgetContentSafeArea): in a bubble the
+/// time's band and its corner, on a profile page the native header (top) and the Start button (bottom).
+typedef struct qw_content_safe_area {
+    double top, right, bottom, left, corner_left, corner_right;
+} qw_content_safe_area;
+/// The device's edges over the widget, CSS px (twidget::WidgetSafeArea); 0 in a bubble whatever is passed.
+typedef struct qw_safe_area {
+    double top, right, bottom, left;
+} qw_safe_area;
+/// The layout changed what the client draws over the widget; never per frame.
+void qw_set_content_safe_area(qw_widget *widget, const qw_content_safe_area *area);
+/// The screen's layout changed the device's edges (a profile page only); never per frame.
+void qw_set_safe_area(qw_widget *widget, const qw_safe_area *area);
+/// A profile page's viewport, CSS px: `--tg-viewport-height` and the page's least height. Ignored in a bubble.
+void qw_set_viewport_height(qw_widget *widget, double height);
 /// The answer to request `token` (an event "request"): failure 0 answered (result may be NULL), 1 timeout,
 /// 2 rate limited, 3 failed.
 void qw_respond(qw_widget *widget, uint64_t token, int32_t failure, const char *result, size_t len);

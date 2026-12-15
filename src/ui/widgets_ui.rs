@@ -18,6 +18,7 @@ use gpui_kit::*;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr_with};
 use quill::message_widget::storage;
+use quill::message_widget::surface::{ContentSafeArea, Surface};
 use quill::message_widget::{
     Lifecycle, PoolEntry, QueryOutcome, WidgetAnswer, WidgetKey, capacity, card_width,
     initial_height, victim,
@@ -433,10 +434,9 @@ impl QuillApp {
         let Some(entry) = self.widgets.entries.get_mut(&key) else {
             return;
         };
-        let options = serde_json::json!({
+        let mut options = serde_json::json!({
             "width": entry.presence.width().max(1.0),
             "dpr": dpr,
-            "maxHeight": quill::message_widget::MAX_HEIGHT,
             "visible": entry.presence.is_shown(),
             "locale": quill::lang::current_pack_id(),
             "theme": serde_json::from_str::<serde_json::Value>(&theme).unwrap_or_default(),
@@ -450,6 +450,7 @@ impl QuillApp {
                 "chatType": if content.is_copy { "" } else { chat_type.unwrap_or("") },
             },
         });
+        Surface::Message.write_options(ContentSafeArea::default(), &mut options);
         let streak = entry.lifecycle.streak();
         let runtime = Runtime::start(Launch {
             html: content.html,

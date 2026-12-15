@@ -166,6 +166,9 @@ fn apply(
         }
         Inbox::Data(data) => native.set_data(&data),
         Inbox::Width(width) => native.set_width(width),
+        Inbox::ContentSafeArea(area) => native.set_content_safe_area(area),
+        Inbox::SafeArea(area) => native.set_safe_area(area),
+        Inbox::ViewportHeight(height) => native.set_viewport_height(height),
         Inbox::Respond { token, outcome } => {
             native.respond(token, outcome.as_deref().map_err(|code| *code))
         }

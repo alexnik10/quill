@@ -2,9 +2,11 @@
 
 #include "computed_style.h"
 #include "css.h"
+#include "text_widths.h"
 #include "tw_ua_stylesheet.h"
 
 #include <litehtml.h>
+#include <litehtml/c_locale.h>
 #include <litehtml/html_tag.h>
 #include <litehtml/render_inline_context.h>
 #include <litehtml/render_item.h>
@@ -387,7 +389,7 @@ Json rect_json(const Rect& r) {
     return o;
 }
 
-double now_ms() {
+double steady_ms() {
     using namespace std::chrono;
     return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
@@ -435,7 +437,7 @@ std::optional<float> shimmer_x(const std::string& value, const Rect& area, const
         if (token == "center") return room / 2;
         if (token == "right" || token == "bottom") return room;
         char* end = nullptr;
-        float v = std::strtof(token.c_str(), &end);
+        float v = litehtml::c_strtof(token.c_str(), &end);
         if (end == token.c_str()) return std::nullopt;
         std::string unit(end);
         if (unit == "%") return room * v / 100;
@@ -554,11 +556,6 @@ constexpr size_t MAX_CACHED_PAINTS = 128;
 constexpr size_t MAX_CACHED_COMMANDS = 50000;
 /// A repeated background is recorded tile by tile while the display list is shorter than this; then once per layer.
 constexpr size_t MAX_TILED_COMMANDS = 65536;
-/// Measured widths, keyed by their text: longer text is measured each time, and every face's keys
-/// together stay within the byte bound.
-constexpr size_t MAX_WIDTH_ENTRIES = 4096;
-constexpr size_t MAX_WIDTH_KEY = 256;
-constexpr size_t MAX_WIDTH_BYTES = 1 << 20;
 /// Past this a selectable run's carets are spread evenly over its width rather than measured: a press
 /// or a move must not shape a long unbroken run once per probe.
 constexpr size_t MAX_MEASURED_RUN = 4096;
@@ -633,20 +630,26 @@ struct Renderer::Node {
     std::vector<Node*> children;
 };
 
+bool Renderer::PatchLog::ById::operator()(const Node* a, const Node* b) const { return a->id < b->id; }
+
 #ifdef TW_LITEHTML_TWIDGET
+class Container;
+
 /// Where overflow-wrap may break a word that does not fit: between user-perceived characters, measured
 /// through the container like any other text. Clusters are approximated from code points (combining
 /// marks, variation selectors, skin tones, tags and ZWJ sequences stay together; regional indicators
 /// pair up), which is all the fork asks of a platform without a grapheme API.
 class TextBreaker final : public litehtml::text_breaker {
 public:
-    TextBreaker(litehtml::document_container& measure, const std::string& text, litehtml::uint_ptr font)
-        : measure_(measure), text_(text), font_(font) {
-        boundaries_.push_back(0);
+    TextBreaker(Container& measure, const std::string& text, litehtml::uint_ptr font)
+        : measure_(measure), text_(text), font_(font), boundaries_(points(text)) {}
+
+    static std::vector<size_t> points(const std::string& text) {
+        std::vector<size_t> boundaries{0};
         bool ascii = std::all_of(text.begin(), text.end(), [](unsigned char c) { return c >= 0x20 && c < 0x7f; });
         if (ascii) {
-            for (size_t i = 1; i <= text.size(); i++) boundaries_.push_back(i);
-            return;
+            for (size_t i = 1; i <= text.size(); i++) boundaries.push_back(i);
+            return boundaries;
         }
         auto decode = [&](size_t at, uint32_t& cp) {
             unsigned char c = (unsigned char)text[at];
@@ -670,11 +673,12 @@ public:
             size_t n = decode(at, cp);
             bool joined = at > 0 && (extends(cp) || previous == 0x200d || (regional(cp) && regionals % 2 == 1));
             regionals = regional(cp) ? regionals + 1 : 0;
-            if (at > 0 && !joined) boundaries_.push_back(at);
+            if (at > 0 && !joined) boundaries.push_back(at);
             previous = cp;
             at += n;
         }
-        boundaries_.push_back(text.size());
+        boundaries.push_back(text.size());
+        return boundaries;
     }
 
     size_t fit(size_t start, litehtml::pixel_t width) override {
@@ -682,11 +686,11 @@ public:
         if (first == boundaries_.end() || first + 1 == boundaries_.end()) return start;
         // At least one character goes on the line, however narrow it is.
         size_t lo = size_t(first - boundaries_.begin()) + 1, hi = boundaries_.size() - 1;
-        if (float(width) <= 0 || measure(start, boundaries_[lo]) > float(width)) return boundaries_[lo];
+        if (float(width) <= 0 || measure(start, boundaries_[lo], *first == start) > float(width)) return boundaries_[lo];
         // The end of the line is near its start: halving the whole rest of the text measures it for every line.
         for (size_t step = 1; lo < hi; step *= 2) {
             size_t probe = std::min(hi, lo + step);
-            if (measure(start, boundaries_[probe]) > float(width)) {
+            if (measure(start, boundaries_[probe], false) > float(width)) {
                 hi = probe - 1;
                 break;
             }
@@ -694,7 +698,7 @@ public:
         }
         while (lo < hi) {
             size_t mid = (lo + hi + 1) / 2;
-            if (measure(start, boundaries_[mid]) <= float(width)) lo = mid;
+            if (measure(start, boundaries_[mid], false) <= float(width)) lo = mid;
             else hi = mid - 1;
         }
         return boundaries_[lo];
@@ -703,17 +707,16 @@ public:
     litehtml::pixel_t minimum_width() override {
         if (minimum_ < 0) {
             minimum_ = 0;
-            for (size_t i = 1; i < boundaries_.size(); i++) minimum_ = std::max(minimum_, measure(boundaries_[i - 1], boundaries_[i]));
+            for (size_t i = 1; i < boundaries_.size(); i++) minimum_ = std::max(minimum_, measure(boundaries_[i - 1], boundaries_[i], true));
         }
         return litehtml::pixel_t(minimum_);
     }
 
 private:
-    float measure(size_t from, size_t to) {
-        return float(measure_.text_width(text_.substr(from, to - from).c_str(), font_));
-    }
+    /// The width of [from, to), one character when `character`.
+    float measure(size_t from, size_t to, bool character);
 
-    litehtml::document_container& measure_;
+    Container& measure_;
     std::string text_;
     litehtml::uint_ptr font_;
     std::vector<size_t> boundaries_;
@@ -723,7 +726,11 @@ private:
 
 // ───────────────────────── litehtml container ─────────────────────────
 
-class Container : public litehtml::document_container {
+class Container : public litehtml::document_container
+#ifdef TW_LITEHTML_TWIDGET
+    , private LayoutWidths::Fonts
+#endif
+{
 public:
     Container(Renderer& r, Backend& backend) : r_(r), backend_(backend) {}
     ~Container() override {
@@ -748,18 +755,43 @@ public:
     /// nothing again, and the renderer stops (Renderer::stop_layout).
     void layout(float width) {
         uint64_t elements = 0;
-        std::vector<const litehtml::element*> pending;
-        if (auto root = doc_->root()) pending.push_back(root.get());
+        std::vector<std::pair<litehtml::element*, bool>> pending;
+#ifdef TW_LITEHTML_TWIDGET
+        std::vector<litehtml::el_text*> owed, shown;
+#endif
+        if (auto root = doc_->root()) pending.emplace_back(root.get(), false);
         while (!pending.empty()) {
-            const litehtml::element* el = pending.back();
+            auto [el, hidden] = pending.back();
             pending.pop_back();
             elements++;
-            for (const auto& child : el->children()) pending.push_back(child.get());
+            hidden = hidden || el->css().get_display() == litehtml::display_none;
+#ifdef TW_LITEHTML_TWIDGET
+            if (el->is_text()) {
+                auto text = dynamic_cast<litehtml::el_text*>(el);
+                if (text && text->width_owed()) owed.push_back(text);
+                if (text && !hidden) shown.push_back(text);
+            }
+#endif
+            const auto& children = el->children();
+            for (auto it = children.rbegin(); it != children.rend(); ++it) pending.emplace_back(it->get(), hidden);
         }
+#ifdef TW_LITEHTML_TWIDGET
+        widths_.before(owed, shown);
+#endif
         doc_->set_layout_budget(kLayoutBudgetBase + kLayoutBudgetPerElement * elements);
         doc_->render(litehtml::pixel_t(width));
+#ifdef TW_LITEHTML_TWIDGET
+        widths_.after();
+#endif
         if (doc_->layout_exhausted()) r_.stop_layout(doc_->layout_spent());
     }
+#ifdef TW_LITEHTML_TWIDGET
+    /// A character's width where a text breaks, as text_width gives it.
+    litehtml::pixel_t break_width(const char* text, litehtml::uint_ptr h) {
+        if (text) widths_.character(h, text);
+        return text_width(text, h);
+    }
+#endif
 
     /// The last layout ran past the budget: the document is laid out no more.
     bool exhausted() const { return doc_ && doc_->layout_exhausted(); }
@@ -822,6 +854,7 @@ public:
 #else
         doc_ = litehtml::document::createFromString(litehtml::estring(html), this, master_css_);
 #endif
+        documents_++;
         if (!doc_) return true;
         rendered_width_ = float(r_.width_);
         layout(rendered_width_);
@@ -1263,6 +1296,8 @@ public:
         return false;
     }
     litehtml::document* doc() const { return doc_.get(); }
+    /// Which document this is, counted from 1; 0 for none. A new document may have the last one's address.
+    uint64_t document_serial() const { return doc_ ? documents_ : 0; }
     /// What a litehtml font handle is for the backend: its font, its descent and its spacings.
     bool font_info(uintptr_t h, int& handle, float& descent, float& letter, float& word) const {
         auto it = fonts_.find(litehtml::uint_ptr(h));
@@ -1381,6 +1416,7 @@ public:
     std::shared_ptr<litehtml::text_breaker> create_text_breaker(const std::string& text, litehtml::uint_ptr font) override {
         return fonts_.count(font) ? std::make_shared<TextBreaker>(*this, text, font) : nullptr;
     }
+    bool measures_text_later() const override { return true; }
 #endif
     litehtml::pixel_t text_width(const char* text, litehtml::uint_ptr h) override {
         auto it = fonts_.find(h);
@@ -2338,39 +2374,10 @@ public:
 private:
     /// A backend font for one description, shared by every document and font handle asking for it,
     /// with the widths measured in it.
-    struct Face {
-        int handle = 0;
+    struct Face : FaceWidths {
         FontMetrics metrics;
         int uses = 0;  // litehtml font handles on it
         uint64_t used = 0;
-        struct Hash {
-            using is_transparent = void;
-            size_t operator()(std::string_view s) const { return std::hash<std::string_view>{}(s); }
-        };
-        std::unordered_map<std::string, float, Hash, std::equal_to<>> widths;
-        size_t* pool = nullptr;  // the key bytes every face holds
-        size_t bytes = 0;        // this face's share of them
-        Face() = default;
-        Face(const Face&) = delete;
-        Face& operator=(const Face&) = delete;
-        ~Face() { forget(); }
-        void forget() {
-            widths.clear();
-            if (pool) *pool -= bytes;
-            bytes = 0;
-        }
-        float width(Backend& backend, std::string_view text) {
-            if (auto c = widths.find(text); c != widths.end()) return c->second;
-            float w = backend.text_width(handle, std::string(text));
-            // Words repeat across documents, but a widget that types a counter would grow this forever.
-            if (text.size() > MAX_WIDTH_KEY) return w;
-            if (widths.size() >= MAX_WIDTH_ENTRIES || (pool && *pool + text.size() > MAX_WIDTH_BYTES)) forget();
-            if (pool && *pool + text.size() > MAX_WIDTH_BYTES) return w;  // other faces hold the budget
-            widths.emplace(std::string(text), w);
-            bytes += text.size();
-            if (pool) *pool += text.size();
-            return w;
-        }
     };
     using FaceKey = std::tuple<std::string, float, int, bool, std::string>;
     Face* face_for(const std::string& family, float size, int weight, bool italic, const std::string& features = {}) {
@@ -2417,6 +2424,23 @@ private:
             return w;
         }
     };
+#ifdef TW_LITEHTML_TWIDGET
+    const Font* font_of(litehtml::uint_ptr h) const {
+        const auto it = fonts_.find(h);
+        return it == fonts_.end() ? nullptr : &it->second;
+    }
+    FaceWidths* face(litehtml::uint_ptr h) const override {
+        const Font* font = font_of(h);
+        return font ? font->face : nullptr;
+    }
+    std::vector<std::string_view> painted_units(litehtml::uint_ptr h, std::string_view text) const override {
+        const Font* font = font_of(h);
+        if (font && font->letter_spacing != 0) return spacing_units(text);
+        if (font && font->word_spacing != 0 && spacing_spaces(text)) return spacing_words(text);
+        return {};
+    }
+    std::vector<size_t> break_points(const std::string& text) const override { return TextBreaker::points(text); }
+#endif
     struct Image {
         int id = 0;
         int canvas = 0;
@@ -2486,6 +2510,7 @@ private:
     Backend& backend_;
     bool trusted_styles_ = false;
     litehtml::document::ptr doc_;
+    uint64_t documents_ = 0;
 #ifdef TW_LITEHTML_TWIDGET
     std::vector<litehtml::transform_matrix> groups_;  // accumulated, during draw()
 #endif
@@ -2522,9 +2547,13 @@ private:
     std::map<FaceKey, std::unique_ptr<Face>> faces_;
     uint64_t face_clock_ = 0;
     std::unordered_map<litehtml::uint_ptr, Font> fonts_;
+#ifdef TW_LITEHTML_TWIDGET
+    LayoutWidths widths_{backend_, *this, width_bytes_};
+#endif
     size_t built_fonts_ = 0;
     litehtml::uint_ptr next_font_ = 0;
-    std::unordered_map<std::string, Image> images_;
+    /// By source, in the sources' order: image_ready takes the first image of an id, and id 0 repeats.
+    std::map<std::string, Image> images_;
     int next_image_ = 0;
     size_t image_sources_ = 0, image_bytes_ = 0;
     bool images_full_ = false;
@@ -2557,10 +2586,17 @@ public:
     }
 };
 
+#ifdef TW_LITEHTML_TWIDGET
+float TextBreaker::measure(size_t from, size_t to, bool character) {
+    const std::string piece = text_.substr(from, to - from);
+    return float(character ? measure_.break_width(piece.c_str(), font_) : measure_.text_width(piece.c_str(), font_));
+}
+#endif
+
 // ───────────────────────── Renderer ─────────────────────────
 
-Renderer::Renderer(double width, double dpr, bool dark, Backend& backend)
-    : container_(std::make_unique<Container>(*this, backend)), backend_(backend), width_(bounded(width, 0, WIDTH_CEILING)), dpr_(bounded(dpr, MIN_DPR, MAX_DPR)), dark_(dark), vp_height_(int(MIN_HEIGHT)) {
+Renderer::Renderer(double width, double dpr, bool dark, Backend& backend, Clock* clock)
+    : container_(std::make_unique<Container>(*this, backend)), backend_(backend), clock_(clock), width_(bounded(width, 0, WIDTH_CEILING)), dpr_(bounded(dpr, MIN_DPR, MAX_DPR)), dark_(dark), vp_height_(int(MIN_HEIGHT)) {
     auto make = [](const char* tag) {
         auto n = std::make_unique<Node>();
         n->tag = tag;
@@ -2572,7 +2608,7 @@ Renderer::Renderer(double width, double dpr, bool dark, Backend& backend)
     head_node_->parent = html_node_.get();
     body_node_->parent = html_node_.get();
     html_node_->children = {head_node_.get(), body_node_.get()};
-    safe_area_vars_ = css::content_safe_area_variables(Json());
+    apply_place();
     apply_theme(Json::object().set("colorScheme", dark ? "dark" : "light"));
     rebuild();
 }
@@ -2585,8 +2621,11 @@ bool Renderer::apply_theme(const Json& theme) {
     return true;
 }
 
-bool Renderer::apply_safe_area(const Json& inset) {
-    auto vars = css::content_safe_area_variables(inset);
+bool Renderer::apply_place() {
+    auto vars = css::safe_area_variables(device_inset_, page_);
+    auto content = css::content_safe_area_variables(content_inset_, page_);
+    vars.insert(vars.end(), content.begin(), content.end());
+    if (page_viewport_ > 0) vars.emplace_back(css::VIEWPORT_HEIGHT_VARIABLE, Json::number(page_viewport_) + "px");
     if (vars == safe_area_vars_) return false;
     safe_area_vars_ = std::move(vars);
     apply_root_variables();
@@ -2617,10 +2656,12 @@ std::string Renderer::cursor() const {
 
 Renderer::~Renderer() {
     for (const auto& [id, canvas] : canvases_) backend_.canvas_release(canvas->id());
-    for (const auto& [css, font] : canvas_fonts_) backend_.delete_font(font.first);
+    release_canvas_fonts();
 }
 
-double Renderer::now_s() { return now_ms() / 1000; }
+double Renderer::now_ms() const { return clock_ ? clock_->now_ms() : steady_ms(); }
+double Renderer::now_s() const { return now_ms() / 1000; }
+double Renderer::clock() { return steady_ms() / 1000; }
 
 uint32_t Renderer::px_width() const { return uint32_t(std::ceil(width_ * dpr_)); }
 uint64_t Renderer::layouts() const { return container_->layouts(); }
@@ -2702,9 +2743,24 @@ std::vector<Json> Renderer::receive(const Json& msg) {
             rebuild();
             report_size(out);
         }
-    } else if (type == "safeArea") {
-        // The client's time over the widget (docs/sdk-v1.md §2.17): the UA layer pads the body by its band.
-        if (apply_safe_area(msg["inset"])) {
+    } else if (type == "safeArea" || type == "deviceSafeArea") {
+        // The client's chrome over the widget (the time's band in a bubble, the header and the Start button on a page)
+        // and the device's edges (docs/sdk-v1.md §2.17): the UA layer pads the body by their sum on all four sides.
+        (type == "safeArea" ? content_inset_ : device_inset_) = msg["inset"];
+        if (apply_place()) {
+            rebuild();
+            report_size(out);
+        }
+    } else if (type == "surface") {
+        // Where the widget is (docs/sdk-v1.md §2.19): on a profile page any inset ≥ 0, no corners, --tg-viewport-height,
+        // and a height of at least the viewport and at most the page ceiling.
+        page_ = msg["surface"].asString() == "profile";
+        page_viewport_ = css::page_viewport_height(page_, msg["viewportHeight"]);
+        double min_height = page_ ? std::max(MIN_HEIGHT, page_viewport_) : MIN_HEIGHT;
+        bool heights = min_height != min_height_ || (page_ && max_height_ != css::PAGE_MAX_HEIGHT);
+        min_height_ = min_height;
+        if (page_) max_height_ = css::PAGE_MAX_HEIGHT;
+        if (apply_place() || heights) {
             rebuild();
             report_size(out);
         }
@@ -3020,7 +3076,7 @@ void Renderer::apply_op(const Json& op, std::vector<Json>& out) {
             if (n->tag == "textarea") {
                 // A textarea's value is its text, a hole when it is the only content.
                 if (!n->children.empty()) patch_log_.valid = false;
-                else if (attached(n)) patch_log_.texts.insert(n);
+                else if (patch_log_.valid && attached(n)) patch_log_.texts.insert(n);
                 n->data = v;
                 for (Node* c : n->children) c->parent = nullptr;
                 n->children.clear();
@@ -3389,7 +3445,7 @@ void Renderer::rebuild(bool patch) {
 Renderer::NameMeter::NameMeter(Renderer& renderer) : r(renderer) {
 #ifdef TW_LITEHTML_TWIDGET
     if (r.name_meter_depth_++ == 0) {
-        const auto usage = litehtml::_id_usage();
+        const auto usage = litehtml::_id_thread_usage();
         names = usage.names;
         bytes = usage.bytes;
     }
@@ -3399,7 +3455,7 @@ Renderer::NameMeter::NameMeter(Renderer& renderer) : r(renderer) {
 Renderer::NameMeter::~NameMeter() {
 #ifdef TW_LITEHTML_TWIDGET
     if (--r.name_meter_depth_ != 0) return;
-    const auto usage = litehtml::_id_usage();
+    const auto usage = litehtml::_id_thread_usage();
     r.stats_.names += usage.names - names;
     r.stats_.name_bytes += usage.bytes - bytes;
     if (r.stats_.names > MAX_NAMES || r.stats_.name_bytes > MAX_NAME_BYTES) r.stop_names();
@@ -3460,7 +3516,7 @@ void Renderer::build_document(bool patch) {
         stats_.parse_ms += b - a;  // litehtml lays out inside createFromString+render; not separable
         stats_.passes++;
         if (pass == 0 && container_->patched()) stats_.patched++;
-        int h = int(std::ceil(std::clamp(container_->height(), MIN_HEIGHT, max_height_)));
+        int h = int(std::ceil(std::clamp(container_->height(), min_height_, std::max(min_height_, max_height_))));
         if (h == vp_height_) break;
         bool again = container_->depends_on_viewport_height(html_);
         vp_height_ = h;
@@ -3476,7 +3532,7 @@ void Renderer::build_document(bool patch) {
         container_->drop();
         html_ = serialize();
         container_->build(html_, vp_height_);
-        vp_height_ = int(std::ceil(std::clamp(container_->height(), MIN_HEIGHT, max_height_)));
+        vp_height_ = int(std::ceil(std::clamp(container_->height(), min_height_, std::max(min_height_, max_height_))));
         container_->viewport_resized(vp_height_);
         changed = true;
     }
@@ -3561,7 +3617,7 @@ bool Renderer::patch_document() {
         changes.push_back(std::move(change));
     }
     if (!container_->patch(changes)) return false;
-    int h = int(std::ceil(std::clamp(container_->height(), MIN_HEIGHT, max_height_)));
+    int h = int(std::ceil(std::clamp(container_->height(), min_height_, std::max(min_height_, max_height_))));
     // A new height moves the viewport: when the layout depends on it, the full path settles that, with
     // the patch already in. Style sheets only change through that path, so html_'s are current.
     if (h != vp_height_) {
@@ -3682,7 +3738,7 @@ void Renderer::apply_overrides(StyleOverrides sampled) {
     }
     double t0 = now_ms();
     if (ok && container_->restyle(patches) && !layout_stopped_) {
-        int h = int(std::ceil(std::clamp(container_->height(), MIN_HEIGHT, max_height_)));
+        int h = int(std::ceil(std::clamp(container_->height(), min_height_, std::max(min_height_, max_height_))));
         if (h == vp_height_) {
             doc_height_ = std::ceil(container_->height());
             stats_.parse_ms = now_ms() - t0;
@@ -4066,16 +4122,19 @@ void Renderer::update_composition(double now) {
             }
             // The widest margin around it that nothing paints over.
             Rect at = bounds_under(p.box, m);
+            Rect room = at;
             for (float margin : {std::max(48.0f, std::max(p.box.w, p.box.h) / 2), 16.0f, 2.0f}) {
-                p.reach = Rect{at.x - margin, at.y - margin, at.w + 2 * margin, at.h + 2 * margin};
-                if (p.has_clip) p.reach = intersection(p.reach, p.clip);
+                room = Rect{at.x - margin, at.y - margin, at.w + 2 * margin, at.h + 2 * margin};
+                p.reach = p.has_clip ? intersection(room, p.clip) : room;
                 if (!container_->covered(el, p.reach, trace, others)) break;
             }
+            // A clip that all the room is inside, away from its corners, cuts nothing: the layer goes without.
+            // The room as it is before the clip cuts it: what is left of it is inside the clip always.
             if (p.has_clip) {
                 const Radii& q = p.clip_radii;
                 float corner = std::max({q.tlx, q.tly, q.trx, q.try_, q.brx, q.bry, q.blx, q.bly});
                 Rect inner{p.clip.x + corner, p.clip.y + corner, p.clip.w - 2 * corner, p.clip.h - 2 * corner};
-                if (contains(inner, p.reach)) p.has_clip = false;
+                if (contains(inner, room)) p.has_clip = false;
             }
             elements[id] = el;
             next.emplace(id, std::move(p));
@@ -4292,10 +4351,7 @@ Canvas* Renderer::canvas_for(Node* n) {
 
 void Renderer::run_canvas(Canvas& canvas, const Json& cmds) {
     // Fonts are held across one batch at most, so a widget cycling through font strings cannot grow this.
-    if (canvas_fonts_.size() > 64) {
-        for (const auto& [font_css, font] : canvas_fonts_) backend_.delete_font(font.first);
-        canvas_fonts_.clear();
-    }
+    if (canvas_fonts_.size() > 64) release_canvas_fonts();
     std::vector<CanvasOp> ops;
     canvas.run(cmds, ops);
     if (ops.empty()) return;
@@ -4337,15 +4393,30 @@ void Renderer::forget_canvas(int64_t id) {
     canvases_.erase(it);
 }
 
+void Renderer::set_canvas_font_hook(CanvasFontHook hook) {
+    if (hook) release_canvas_fonts();
+    canvas_font_hook_ = std::move(hook);
+}
+
+void Renderer::release_canvas_fonts() {
+    for (int handle : canvas_font_order_) backend_.delete_font(handle);
+    canvas_font_order_.clear();
+    canvas_fonts_.clear();
+}
+
 int Renderer::canvas_font(const std::string& font, FontMetrics& metrics) {
+    if (canvas_font_hook_) return canvas_font_hook_(backend_, font, metrics);
     if (auto it = canvas_fonts_.find(font); it != canvas_fonts_.end()) {
         metrics = it->second.second;
         return it->second.first;
     }
     css::Font f = css::parse_font(font);
-    int handle = backend_.create_font(f.family, f.size, f.weight, f.italic, {}, metrics);
+    int handle = backend_.create_canvas_font(f.family, f.size, f.weight, f.italic, metrics);
     if (handle && metrics.em_ascent == 0 && metrics.em_descent == 0) set_em_box(metrics, metrics.ascent, metrics.descent, f.size);
-    if (handle) canvas_fonts_.emplace(font, std::make_pair(handle, metrics));
+    if (handle) {
+        canvas_fonts_.emplace(font, std::make_pair(handle, metrics));
+        canvas_font_order_.push_back(handle);
+    }
     return handle;
 }
 
@@ -4353,10 +4424,7 @@ float Renderer::canvas_text_width(int font, const std::string& text) { return ba
 
 Json Renderer::measure_text(const std::string& font, const std::string& text) {
     // In the font fillText draws it with: the canvas's, not a document's.
-    if (canvas_fonts_.size() > 64) {
-        for (const auto& [font_css, held] : canvas_fonts_) backend_.delete_font(held.first);
-        canvas_fonts_.clear();
-    }
+    if (canvas_fonts_.size() > 64) release_canvas_fonts();
     FontMetrics fm;
     int handle = canvas_font(font, fm);
     float width = handle ? backend_.text_width(handle, text) : 0.0f;
@@ -4985,7 +5053,7 @@ bool Renderer::match_media(const std::string& query) const {
         if (i == std::string::npos) return NAN;
         size_t j = i + std::strlen(key);
         while (j < q.size() && (q[j] == ' ' || q[j] == ':')) j++;
-        return std::atof(q.c_str() + j);
+        return litehtml::c_atof(q.c_str() + j);
     };
     double v;
     if (!std::isnan(v = px("max-width"))) return width_ <= v;
@@ -5053,6 +5121,13 @@ twidget::WidgetGestureClaim Renderer::gesture_claim(int64_t target) const {
         if (auto el = n->id ? container_->element(n->id) : nullptr) values.push_back(computed_touch_action(el));
     }
     return twidget::gesture::claimOf(values, prevented);
+}
+
+twidget::WidgetGestureClaim Renderer::claim_at(double x, double y) {
+    NameMeter name_meter(*this);
+    settle(pending_events_);
+    if (frozen_) return {};
+    return gesture_claim(widget_id_at(x, y, nullptr));
 }
 
 std::optional<double> Renderer::hold_deadline() const {
@@ -6090,7 +6165,7 @@ void Renderer::restyled_by_input() {
 bool Renderer::selectable_text() const {
 #ifdef TW_LITEHTML_TWIDGET
     litehtml::document* doc = container_->doc();
-    std::pair<const void*, uint64_t> key{doc, doc ? doc->style_epoch() : 0};
+    std::pair<uint64_t, uint64_t> key{container_->document_serial(), doc ? doc->style_epoch() : 0};
     if (key == selectable_key_) return selectable_;
     selectable_key_ = key;
     selectable_ = false;
