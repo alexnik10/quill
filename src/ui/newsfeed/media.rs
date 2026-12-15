@@ -469,8 +469,7 @@ pub(super) fn render_expanded_media_preview(
             .flex_col()
             .gap_1p5();
 
-        let mut rows = shown.chunks(2).enumerate();
-        while let Some((row_ix, chunk)) = rows.next() {
+        for (row_ix, chunk) in shown.chunks(2).enumerate() {
             let mut row = div().flex().gap_1p5().w_full();
             for (col_ix, item) in chunk.iter().enumerate() {
                 let global_ix = row_ix * 2 + col_ix;
