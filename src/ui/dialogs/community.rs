@@ -12,7 +12,7 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use quill::lang::{keys, tr, tr_with};
+use quill::lang::{keys, tr};
 use quill::state::{InfoPanelTarget, Session};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -426,27 +426,51 @@ pub fn render_community_info_panel(
         });
     body = body.child(match full_info {
         Some(info) => {
-            let stats = div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(tr_with(
-                    keys::Q_OPS_ADMINS_BANNED_PENDING_REQUESTS,
-                    &[
-                        ("administrator_count", &info.administrator_count.to_string()),
-                        ("banned_count", &info.banned_count.to_string()),
-                        (
-                            "add_chat_request_count",
-                            &info.add_chat_request_count.to_string(),
-                        ),
-                    ],
-                ));
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .w_full()
-                .child(stats)
-                .child(app.community_info_sections(community_id, cx))
+            let muted = cx.theme().muted_foreground;
+            let mut section = div().flex().flex_col().gap_2().w_full();
+            if community.is_administrator {
+                section = section.child(
+                    action_row(
+                        format!("community-info-admins-{community_id}"),
+                        Some(gpui_kit::assets::IconName::Shield),
+                        tr(keys::MANAGE_PEER_ADMINISTRATORS),
+                        false,
+                        cx,
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(info.administrator_count.to_string()),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_community_administrators(community_id, cx);
+                    })),
+                );
+            }
+            if community.can_ban_members {
+                section = section.child(
+                    action_row(
+                        format!("community-info-banned-{community_id}"),
+                        Some(gpui_kit::assets::IconName::UserX),
+                        tr(keys::MANAGE_PEER_REMOVED_USERS),
+                        false,
+                        cx,
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child(info.banned_count.to_string()),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_community_banned_members(community_id, window, cx);
+                    })),
+                );
+            }
+            section.child(app.community_info_sections(community_id, cx))
         }
         None => match failed {
             Some(error) => div()

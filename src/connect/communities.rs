@@ -6,18 +6,27 @@
 use super::*;
 use crate::ids::RequestId;
 use crate::state::fetch::Fetch;
-use crate::state::{CommunitiesPurpose, CommunityMember, ProfileChatsKind, RequestPurpose};
-use crate::telegram::envelope::ChatNotificationSettings;
+use crate::state::{
+    AdminRightsChange, CommunitiesPurpose, CommunityMember, ProfileChatsKind, RequestPurpose,
+};
+use crate::telegram::envelope::{ChatNotificationSettings, CommunityAdminRights};
 use crate::telegram::requests::{
-    add_community_chat, get_community_add_chat_requests, get_community_member_chats,
-    get_joined_communities, get_owned_bots, process_community_add_chat_request,
-    process_community_add_chat_requests, remove_community_chat,
+    add_community_chat, get_community_add_chat_requests, get_community_administrators,
+    get_community_banned_members, get_community_member_chats, get_joined_communities,
+    get_owned_bots, process_community_add_chat_request, process_community_add_chat_requests,
+    remove_community_chat, set_community_member_administrator_rights,
     set_community_notification_settings, toggle_community_are_chats_collapsed,
     toggle_community_member_is_banned,
 };
 
 /// tdesktop's `kPerPage` for the pending requests list.
 pub const COMMUNITY_REQUESTS_PAGE: i32 = 100;
+
+/// The removed users list's pages, as tdesktop asks them: a small first
+/// page (`kParticipantsFirstPageCount`), then `kParticipantsPerPage`, the
+/// most `getCommunityBannedMembers` takes ("up to 200").
+pub const COMMUNITY_BANNED_FIRST_PAGE: i32 = 16;
+pub const COMMUNITY_BANNED_PAGE: i32 = 200;
 
 impl<S: JsonSender> ConnectDriver<S> {
     fn community_request_in_flight(
@@ -417,5 +426,143 @@ impl<S: JsonSender> ConnectDriver<S> {
             asked |= self.want_community_full_info(community_id)?.is_some();
         }
         Ok(asked)
+    }
+
+    /// `getCommunityAdministrators`, asked each time the list opens and
+    /// after a rights change; the last list stays while the new one loads.
+    pub fn fetch_community_administrators(
+        &mut self,
+        community_id: i64,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if !self.known_community(community_id) {
+            return Ok(None);
+        }
+        if self
+            .session
+            .communities
+            .administrators(community_id)
+            .is_loading()
+        {
+            return Ok(None);
+        }
+        let sent = self.send_communities_request(
+            CommunitiesPurpose::GetAdministrators,
+            community_id,
+            |extra| get_community_administrators(extra, community_id),
+        )?;
+        if let Some(request) = sent {
+            self.session
+                .communities
+                .administrators
+                .entry(community_id)
+                .or_default()
+                .begin_with(request);
+        }
+        Ok(sent)
+    }
+
+    /// One page of `getCommunityBannedMembers` for `query`: the first page
+    /// (a new search, or the list opening again), or with `more` the next
+    /// one after the loaded members of the same search. A first page always
+    /// goes: the list then waits only for it, so the answer to an older
+    /// search or page is dropped.
+    pub fn fetch_community_banned_members(
+        &mut self,
+        community_id: i64,
+        query: &str,
+        more: bool,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        if !self.known_community(community_id) {
+            return Ok(None);
+        }
+        let offset = if more {
+            let Some(state) = self
+                .session
+                .communities
+                .banned_members(community_id)
+                .filter(|state| state.query == query && !state.list.is_loading())
+            else {
+                return Ok(None);
+            };
+            match state.list.data() {
+                Some(list) if list.has_more() => list.next_offset(),
+                _ => return Ok(None),
+            }
+        } else {
+            0
+        };
+        let purpose = CommunitiesPurpose::GetBannedMembers { offset };
+        let extra = self
+            .session
+            .request_for_community(RequestPurpose::Communities(purpose), community_id);
+        let json = get_community_banned_members(
+            extra,
+            community_id,
+            query,
+            offset,
+            if offset > 0 {
+                COMMUNITY_BANNED_PAGE
+            } else {
+                COMMUNITY_BANNED_FIRST_PAGE
+            },
+        );
+        let sent = self.send_json_request(extra, &json)?;
+        self.session
+            .communities
+            .sent
+            .begin(sent, (community_id, purpose));
+        self.session
+            .communities
+            .begin_banned_page(community_id, query, sent);
+        Ok(Some(sent))
+    }
+
+    /// `setCommunityMemberAdministratorRights` for `user_id`: `rights` for
+    /// a promotion or an edit, `null` for [`AdminRightsChange::Dismiss`].
+    /// One change per user at a time.
+    pub fn set_community_admin_rights(
+        &mut self,
+        community_id: i64,
+        user_id: i64,
+        rights: CommunityAdminRights,
+        change: AdminRightsChange,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if !self.known_community(community_id) {
+            return Ok(None);
+        }
+        if self.community_request_in_flight(community_id, |sent| {
+            matches!(sent, CommunitiesPurpose::SetAdminRights { user_id: u, .. } if u == user_id)
+        }) {
+            return Ok(None);
+        }
+        let rights = (change != AdminRightsChange::Dismiss).then_some(rights);
+        self.send_communities_request(
+            CommunitiesPurpose::SetAdminRights { user_id, change },
+            community_id,
+            |extra| set_community_member_administrator_rights(extra, community_id, user_id, rights),
+        )
+    }
+
+    /// `toggleCommunityMemberIsBanned` with `is_banned: false`; the member
+    /// leaves the banned list on `ok`.
+    pub fn unban_community_member(
+        &mut self,
+        community_id: i64,
+        member: CommunityMember,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if !self.known_community(community_id) {
+            return Ok(None);
+        }
+        self.send_communities_request(
+            CommunitiesPurpose::ToggleMemberBanned {
+                member,
+                is_banned: false,
+            },
+            community_id,
+            |extra| toggle_community_member_is_banned(extra, community_id, member, false),
+        )
     }
 }

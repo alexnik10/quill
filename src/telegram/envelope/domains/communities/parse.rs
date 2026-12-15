@@ -19,6 +19,12 @@ pub(crate) fn parse_communities_payload(
         "communityMemberChats" => {
             CommunitiesPayload::MemberChats(parse_community_member_chats(value))
         }
+        "communityAdministrators" => {
+            CommunitiesPayload::Administrators(parse_community_administrators(value))
+        }
+        "communityBannedMembers" => {
+            CommunitiesPayload::BannedMembers(parse_community_banned_members(value))
+        }
         _ => return Ok(None),
     };
     Ok(Some(EnvelopePayload::Communities(payload)))

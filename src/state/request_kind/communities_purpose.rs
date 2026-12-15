@@ -9,14 +9,17 @@ impl CommunitiesPurpose {
             Self::GetJoined
             | Self::GetOwnedBots
             | Self::GetAddChatRequests { .. }
-            | Self::GetMemberChats { .. } => RequestKind::Lookup,
+            | Self::GetMemberChats { .. }
+            | Self::GetAdministrators
+            | Self::GetBannedMembers { .. } => RequestKind::Lookup,
             Self::AddChat { .. }
             | Self::RemoveChat { .. }
             | Self::ProcessAddChatRequest { .. }
             | Self::ProcessAddChatRequests { .. }
             | Self::ToggleCollapsed { .. }
             | Self::SetNotificationSettings
-            | Self::ToggleMemberBanned { .. } => RequestKind::UserAction,
+            | Self::ToggleMemberBanned { .. }
+            | Self::SetAdminRights { .. } => RequestKind::UserAction,
         }
     }
 }

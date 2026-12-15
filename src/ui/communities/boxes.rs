@@ -41,12 +41,18 @@ impl CommunityBox {
             Self::Requests { .. } => DialogKind::CommunityRequests,
             Self::HiddenChat { .. } => DialogKind::CommunityHiddenChat,
             Self::MuteFor { .. } => DialogKind::CommunityMuteFor,
+            Self::Admins { .. } => DialogKind::CommunityAdmins,
+            Self::PickAdmin { .. } => DialogKind::CommunityPickAdmin,
+            Self::EditAdminRights { .. } => DialogKind::CommunityAdminRights,
+            Self::Banned { .. } => DialogKind::CommunityBanned,
             Self::ConfirmAdd { .. }
             | Self::ConfirmRemove { .. }
             | Self::ConfirmJoin { .. }
             | Self::ConfirmProcessAll { .. }
             | Self::Ungroup { .. }
-            | Self::BanWarning { .. } => DialogKind::CommunityConfirm,
+            | Self::BanWarning { .. }
+            | Self::ConfirmPromoteAdmin { .. }
+            | Self::ConfirmDismissAdmin { .. } => DialogKind::CommunityConfirm,
         }
     }
 }
@@ -59,6 +65,15 @@ impl QuillApp {
             .and_then(|s| s.chat_photo_path(quill::ids::ChatId(chat_id)))
             .and_then(|path| sandboxed_display_path(path, &roots));
         crate::ui::chat_row::chat_avatar(title, photo.as_deref(), size).into_any_element()
+    }
+
+    pub(super) fn community_user_avatar(&self, user_id: i64, name: &str, size: f32) -> AnyElement {
+        let roots = self.media_display_roots();
+        let photo = self
+            .session()
+            .and_then(|s| s.user_photo_path(user_id))
+            .and_then(|path| sandboxed_display_path(path, &roots));
+        crate::ui::chat_row::chat_avatar(name, photo.as_deref(), size).into_any_element()
     }
 
     fn community_pick_row(
@@ -435,6 +450,26 @@ impl QuillApp {
                 true,
                 false,
             ),
+            CommunityBox::ConfirmPromoteAdmin { user_id, .. } => {
+                let name = self.community_member_name(CommunityMember::User(*user_id));
+                (
+                    Some(tr(keys::COMMUNITY_ADMIN_PROMOTE_TITLE).to_string()),
+                    tr_with(keys::COMMUNITY_ADMIN_PROMOTE_SURE, &[("user", &name)]),
+                    tr(keys::RIGHTS_PROMOTE_MEMBER).to_string(),
+                    false,
+                    false,
+                )
+            }
+            CommunityBox::ConfirmDismissAdmin { user_id, ask, .. } => {
+                let name = self.community_member_name(CommunityMember::User(*user_id));
+                (
+                    Some(tr(keys::RIGHTS_DISMISS_ADMIN).to_string()),
+                    tr_with(keys::PROFILE_SURE_REMOVE_ADMIN, &[("user", &name)]),
+                    tr(keys::PROFILE_KICK).to_string(),
+                    true,
+                    ask.busy(session),
+                )
+            }
             _ => return None,
         })
     }
@@ -459,6 +494,15 @@ impl QuillApp {
                 self.confirm_ungroup(community_id, cx)
             }
             Some(CommunityBox::BanWarning { .. }) => self.confirm_community_ban(cx),
+            Some(CommunityBox::ConfirmPromoteAdmin {
+                community_id,
+                user_id,
+            }) => self.open_promote_community_admin_rights(community_id, user_id, cx),
+            Some(CommunityBox::ConfirmDismissAdmin {
+                community_id,
+                user_id,
+                ..
+            }) => self.send_dismiss_community_admin(community_id, user_id, cx),
             _ => {}
         }
     }
@@ -466,6 +510,10 @@ impl QuillApp {
     fn cancel_community_box(&mut self, cx: &mut Context<Self>) {
         match self.admin.community.flow.open {
             Some(CommunityBox::ConfirmProcessAll { .. }) => self.cancel_process_all_requests(cx),
+            Some(
+                CommunityBox::ConfirmPromoteAdmin { community_id, .. }
+                | CommunityBox::ConfirmDismissAdmin { community_id, .. },
+            ) => self.show_community_box(CommunityBox::Admins { community_id }, cx),
             _ => self.flush_and_close_community_box(cx),
         }
     }

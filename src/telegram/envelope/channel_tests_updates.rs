@@ -21,6 +21,8 @@ fn community_updates_parsed() {
                     photo: None,
                     date: 1759000000,
                     is_owner: true,
+                    is_administrator: true,
+                    can_promote_members: true,
                     can_change_info: true,
                     can_ban_members: true,
                     members_can_edit_chat_list: true,
