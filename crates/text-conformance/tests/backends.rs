@@ -21,20 +21,26 @@ fn assert_holds(system: Arc<dyn PlatformTextSystem>, family: &str) {
 #[cfg(target_os = "macos")]
 #[test]
 fn core_text_lays_out_bidi_text_in_visual_order() {
-    assert_holds(Arc::new(gpui_apple::AppleTextSystem::new()), "Arial");
+    assert_holds(
+        Arc::new(gpui_platform_apple::AppleTextSystem::new()),
+        "Arial",
+    );
 }
 
 #[cfg(target_os = "windows")]
 #[test]
 fn direct_write_lays_out_bidi_text_in_visual_order() {
-    assert_holds(gpui_windows::shaping_text_system().unwrap(), "Segoe UI");
+    assert_holds(
+        gpui_platform_windows::shaping_text_system().unwrap(),
+        "Segoe UI",
+    );
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn cosmic_text_lays_out_bidi_text_in_visual_order() {
     assert_holds(
-        Arc::new(gpui_wgpu::CosmicTextSystem::new("DejaVu Sans")),
+        Arc::new(gpui_renderer_wgpu::CosmicTextSystem::new("DejaVu Sans")),
         "DejaVu Sans",
     );
 }

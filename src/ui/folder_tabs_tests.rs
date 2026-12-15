@@ -204,6 +204,11 @@ fn classic_folder_switch_springs_underline_on_animation_layer(cx: &mut TestAppCo
     });
     vcx.update(|window, cx| window.draw(cx).clear(cx));
     vcx.run_until_parked();
+    // The tab list moves its Tab stop to the new folder and draws its view
+    // once more on the next frame (gpui-base `tabs.rs`); that frame belongs
+    // to the switch, not to the spring.
+    vcx.update(|window, cx| window.simulate_next_frame(cx));
+    vcx.run_until_parked();
     let _ = crate::ui::frame_clock::take_slice_renders();
 
     // Advance a few 16ms frames: the underline should spring toward Unread

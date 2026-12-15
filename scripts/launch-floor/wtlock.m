@@ -1,7 +1,7 @@
 // wtlock once|staged: how long the main thread waits while a worker loads
 // WritingToolsUI (docs/decisions/launch-writing-tools-hold.md). `once` is one
 // dlopen; `staged` opens one image per dlopen, dependencies first, as
-// gpui-pre-macos/src/staged_load.rs does. A main-thread timer probes dyld's
+// third_party/gpui-platform-macos/src/staged_load.rs does. A main-thread timer probes dyld's
 // loader lock (NSVersionOfRunTimeLibrary) and the Objective-C runtime lock
 // (class_copyMethodList) every millisecond until the load is done.
 //

@@ -3,7 +3,7 @@
 //! - macOS: the pasteboard holds `public.file-url` items, which GPUI's
 //!   clipboard API doesn't expose, so they are read from `NSPasteboard`.
 //! - Windows: GPUI already reads `CF_HDROP` into
-//!   `ClipboardEntry::ExternalPaths` (gpui-pre-windows `clipboard.rs`),
+//!   `ClipboardEntry::ExternalPaths` (gpui_platform_windows `clipboard.rs`),
 //!   which the composer attaches; nothing extra is needed here.
 //! - Linux: GPUI's Wayland and X11 clipboards expose only text and images,
 //!   never `text/uri-list` or `x-special/gnome-copied-files`. File managers

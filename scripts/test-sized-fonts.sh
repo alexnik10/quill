@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MODULE="$ROOT/third_party/gpui-pre-apple/src/sized_fonts.rs"
+MODULE="$ROOT/third_party/gpui-platform-apple/src/sized_fonts.rs"
 
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT

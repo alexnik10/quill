@@ -9,9 +9,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LINUX="$ROOT/third_party/gpui-pre-linux/src/linux/x11/frame_idle.rs"
-WINDOWS="$ROOT/third_party/gpui-pre-windows/src/frame_idle.rs"
-MACOS="$ROOT/third_party/gpui-pre-macos/src/link_pace.rs"
+LINUX="$ROOT/third_party/gpui-platform-linux/src/linux/x11/frame_idle.rs"
+WINDOWS="$ROOT/third_party/gpui-platform-windows/src/frame_idle.rs"
+MACOS="$ROOT/third_party/gpui-platform-macos/src/link_pace.rs"
 
 if ! cmp -s "$LINUX" "$WINDOWS"; then
   diff -u "$LINUX" "$WINDOWS" | head -40 >&2 || true

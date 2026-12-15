@@ -127,7 +127,7 @@ jobs:
       # dbus-daemon.
       - name: tests (UI library, vendored Linux backend)
         run: >-
-          cargo test -p gpui-pre-linux -p quill --lib --features quill/demo-capture --locked --
+          cargo test -p gpui_platform_linux -p quill --lib --features quill/demo-capture --locked --
           battery_signal tray_sni present_retry recovery_timers wayland::client::tests wayland::clipboard::tests
       # Right-to-left text on this OS's real text engine
       # (docs/decisions/rtl-sweep.md): one contract checked against CoreText,
@@ -332,7 +332,7 @@ jobs:
     uses: ./.github/workflows/package-linux.yml
 
   # Every PR compiles the Windows build, so Windows-only code (the vendored
-  # GPUI platform under third_party/gpui-pre-windows, cfg(windows) code in
+  # GPUI platform under third_party/gpui-platform-windows, cfg(windows) code in
   # src) can't break unseen until a push to main.
   windows-check:
     name: windows-check
@@ -355,7 +355,7 @@ jobs:
           export::copy::tests::windows_ settings::tests::windows_ platform::tests::windows_
       - name: tests (vendored GPUI timer and file picker)
         run: >-
-          cargo test -p gpui-pre-windows -p quill --lib --features quill/demo-capture --locked --
+          cargo test -p gpui_platform_windows -p quill --lib --features quill/demo-capture --locked --
           timer_thread::tests file_picker_tests direct_write::tests clipboard::tests
       # Right-to-left text on this OS's real text engine
       # (docs/decisions/rtl-sweep.md): one contract checked against CoreText,
@@ -460,7 +460,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "$EVENT" != pull_request ] || git diff --name-only "$BASE"...HEAD | grep -qE '^third_party/gpui-pre-apple/|^\.github/workflows/ci\.yml$'; then
+          if [ "$EVENT" != pull_request ] || git diff --name-only "$BASE"...HEAD | grep -qE '^third_party/gpui-platform-apple/|^third_party/gpui/|^\.github/workflows/ci\.yml$'; then
             echo run=true >> "$GITHUB_OUTPUT"
           else
             echo run=false >> "$GITHUB_OUTPUT"
@@ -479,7 +479,7 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         env:
           QUILL_REQUIRE_METALLIB: '1'
-        run: cargo test -p gpui-pre-apple --lib --locked -- metal_renderer::tests text_system::tests::test_kept_fonts text_system::tests::test_adjacent_runs
+        run: cargo test -p gpui_platform_apple --lib --locked -- metal_renderer::tests text_system::tests::test_kept_fonts text_system::tests::test_adjacent_runs
 
   # Right-to-left text on CoreText (docs/decisions/rtl-sweep.md), on every PR:
   # the same text contract the Linux and Windows jobs check on their engines,

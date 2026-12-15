@@ -48,7 +48,7 @@ pub fn start() {
             }
             #[cfg(feature = "ui")]
             if let Some(path) = glyph_cache_path() {
-                gpui_macos::glyph_cache::load(&path, &cache_stamp());
+                gpui_platform_macos::glyph_cache::load(&path, &cache_stamp());
             }
         });
 }
@@ -153,7 +153,7 @@ pub fn chat_list_drawn() {
         let _end = SaveEnd;
         crate::launch_lines::save();
         if let Some(path) = glyph_cache_path() {
-            let _ = gpui_macos::glyph_cache::save(&path, &cache_stamp());
+            let _ = gpui_platform_macos::glyph_cache::save(&path, &cache_stamp());
         }
     });
     if let Ok(writer) = started {

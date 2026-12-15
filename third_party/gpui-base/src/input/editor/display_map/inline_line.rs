@@ -18,6 +18,7 @@ pub(crate) struct InlineFragment {
     /// before it rather than after.
     pub(crate) caret_before: bool,
 }
+
 impl InlineFragment {
     fn x_for_index(&self, ix: usize) -> Pixels {
         self.x

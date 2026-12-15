@@ -4,7 +4,9 @@
 //! (tdesktop `kPreloadHeightsCount`), measured on the kit scroller.
 
 use super::history_fx::preload_due;
-use gpui_kit::component::message_scroller::{MessageScroller, MessageScrollerState};
+use gpui_kit::component::message_scroller::{
+    MessageScrolled, MessageScroller, MessageScrollerState,
+};
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ListAlignment, ListOffset, ParentElement as _,
     Render, Styled as _, TestAppContext, VisualTestContext, Window, div, px,
@@ -155,4 +157,73 @@ fn a_page_is_due_three_screens_before_either_end() {
     assert_eq!(preload_due(px(1501.), px(1500.), screen), (false, true));
     assert_eq!(preload_due(px(4000.), px(4000.), screen), (false, false));
     assert_eq!(preload_due(px(0.), px(0.), screen), (true, true));
+}
+
+/// Every scroll of the list emits `MessageScrolled`, while observers are
+/// notified only when it starts or stops following the tail; the event says
+/// which scrolls notified, so a view that does both handles each once.
+#[gpui_kit::test]
+fn each_scroll_emits_an_event_but_notifies_only_on_a_flip(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let state = cx.new(|cx| MessageScrollerState::new(60, cx));
+    let (_, cx) = cx.add_window_view({
+        let state = state.clone();
+        move |_, _| Harness { state }
+    });
+    let events = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let notified_events = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let notifies = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let _subscriptions = cx.update(|_, cx| {
+        let events = events.clone();
+        let notified_events = notified_events.clone();
+        let notifies = notifies.clone();
+        (
+            cx.subscribe(&state, move |_, event: &MessageScrolled, _| {
+                events.set(events.get() + 1);
+                if event.notified {
+                    notified_events.set(notified_events.get() + 1);
+                }
+            }),
+            cx.observe(&state, move |_, _| notifies.set(notifies.get() + 1)),
+        )
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
+        cx.run_until_parked();
+    };
+    draw(cx);
+    let wheel = |cx: &mut VisualTestContext, dy: f32| {
+        cx.simulate_event(gpui_kit::ScrollEvent {
+            position: gpui_kit::point(px(200.), px(200.)),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(dy))),
+            ..Default::default()
+        });
+        draw(cx);
+    };
+    wheel(cx, 300.);
+    let (events_after_flip, notifies_after_flip) = (events.get(), notifies.get());
+    assert!(events_after_flip >= 1, "the first scroll is reported");
+    assert!(notifies_after_flip >= 1, "leaving the tail notifies");
+    assert_eq!(
+        notified_events.get(),
+        1,
+        "the scroll that left the tail says so"
+    );
+    for _ in 0..3 {
+        wheel(cx, 40.);
+    }
+    assert!(
+        events.get() >= events_after_flip + 3,
+        "each scroll is reported: {}",
+        events.get()
+    );
+    assert_eq!(
+        notifies.get(),
+        notifies_after_flip,
+        "scrolls that stay scrolled up do not notify"
+    );
+    assert_eq!(notified_events.get(), 1, "and their events say so");
 }

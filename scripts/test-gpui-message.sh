@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MODULE="$ROOT/third_party/gpui-pre-windows/src/gpui_message.rs"
+MODULE="$ROOT/third_party/gpui-platform-windows/src/gpui_message.rs"
 
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT

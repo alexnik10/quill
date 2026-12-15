@@ -1,19 +1,73 @@
 # Changes made by the Quill project
 
-This directory is gpui-component 0.13.0 from crates.io (Apache-2.0,
-`LICENSE-APACHE`), used through `[patch.crates-io]` in Quill's `Cargo.toml`.
-The commit "Vendor the unmodified gpui-component 0.13.0 registry copy"
-(`b02a87c3ff409736650a68d92571e53fa1ec7d92`) added the unmodified registry
-copy (without `.cargo-ok`, `.cargo_vcs_info.json`, `Cargo.lock` and
-`Cargo.toml.orig`), so
-`git diff b02a87c3ff409736650a68d92571e53fa1ec7d92 -- third_party/gpui-component`
-shows every change.
-(First vendored at 0.7.3 in `255bf944`; carried to 0.8.0 in
+This directory is gpui-component 1.0.0 from crates.io (Apache-2.0,
+`LICENSE-APACHE`), used through `[patch.crates-io]` in Quill's
+`Cargo.toml`. The commit `06ba94012ac1e5c918a670562556f3fc87e1d01a`
+("Vendor the unmodified gpui-component 1.0.0 registry copy of gpui-component") added the
+unmodified registry copy (without the registry's `.cargo-ok`,
+`.cargo_vcs_info.json`, `Cargo.toml.orig` and `Cargo.lock`), so
+`git diff 06ba94012ac1e5c918a670562556f3fc87e1d01a -- third_party/gpui-component`
+shows every change. (First vendored at 0.7.3 in `255bf944`; carried to 0.8.0 in
 `docs/decisions/gpui-kit-0-8-0.md`, to 0.8.1 in `docs/decisions/gpui-kit-0-8-1.md`,
 to 0.10.0 in `docs/decisions/gpui-kit-0-10-0.md`, to 0.11.0 in
 `docs/decisions/gpui-kit-0-11-0.md`, where the patch applied unchanged, to
-0.12.0 in `docs/decisions/gpui-kit-0-12-0.md`, and to 0.13.0 in
-`docs/decisions/gpui-kit-0-13-0.md`.)
+0.12.0 in `docs/decisions/gpui-kit-0-12-0.md`, to 0.13.0 in
+`docs/decisions/gpui-kit-0-13-0.md`, and to 1.0.0 in `docs/decisions/gpui-kit-1-0-0.md`.)
+
+1.0.0 note (`docs/decisions/gpui-kit-1-0-0.md`): 189 hunks of the 0.13.0
+patch: 185 applied verbatim, 4 ported; none dropped.
+
+- `src/button/button.rs`: Quill's `aria_has_popup` / `aria_position_in_set`
+  sit beside upstream's new `aria_selected`.
+- `src/menu/popup_menu.rs`: upstream's disabled-row fix (a disabled row the
+  pointer is over takes no selection, and focus comes back from its
+  submenu) is ported to Quill's `SubmenuAim` path: `on_hover` clears the
+  selection over a row that is not clickable, and `item_pointer_moved`
+  never selects one. Items are numbered over upstream's `is_menu_item`
+  (separators and group labels left out) with Quill's one-argument
+  `position_in_set`. A rebuilt menu clears `checkable`, rearms
+  `scroll_to_checked_frames` and closes `open_submenu_index`.
+- `src/menu/app_menu_bar.rs`: Quill's anchored wrapper calls upstream's new
+  `extend_beyond_window(cx)`.
+- `src/tab/tab_bar.rs`: upstream sizes bar padding in rems; the segmented
+  bar's padding is Quill's pixel `segment_inset` converted with the
+  window's rem size, so it still matches the pill's concentric radius. Both
+  sets of RTL and jump-indicator tests are kept.
+- `src/input/popovers/{hover_popover,mod}.rs`: Quill's window-aware
+  `popover_style(window, cx)` with its shadow.
+
+New in the 1.0.0 bump (Quill's own, not ports of the 0.13.0 patch):
+
+- `src/root.rs`: 1.0 finds a window's component state through
+  `WindowStates`, keyed by window id. Quill's GPU reset reopens a window
+  around the kept root (`Window::take_over`), under a new id.
+  `WindowStateHost` remembers the id it filed the state under and files it
+  again in `RootPlugin::prepare`; until that first draw,
+  `WindowState::entity` also finds state filed under a window the current
+  one replaced (`App::replacing_window_id`, Quill's gpui), so nothing that
+  runs before the first draw finds the window without its state.
+- `src/message_scroller.rs`: 1.0 notifies observers only when the list
+  starts or stops following its tail, to spare redraws. Every scroll now
+  also emits `MessageScrolled`, an event that redraws nothing, for
+  subscribers that act on each scroll (Quill's history: saved position,
+  preload, date pill, link tooltip). Its `notified` field says the scroll
+  also notified observers, so a view that observes and subscribes handles
+  each scroll once. `with_jump_button_shown_after` reads the distance when
+  the holding view renders, so that view redraws on `MessageScrolled`
+  (Quill's history does, for the date pill).
+- `src/menu/popup_menu.rs`: upstream handles a pointer over a disabled
+  row (or a separator or label) in the row's hover handler. Quill moves
+  that into `take_pointer`, which runs only when `SubmenuAim` lets the row
+  take the pointer (`item_pointer_moved`, `aim_rested`), so crossing such a
+  row on the way to an open submenu keeps it open. Taking the pointer there
+  does what `select_by_pointer` does when a submenu closes: it takes the
+  focus back if the closing submenu or a nested one holds it
+  (`contains_focused_chain`), clears the selection, clears
+  `open_submenu_index` in `StepBackToBar` mode, and clears the closed
+  submenu's own selection and aim (`clear_selection_recursive`).
+- `src/input/popovers/`: the hover and completion popovers use
+  `popover_style` alone, as upstream 1.0 does (the 0.13 `.shadow_md()` after
+  it is gone).
 
 0.13.0 note: drops Quill's `src/button/button.rs` keyboard-only focus ring patch
 (upstreamed in gpui-kit #4294 via `is_focus_visible`), drops `src/root.rs` and

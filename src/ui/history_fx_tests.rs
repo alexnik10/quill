@@ -198,3 +198,90 @@ fn scrolling_the_history_ends_a_link_tooltip(cx: &mut TestAppContext) {
         assert!(app.chat_ui.link_tooltip.is_none(), "the tooltip went");
     });
 }
+
+/// A wheel scroll that keeps the list scrolled up changes neither
+/// "scrolled up" nor "following the tail", so the kit scroller does not
+/// notify; each scroll still reaches the history as `MessageScrolled`, which
+/// ends a link tooltip, shows the date pill and records the reading position
+/// (the same handler asks for the next page, `preload_history_by_scroll`).
+#[gpui_kit::test]
+fn a_scroll_that_stays_scrolled_up_still_drives_the_date_and_saved_place(cx: &mut TestAppContext) {
+    let (app, mut vcx) = opened(cx);
+    let vcx = &mut vcx;
+    let row = day_start(&app, vcx) + CLEAR_OF_SEPARATOR;
+    scroll_to(&app, vcx, row);
+    frames(vcx);
+    let wheel = |vcx: &mut VisualTestContext, at| {
+        vcx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-30.))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
+        });
+    };
+    let at = app.read_with(vcx, |app, _| {
+        app.history
+            .viewport
+            .get()
+            .map(|view| view.full)
+            .expect("history painted")
+            .center()
+    });
+    // The first scroll the list reports is the one that left the tail.
+    wheel(vcx, at);
+    frames(vcx);
+    // Let the pill shown by these scrolls fade out.
+    advance(vcx, PAST_DAY_CHANGE_HOLD_MS + 2000);
+    let saved = |app: &Entity<QuillApp>, vcx: &mut VisualTestContext| {
+        app.update(vcx, |app, _| {
+            app.history
+                .scroll_memory
+                .get((A.0, None, 0))
+                .map(|s| s.anchor)
+        })
+    };
+    let before = saved(&app, vcx);
+    let pill_before = vcx.debug_bounds("floating-date").is_some();
+    assert!(!pill_before, "the pill rests before the scroll");
+
+    // A wheel sends no mouse move, so only the scroll handler ends a link
+    // tooltip.
+    app.update(vcx, |app, cx| {
+        app.set_link_tooltip(Some((at, "https://x.test".into())), cx);
+    });
+    let top = |app: &Entity<QuillApp>, vcx: &mut VisualTestContext| {
+        app.read_with(vcx, |app, cx| {
+            let top = app.history.scroller.read(cx).logical_scroll_top();
+            (top.item_ix, f32::from(top.offset_in_item))
+        })
+    };
+    let top_before = top(&app, vcx);
+    // Scrolls with no gesture around them (a trackpad gesture's start and
+    // end notify the list through its bounce as well), enough to move past
+    // a row.
+    for _ in 0..8 {
+        wheel(vcx, at);
+    }
+    frames(vcx);
+    assert_ne!(top(&app, vcx), top_before, "the wheel scrolled the list");
+    let still_up = app.read_with(vcx, |app, cx| {
+        app.history.scroller.read(cx).is_scrolled_up()
+    });
+    assert!(still_up, "the scroll kept the list scrolled up");
+    app.read_with(vcx, |app, _| {
+        assert!(
+            app.chat_ui.link_tooltip.is_none(),
+            "the scroll handler ran and ended the tooltip"
+        );
+    });
+    assert!(
+        vcx.debug_bounds("floating-date").is_some(),
+        "the date pill shows for the scroll"
+    );
+    assert_ne!(
+        saved(&app, vcx),
+        before,
+        "the reading position follows the scroll"
+    );
+}

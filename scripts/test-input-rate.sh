@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MODULE="$ROOT/third_party/gpui-pre/src/input_rate.rs"
+MODULE="$ROOT/third_party/gpui/src/input_rate.rs"
 
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT

@@ -243,37 +243,37 @@ fn shader_layouts_match_the_rust_structs() {
     let shaders = [
         (
             "shaders.metal",
-            include_str!("../../third_party/gpui-pre-apple/src/shaders.metal"),
+            include_str!("../../third_party/gpui-platform-apple/src/shaders.metal"),
             7,
         ),
         (
             "shaders.wgsl",
-            include_str!("../../third_party/gpui-pre-wgpu/src/shaders.wgsl"),
+            include_str!("../../third_party/gpui-renderer-wgpu/src/shaders.wgsl"),
             6,
         ),
         (
             "shaders_webgl.wgsl",
-            include_str!("../../third_party/gpui-pre-wgpu/src/shaders_webgl.wgsl"),
+            include_str!("../../third_party/gpui-renderer-wgpu/src/shaders_webgl.wgsl"),
             6,
         ),
         (
             "shaders_subpixel.wgsl",
-            include_str!("../../third_party/gpui-pre-wgpu/src/shaders_subpixel.wgsl"),
+            include_str!("../../third_party/gpui-renderer-wgpu/src/shaders_subpixel.wgsl"),
             1,
         ),
         (
             "shaders_lens.wgsl",
-            include_str!("../../third_party/gpui-pre-wgpu/src/shaders_lens.wgsl"),
+            include_str!("../../third_party/gpui-renderer-wgpu/src/shaders_lens.wgsl"),
             1,
         ),
         (
             "shaders.hlsl",
-            include_str!("../../third_party/gpui-pre-d3d11/src/shaders.hlsl"),
+            include_str!("../../third_party/gpui-renderer-d3d11/src/shaders.hlsl"),
             7,
         ),
         (
             "shaders_lens.hlsl",
-            include_str!("../../third_party/gpui-pre-d3d11/src/shaders_lens.hlsl"),
+            include_str!("../../third_party/gpui-renderer-d3d11/src/shaders_lens.hlsl"),
             1,
         ),
     ];

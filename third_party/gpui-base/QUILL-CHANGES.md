@@ -1,17 +1,86 @@
 # Changes made by the Quill project
 
-This directory is gpui-base 0.13.0 from crates.io (Apache-2.0, `LICENSE-APACHE`),
-used through `[patch.crates-io]` in Quill's `Cargo.toml`. The commit
-"Vendor the unmodified gpui-base 0.13.0 registry copy"
-(`6efda01a5bca8e016f2f3126d7dd6618ab077568`)
-added the unmodified registry copy, so
-`git diff 6efda01a5bca8e016f2f3126d7dd6618ab077568 -- third_party/gpui-base`
+This directory is gpui-base 1.0.0 from crates.io (Apache-2.0,
+`LICENSE-APACHE`), used through `[patch.crates-io]` in Quill's
+`Cargo.toml`. The commit `c523ce326a30bf2ff2caaa06512576675d1d2ec4`
+("Vendor the unmodified gpui-base 1.0.0 registry copy of gpui-base") added the
+unmodified registry copy (without the registry's `.cargo-ok`,
+`.cargo_vcs_info.json`, `Cargo.toml.orig` and `Cargo.lock`), so
+`git diff c523ce326a30bf2ff2caaa06512576675d1d2ec4 -- third_party/gpui-base`
 shows every change. (The patch was first made on 0.7.0, vendored in `eb465597`,
 carried to 0.7.1 in `docs/decisions/codex-gpui-kit-0.7.1.md`, to 0.7.3 in
 `docs/decisions/gpui-kit-0-7-3.md` and to 0.8.0 in
 `docs/decisions/gpui-kit-0-8-0.md`, to 0.8.1 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.11.0 in
-`docs/decisions/gpui-kit-0-11-0.md`, to 0.12.0 in `docs/decisions/gpui-kit-0-12-0.md`, and to 0.13.0 in
-`docs/decisions/gpui-kit-0-13-0.md`.)
+`docs/decisions/gpui-kit-0-11-0.md`, to 0.12.0 in `docs/decisions/gpui-kit-0-12-0.md`, to 0.13.0 in
+`docs/decisions/gpui-kit-0-13-0.md`, and to 1.0.0 in `docs/decisions/gpui-kit-1-0-0.md`.)
+
+1.0.0 note (`docs/decisions/gpui-kit-1-0-0.md`): 283 hunks of the 0.13.0
+patch: 264 applied verbatim, 8 ported, the 9 file removals kept (`benches/`
+and the `text_wrapper/` width-cache submodules), 2 dropped.
+
+- Dropped, upstream absorbed (2 hunks): `src/text/inline.rs` and the
+  `tab_stops.rs` test built glyphs with `ShapedGlyphs::from_vec`; upstream
+  collects them, through gpui 0.3.0's `impl FromIterator<ShapedGlyph> for
+  ShapedGlyphs` (`src/text_system/line_layout.rs`).
+- Left out of upstream 1.0.0: the windowed shaping of long monospace lines
+  (#4348: `display_map/cell_index.rs`, `base/long_lines.rs`,
+  `InputLine::windowed`, `InlineFragment::cells`, `text_window` and its
+  tests). Quill's `LineWindow` and `row_wrap.rs` already lay out only the
+  rows near the viewport, as when 0.11.0's unshaped rows were left out.
+- `display_map/text_wrapper.rs` stays on `row_wrap.rs`. Upstream's batched
+  multi-cursor wrap (`update_batch`, `adjust_inline_metrics_batch`) is
+  implemented on it: a batch wraps again as one edit from the first edit's
+  start to the last edit's end.
+- `input/base/state.rs`, `replay_history`: upstream replays a multi-line
+  undo in one batch. A replay with formatting spans (`text_spans`, or a
+  change that carries spans) takes Quill's change-by-change path, which
+  moves the spans with each change; other multi-line replays take
+  upstream's batch, which also clears `value_memo`.
+- `text_selection.rs`: upstream projects a drag over `TextLayout` runs by
+  walking wrapped rows (#4423). Runs with a Quill `RunGeometry` (bidi
+  paragraphs) keep the per-character walk (`selection_range_for_geometry`,
+  `point_in_selection_band`); `RunGeometry for TextLayout` measures its rows
+  with upstream's `rows_extent_for_lines`.
+- `text_boundary.rs` keeps UAX #29 words; upstream's Hangul, Greek and
+  Devanagari double-click tests are added and pass on it. `movement.rs`
+  keeps visual arrow steps, so upstream's per-line `arrows_mirrored` stays
+  out.
+- `scroll_bounce.rs`: a wheel notch still glides (`WheelGlider`) before
+  upstream's new `precise` check; upstream's focus reveal (#4759) and
+  wheel chaining are kept. `overscroll.rs` keeps both upstream's
+  `is_dragging` / `interrupt_drag` and Quill's `is_held`.
+- `undo_manager.rs` takes upstream's `web_time::Instant`; `display_map.rs`
+  and `wrap_map.rs` keep both upstream's `on_text_changed_batch` and Quill's
+  span-font staging; the dev-dependency on `gpui` is the official 0.3.0.
+
+New in the 1.0.0 bump (Quill's own, not ports of the 0.13.0 patch):
+
+- `src/tabs.rs`: when a tab list's Tab stop moves (every tab switch), 1.0
+  refreshes the whole window on the next frame so the tabs pick up the
+  flag. Quill notifies only the view that draws the tab list
+  (`window.current_view()`), so a folder switch does not redraw every
+  cached view.
+- `src/radio.rs`, `src/tabs.rs` (`set_position`) and
+  `src/questionnaire/control.rs`: 1.0 converts the 1-based position to
+  AccessKit's 0-based value itself. Quill's `gpui` converts in
+  `aria_position_in_set` (which gpui-component's lists, menus, carousel and
+  stepper rely on), so these pass the 1-based position and each value is
+  converted once.
+- `src/root.rs` (`_unfocused_tab`) and `src/reveal_tab_focus.rs`
+  (`observe_navigation`): both keystroke hooks remember the window Root was
+  made in and ignore other windows. Quill's GPU reset reopens a window
+  around the kept Root (`Window::take_over`) under a new id, so they compare
+  through `App::replacing_window_id` (Quill's gpui) and keep answering in
+  the replacement: `replacing_window_id` maps the id Root was made in to
+  the window that took it over (or to itself), so the replacement matches
+  and any other window still does not. Covered by
+  `tab_with_nothing_focused_still_moves_focus_after_a_reset` and
+  `tab_scrolls_the_focused_control_into_view_after_a_take_over`
+  (`src/ui/startup_failure/device_loss_tests.rs`).
+- Tests: upstream's wheel-chaining tests (`virtual_list`, the textarea and
+  text view ones) step the wheel glide's frames; the mixed-direction half of
+  `test_rtl_layout_keeps_arrows_logical_in_ltr_runs` is left out (Quill's
+  carets step visually).
 
 0.13.0 note: drops Quill's macOS `ctrl-f`/`ctrl-b`/`ctrl-h`/`ctrl-k` patch in
 `src/input/base/state.rs` (upstreamed in gpui-kit #4355), keeping `ctrl-n`/`ctrl-p`/`ctrl-d`

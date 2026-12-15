@@ -13,7 +13,7 @@
 //   FLOOR_PRELOAD=a:b    dlopen each path in turn on a background thread from
 //                        main, then mark preloaded
 //   FLOOR_STAGED=a:b     the same, one image per dlopen, dependencies first
-//                        (as gpui-pre-macos/src/staged_load.rs), then mark
+//                        (as third_party/gpui-platform-macos/src/staged_load.rs), then mark
 //                        preloaded
 //   FLOOR_THEN_TITLED=1  a borderless window, made titled after the first
 //                        run loop pass; marks titled

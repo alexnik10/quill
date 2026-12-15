@@ -9,7 +9,7 @@ instead of opening another, and closes it when the update has landed.
 Sources (KEY):
   tdlib            TDLib master vs src/pins.rs (scripts/tdlib-watch.py logic)
   gpui-kit         gpui-kit on crates.io vs the =pin in Cargo.toml, plus the
-                   vendored gpui-base / gpui-pre-* copies in third_party/
+                   vendored gpui-base / gpui / gpui_platform_* / gpui_renderer_* copies in third_party/
   crates           cargo update --dry-run (compatible) + newer majors (crates.io)
   native:ffmpeg    scripts/build-ffmpeg.sh TAG vs FFmpeg tags
   native:thorvg    third_party/thorvg/VERSION tag vs thorvg/thorvg releases
@@ -51,8 +51,8 @@ FOOTER = (
 # Remove an entry when the crate is adopted or the blocker moves.
 HELD_MAJORS = {
     "moxcms": ("0.9", "waits for `image` and `jxl-oxide` to move to moxcms 0.9"),
-    "x11rb": ("0.14", "waits for the vendored `gpui-pre-linux` to move to x11rb 0.14"),
-    "windows": ("0.101", "gpui-pre-windows, tao, wry and webview2-com all link `windows` 0.62, so Quill alone on 0.101 adds another copy; 0.101 also stops `VARIANT`/`PROPVARIANT` clearing on drop, which Quill's property-store code relies on"),
+    "x11rb": ("0.14", "waits for the vendored `gpui_platform_linux` to move to x11rb 0.14"),
+    "windows": ("0.101", "gpui_platform_windows, tao, wry and webview2-com all link `windows` 0.62, so Quill alone on 0.101 adds another copy; 0.101 also stops `VARIANT`/`PROPVARIANT` clearing on drop, which Quill's property-store code relies on"),
     "windows-sys": ("0.101", "moves with `windows` (same release train); every other crate in the tree links 0.61 or older"),
     "windows-future": ("0.101", "pairs with `windows` 0.101 (Quill's `windows` 0.62 returns `windows-future` 0.3 operations)"),
     "zbus": ("6", "`ksni`, `accesskit_unix` and GPUI (through `ashpd` 0.13) are still on zbus 5; Quill's `ashpd` 0.14 brings zbus 6 alongside"),
@@ -144,7 +144,7 @@ def kit_pin(cargo_toml: str) -> str:
 
 
 def vendored_versions(root: str = ROOT) -> dict:
-    """third_party/<crate>/Cargo.toml package versions (name -> version)."""
+    """third_party/<dir>/Cargo.toml package versions (package name -> version)."""
     out = {}
     base = os.path.join(root, "third_party")
     if not os.path.isdir(base):
@@ -154,9 +154,11 @@ def vendored_versions(root: str = ROOT) -> dict:
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as f:
                 text = f.read()
-            match = re.search(r'\[package\][^\[]*?\nversion\s*=\s*"([^"]+)"', text)
-            if match:
-                out[name] = match.group(1)
+            package = re.search(r'\[package\][^\[]*', text)
+            pkg_name = package and re.search(r'\nname\s*=\s*"([^"]+)"', package.group(0))
+            version = package and re.search(r'\nversion\s*=\s*"([^"]+)"', package.group(0))
+            if version:
+                out[pkg_name.group(1) if pkg_name else name] = version.group(1)
     return out
 
 

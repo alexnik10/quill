@@ -6,7 +6,7 @@
 //! second of test clock and another frame, so views made after the first
 //! frame are made. Counts are read after a further minute of test clock,
 //! so a task still running then never ends.
-//! Counts come from gpui-pre's test-support hooks
+//! Counts come from gpui's test-support hooks
 //! (`docs/decisions/entity-leaks.md`).
 use crate::ui::actions::CloseWindow;
 use crate::ui::app::QuillApp;

@@ -1,7 +1,7 @@
 //! Windows HDR stills: the CPU decoders (`cpu`) give half-float pixels,
 //! which the vendored DirectX renderer uploads and paints with its
 //! `hdr_surface` shader. While one shows, the window asks for an scRGB
-//! swap chain (`gpui_windows::hdr_output`), which the renderer switches to
+//! swap chain (`gpui_platform_windows::hdr_output`), which the renderer switches to
 //! only when the display is in Windows HDR mode.
 
 use super::{HdrPixels, Headroom, cpu};
@@ -56,7 +56,7 @@ pub(crate) fn headroom(window: &gpui_kit::Window) -> Headroom {
     let Some(hwnd) = hwnd(window) else {
         return Headroom::SDR;
     };
-    let info = gpui_windows::hdr_output::display_info(hwnd);
+    let info = gpui_platform_windows::hdr_output::display_info(hwnd);
     let headroom = info.headroom();
     Headroom {
         current: headroom,
@@ -67,14 +67,14 @@ pub(crate) fn headroom(window: &gpui_kit::Window) -> Headroom {
 /// Ask the renderer for (or release) the scRGB swap chain.
 pub(crate) fn set_window_edr(window: &gpui_kit::Window, on: bool) {
     if let Some(hwnd) = hwnd(window) {
-        gpui_windows::hdr_output::set_hdr_output(hwnd, on);
+        gpui_platform_windows::hdr_output::set_hdr_output(hwnd, on);
     }
 }
 
 /// Whether the renderer could not switch the window to the scRGB swap
 /// chain it asked for, so it draws in SDR.
 pub(crate) fn hdr_failed(window: &gpui_kit::Window) -> bool {
-    hwnd(window).is_some_and(gpui_windows::hdr_output::hdr_failed)
+    hwnd(window).is_some_and(gpui_platform_windows::hdr_output::hdr_failed)
 }
 
 fn hwnd(window: &gpui_kit::Window) -> Option<isize> {

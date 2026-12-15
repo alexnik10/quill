@@ -514,6 +514,29 @@ impl TextWrapper {
         }
     }
 
+    /// Update for a sorted, disjoint batch of `(pre_edit_range, inserted_len)`
+    /// edits (upstream 1.0's multi-cursor path). QUILL: rows are wrapped by
+    /// `row_wrap.rs`, so the batch wraps again as one edit spanning from the
+    /// first edit's start to the last edit's end.
+    pub(crate) fn update_batch(
+        &mut self,
+        old_text: &Rope,
+        changed_text: &Rope,
+        edits: &[(Range<usize>, usize)],
+        cx: &mut App,
+    ) {
+        let (Some((first, _)), Some((last, _))) = (edits.first(), edits.last()) else {
+            return;
+        };
+        let start = first.start.min(old_text.len());
+        let end = last.end.clamp(start, old_text.len());
+        let new_end = (end + changed_text.len())
+            .saturating_sub(old_text.len())
+            .clamp(start, changed_text.len());
+        let new_text = Rope::from(changed_text.slice(start..new_end).to_string());
+        self.update(changed_text, &(start..end), &new_text, cx);
+    }
+
     pub(crate) fn adjust_inline_metrics(&mut self, range: &Range<usize>, new_len: usize) {
         if self.inline_metrics.is_empty() {
             return;
@@ -531,6 +554,33 @@ impl TextWrapper {
                 } else {
                     token.clone()
                 };
+                Some((token, *width))
+            })
+            .collect();
+    }
+
+    pub(crate) fn adjust_inline_metrics_batch(&mut self, edits: &[(Range<usize>, usize)]) {
+        if self.inline_metrics.is_empty() || edits.is_empty() {
+            return;
+        }
+        if let [(range, new_len)] = edits {
+            self.adjust_inline_metrics(range, *new_len);
+            return;
+        }
+        let prefix = crate::input::decorations::prefix_deltas(edits);
+        self.inline_metrics = self
+            .inline_metrics
+            .iter()
+            .filter_map(|(token, width)| {
+                let ix = edits.partition_point(|(r, _)| r.end <= token.start);
+                if let Some((r, _)) = edits.get(ix)
+                    && r.start < token.end
+                {
+                    return None;
+                }
+                let shift = *prefix.get(ix)?;
+                let token =
+                    token.start.checked_add_signed(shift)?..token.end.checked_add_signed(shift)?;
                 Some((token, *width))
             })
             .collect();
@@ -666,6 +716,29 @@ impl TextWrapper {
             .filter_map(|span| {
                 let range =
                     crate::input::decorations::adjust_range_for_edit(&span.range, range, new_len);
+                (!range.is_empty()).then(|| FontSpan {
+                    range,
+                    ..span.clone()
+                })
+            })
+            .collect();
+    }
+
+    pub(crate) fn adjust_font_spans_batch(&mut self, edits: &[(Range<usize>, usize)]) {
+        if self.font_spans.is_empty() || edits.is_empty() {
+            return;
+        }
+        if edits.len() == 1 {
+            self.adjust_font_spans(&edits[0].0, edits[0].1);
+            return;
+        }
+        let prefix = crate::input::decorations::prefix_deltas(edits);
+        self.font_spans = self
+            .font_spans
+            .iter()
+            .filter_map(|span| {
+                let range =
+                    crate::input::decorations::adjust_range_for_edits(&span.range, edits, &prefix);
                 (!range.is_empty()).then(|| FontSpan {
                     range,
                     ..span.clone()

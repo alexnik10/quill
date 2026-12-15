@@ -10,8 +10,9 @@ use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::{Root, WindowExt as _};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Context, Entity, Focusable as _, IntoElement, Render,
-    TestAppContext, VisualTestContext, WeakEntity, Window, WindowOptions, div, px, size,
+    AnyWindowHandle, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext,
+    WeakEntity, Window, WindowOptions, div, px, size,
 };
 use quill::ids::ChatId;
 
@@ -471,4 +472,168 @@ fn closing_the_pip_while_parked_keeps_the_app(cx: &mut TestAppContext) {
         opened.app.upgrade().is_some(),
         "still running, still parked"
     );
+}
+
+/// Root's unfocused-Tab hook was set up for the closed window; it answers in
+/// its replacement, and still leaves windows Root was not made in alone.
+#[gpui_kit::test]
+fn tab_with_nothing_focused_still_moves_focus_after_a_reset(cx: &mut TestAppContext) {
+    let opened = open(cx);
+    let mut new = reset(&opened, cx);
+    new.update(|window, cx| {
+        window.blur(cx);
+        let _ = window.draw(cx);
+    });
+    new.run_until_parked();
+    assert!(new.update(|window, cx| window.focused(cx).is_none()));
+    new.simulate_keystrokes("tab");
+    new.run_until_parked();
+    assert!(
+        new.update(|window, cx| window.focused(cx).is_some()),
+        "Tab reached the first control"
+    );
+
+    // A window with no Root of its own: the main window's hook must not
+    // move focus there.
+    let other = cx.open_window(size(px(200.), px(120.)), |_, cx| Plain {
+        focus: cx.focus_handle().tab_stop(true),
+    });
+    let mut other = VisualTestContext::from_window(other.into(), cx);
+    other.update(|window, cx| {
+        window.blur(cx);
+        let _ = window.draw(cx);
+    });
+    other.run_until_parked();
+    other.simulate_keystrokes("tab");
+    other.run_until_parked();
+    assert!(
+        other.update(|window, cx| window.focused(cx).is_none()),
+        "another window's Root left this one alone"
+    );
+}
+
+/// A tab stop with no Root around it.
+struct Plain {
+    focus: gpui_kit::FocusHandle,
+}
+
+impl Render for Plain {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .child(div().size(px(20.)).track_focus(&self.focus))
+    }
+}
+
+/// A short scroll area: a tab stop at its top, a button below its fold.
+struct Form {
+    first: gpui_kit::FocusHandle,
+}
+
+impl Render for Form {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::button::Button;
+        use gpui_kit::component::scroll::ScrollableElement as _;
+        div()
+            .w(px(120.))
+            .h(px(64.))
+            .flex_none()
+            .overflow_y_scrollbar()
+            .child(
+                div()
+                    .w(px(120.))
+                    .h(px(240.))
+                    .flex_none()
+                    .relative()
+                    .child(div().size(px(20.)).track_focus(&self.first))
+                    .child(
+                        div()
+                            .absolute()
+                            .right(px(16.))
+                            .bottom(px(12.))
+                            // The kit's element registry stays with the closed
+                            // window's element state; the selector is per frame.
+                            .debug_selector(|| "target".to_string())
+                            .child(
+                                Button::new("target")
+                                    .label("Save")
+                                    .flex_none()
+                                    .w(px(64.))
+                                    .h(px(32.)),
+                            ),
+                    ),
+            )
+    }
+}
+
+/// Tab to a control below the fold scrolls it into view
+/// (`reveal_tab_focus`), in a window that took over a closed one.
+#[gpui_kit::test]
+fn tab_scrolls_the_focused_control_into_view_after_a_take_over(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let first = cx.update(|cx| {
+        cx.open_window_sync(WindowOptions::default(), move |window, cx| {
+            window.keep_when_closed();
+            let form = cx.new(|cx| Form {
+                first: cx.focus_handle().tab_stop(true),
+            });
+            cx.new(|cx| Root::new(form, window, cx))
+        })
+    });
+    let Ok(first) = first else {
+        panic!("the first window did not open");
+    };
+    let id = first.window_id();
+    let closed: AnyWindowHandle = first.into();
+    VisualTestContext::from_window(closed, cx).run_until_parked();
+    let _ = cx.update_window(closed, |_, window, _| window.remove_window());
+    cx.run_until_parked();
+    let Some(kept) = cx.update(|cx| cx.take_kept_window(id)) else {
+        panic!("the window kept nothing");
+    };
+    let root = kept.root().cloned().map(|root| root.downcast::<Root>());
+    let Some(Ok(root)) = root else {
+        panic!("the window kept its Root");
+    };
+    let form = cx.update(|cx| root.read(cx).view().clone().downcast::<Form>());
+    let Ok(form) = form else {
+        panic!("Root kept the form");
+    };
+    let second = cx.update(|cx| {
+        cx.open_window_sync(WindowOptions::default(), move |window, cx| {
+            window.take_over(kept, cx);
+            root
+        })
+    });
+    let Ok(second) = second else {
+        panic!("the second window did not open");
+    };
+    let mut vcx = VisualTestContext::from_window(second.into(), cx);
+    let draw = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            let _ = window.draw(cx);
+        });
+    };
+    vcx.update(|window, cx| {
+        window.activate_window();
+        let first = form.read(cx).first.clone();
+        window.focus(&first, cx);
+    });
+    draw(&mut vcx);
+    let Some(before) = vcx.debug_bounds("target") else {
+        panic!("the button drew");
+    };
+    assert!(before.bottom() > px(64.), "below the fold: {before:?}");
+    vcx.simulate_keystrokes("tab");
+    draw(&mut vcx);
+    let Some(after) = vcx.debug_bounds("target") else {
+        panic!("the button drew");
+    };
+    let moved_on = vcx.update(|window, cx| {
+        let first = form.read(cx).first.clone();
+        window.focused(cx).is_some_and(|focus| focus != first)
+    });
+    assert!(moved_on, "Tab focused the button");
+    assert!(after.bottom() <= px(64.), "scrolled into view: {after:?}");
 }

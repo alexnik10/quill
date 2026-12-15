@@ -21,8 +21,6 @@ targets = [
 # listed here only when the crate comes in through a dependency Quill does not
 # control; each one leaves this list when that dependency moves.
 ignore = [
-  # Through gpui-base (GPUI Kit).
-  { id = "RUSTSEC-2024-0384", reason = "instant: only via gpui-base" },
   # Through gpui-component (GPUI Kit).
   { id = "RUSTSEC-2024-0436", reason = "paste: only via gpui-component" },
   # Through resvg/usvg 0.45 and cosmic-text (GPUI's text and SVG stack).
@@ -34,7 +32,7 @@ ignore = [
   { id = "RUSTSEC-2026-0371", reason = "zbus_names: zbus 5, held" },
   { id = "RUSTSEC-2026-0370", reason = "zvariant: zbus 5, held" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: zbus 5, held" },
-  # Through GPUI and GPUI Kit (gpui-pre, gpui-pre-scheduler, gpui-base, gpui-component); Quill does not use chrono itself.
+  # Through GPUI and GPUI Kit (gpui, gpui_scheduler, gpui-base, gpui-component); Quill does not use chrono itself.
   { id = "RUSTSEC-2026-0543", reason = "chrono: only via GPUI and GPUI Kit" },
 ]
 

@@ -462,6 +462,7 @@ mod invite_link_box;
 mod invoice_checkout;
 mod jump_buttons;
 mod jump_date;
+mod kit_submenu_aim_tests;
 mod language_demo;
 mod language_state;
 mod language_ui;

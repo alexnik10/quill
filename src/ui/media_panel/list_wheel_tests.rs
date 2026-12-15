@@ -1,6 +1,6 @@
 //! A list pushed against its end renders nothing, and one whose rows are
 //! measured lazily still reaches its last row
-//! (`third_party/gpui-pre/src/elements/list.rs`).
+//! (`third_party/gpui/src/elements/list.rs`).
 
 use std::cell::Cell;
 use std::rc::Rc;

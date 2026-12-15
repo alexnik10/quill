@@ -708,7 +708,7 @@ impl Render for AppMenu {
                                     .snap_to_window_with_margin(px(8.))
                                     .child(div().size_full().occlude().top_1().child(popup)),
                             )
-                            .extend_beyond_window(),
+                            .extend_beyond_window(cx),
                         ),
                 )
             })

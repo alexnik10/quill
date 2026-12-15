@@ -284,7 +284,7 @@ fn trait_methods(source: &str, header: &str) -> Vec<String> {
         .collect()
 }
 
-/// GPUI's `platform.rs` as Quill builds it: gpui-pre is vendored
-/// (`third_party/gpui-pre`, patched in through `[patch.crates-io]`), so
+/// GPUI's `platform.rs` as Quill builds it: gpui is vendored
+/// (`third_party/gpui`, patched in through `[patch.crates-io]`), so
 /// the cargo registry has no copy of it.
-const GPUI_PLATFORM_SOURCE: &str = include_str!("../../../third_party/gpui-pre/src/platform.rs");
+const GPUI_PLATFORM_SOURCE: &str = include_str!("../../../third_party/gpui/src/platform.rs");

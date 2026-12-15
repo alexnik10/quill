@@ -2,7 +2,7 @@
 //! was created, keep it above the others, keep it off the taskbar
 //! (docs/decisions/codex-gpui-window-controls.md).
 //!
-//! GPUI's `PlatformWindow` trait lives in the `gpui-pre` crate from the
+//! GPUI's `PlatformWindow` trait lives in the `gpui` crate from the
 //! registry, which Quill does not vendor, so these are not trait methods.
 //! They work on the native handle every GPUI window hands out through
 //! `raw-window-handle`:
@@ -22,7 +22,7 @@
 //!   collection behavior for the Dock cycle.
 //!
 //! The vendored Windows platform parks a hidden window's frames
-//! (`third_party/gpui-pre-windows/src/events.rs`); on X11 an unmapped
+//! (`third_party/gpui-platform-windows/src/events.rs`); on X11 an unmapped
 //! window stops drawing and the idle timer parks it on its own.
 #![deny(clippy::indexing_slicing)]
 
@@ -83,7 +83,7 @@ pub(crate) fn set_visible(window: &Window, visible: bool) -> bool {
 /// a notification daemon's `ActivationToken` signal) when one is available.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 pub(crate) fn activate_window_with_token(window: &Window, token: Option<&str>) {
-    gpui_linux::with_activation_token(token, || window.activate_window());
+    gpui_platform_linux::with_activation_token(token, || window.activate_window());
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
@@ -570,7 +570,7 @@ mod platform {
         with_window(window, |native| {
             let native = std::ptr::from_ref(native).cast_mut().cast();
             // SAFETY: `with_window` holds the window alive for this call.
-            exiting = unsafe { gpui_macos::is_exiting_fullscreen(native) };
+            exiting = unsafe { gpui_platform_macos::is_exiting_fullscreen(native) };
         });
         exiting
     }

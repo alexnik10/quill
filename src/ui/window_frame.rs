@@ -155,13 +155,13 @@ mod platform {
     use super::*;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-    /// `gpui_windows::native_frame` (vendored): flips the title-bar hiding
+    /// `gpui_platform_windows::native_frame` (vendored): flips the title-bar hiding
     /// and sends `SWP_FRAMECHANGED`.
     pub(super) fn apply(window: &mut Window, native: bool) {
         if let Ok(RawWindowHandle::Win32(handle)) =
             HasWindowHandle::window_handle(window).map(|handle| handle.as_raw())
         {
-            gpui_windows::native_frame::set_native_frame(handle.hwnd.get(), native);
+            gpui_platform_windows::native_frame::set_native_frame(handle.hwnd.get(), native);
         }
     }
 }

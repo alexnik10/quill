@@ -315,7 +315,7 @@ fn present_hint(window: &Window, cx: &App, now: Instant) -> Hint {
     let Some(display) = window.display_id().map(u64::from) else {
         return (None, window.refresh_interval(cx), None);
     };
-    let (hint, period) = gpui_macos::present_timing(display);
+    let (hint, period) = gpui_platform_macos::present_timing(display);
     let grid = hint.zip(period).and_then(|((at, _), period)| {
         Some((display, display_grid(display, Vsync { at, period }, now)?))
     });

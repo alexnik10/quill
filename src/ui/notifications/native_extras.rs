@@ -1,7 +1,7 @@
 //! What GPUI's `SystemNotification` cannot carry, per platform: the sender
 //! picture and the inline reply field going out, the typed text coming back.
 //!
-//! macOS and Windows: the Quill patch in `third_party/gpui-pre-{macos,windows}`
+//! macOS and Windows: the Quill patch in `third_party/gpui-platform-{macos,windows}`
 //! (`notification_extras`) registers both under the notification's tag right
 //! before `show_system_notification`, and parks the typed text under the tag
 //! before the response arrives. Linux: `linux_dbus` keeps the typed text per
@@ -12,9 +12,9 @@ use quill::ids::{AccountKey, ChatId};
 use std::path::Path;
 
 #[cfg(target_os = "macos")]
-use gpui_macos::notification_extras as backend;
+use gpui_platform_macos::notification_extras as backend;
 #[cfg(target_os = "windows")]
-use gpui_windows::notification_extras as backend;
+use gpui_platform_windows::notification_extras as backend;
 
 /// Hand the platform the pictures and the reply field for the notification
 /// `tag` is about to show: `image` is the sender's picture, `photo` the

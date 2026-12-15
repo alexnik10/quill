@@ -140,6 +140,7 @@ pub struct Root {
     /// root element when nothing is focused, which is above the root's key
     /// context, so the bindings below match nothing there.
     _unfocused_tab: Subscription,
+    _keyboard_focus: Subscription,
 }
 
 impl Root {
@@ -204,7 +205,10 @@ impl Root {
         let unfocused_tab = cx.observe_keystrokes(move |_, event, window, cx| {
             // Only a key no binding took, in this window, with nothing focused.
             if event.action.is_some()
-                || window.window_handle() != window_handle
+                // QUILL: or in the window that took this one over
+                // (`Window::take_over`, a GPU reset).
+                || cx.replacing_window_id(window_handle.window_id())
+                    != window.window_handle().window_id()
                 || window.focused(cx).is_some()
             {
                 return;
@@ -232,6 +236,7 @@ impl Root {
                 .map(|(_, build)| build(window, cx))
                 .collect(),
             _unfocused_tab: unfocused_tab,
+            _keyboard_focus: crate::reveal_tab_focus::observe_navigation(window, cx),
         }
     }
 
