@@ -13,7 +13,8 @@ use quill::lang::{keys, tr_with};
 use quill::local_path::sandboxed_display_path;
 use quill::state::Session;
 use quill::telegram::envelope::{
-    MessageContent, MiniThumbnail, ParsedMessage, PhotoContent, SponsoredMessage, format_duration,
+    MessageContent, MiniThumbnail, ParsedMessage, PhotoContent, PhotoSizeView, SponsoredMessage,
+    format_duration,
 };
 use quill::telegram::requests::NewsfeedMediaType;
 use std::path::PathBuf;
@@ -43,22 +44,45 @@ pub(super) struct MediaPreview {
     pub is_spoiler: bool,
 }
 
-/// Resolves a local photo file from a `PhotoContent` (preferring larger sizes
-/// when `prefer_large` is true, or thumbnail sizes when false).
+/// Target width for Expanded inline photo previews (frames are capped at
+/// ~640x280); pick the smallest variant that meets this width to save
+/// bandwidth instead of downloading multi-megapixel originals.
+const EXPANDED_PHOTO_TARGET_WIDTH: i32 = 640;
+
+/// Selects the best photo variant for the active Newsfeed density:
+/// - Expanded (`prefer_large = true`): smallest size with `width >= 640`,
+///   falling back to the largest available size if none reaches 640px.
+/// - Collapsed (`prefer_large = false`): thumbnail size (`type == "m"` or <= 320px).
+pub(super) fn select_photo_size(
+    photo: &PhotoContent,
+    prefer_large: bool,
+) -> Option<&PhotoSizeView> {
+    if prefer_large {
+        photo
+            .sizes
+            .iter()
+            .filter(|s| s.width >= EXPANDED_PHOTO_TARGET_WIDTH)
+            .min_by_key(|s| (s.width, s.height))
+            .or_else(|| {
+                photo
+                    .sizes
+                    .iter()
+                    .max_by_key(|s| (s.width.max(0) as i64) * (s.height.max(0) as i64))
+            })
+    } else {
+        photo.thumb_size().or_else(|| photo.sizes.first())
+    }
+}
+
+/// Resolves a local photo file from a `PhotoContent` (preferring an expanded
+/// preview size when `prefer_large` is true, or thumbnail sizes when false).
 pub(super) fn resolve_photo_path(
     photo: &PhotoContent,
     session: Option<&Session>,
     media_roots: &[PathBuf],
     prefer_large: bool,
 ) -> (Option<PathBuf>, Option<(i32, i32)>) {
-    let preferred = if prefer_large {
-        photo
-            .sizes
-            .iter()
-            .max_by_key(|s| (s.width.max(0) as i64) * (s.height.max(0) as i64))
-    } else {
-        photo.thumb_size().or_else(|| photo.sizes.first())
-    };
+    let preferred = select_photo_size(photo, prefer_large);
     let dims = preferred
         .filter(|s| s.width > 0 && s.height > 0)
         .map(|s| (s.width, s.height));
@@ -117,15 +141,9 @@ fn file_needs_download(session: &Session, file_id: FileId, media_roots: &[PathBu
 
 /// Picks the preferred photo `FileId` to download when a photo is not yet local.
 fn preferred_photo_file_id(photo: &PhotoContent, prefer_large: bool) -> Option<FileId> {
-    let preferred = if prefer_large {
-        photo
-            .sizes
-            .iter()
-            .max_by_key(|s| (s.width.max(0) as i64) * (s.height.max(0) as i64))
-    } else {
-        photo.thumb_size().or_else(|| photo.sizes.first())
-    };
-    preferred.map(|s| s.file_id).filter(|id| id.0 != 0)
+    select_photo_size(photo, prefer_large)
+        .map(|s| s.file_id)
+        .filter(|id| id.0 != 0)
 }
 
 /// Extracts the primary uncached thumbnail/photo `FileId` for one `MessageContent`.

@@ -172,11 +172,11 @@ impl QuillApp {
                 let bar_gap = chrome.metrics.bar_gap;
                 let header_h = m.icon_button + 2. * m.header_inset_y;
                 let compact_h = if compact_bar.is_some() {
-                    m.search_field + m.icon_button + 24.
+                    m.search_field + m.icon_button + 2. * m.header_inset_y + m.sidebar_gap + 16.
                 } else {
                     0.
                 };
-                let top_inset = px(gutter + header_h + compact_h + bar_gap + 4.);
+                let top_inset = px(gutter + header_h + compact_h + bar_gap + 6.);
                 let inset = px(m.header_inset_x);
                 let mut card = div()
                     .id(floating_header_id)

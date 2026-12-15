@@ -89,6 +89,20 @@ impl QuillApp {
 
         let compact_bar =
             sidebar_hidden.then(|| self.render_compact_narrow_controls(active_tab, cx));
+        let compact_interests_panel = (sidebar_hidden
+            && self.newsfeed.compact_interests == CompactInterestsDrawer::Open)
+            .then(|| {
+                div()
+                    .max_w(px(READING_COLUMN_MAX_WIDTH))
+                    .mx_auto()
+                    .w_full()
+                    .pb_3()
+                    .child(self.render_newsfeed_interests_card(
+                        "newsfeed-compact-interests-panel",
+                        true,
+                        cx,
+                    ))
+            });
         let m = self.density();
         let pad_x = px((m.header_inset_x + 4.).max(12.));
         let pad_y = px((m.header_inset_y + 4.).max(8.));
@@ -113,6 +127,7 @@ impl QuillApp {
                     .px(pad_x)
                     .pt(top_inset + pad_y)
                     .pb(pad_y)
+                    .children(compact_interests_panel)
                     .child(body)
                     .into_any_element()
             },
@@ -301,15 +316,19 @@ impl QuillApp {
         };
 
         let mut pills = div()
+            .id("newsfeed-compact-pills")
             .flex()
-            .flex_wrap()
+            .flex_1()
+            .min_w_0()
             .items_center()
             .gap_1p5()
+            .overflow_x_scroll()
             .child(
                 div()
                     .id("newsfeed-compact-for-you")
                     .debug_selector(|| "newsfeed-compact-for-you".into())
                     .test_support()
+                    .flex_none()
                     .child(for_you_btn),
             )
             .child(
@@ -317,6 +336,7 @@ impl QuillApp {
                     .id("newsfeed-compact-channels")
                     .debug_selector(|| "newsfeed-compact-channels".into())
                     .test_support()
+                    .flex_none()
                     .child(channels_btn),
             );
         for (fid, name) in folders {
@@ -326,17 +346,26 @@ impl QuillApp {
                 .xsmall()
                 .rounded_full();
             let b = if active { b.primary() } else { b.outline() };
-            pills = pills.child(b.on_click(cx.listener(move |this, _, _, cx| {
-                this.select_newsfeed_folder(fid, cx);
-            })));
+            pills = pills.child(div().flex_none().child(b.on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.select_newsfeed_folder(fid, cx);
+                },
+            ))));
         }
-        pills = pills.child(
-            div()
-                .id("newsfeed-compact-interests")
-                .debug_selector(|| "newsfeed-compact-interests".into())
-                .test_support()
-                .child(interests_btn),
-        );
+        let pills_row = div()
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .min_w_0()
+            .child(pills)
+            .child(
+                div()
+                    .id("newsfeed-compact-interests")
+                    .debug_selector(|| "newsfeed-compact-interests".into())
+                    .test_support()
+                    .flex_none()
+                    .child(interests_btn),
+            );
 
         let search_value = self.newsfeed.search_input.read(cx).value().to_string();
         let search_has_text = !search_value.trim().is_empty();
@@ -366,7 +395,7 @@ impl QuillApp {
             );
 
         let m = self.density();
-        let mut bar = div()
+        let bar = div()
             .id("newsfeed-compact-controls")
             .debug_selector(|| "newsfeed-compact-controls".into())
             .test_support()
@@ -377,16 +406,9 @@ impl QuillApp {
             .px(px(m.header_inset_x))
             .py(px(m.header_inset_y))
             .bg(theme.sidebar)
-            .child(pills)
+            .child(pills_row)
             .child(search_row);
 
-        if interests_open {
-            bar = bar.child(self.render_newsfeed_interests_card(
-                "newsfeed-compact-interests-panel",
-                true,
-                cx,
-            ));
-        }
         self.bar_frame(bar, BarLine::Under, cx).into_any_element()
     }
 

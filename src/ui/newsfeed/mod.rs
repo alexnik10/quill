@@ -133,28 +133,21 @@ impl QuillApp {
     /// Newsfeed media (post photos, album tiles, video thumbnails, and
     /// sponsored media) at medium-low priority.
     pub(super) fn request_newsfeed_media_downloads(&mut self, wanted: &[FileId]) {
-        let mut to_fetch = Vec::new();
-        for &file_id in wanted {
-            if file_id.0 != 0 && self.newsfeed.requested_media_downloads.insert(file_id) {
-                to_fetch.push(file_id);
+        let mut requested = std::mem::take(&mut self.newsfeed.requested_media_downloads);
+        match self.live.as_mut() {
+            Some(live) => {
+                dispatch_newsfeed_downloads(&mut requested, wanted, |file_id| {
+                    live.driver
+                        .download_file(file_id, NEWSFEED_MEDIA_DOWNLOAD_PRIORITY)
+                        .map(|_| ())
+                        .map_err(|_| ())
+                });
+            }
+            None => {
+                dispatch_newsfeed_downloads(&mut requested, wanted, |_| Ok(()));
             }
         }
-        if to_fetch.is_empty() {
-            return;
-        }
-        let Some(live) = self.live.as_mut() else {
-            return;
-        };
-        for file_id in to_fetch {
-            if live
-                .driver
-                .download_file(file_id, NEWSFEED_MEDIA_DOWNLOAD_PRIORITY)
-                .is_err()
-            {
-                self.newsfeed.requested_media_downloads.remove(&file_id);
-                break;
-            }
-        }
+        self.newsfeed.requested_media_downloads = requested;
     }
 
     /// Switches between "For You" and "Channels" inside the Newsfeed view.
@@ -425,6 +418,26 @@ impl QuillApp {
                     let _ = live.driver.fetch_newsfeed_sponsored_messages(false);
                 }
             }
+        }
+    }
+}
+
+/// Dispatches deduplicated media downloads, recording each `FileId` in
+/// `requested` only after `send` succeeds so an early error leaves all
+/// remaining unsent IDs eligible for retry.
+pub(super) fn dispatch_newsfeed_downloads(
+    requested: &mut std::collections::HashSet<FileId>,
+    wanted: &[FileId],
+    mut send: impl FnMut(FileId) -> Result<(), ()>,
+) {
+    for &file_id in wanted {
+        if file_id.0 == 0 || requested.contains(&file_id) {
+            continue;
+        }
+        if send(file_id).is_ok() {
+            requested.insert(file_id);
+        } else {
+            break;
         }
     }
 }

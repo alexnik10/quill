@@ -3,7 +3,8 @@
 //! inline search, interest categories, hide-channel undo card, Premium gate,
 //! and sponsored message interleaving.
 
-use super::media::{clamp_collapsed_preview, truncate_expanded_post};
+use super::dispatch_newsfeed_downloads;
+use super::media::{clamp_collapsed_preview, select_photo_size, truncate_expanded_post};
 use super::sidebar::followed_newsfeed_channels;
 use super::sponsored::{InterleavedSlot, MIN_POSTS_PER_TWO_SCREENS, interleave_sponsored};
 use crate::ui::app::{ChatListFilter, QuillApp};
@@ -753,7 +754,90 @@ fn newsfeed_floating_glass_compact_and_left_rail_matrix(cx: &mut TestAppContext)
     assert!(vcx.debug_bounds("newsfeed-navigator").is_some());
     assert!(vcx.debug_bounds("chat-list-rows").is_none());
 
-    // Narrow one-column: Floating + Glass + Compact.
+    // Narrow Floating drawer-band (820px: Look::Cards active + sidebar hidden)
+    // with 6 folders and Interests open: neither Interests nor first post may
+    // overlap the floating header card.
+    let (drawer_app, mut drawer_vcx) =
+        new_app_sized(cx, "quill-newsfeed-floating-drawer", 820., 800.);
+    let drawer_vcx = &mut drawer_vcx;
+    frames(drawer_vcx);
+    drawer_app.update(drawer_vcx, |app, cx| {
+        app.appearance.layout = quill::layout_style::LayoutStyle::Floating;
+        app.appearance.density = quill::density::Density::Compact;
+        app.appearance.glassiness =
+            quill::glass::GlassCoverage::Notch(quill::glass::Glassiness::Full);
+        if let Some(session) = app.demo_session.as_mut() {
+            session.newsfeed.availability.available = true;
+            session.chat_list.chat_folders = (1..=6)
+                .map(|id| quill::telegram::envelope::ChatFolderInfo {
+                    id,
+                    name: format!("Folder {id}"),
+                    icon_name: "Folder".into(),
+                    color_id: -1,
+                    is_shareable: false,
+                    has_my_invite_links: false,
+                })
+                .collect();
+            session.newsfeed.interests = Fetch::Ready(NewsfeedInterestCategories {
+                categories: vec![
+                    NewsfeedInterestCategory {
+                        id: 1,
+                        title: "Tech".into(),
+                        emoji: "💻".into(),
+                        custom_emoji_id: 0,
+                    },
+                    NewsfeedInterestCategory {
+                        id: 2,
+                        title: "Design".into(),
+                        emoji: "🎨".into(),
+                        custom_emoji_id: 0,
+                    },
+                ],
+                selected_category_ids: vec![1],
+            });
+            session.newsfeed.recommended = Fetch::Ready(vec![NewsfeedRecommendations {
+                recommendation_id: 74,
+                items: vec![NewsfeedItem::Message {
+                    message: Box::new(sample_msg(13, 832, "Narrow floating compact post")),
+                    recommendation_rank: 1,
+                }],
+            }]);
+        }
+        app.open_newsfeed(cx);
+        cx.notify();
+    });
+    frames(drawer_vcx);
+
+    assert!(
+        drawer_vcx
+            .debug_bounds("newsfeed-compact-controls")
+            .is_some()
+    );
+    drawer_vcx.update(|window, cx| window.click("newsfeed-compact-interests-btn", cx));
+    frames(drawer_vcx);
+    let drawer_header = drawer_vcx
+        .debug_bounds("newsfeed-floating-header")
+        .expect("drawer floating header");
+    let drawer_interests = drawer_vcx
+        .debug_bounds("newsfeed-compact-interests-panel")
+        .expect("drawer compact interests panel");
+    let drawer_first_post = drawer_vcx
+        .debug_bounds("newsfeed-collapsed-row-832")
+        .expect("drawer first post row");
+    assert!(
+        drawer_interests.origin.y >= drawer_header.bottom(),
+        "compact interests panel ({:?}) must sit below floating header ({:?})",
+        drawer_interests.origin.y,
+        drawer_header.bottom()
+    );
+    assert!(
+        drawer_first_post.origin.y >= drawer_interests.bottom(),
+        "first post ({:?}) must sit below compact interests panel ({:?})",
+        drawer_first_post.origin.y,
+        drawer_interests.bottom()
+    );
+
+    // One-column width (540px): Back button + compact controls render and Back exits Newsfeed.
     let (narrow_app, mut narrow_vcx) =
         new_app_sized(cx, "quill-newsfeed-floating-narrow", 540., 800.);
     let narrow_vcx = &mut narrow_vcx;
@@ -766,9 +850,9 @@ fn newsfeed_floating_glass_compact_and_left_rail_matrix(cx: &mut TestAppContext)
         if let Some(session) = app.demo_session.as_mut() {
             session.newsfeed.availability.available = true;
             session.newsfeed.recommended = Fetch::Ready(vec![NewsfeedRecommendations {
-                recommendation_id: 74,
+                recommendation_id: 75,
                 items: vec![NewsfeedItem::Message {
-                    message: Box::new(sample_msg(13, 832, "Narrow floating compact post")),
+                    message: Box::new(sample_msg(13, 833, "One-column floating compact post")),
                     recommendation_rank: 1,
                 }],
             }]);
@@ -789,4 +873,72 @@ fn newsfeed_floating_glass_compact_and_left_rail_matrix(cx: &mut TestAppContext)
     narrow_app.read_with(narrow_vcx, |app, _| {
         assert!(!app.newsfeed.is_open());
     });
+}
+
+#[test]
+fn download_dispatch_rolls_back_unsent_ids_on_error() {
+    let mut requested = std::collections::HashSet::new();
+    let wanted = [FileId(10), FileId(20), FileId(30)];
+    let mut attempted = Vec::new();
+    dispatch_newsfeed_downloads(&mut requested, &wanted, |id| {
+        attempted.push(id);
+        if id == FileId(20) { Err(()) } else { Ok(()) }
+    });
+    assert_eq!(attempted, vec![FileId(10), FileId(20)]);
+    // Only the succeeded ID is recorded; failed and unsent IDs remain retryable.
+    assert!(requested.contains(&FileId(10)));
+    assert!(!requested.contains(&FileId(20)));
+    assert!(!requested.contains(&FileId(30)));
+
+    // Retry succeeds for the remaining IDs without re-sending FileId(10).
+    attempted.clear();
+    dispatch_newsfeed_downloads(&mut requested, &wanted, |id| {
+        attempted.push(id);
+        Ok(())
+    });
+    assert_eq!(attempted, vec![FileId(20), FileId(30)]);
+    assert_eq!(requested.len(), 3);
+}
+
+#[test]
+fn expanded_photo_size_picks_smallest_at_least_640_or_largest_fallback() {
+    let make_size = |id: i32, type_name: &str, width: i32, height: i32| {
+        quill::telegram::envelope::PhotoSizeView {
+            type_name: type_name.into(),
+            width,
+            height,
+            file_id: FileId(id),
+        }
+    };
+    let multi = quill::telegram::envelope::PhotoContent {
+        caption: String::new(),
+        caption_entities: Vec::new(),
+        show_caption_above_media: false,
+        sizes: vec![
+            make_size(1, "m", 320, 200),
+            make_size(2, "x", 800, 500),
+            make_size(3, "y", 2560, 1600),
+        ],
+        is_secret: false,
+        has_spoiler: false,
+        has_stickers: false,
+        minithumbnail: None,
+    };
+    assert_eq!(
+        select_photo_size(&multi, true).map(|s| s.file_id),
+        Some(FileId(2))
+    );
+    assert_eq!(
+        select_photo_size(&multi, false).map(|s| s.file_id),
+        Some(FileId(1))
+    );
+
+    let small_only = quill::telegram::envelope::PhotoContent {
+        sizes: vec![make_size(4, "s", 160, 100), make_size(5, "m", 480, 300)],
+        ..multi
+    };
+    assert_eq!(
+        select_photo_size(&small_only, true).map(|s| s.file_id),
+        Some(FileId(5))
+    );
 }
