@@ -5,6 +5,7 @@ mod apply;
 mod error;
 mod menu_actions;
 mod notes;
+mod pinned;
 mod purpose;
 mod scheduled;
 mod state;
@@ -13,6 +14,7 @@ pub use ai_answer::*;
 pub use ai_compose::*;
 pub use menu_actions::*;
 pub use notes::*;
+pub use pinned::*;
 pub use purpose::*;
 pub use scheduled::*;
 

@@ -2,15 +2,15 @@
 
 use super::*;
 
-pub(super) struct ChromeInputs<'a> {
-    pub(super) session: Option<&'a Session>,
-    pub(super) chat: Option<&'a ChatSummary>,
-    pub(super) sender_name: &'a str,
-    pub(super) media_roots: &'a [PathBuf],
-    pub(super) wide: bool,
+pub(in crate::ui) struct ChromeInputs<'a> {
+    pub(in crate::ui) session: Option<&'a Session>,
+    pub(in crate::ui) chat: Option<&'a ChatSummary>,
+    pub(in crate::ui) sender_name: &'a str,
+    pub(in crate::ui) media_roots: &'a [PathBuf],
+    pub(in crate::ui) wide: bool,
     /// The comment / reply thread the rows belong to: its replies to the
     /// root draw no reply strip.
-    pub(super) thread: Option<&'a quill::state::ThreadView>,
+    pub(in crate::ui) thread: Option<&'a quill::state::ThreadView>,
 }
 
 #[cfg(test)]
@@ -199,8 +199,8 @@ pub(super) struct RowPatch {
 
 /// The chrome generation the rows are brought to this render.
 #[derive(Clone, Copy)]
-pub(super) struct ChromeMark {
-    pub(super) epoch: u64,
+pub(in crate::ui) struct ChromeMark {
+    pub(in crate::ui) epoch: u64,
     /// `Session::revision_without_file_progress` it stands for.
     pub(super) revision: Option<u64>,
 }
@@ -208,7 +208,7 @@ pub(super) struct ChromeMark {
 impl QuillApp {
     /// (ready-path revision, files asked for): a change remeasures the rows
     /// (media grew in place).
-    pub(super) fn history_media_signature(&self) -> (u64, usize) {
+    pub(in crate::ui) fn history_media_signature(&self) -> (u64, usize) {
         self.session()
             .map(|s| {
                 (
@@ -222,7 +222,7 @@ impl QuillApp {
     /// This render's chrome generation: a new one when the session changed
     /// in a way the chrome may show, or every render when the session's
     /// revision does not cover every change (screenshot demos).
-    pub(super) fn chrome_mark(&self) -> ChromeMark {
+    pub(in crate::ui) fn chrome_mark(&self) -> ChromeMark {
         let revision = self.session().map(Session::revision_without_file_progress);
         let epoch = if self.chrome_follows_revision() && self.history.chrome_seen == revision {
             self.history.chrome_epoch

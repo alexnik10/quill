@@ -13,6 +13,7 @@ impl MessagesPurpose {
             | Self::CloseChat
             | Self::ViewMessages
             | Self::GetPinnedMessages
+            | Self::GetPinnedMessagesMore
             | Self::GetHistoryAround
             | Self::GetHistoryNewer
             | Self::PreloadHistory

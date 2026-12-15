@@ -82,6 +82,8 @@
 "lng_new_contact_not_spam_text" = "The chat was moved to your main list.";
 "lng_pinned_hide_all" = "Don't show pinned messages";
 "lng_pinned_message" = "Pinned message";
+"lng_pinned_messages_title#one" = "{count} pinned message";
+"lng_pinned_messages_title#other" = "{count} pinned messages";
 "lng_pinned_unpin_all#one" = "Unpin {count} message";
 "lng_pinned_unpin_all#other" = "Unpin all {count} messages";
 "lng_pinned_unpin_sure" = "Would you like to unpin this message?";

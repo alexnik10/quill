@@ -257,10 +257,12 @@ fn a_dropped_chat_forgets_its_pinned_list_and_replied_messages() {
         accept_reply(&mut session, ChatId(chat), MessageId(5), live(chat, 1));
         accept_reply(&mut session, ChatId(chat), MessageId(80), live(chat, 2));
         let pinned = session.histories[&chat].messages[&80].clone();
-        session
-            .messages
-            .pinned_messages
-            .insert(chat, crate::state::fetch::Fetch::Ready(vec![pinned]));
+        session.messages.pinned_messages.insert(
+            chat,
+            crate::state::fetch::Fetch::Ready(crate::state::PinnedMessagesData::complete(vec![
+                pinned,
+            ])),
+        );
     }
     leave(&mut session);
     assert!(!session.histories.contains_key(&1), "the oldest went");

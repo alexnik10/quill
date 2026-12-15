@@ -18,7 +18,7 @@ impl QuillApp {
         Some(self.seek_bar_view(message.chat_id, message.id, f64::from(duration)))
     }
 
-    pub(super) fn render_history_row_body(
+    pub(in crate::ui) fn render_history_row_body(
         &self,
         row: &HistoryRow,
         corner: crate::ui::history::CornerActions,

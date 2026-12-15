@@ -9,7 +9,7 @@ use super::*;
 use crate::ui::history_row::{ChromeSpot, HistoryRow, HistoryRowInputs};
 
 /// Who a row is from: (outgoing, sender) of its first message.
-pub(super) type Identity = (bool, Option<MessageSender>);
+pub(in crate::ui) type Identity = (bool, Option<MessageSender>);
 
 pub(super) fn identity(row: &HistoryRow) -> Option<Identity> {
     row.first_message()
@@ -22,7 +22,7 @@ fn day_of(date: i32) -> i64 {
 
 /// What the rows above hand down to the next one.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct RowSeed {
+pub(in crate::ui) struct RowSeed {
     /// The sender of the row just above.
     pub(super) previous: Option<Identity>,
     /// The local day of the nearest row above that has a date.
@@ -59,20 +59,20 @@ impl RowSeed {
 }
 
 /// The parts of a render every built row reads.
-pub(super) struct RowBuild<'a> {
-    pub(super) chrome: &'a super::row_chrome::ChromeInputs<'a>,
+pub(in crate::ui) struct RowBuild<'a> {
+    pub(in crate::ui) chrome: &'a super::row_chrome::ChromeInputs<'a>,
     /// Chrome generation the new rows are stamped with.
-    pub(super) epoch: u64,
-    pub(super) highlight: Option<MessageId>,
-    pub(super) unread_anchor: Option<MessageId>,
-    pub(super) is_secret: bool,
+    pub(in crate::ui) epoch: u64,
+    pub(in crate::ui) highlight: Option<MessageId>,
+    pub(in crate::ui) unread_anchor: Option<MessageId>,
+    pub(in crate::ui) is_secret: bool,
 }
 
 impl QuillApp {
     /// Rows for `messages` (oldest first) under rows that hand down `seed`
     /// and above a row from `below` (`None`: the end of the list). Returns
     /// the rows and what they hand down.
-    pub(super) fn build_rows(
+    pub(in crate::ui) fn build_rows(
         &self,
         messages: Vec<HistoryMessage>,
         seed: RowSeed,

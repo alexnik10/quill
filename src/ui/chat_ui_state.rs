@@ -322,6 +322,11 @@ pub(crate) struct ChatUi {
     /// The info card under the open forum topic's strip or the open reply
     /// thread's root bar: one at a time, and gone with the chat.
     pub(super) info_card: InfoCard,
+    /// Full-pane Pinned Messages view for this chat (Telegram Desktop
+    /// `HistoryView::PinnedSection`): closed, or open with its own scroller
+    /// and built rows. Lives in `ChatUi` so chat switch, account switch,
+    /// logout, and popped-out windows each own and reset it cleanly.
+    pub(super) pinned_view: Option<super::pinned_messages::PinnedMessagesView>,
     /// Text a chat open handed over without a window at hand, for this
     /// chat's composer (`QuillApp::apply_compose_after_open`).
     pub(super) compose_after_open: Option<String>,

@@ -246,12 +246,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !supported {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let Some(message) = self
-            .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
-        else {
+        let Some(message) = self.session.pinned_message(chat_id, message_id) else {
             return Err(ConnectSendError::InvalidRequest);
         };
         if !message.can_pin() {
@@ -322,6 +317,95 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(err);
         }
         Ok(())
+    }
+
+    /// Fetch the next older page of pinned messages for `chat_id` when
+    /// `PinnedOlder::More` holds a cursor. Does NOT auto-retry `Failed`
+    /// (use [`Self::retry_more_pinned_messages`] for an explicit Retry click).
+    /// Returns `Ok(true)` if a request was sent.
+    pub fn fetch_more_pinned_messages(
+        &mut self,
+        chat_id: ChatId,
+    ) -> Result<bool, ConnectSendError> {
+        self.send_more_pinned_messages(chat_id, false)
+    }
+
+    /// Explicitly retry a failed older-page pinned messages request.
+    /// Returns `Ok(true)` if a request was sent.
+    pub fn retry_more_pinned_messages(
+        &mut self,
+        chat_id: ChatId,
+    ) -> Result<bool, ConnectSendError> {
+        self.send_more_pinned_messages(chat_id, true)
+    }
+
+    fn send_more_pinned_messages(
+        &mut self,
+        chat_id: ChatId,
+        allow_retry: bool,
+    ) -> Result<bool, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Ok(false);
+        }
+        let cursor = {
+            let Some(fetch) = self.session.messages.pinned_messages.get(&chat_id.0) else {
+                return Ok(false);
+            };
+            if fetch.is_loading() {
+                return Ok(false);
+            }
+            let Some(cursor) = fetch.data().and_then(|page| {
+                if allow_retry {
+                    page.older.retry_cursor()
+                } else {
+                    page.older.auto_cursor()
+                }
+            }) else {
+                return Ok(false);
+            };
+            cursor
+        };
+        let extra = self.session.request(
+            RequestPurpose::Messages(MessagesPurpose::GetPinnedMessagesMore),
+            Some(chat_id),
+        );
+        let json = search_chat_messages(
+            extra,
+            chat_id,
+            &TopicId::None,
+            "",
+            cursor,
+            0,
+            100,
+            Some(search_messages_filter_json("searchMessagesFilterPinned")),
+        );
+        if let Some(page) = self
+            .session
+            .messages
+            .pinned_messages
+            .get_mut(&chat_id.0)
+            .and_then(|fetch| fetch.data_mut())
+        {
+            if allow_retry {
+                page.begin_older_retry(extra);
+            } else {
+                page.begin_older(extra);
+            }
+        }
+        if let Err(err) = self.sender.send_json(&json) {
+            self.session.requests.take(extra);
+            if let Some(page) = self
+                .session
+                .messages
+                .pinned_messages
+                .get_mut(&chat_id.0)
+                .and_then(|fetch| fetch.data_mut())
+            {
+                page.fail_older(extra);
+            }
+            return Err(err);
+        }
+        Ok(true)
     }
 
     /// The corner "@" / heart buttons (tdesktop `CornerButtons`): find the

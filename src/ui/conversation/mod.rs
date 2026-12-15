@@ -421,7 +421,7 @@ fn unread_divider(
 
 /// Centered local-day pill between history rows ("Today", "12 March").
 /// Clicking it opens the "Jump to date" calendar, like tdesktop.
-fn day_separator(label: &str, cx: &mut Context<QuillApp>) -> impl IntoElement {
+pub(in crate::ui) fn day_separator(label: &str, cx: &mut Context<QuillApp>) -> impl IntoElement {
     div()
         .w_full()
         .flex()
@@ -550,8 +550,8 @@ mod album_row_frame;
 pub(super) mod landing;
 mod older_retry;
 mod render_history_row_body;
-mod row_build;
-pub(super) mod row_chrome;
+pub(in crate::ui) mod row_build;
+pub(in crate::ui) mod row_chrome;
 mod row_splice;
 mod rows_cache;
 pub(super) mod swipe_reply;

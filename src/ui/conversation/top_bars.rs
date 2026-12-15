@@ -79,6 +79,9 @@ impl QuillApp {
     /// bottom.
     #[inline(never)]
     pub(super) fn history_bars(&self, cx: &mut Context<Self>) -> (AnyElement, Vec<AnyElement>) {
+        if let Some(chat_id) = self.open_pinned_view_chat() {
+            return (self.pinned_messages_header(chat_id, cx), Vec::new());
+        }
         let session = self.session();
         let open = session.and_then(|s| s.open_chat_id());
         let chat = open.and_then(|id| session.and_then(|s| s.chats.get(&id.0)));
@@ -114,9 +117,6 @@ impl QuillApp {
         if let Some(chat_id) = open {
             bars.extend(self.chat_top_bars(chat_id, cx));
             bars.extend(self.pinned_message_banner(chat_id, cx));
-            if self.pinned_list_open_for(chat_id) {
-                bars.extend(self.pinned_list_panel(chat_id, cx));
-            }
         }
         bars.extend(self.pending_bot_reply(cx));
         if chat_search_open {

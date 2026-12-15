@@ -15,10 +15,9 @@ impl QuillApp {
             return;
         };
         let message_gone = self.message_ui.menu.at().is_some_and(|menu| {
-            !session
-                .histories
-                .get(&menu.chat_id.0)
-                .is_some_and(|history| history.messages.contains_key(&menu.message_id.0))
+            session
+                .pinned_message(menu.chat_id, menu.message_id)
+                .is_none()
         });
         let chat_menu_gone = !self.windows.in_window()
             && self
@@ -26,11 +25,17 @@ impl QuillApp {
                 .menu
                 .row()
                 .is_some_and(|menu| !session.chats.contains_key(&menu.chat_id.0));
-        let list_elsewhere = self.history.pinned_list_open.as_ref().is_some_and(|key| {
-            Some(key.chat) != session.open_chat_id() || key.account != session.account
+        let pinned_view_gone = self.chat_ui.pinned_view.as_ref().is_some_and(|view| {
+            let loading = session
+                .messages
+                .pinned_messages
+                .get(&view.chat_id.0)
+                .is_some_and(|fetch| fetch.is_loading());
+            Some(view.chat_id) != session.open_chat_id()
+                || (!loading && session.pinned_list(view.chat_id).is_empty())
         });
-        if list_elsewhere {
-            self.history.pinned_list_open = None;
+        if pinned_view_gone {
+            self.chat_ui.pinned_view = None;
         }
         if message_gone {
             self.close_message_menu();

@@ -43,6 +43,17 @@ impl Session {
                 false,
             );
         }
+        if let Some(p) = pending
+            && p.purpose == RequestPurpose::Messages(MessagesPurpose::GetPinnedMessagesMore)
+            && let Some(chat_id) = p.chat_id
+            && let Some(page) = self
+                .messages
+                .pinned_messages
+                .get_mut(&chat_id.0)
+                .and_then(|fetch| fetch.data_mut())
+        {
+            page.fail_older(p.id);
+        }
         if let Some(pending) = pending
             && pending.purpose == RequestPurpose::GetChatScheduledMessages
         {

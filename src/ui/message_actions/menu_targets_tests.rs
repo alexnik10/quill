@@ -121,21 +121,17 @@ fn other_chat(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) -> (ChatId, C
 fn a_pinned_list_open_for_a_chat_is_closed_when_another_chat_shows(cx: &mut TestAppContext) {
     let (app, mut vcx) = new_app(cx);
     let vcx = &mut vcx;
-    let (open, other) = other_chat(&app, vcx);
+    let (_open, other) = other_chat(&app, vcx);
     app.update(vcx, |app, cx| {
-        // The list was left open in the chat that is no longer shown.
-        app.set_pinned_list_open(other, true);
-        assert!(app.history.pinned_list_open.is_some());
-        // Closing the list of a chat that is not the open one leaves a
-        // list open elsewhere alone.
-        app.set_pinned_list_open(open, false);
-        assert!(app.history.pinned_list_open.is_some());
+        // The pinned messages view was left open for a chat that is no longer shown.
+        app.open_pinned_messages_view(other, cx);
+        assert!(app.chat_ui.pinned_view.is_some());
         cx.notify();
     });
     frames(vcx);
     assert!(
-        app.read_with(vcx, |app, _| app.history.pinned_list_open.is_none()),
-        "the panel does not follow the user into another chat"
+        app.read_with(vcx, |app, _| app.chat_ui.pinned_view.is_none()),
+        "the pinned messages view does not follow the user into another chat"
     );
 }
 
