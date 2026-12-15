@@ -89,6 +89,31 @@ impl QuillApp {
         quill::wake::UPDATES.poke();
     }
 
+    /// Open Settings on `page`, landed on the row `target` (a settings
+    /// catalog id): centered, with the fading accent wash a search result
+    /// gets. From a chat window it opens in the main window, as Settings does.
+    pub(in crate::ui) fn open_settings_at(
+        &mut self,
+        page: Page,
+        target: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        if quill::agent::ui_driver::guard::refuse_hard_if_injecting(
+            quill::agent::ui_driver::guard::HardSurface::Settings,
+        ) {
+            return;
+        }
+        if self.hand_to_main_window(cx, move |app, _, cx| {
+            app.open_settings_at(page, target, cx);
+            cx.notify();
+        }) {
+            return;
+        }
+        self.open_settings(None, cx);
+        self.show_settings_page(page, cx);
+        self.settings.arrival = Some(Arrival::new(target, cx.background_executor().now()));
+    }
+
     /// The one way Settings closes: the page on screen is left, so what it
     /// opened over Settings (Log out?, the privacy rule editor) goes with it.
     pub(super) fn close_settings(&mut self) {
@@ -549,3 +574,7 @@ mod tests;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod close_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod newsfeed_link_tests;

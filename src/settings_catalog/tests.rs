@@ -23,6 +23,17 @@ fn top(query: &str) -> Vec<&'static str> {
 }
 
 #[test]
+fn newsfeed_finds_its_switch() {
+    for query in ["newsfeed", "news feed", "hide feed"] {
+        assert!(
+            top(query).contains(&"appearance.show_newsfeed"),
+            "{query}: {:?}",
+            top(query)
+        );
+    }
+}
+
+#[test]
 fn folds_case_and_marks() {
     assert_eq!(words("Português (Brasil)"), ["portugues", "brasil"]);
     assert!(subsequence("PORTU", "Português").is_some());

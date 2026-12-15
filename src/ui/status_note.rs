@@ -31,6 +31,13 @@ pub(crate) enum NoteClick {
     /// Put back the emoji status a change replaced (tdesktop's "Emoji
     /// status set. Undo").
     UndoEmojiStatus(quill::emoji_status_selector::StatusUndo),
+    /// Open Settings on `page`, landed on the row `target` (a settings
+    /// catalog id), from a link labeled `action_label` beside the text.
+    OpenSetting {
+        page: quill::settings_catalog::Page,
+        target: &'static str,
+        action_label: &'static str,
+    },
 }
 
 impl NoteClick {
@@ -101,11 +108,12 @@ impl StatusNote {
     }
 
     /// How long the toast stays: failures longer than confirmations.
-    /// An Undo toast stays 5 s (tdesktop `kToastDuration`).
+    /// A toast with an action (Undo, a Settings link) stays 5 s (tdesktop
+    /// `kToastDuration`).
     pub(crate) fn toast_duration(&self) -> Duration {
         Duration::from_millis(match (self.kind, &self.click) {
             (NoteKind::Error, _) => 6000,
-            (_, NoteClick::UndoEmojiStatus(_)) => 5000,
+            (_, NoteClick::UndoEmojiStatus(_) | NoteClick::OpenSetting { .. }) => 5000,
             (NoteKind::Info | NoteKind::Silent, _) => 3000,
         })
     }
@@ -113,8 +121,21 @@ impl StatusNote {
 
 #[cfg(test)]
 mod tests {
-    use super::{NoteKind, StatusNote};
+    use super::{NoteClick, NoteKind, StatusNote};
+    use quill::settings_catalog::Page;
     use std::time::Duration;
+
+    #[test]
+    fn a_settings_link_toast_stays_long_enough_to_reach_and_is_no_undo() {
+        let note = StatusNote::info("Newsfeed hidden").with_click(NoteClick::OpenSetting {
+            page: Page::Appearance,
+            target: "appearance.show_newsfeed",
+            action_label: "Go to Settings",
+        });
+        assert!(note.is_toast());
+        assert_eq!(note.toast_duration(), Duration::from_secs(5));
+        assert!(!note.click().is_undo());
+    }
 
     #[test]
     fn the_kind_decides_the_toast_whatever_the_language() {

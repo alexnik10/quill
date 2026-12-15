@@ -1,7 +1,7 @@
 //! Methods moved out of `appearance.rs` to keep files under 1000 lines.
 
 use super::*;
-use crate::ui::status_note::StatusNote;
+use crate::ui::status_note::{NoteClick, StatusNote};
 use gpui_kit::component::color_picker::ColorSelect;
 use quill::lang::{keys, tr};
 
@@ -324,8 +324,54 @@ impl QuillApp {
             ),
             cx,
         ));
+        body = body.child(self.appearance_newsfeed_row(cx));
         body = body.child(self.appearance_swipe_action_section(cx));
         body.into_any_element()
+    }
+
+    /// Whether the Newsfeed tab shows above the chat list. Turning it off
+    /// here needs no hint about where it comes back: this is where.
+    fn appearance_newsfeed_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        let title = tr(keys::Q_PREFS_SHOW_NEWSFEED);
+        let control = Switch::new("appearance-show-newsfeed")
+            .checked(self.chat_prefs.show_newsfeed)
+            .accessibility_label(title)
+            .on_click(cx.listener(|this, &on, _, cx| {
+                this.set_chat_prefs(cx, |c| {
+                    c.show_newsfeed = on;
+                    c.newsfeed_hide_hint_shown |= !on;
+                });
+            }));
+        let row = self.appearance_toggle_section(
+            cx,
+            title,
+            tr(keys::Q_PREFS_SHOW_NEWSFEED_HINT),
+            control.into_any_element(),
+        );
+        self.setting_spot(&["appearance.show_newsfeed"], row, cx)
+    }
+
+    /// Hide the Newsfeed tab (its menu's Hide). The first time, a toast
+    /// says it comes back in Settings, with a link to the switch.
+    #[allow(dead_code, reason = "the Newsfeed tab's menu calls it (#1605)")]
+    pub(in crate::ui) fn hide_newsfeed(&mut self, cx: &mut Context<Self>) {
+        let hint = !self.chat_prefs.newsfeed_hide_hint_shown;
+        self.set_chat_prefs(cx, |c| {
+            c.show_newsfeed = false;
+            c.newsfeed_hide_hint_shown = true;
+        });
+        if hint {
+            self.set_note(
+                StatusNote::info(tr(keys::Q_PREFS_NEWSFEED_HIDDEN_HINT)).with_click(
+                    NoteClick::OpenSetting {
+                        page: quill::settings_catalog::Page::Appearance,
+                        target: "appearance.show_newsfeed",
+                        action_label: tr(keys::SUGGEST_HIDE_NEW_TO_SETTINGS),
+                    },
+                ),
+            );
+        }
+        cx.notify();
     }
 
     /// tdesktop's "Chat list quick action" (Settings > Chats): what a

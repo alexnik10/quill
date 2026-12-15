@@ -114,6 +114,9 @@ pub(super) const ENTRIES: &[Entry] = &[
     )
     .section(keys::Q_PREFS_CHAT_LIST_ROWS)
     .keywords(&["bold", "italic", "markdown"]),
+    Entry::new("appearance.show_newsfeed", P, keys::Q_PREFS_SHOW_NEWSFEED)
+        .section(keys::Q_PREFS_CHAT_LIST_ROWS)
+        .keywords(&["newsfeed", "news feed", "channels", "hide newsfeed"]),
     Entry::new(
         "appearance.chat_list_action",
         P,

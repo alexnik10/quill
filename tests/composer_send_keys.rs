@@ -117,6 +117,8 @@ fn chat_prefs_roundtrip_and_missing_file() {
         message_widgets: quill::message_widget::Permission::On,
         add_story_button_hidden: true,
         birthday_suggestion_hidden: true,
+        show_newsfeed: false,
+        newsfeed_hide_hint_shown: true,
     };
     save_chat_prefs(&paths, &prefs);
     assert_eq!(load_chat_prefs(&paths), prefs);
