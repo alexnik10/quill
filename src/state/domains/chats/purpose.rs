@@ -31,6 +31,10 @@ pub enum ChatsPurpose {
     /// Batch 8: `removeChatActionBar` (the bar's close button). Response
     /// is `ok`; the bar is dropped optimistically.
     RemoveChatActionBar,
+    /// `markChatAsNotSpam` (TDLib 1.8.72), the auto-spam bar's "Not spam".
+    /// Response is `ok`; `updateChatIsMarkedAsSpam` drops the mark. Held
+    /// per chat in `ChatsState::not_spam_asks` until it is answered.
+    MarkChatAsNotSpam,
     /// `toggleBusinessConnectedBotChatIsPaused` from the business bot bar.
     /// Response is `ok`; `updateChatBusinessBotManageBar` follows.
     ToggleBusinessBotPaused,
@@ -90,6 +94,7 @@ pub enum ChatsPurpose {
 flat_purposes!(Chats(ChatsPurpose) {
     ReportChat,
     RemoveChatActionBar,
+    MarkChatAsNotSpam,
     ToggleBusinessBotPaused,
     RemoveBusinessBotFromChat,
     CreatePrivateChat,

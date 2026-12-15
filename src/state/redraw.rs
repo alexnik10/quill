@@ -154,6 +154,7 @@ pub fn redraw_need(session: &Session, envelope: &Envelope) -> RedrawNeed {
         | P::Chats(ChatsPayload::UpdateChatUnreadReactionCount { chat_id, .. })
         | P::Chats(ChatsPayload::UpdateChatUnreadPollVoteCount { chat_id, .. })
         | P::ChatList(ChatListPayload::UpdateChatIsMarkedAsUnread { chat_id, .. })
+        | P::ChatList(ChatListPayload::UpdateChatIsMarkedAsSpam { chat_id, .. })
         | P::Messages(MessagesPayload::UpdateChatDraftMessage { chat_id, .. })
         | P::Chats(ChatsPayload::UpdateChatNotificationSettings { chat_id, .. })
         | P::ChatList(ChatListPayload::UpdateChatAddedToList { chat_id, .. })

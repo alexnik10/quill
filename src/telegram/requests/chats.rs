@@ -195,6 +195,18 @@ pub fn toggle_chat_is_marked_as_unread(
     .to_string()
 }
 
+/// `markChatAsNotSpam chat_id:int53 = Ok;` (TDLib 1.8.72): removes the
+/// automatic spam mark; TDLib moves the chat to the main list and resets
+/// its notification settings.
+pub fn mark_chat_as_not_spam(extra: RequestId, chat_id: i64) -> String {
+    json!({
+        "@type": "markChatAsNotSpam",
+        "@extra": extra.as_extra(),
+        "chat_id": chat_id,
+    })
+    .to_string()
+}
+
 /// Slice CL1: `deleteChatHistory` (TDLib 1.8.67, `schema/td_api.tl:11845`):
 /// `deleteChatHistory chat_id:int53 remove_from_chat_list:Bool revoke:Bool = Ok;`
 /// The chat stays in the chat list (`remove_from_chat_list: false`, TGX

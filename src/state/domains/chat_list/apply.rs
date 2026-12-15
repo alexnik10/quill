@@ -25,6 +25,17 @@ impl Session {
                     .or_insert_with(|| placeholder_chat(chat_id))
                     .is_marked_as_unread = is_marked_as_unread;
             }
+            // `updateChatIsMarkedAsSpam` (TDLib 1.8.72): the auto-spam
+            // bar shows while set.
+            ChatListPayload::UpdateChatIsMarkedAsSpam {
+                chat_id,
+                is_marked_as_spam,
+            } => {
+                self.chats
+                    .entry(chat_id.0)
+                    .or_insert_with(|| placeholder_chat(chat_id))
+                    .is_marked_as_spam = is_marked_as_spam;
+            }
             ChatListPayload::UpdateUnreadMessageCount {
                 list,
                 unread_count,

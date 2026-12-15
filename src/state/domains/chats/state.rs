@@ -145,6 +145,10 @@ pub struct ChatsState {
     /// Batch 8: `chat.action_bar` / `updateChatActionBar` per chat — the
     /// Add contact / Block / Report spam / Share phone strip.
     pub chat_action_bars: HashMap<i64, ChatActionBar>,
+    /// `markChatAsNotSpam` requests out, each with the chat it is for: the
+    /// auto-spam bar's "Not spam" is off while its chat has one, and a
+    /// second press sends nothing. Settled in `Session::settle_held`.
+    pub not_spam_asks: crate::state::held::Holds<ChatId>,
     /// `chat.business_bot_manage_bar` / `updateChatBusinessBotManageBar`.
     pub business_bot_bars: HashMap<i64, crate::business_bot_bar::BusinessBotManageBar>,
     /// Chats whose content is protected (`chat.has_protected_content`,
@@ -204,6 +208,7 @@ impl ChatsState {
             chat_message_sender: HashMap::new(),
             send_as_options: HashMap::new(),
             chat_action_bars: HashMap::new(),
+            not_spam_asks: Default::default(),
             business_bot_bars: HashMap::new(),
             protected_chats: HashSet::new(),
             scheduled_chats: HashSet::new(),

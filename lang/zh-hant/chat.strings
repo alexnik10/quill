@@ -82,6 +82,7 @@
 "qll_chat_could_not_edit_message" = "無法編輯訊息";
 "qll_chat_could_not_get_message_link" = "拿不到訊息連結";
 "qll_chat_could_not_hide_the_bar" = "無法隱藏提示列";
+"qll_chat_could_not_remove_the_spam_mark" = "無法移除垃圾訊息標記";
 "qll_chat_could_not_jump_to_message" = "無法跳到那則訊息";
 "qll_chat_could_not_jump_to_pinned" = "無法跳到置頂訊息";
 "qll_chat_could_not_load_history" = "無法載入聊天紀錄";

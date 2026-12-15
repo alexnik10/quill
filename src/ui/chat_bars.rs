@@ -24,6 +24,8 @@ use quill::state::ChatCall;
 use quill::state::JoinRequestFetch;
 use quill::telegram::envelope::{ChatActionBar, ChatKind};
 
+mod auto_spam;
+mod auto_spam_demo;
 mod bot_invite;
 mod join_requests;
 
@@ -131,7 +133,11 @@ impl QuillApp {
     }
 
     fn chat_action_bar_view(&self, chat_id: ChatId, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.session()?.chat_action_bar(chat_id)?;
+        let session = self.session()?;
+        if session.shows_auto_spam_bar(chat_id) {
+            return self.auto_spam_bar(session, chat_id, cx);
+        }
+        session.chat_action_bar(chat_id)?;
         self.chat_action_bar_view_body(chat_id, cx)
     }
 

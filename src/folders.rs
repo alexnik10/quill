@@ -382,6 +382,7 @@ mod tests {
             can_be_deleted_for_all_users: false,
             can_be_deleted_only_for_self: false,
             is_marked_as_unread: false,
+            is_marked_as_spam: false,
             unread_mention_count: 0,
             unread_reaction_count: 0,
             unread_poll_vote_count: 0,

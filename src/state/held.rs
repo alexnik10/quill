@@ -20,6 +20,7 @@ impl crate::state::Session {
         self.bots.web_apps.answers_due.settle(request);
         self.communities.sent.settle(request);
         self.newsfeed.settle_held(request);
+        self.chats_state.not_spam_asks.settle(request);
     }
 }
 

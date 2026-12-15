@@ -76,6 +76,10 @@
 "lng_report_spam_ok" = "Report";
 "lng_report_spam_sure_bot_inviter" = "Are you sure you want to report {user}, who invited you to this bot, for spam?";
 "lng_new_contact_share_sure" = "Do you want to share your phone number {phone} with {user}?";
+"lng_new_contact_spam_about" = "This message was automatically marked as spam.";
+"lng_new_contact_not_spam" = "Not spam";
+"lng_new_contact_not_spam_title" = "Noted!";
+"lng_new_contact_not_spam_text" = "The chat was moved to your main list.";
 "lng_pinned_hide_all" = "Don't show pinned messages";
 "lng_pinned_message" = "Pinned message";
 "lng_pinned_unpin_all#one" = "Unpin {count} message";
@@ -206,6 +210,7 @@
 "qll_chat_could_not_edit_message" = "Couldn't edit message";
 "qll_chat_could_not_get_message_link" = "Couldn't get message link";
 "qll_chat_could_not_hide_the_bar" = "Couldn't hide the bar";
+"qll_chat_could_not_remove_the_spam_mark" = "Couldn't remove the spam mark";
 "qll_chat_could_not_jump_to_message" = "Couldn't jump to message";
 "qll_chat_could_not_jump_to_pinned" = "Couldn't jump to pinned message";
 "qll_chat_could_not_load_history" = "Couldn't load history";

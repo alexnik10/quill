@@ -62,6 +62,12 @@ pub enum ChatListPayload {
         chat_id: ChatId,
         is_marked_as_unread: bool,
     },
+    /// `updateChatIsMarkedAsSpam` (TDLib 1.8.72): the chat was marked as
+    /// spam automatically, or the mark was removed.
+    UpdateChatIsMarkedAsSpam {
+        chat_id: ChatId,
+        is_marked_as_spam: bool,
+    },
     /// `chats` — `searchChats` / `searchRecentlyFoundChats` / similar.
     Chats {
         total_count: i32,
