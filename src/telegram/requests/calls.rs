@@ -228,3 +228,19 @@ pub fn search_call_messages(extra: RequestId, offset: &str, limit: i32) -> Strin
     })
     .to_string()
 }
+
+/// Model version currently supported by TDLib 1.8.72 (`schema/td_api.tl:16321`)
+/// for Opus 1.6 DRED packet recovery.
+pub const CALL_PACKET_RECOVERY_MODEL_VERSION: i32 = 1;
+
+/// TDLib 1.8.72 `getCallPacketRecoveryModel` (`schema/td_api.tl:16321`):
+/// `getCallPacketRecoveryModel version:int32 = CallPacketRecoveryModel;`
+/// Returns a model for recovery of lost packets in calls.
+pub fn get_call_packet_recovery_model(extra: RequestId, version: i32) -> String {
+    json!({
+        "@type": "getCallPacketRecoveryModel",
+        "@extra": extra.as_extra(),
+        "version": version,
+    })
+    .to_string()
+}

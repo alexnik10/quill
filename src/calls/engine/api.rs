@@ -360,4 +360,16 @@ pub trait CallEngine {
 
     /// Phase C2b: engine -> app; report whether operations are available.
     fn is_available(&self) -> bool;
+
+    /// Whether the loaded call library supports Opus 1.6 DRED packet recovery.
+    fn supports_opus_dred(&self) -> bool {
+        false
+    }
+
+    /// Local path of the downloaded Opus 1.6 DRED packet recovery model for
+    /// group calls (`create_group_call` / `create_conference_call` read it off
+    /// the UI thread). 1:1 calls pass bytes via `ConnectParams::opus_dnn_weights`.
+    fn set_opus_dnn_weights_path(&mut self, path: Option<std::path::PathBuf>) {
+        let _ = path;
+    }
 }

@@ -234,6 +234,16 @@ pub(crate) fn parse_calls_payload(
                 InviteGroupCallParticipantResult::UserWasBanned,
             ),
         )),
+        "callPacketRecoveryModel" => Ok(EnvelopePayload::Calls(
+            CallsPayload::CallPacketRecoveryModel {
+                version: value
+                    .get("version")
+                    .and_then(Value::as_i64)
+                    .ok_or(ParseError::MissingField)?
+                    .sat_i32(),
+                file: parse_file(value.get("model").and_then(|model| model.get("document")))?,
+            },
+        )),
         _ => return parse_live_story_payload(type_name, value),
     };
     payload.map(Some)

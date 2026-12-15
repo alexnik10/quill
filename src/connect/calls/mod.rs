@@ -20,6 +20,7 @@ use std::time::Instant;
 
 mod history;
 mod lifecycle;
+mod packet_recovery;
 mod sound_watch;
 
 impl<S: JsonSender> ConnectDriver<S> {
@@ -78,6 +79,8 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.live_feeds.clone(),
         ));
         self.call_engine = Some(engine);
+        let _ = self.maybe_fetch_call_packet_recovery_model();
+        let _ = self.pump_call_packet_recovery_model();
     }
 
     /// Phase C2c: whether a call engine is installed and available
@@ -256,7 +259,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             // The connect path refreshes the device cache before calling
             // this (cheap no-op when the engine is missing).
             camera_input,
-            opus_dnn_weights: None,
+            opus_dnn_weights: self.read_call_packet_recovery_weights(),
         }
     }
 

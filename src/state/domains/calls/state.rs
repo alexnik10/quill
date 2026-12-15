@@ -120,6 +120,9 @@ pub struct CallsState {
     /// `searchChatsOnServer` answer, `server` the `searchPublicChats` one
     /// (`crate::state::conference_add_people`).
     pub add_people_search: ShareSearch,
+    /// TDLib 1.8.72 `callPacketRecoveryModel`: Opus 1.6 DRED neural weights
+    /// lifecycle for this account.
+    pub packet_recovery_model: PacketRecoveryModelState,
 }
 
 impl CallsState {
@@ -245,6 +248,7 @@ impl CallsState {
             conference_invite: None,
             conference_invite_declines: Vec::new(),
             add_people_search: ShareSearch::default(),
+            packet_recovery_model: PacketRecoveryModelState::Idle,
         }
     }
 }

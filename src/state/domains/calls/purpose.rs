@@ -162,6 +162,9 @@ pub enum CallsPurpose {
     /// "Add People" search: `searchPublicChats` (`contacts.search`
     /// `results`, the people outside your chats). Response is `chats`.
     SearchAddPeoplePublic,
+    /// TDLib 1.8.72 `getCallPacketRecoveryModel`. Response is
+    /// `callPacketRecoveryModel`; tracked in `CallsState::packet_recovery_model`.
+    GetCallPacketRecoveryModel,
 }
 
 flat_purposes!(Calls(CallsPurpose) {
@@ -175,4 +178,5 @@ flat_purposes!(Calls(CallsPurpose) {
     JoinConference,
     SearchAddPeopleOnServer,
     SearchAddPeoplePublic,
+    GetCallPacketRecoveryModel,
 });

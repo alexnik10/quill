@@ -734,6 +734,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             // (tdesktop preloads them with the dialogs).
             let _ = self.ensure_quick_reply_shortcuts();
             let _ = self.maybe_seed_storage_limits();
+            let _ = self.maybe_fetch_call_packet_recovery_model();
         }
         // Parity slice: `updateSavedNotificationSounds` may have marked the
         // list stale between ingests.

@@ -23,6 +23,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         let now = std::time::Instant::now();
         let call = self.pump_call_engine(active_call_before, bridge_signaling, now);
         let group_call = self.pump_group_call_transport(group_calls_before, now);
+        let _ = self.pump_call_packet_recovery_model();
         self.pump_call_media(now);
         let parameters = self.maybe_send_parameters();
         let membership = self.probe_membership_everywhere();

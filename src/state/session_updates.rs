@@ -50,6 +50,7 @@ impl Session {
             self.messages.share_search = ShareSearch::default();
             self.calls.add_people_search = ShareSearch::default();
             self.calls.clear_invite_results();
+            self.calls.packet_recovery_model.reset();
             self.messages.forwards.clear();
             self.messages.draft_saves.clear();
             self.messages.own_draft_dates.clear();
@@ -60,6 +61,7 @@ impl Session {
             self.media.folder_saves.clear_persisted();
             self.calls.add_people_search = ShareSearch::default();
             self.calls.clear_invite_results();
+            self.calls.packet_recovery_model.reset();
             self.search.search.close();
             self.search.chat_search.close();
             self.messages.forwards.forget_flights();

@@ -120,6 +120,8 @@ pub struct TgcallsEngine {
     callback: Arc<CallbackShared>,
     /// Where this engine's calls end.
     reaper: Arc<Reaper>,
+    /// Local path of the downloaded Opus 1.6 DRED model for group calls.
+    opus_dnn_weights_path: Option<std::path::PathBuf>,
 }
 
 impl TgcallsEngine {
@@ -159,6 +161,7 @@ impl TgcallsEngine {
             stream_volume: 1.0,
             callback: Arc::new(CallbackShared::new()),
             reaper,
+            opus_dnn_weights_path: None,
         })
     }
 

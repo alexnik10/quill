@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 mod external;
+mod inspect;
 pub use external::MockExternalFrame;
 
 #[derive(Default)]
@@ -88,6 +89,8 @@ struct MockInner {
     conferences: Vec<(i32, Arc<dyn FrameCrypto>)>,
     rekeys: Vec<(i32, i32)>,
     ssrc_owners: Vec<(i32, SsrcOwners)>,
+    supports_opus_dred: bool,
+    opus_dnn_weights_path: Option<std::path::PathBuf>,
 }
 
 /// Phase C2b: deterministic in-memory engine used by driver tests.
@@ -116,26 +119,6 @@ impl MockEngine {
             inner: Arc::new(Mutex::new(MockInner::default())),
             frame_pushed: Arc::default(),
         }
-    }
-
-    pub fn started_calls(&self) -> Vec<(i32, i64, bool)> {
-        self.inner.lock_or_recover().started_calls.clone()
-    }
-
-    pub fn accepted_calls(&self) -> Vec<i32> {
-        self.inner.lock_or_recover().accepted_calls.clone()
-    }
-
-    pub fn signaling_received(&self) -> Vec<(i32, Vec<u8>)> {
-        self.inner.lock_or_recover().signaling_received.clone()
-    }
-
-    pub fn hung_up_calls(&self) -> Vec<i32> {
-        self.inner.lock_or_recover().hung_up_calls.clone()
-    }
-
-    pub fn mute_changes(&self) -> Vec<(i32, bool)> {
-        self.inner.lock_or_recover().mute_changes.clone()
     }
 
     pub fn set_devices(&self, devices: Vec<MediaDevice>) {
@@ -996,6 +979,14 @@ impl CallEngine for MockEngine {
 
     fn is_available(&self) -> bool {
         self.inner.lock_or_recover().available
+    }
+
+    fn supports_opus_dred(&self) -> bool {
+        self.inner.lock_or_recover().supports_opus_dred
+    }
+
+    fn set_opus_dnn_weights_path(&mut self, path: Option<std::path::PathBuf>) {
+        self.inner.lock_or_recover().opus_dnn_weights_path = path;
     }
 }
 

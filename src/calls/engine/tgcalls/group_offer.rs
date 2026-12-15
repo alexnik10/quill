@@ -132,10 +132,17 @@ pub(super) fn make_call(
     api: &'static Loader,
     reaper: &Arc<Reaper>,
     context: Arc<GroupContext>,
+    opus_dnn_weights_path: Option<std::path::PathBuf>,
 ) -> Result<OfferRun<Made<MadeCall>>, EngineError> {
     let keeper = Arc::clone(reaper);
     OfferRun::start(reaper, move || {
-        let (handle, payload) = create_instance(api, &keeper, &context, std::ptr::null_mut())?;
+        let (handle, payload) = create_instance(
+            api,
+            &keeper,
+            &context,
+            std::ptr::null_mut(),
+            opus_dnn_weights_path,
+        )?;
         let made = Unclaimed::new((context, handle), move |(context, handle)| {
             context.retire();
             close_conference(&context);
@@ -160,7 +167,8 @@ pub(super) fn make_presentation(
         // SAFETY: returns a new external screencast source owned here.
         let screen = unsafe { (api.qc_video_capture_external)(1) };
         let screen = Native::new(screen)?;
-        let Some((handle, payload)) = create_instance(api, &keeper, &context, screen.as_ptr())
+        let Some((handle, payload)) =
+            create_instance(api, &keeper, &context, screen.as_ptr(), None)
         else {
             // SAFETY: Quill's only reference to the source made above.
             unsafe { (api.qc_video_capture_free)(screen.as_ptr()) };

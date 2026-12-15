@@ -62,6 +62,9 @@ impl Session {
                 self.settings.take_sound_preview(sound_id);
             }
         }
+        self.calls
+            .packet_recovery_model
+            .on_file_updated(&file, from_file_update, paused);
         self.note_avatar_file_changed(file.id.0);
         self.media.files.insert(file);
         self.evict_unused_files();
