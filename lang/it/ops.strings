@@ -24,7 +24,6 @@
 "qll_ops_add_my_tag" = "Aggiungi il mio tag";
 "qll_ops_address" = "Indirizzo";
 "qll_ops_admins" = "Amministratori";
-"qll_ops_admins_banned_pending_requests" = "{administrator_count} amministratori · {banned_count} bannati · {add_chat_request_count} richieste in sospeso";
 "qll_ops_age_verification" = "Verifica dell'età";
 "qll_ops_agree_continue" = "Accetta e continua";
 "qll_ops_all_accounts" = "Tutti gli account";
