@@ -3,17 +3,20 @@
 //! inline search, interest categories, hide-channel undo card, Premium gate,
 //! and sponsored message interleaving.
 
+use super::media::{clamp_collapsed_preview, truncate_expanded_post};
 use super::sponsored::{InterleavedSlot, MIN_POSTS_PER_TWO_SCREENS, interleave_sponsored};
 use crate::ui::app::{ChatListFilter, QuillApp};
 use crate::ui::folder_extras::FolderTabTarget;
 use crate::ui::folder_tabs::FolderSlotKind;
-use crate::ui::newsfeed_state::NewsfeedTab;
+use crate::ui::newsfeed_state::{NewsfeedTab, NewsfeedUi};
+use crate::ui::on_screen::Farewell;
 use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::QuillShell;
 use crate::ui::status_note::NoteClick;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Entity, TestAppContext, VisualTestContext, point, px, size};
+use quill::settings::NewsfeedViewMode;
 use quill::settings_catalog::Page;
 use quill::state::fetch::Fetch;
 use quill::state::{ChannelFeed, FeedCursor, NewsfeedAds, RecommendedSearch};
@@ -44,6 +47,7 @@ fn new_app(cx: &mut TestAppContext, tag: &str) -> (Entity<QuillApp>, VisualTestC
     app.update(&mut vcx, |app, _| {
         app.chat_prefs.show_newsfeed = true;
         app.chat_prefs.newsfeed_hide_hint_shown = false;
+        app.chat_prefs.newsfeed_view_mode = NewsfeedViewMode::Collapsed;
     });
     (app, vcx)
 }
@@ -241,9 +245,14 @@ fn newsfeed_tabs_search_interests_hide_channel_undo_and_premium_gate(cx: &mut Te
     });
     frames(vcx);
 
-    // Inline post card & inline interest categories render on For You tab.
+    // Inline post card & Newsfeed Navigator sidebar render on For You tab
+    // without unrelated DM chat rows.
     assert!(vcx.debug_bounds("newsfeed-pane").is_some());
-    assert!(vcx.debug_bounds("newsfeed-interests-inline").is_some());
+    assert!(vcx.debug_bounds("newsfeed-navigator").is_some());
+    assert!(vcx.debug_bounds("newsfeed-sidebar-interests").is_some());
+    assert!(vcx.debug_bounds("chat-list-rows").is_none());
+    // When interests are already selected, the inline discovery card stays hidden.
+    assert!(vcx.debug_bounds("newsfeed-interests-inline").is_none());
 
     // Toggle Science interest and save.
     app.update(vcx, |app, cx| {
@@ -290,10 +299,8 @@ fn newsfeed_tabs_search_interests_hide_channel_undo_and_premium_gate(cx: &mut Te
         assert!(!app.newsfeed.hidden_channels.contains_key(&13));
     });
 
-    // Switch to Channels tab.
-    app.update(vcx, |app, cx| {
-        app.switch_newsfeed_tab(NewsfeedTab::Channels { folder_id: 0 }, cx);
-    });
+    // Switch to Channels tab from the Newsfeed Navigator sidebar.
+    vcx.update(|window, cx| window.click("newsfeed-nav-channels", cx));
     frames(vcx);
     app.read_with(vcx, |app, _| {
         assert_eq!(
@@ -312,4 +319,169 @@ fn newsfeed_tabs_search_interests_hide_channel_undo_and_premium_gate(cx: &mut Te
     });
     frames(vcx);
     assert!(vcx.debug_bounds("newsfeed-premium-gate").is_some());
+}
+
+fn sample_photo_msg(chat_id: i64, id: i64, caption: &str) -> ParsedMessage {
+    let sink: std::sync::Arc<dyn quill::diagnostics::DiagnosticSink> =
+        std::sync::Arc::new(quill::diagnostics::MemorySink::new());
+    let seq = std::sync::atomic::AtomicU64::new(1);
+    let date = 1_700_000_200 + id as i32;
+    let json = format!(
+        r#"{{"@type":"updateNewMessage","message":{{"id":{id},"chat_id":{chat_id},"date":{date},"is_outgoing":false,"content":{{"@type":"messagePhoto","photo":{{"@type":"photo","has_stickers":false,"sizes":[{{"@type":"photoSize","type":"m","width":320,"height":200,"photo":{{"@type":"file","id":{id},"size":0,"expected_size":0,"local":{{"@type":"localFile","path":"","can_be_downloaded":true,"can_be_deleted":false,"is_downloading_active":false,"is_downloading_completed":false,"download_offset":0,"downloaded_prefix_size":0,"downloaded_size":0}},"remote":{{"@type":"remoteFile","id":"r{id}","unique_id":"u{id}","is_uploading_active":false,"is_uploading_completed":true,"uploaded_size":0}}}}}}]}},"caption":{{"@type":"formattedText","text":"{caption}","entities":[]}},"show_caption_above_media":false,"has_spoiler":false,"is_secret":false}}}}}}"#
+    );
+    let env = quill::telegram::client::copy_and_parse(&json, &seq, &sink).expect("parse photo");
+    match env.envelope.payload {
+        EnvelopePayload::Messages(
+            quill::telegram::envelope::MessagesPayload::UpdateNewMessage(message),
+        ) => message,
+        other => panic!("unexpected payload: {other:?}"),
+    }
+}
+
+#[test]
+fn text_clamping_for_collapsed_and_expanded_modes() {
+    let short = "Short post body.";
+    assert_eq!(clamp_collapsed_preview(short, false), short);
+    assert!(truncate_expanded_post(short).is_none());
+
+    let multiline = (1..=14)
+        .map(|i| format!("Paragraph line {i} with some details."))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let cut = truncate_expanded_post(&multiline).expect("14 lines should truncate");
+    assert!(cut.ends_with('…'));
+    assert!(cut.lines().count() <= 10);
+
+    let collapsed_with_media = clamp_collapsed_preview(&multiline, true);
+    let collapsed_text_only = clamp_collapsed_preview(&multiline, false);
+    assert!(collapsed_with_media.ends_with('…'));
+    assert!(collapsed_with_media.chars().count() < collapsed_text_only.chars().count());
+}
+
+#[gpui_kit::test]
+fn newsfeed_toggle_collapsed_expanded_renders_posts_albums_ads_and_resets_more_on_farewell(
+    cx: &mut TestAppContext,
+) {
+    let (app, mut vcx) = new_app(cx, "quill-newsfeed-view-mode");
+    let vcx = &mut vcx;
+    frames(vcx);
+
+    let long_body = (1..=14)
+        .map(|i| format!("Line {i} of a detailed technical channel update covering rendering."))
+        .collect::<Vec<_>>()
+        .join("\\n");
+
+    app.update(vcx, |app, cx| {
+        if let Some(session) = app.demo_session.as_mut() {
+            session.newsfeed.availability.available = true;
+            session.newsfeed.recommended = Fetch::Ready(vec![NewsfeedRecommendations {
+                recommendation_id: 91,
+                items: vec![
+                    NewsfeedItem::Message {
+                        message: Box::new(sample_msg(13, 801, &long_body)),
+                        recommendation_rank: 1,
+                    },
+                    NewsfeedItem::MessageAlbum {
+                        messages: vec![
+                            sample_photo_msg(13, 802, "Album caption for two photos"),
+                            sample_photo_msg(13, 803, ""),
+                        ],
+                        first_recommendation_rank: 2,
+                    },
+                ],
+            }]);
+        }
+        app.open_newsfeed(cx);
+        if let Some(session) = app.demo_session.as_mut() {
+            session.newsfeed.sponsored_recommended =
+                quill::state::NewsfeedSponsored::Ready(NewsfeedAds {
+                    messages: vec![SponsoredMessage {
+                        message_id: 901,
+                        is_recommended: false,
+                        can_be_reported: true,
+                        content: quill::telegram::envelope::MessageContent::Text(
+                            quill::telegram::envelope::TextContent {
+                                text: "Try our hosted build farm for Rust apps.".into(),
+                                entities: Vec::new(),
+                                link_preview: None,
+                                animated: None,
+                            },
+                        ),
+                        sponsor: quill::telegram::envelope::AdvertisementSponsor {
+                            url: "https://example.com/sponsor".into(),
+                            photo: None,
+                            info: String::new(),
+                        },
+                        title: "FastBuild Cloud".into(),
+                        button_text: "Open".into(),
+                        additional_info: "Sponsored partner".into(),
+                    }],
+                    messages_before_first: 1,
+                    messages_between: 4,
+                });
+        }
+        cx.notify();
+    });
+    frames(vcx);
+
+    // Default mode is Collapsed; regular post, album, and sponsored ad render compact rows.
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            app.chat_prefs.newsfeed_view_mode,
+            NewsfeedViewMode::Collapsed
+        );
+    });
+    assert!(vcx.debug_bounds("newsfeed-view-mode-toggle").is_some());
+    assert!(vcx.debug_bounds("newsfeed-collapsed-row-801").is_some());
+    assert!(vcx.debug_bounds("newsfeed-collapsed-row-802").is_some());
+    assert!(vcx.debug_bounds("newsfeed-ad-collapsed-901").is_some());
+    assert!(vcx.debug_bounds("newsfeed-show-more-801").is_none());
+
+    // Click header toggle -> switches to Expanded and persists preference.
+    vcx.update(|window, cx| window.click("newsfeed-view-mode-toggle", cx));
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            app.chat_prefs.newsfeed_view_mode,
+            NewsfeedViewMode::Expanded
+        );
+    });
+    assert!(vcx.debug_bounds("newsfeed-expanded-card-801").is_some());
+    assert!(vcx.debug_bounds("newsfeed-expanded-card-802").is_some());
+    assert!(vcx.debug_bounds("newsfeed-ad-expanded-901").is_some());
+    // Long post shows "Show more" cutoff in Expanded mode.
+    assert!(vcx.debug_bounds("newsfeed-show-more-801").is_some());
+
+    // Click "Show more" -> expands full text and removes the cutoff button.
+    vcx.update(|window, cx| window.click("newsfeed-show-more-btn-801", cx));
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        assert!(app.newsfeed.expanded_posts.contains(&(13, 801)));
+    });
+    assert!(vcx.debug_bounds("newsfeed-show-more-801").is_none());
+
+    // Farewell clears expanded_posts so the cutoff resets on account switch.
+    vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            NewsfeedUi::farewell(app, window, cx);
+            cx.notify();
+        });
+    });
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        assert!(app.newsfeed.expanded_posts.is_empty());
+    });
+    assert!(vcx.debug_bounds("newsfeed-show-more-801").is_some());
+
+    // Click header toggle again -> returns cleanly to Collapsed mode.
+    vcx.update(|window, cx| window.click("newsfeed-view-mode-toggle", cx));
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        assert_eq!(
+            app.chat_prefs.newsfeed_view_mode,
+            NewsfeedViewMode::Collapsed
+        );
+    });
+    assert!(vcx.debug_bounds("newsfeed-collapsed-row-801").is_some());
+    assert!(vcx.debug_bounds("newsfeed-ad-collapsed-901").is_some());
 }

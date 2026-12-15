@@ -6,6 +6,8 @@
 mod card;
 mod events;
 mod interests;
+mod media;
+mod sidebar;
 mod sponsored;
 mod view;
 
@@ -14,11 +16,14 @@ mod view;
 mod tests;
 
 use super::app::QuillApp;
-use super::newsfeed_state::{InterestsDrawer, NewsfeedReportSheet, NewsfeedScreen, NewsfeedTab};
+use super::newsfeed_state::{
+    InlineInterestsCard, NewsfeedReportSheet, NewsfeedScreen, NewsfeedTab,
+};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr};
+use quill::settings::NewsfeedViewMode;
 use quill::state::{FeedPage, NewsfeedOutcome, RecommendedSearch};
 use quill::telegram::envelope::ChatKind;
 
@@ -67,6 +72,42 @@ impl QuillApp {
         cx.notify();
     }
 
+    /// Returns the persisted Newsfeed display density (`Collapsed` or `Expanded`).
+    pub(super) fn newsfeed_view_mode(&self) -> NewsfeedViewMode {
+        self.chat_prefs.newsfeed_view_mode
+    }
+
+    /// Toggles the persisted Newsfeed display density between `Collapsed` and
+    /// `Expanded`, keeping scroll state valid across height changes.
+    pub(super) fn toggle_newsfeed_view_mode(&mut self, cx: &mut Context<Self>) {
+        let next = self.chat_prefs.newsfeed_view_mode.toggled();
+        self.set_chat_prefs(cx, |prefs| {
+            prefs.newsfeed_view_mode = next;
+        });
+        self.newsfeed.scroll.set_offset(point(px(0.), px(0.)));
+        self.record_newsfeed_activity();
+        cx.notify();
+    }
+
+    /// Reveals the full text of a long post in Expanded mode until the
+    /// Newsfeed closes or `Farewell` runs.
+    pub(super) fn expand_newsfeed_post(
+        &mut self,
+        chat_id: i64,
+        message_id: i64,
+        cx: &mut Context<Self>,
+    ) {
+        self.record_newsfeed_activity();
+        self.newsfeed.expanded_posts.insert((chat_id, message_id));
+        cx.notify();
+    }
+
+    /// Dismisses the first-run inline interests discovery card for this session.
+    pub(super) fn dismiss_inline_newsfeed_interests(&mut self, cx: &mut Context<Self>) {
+        self.newsfeed.inline_interests = InlineInterestsCard::Dismissed;
+        cx.notify();
+    }
+
     /// Switches between "For You" and "Channels" inside the Newsfeed view.
     pub(super) fn switch_newsfeed_tab(&mut self, tab: NewsfeedTab, cx: &mut Context<Self>) {
         if self.newsfeed.screen == (NewsfeedScreen::Open { tab }) {
@@ -75,7 +116,9 @@ impl QuillApp {
         self.flush_newsfeed_view_metrics();
         self.newsfeed.screen = NewsfeedScreen::Open { tab };
         self.newsfeed.report_sheet = NewsfeedReportSheet::Closed;
+        self.newsfeed.scroll.set_offset(point(px(0.), px(0.)));
         self.ensure_newsfeed_loaded(tab);
+        self.notify_sidebar(cx);
         cx.notify();
     }
 
@@ -84,7 +127,9 @@ impl QuillApp {
         let tab = NewsfeedTab::Channels { folder_id };
         self.flush_newsfeed_view_metrics();
         self.newsfeed.screen = NewsfeedScreen::Open { tab };
+        self.newsfeed.scroll.set_offset(point(px(0.), px(0.)));
         self.ensure_newsfeed_loaded(tab);
+        self.notify_sidebar(cx);
         cx.notify();
     }
 
@@ -195,25 +240,6 @@ impl QuillApp {
         } else if let Some(session) = self.demo_session.as_mut() {
             session.newsfeed.search = RecommendedSearch::Inactive;
         }
-        cx.notify();
-    }
-
-    /// Toggles the header Interests picker panel.
-    pub(super) fn toggle_newsfeed_interests_drawer(&mut self, cx: &mut Context<Self>) {
-        self.newsfeed.interests_drawer = match self.newsfeed.interests_drawer {
-            InterestsDrawer::Closed => {
-                if let Some(live) = self.live.as_mut()
-                    && live.driver.session.newsfeed.interests.is_idle()
-                {
-                    let _ = live.driver.fetch_newsfeed_interest_categories();
-                }
-                InterestsDrawer::Open
-            }
-            InterestsDrawer::Open => {
-                self.newsfeed.draft_interests = None;
-                InterestsDrawer::Closed
-            }
-        };
         cx.notify();
     }
 

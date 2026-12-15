@@ -39,6 +39,26 @@ pub fn save_contact_prefs(paths: &AccountPaths, prefs: &ContactPrefs) -> std::io
     write_json_atomic(&contact_prefs_path(paths), prefs)
 }
 
+/// Display density for the Newsfeed pane, matching Telegram Desktop's
+/// collapsed/expanded toggle (defaults to `Collapsed`).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NewsfeedViewMode {
+    #[default]
+    Collapsed,
+    Expanded,
+}
+
+impl NewsfeedViewMode {
+    /// Returns the opposite display mode.
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Collapsed => Self::Expanded,
+            Self::Expanded => Self::Collapsed,
+        }
+    }
+}
+
 /// Chat-composer behavior prefs, persisted as JSON next to the account
 /// root (`chat_prefs.json`). Client-side only (no TDLib setting):
 /// - `send_key_mode`: which keystroke sends a message
@@ -115,6 +135,10 @@ pub struct ChatPrefs {
     /// again.
     #[serde(default)]
     pub newsfeed_hide_hint_shown: bool,
+    /// Newsfeed layout density: compact scannable rows (`Collapsed`, default)
+    /// or full post cards (`Expanded`).
+    #[serde(default)]
+    pub newsfeed_view_mode: NewsfeedViewMode,
 }
 
 impl Default for ChatPrefs {
@@ -136,6 +160,7 @@ impl Default for ChatPrefs {
             birthday_suggestion_hidden: false,
             show_newsfeed: true,
             newsfeed_hide_hint_shown: false,
+            newsfeed_view_mode: NewsfeedViewMode::default(),
         }
     }
 }
@@ -382,12 +407,53 @@ mod tests {
         let hidden = ChatPrefs {
             show_newsfeed: false,
             newsfeed_hide_hint_shown: true,
+            newsfeed_view_mode: NewsfeedViewMode::Expanded,
             ..ChatPrefs::default()
         };
         let json = serde_json::to_string(&hidden).expect("writes");
         let back: ChatPrefs = serde_json::from_str(&json).expect("reads");
         assert!(!back.show_newsfeed);
         assert!(back.newsfeed_hide_hint_shown);
+        assert_eq!(back.newsfeed_view_mode, NewsfeedViewMode::Expanded);
+    }
+
+    #[test]
+    fn newsfeed_view_mode_defaults_collapsed_and_roundtrips() {
+        assert_eq!(
+            ChatPrefs::default().newsfeed_view_mode,
+            NewsfeedViewMode::Collapsed
+        );
+        assert_eq!(
+            NewsfeedViewMode::Collapsed.toggled(),
+            NewsfeedViewMode::Expanded
+        );
+        assert_eq!(
+            NewsfeedViewMode::Expanded.toggled(),
+            NewsfeedViewMode::Collapsed
+        );
+        // Backwards-compatible load when the key is absent.
+        let legacy: ChatPrefs =
+            serde_json::from_str(r#"{"send_key_mode":"Enter","show_newsfeed":true}"#)
+                .expect("older file reads");
+        assert_eq!(legacy.newsfeed_view_mode, NewsfeedViewMode::Collapsed);
+        // Persisted JSON round-trip on disk via save_chat_prefs / load_chat_prefs.
+        let dir = std::env::temp_dir().join(format!(
+            "quill-newsfeed-view-mode-prefs-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let paths = AccountPaths::for_root(&dir, &AccountKey::primary());
+        let expanded = ChatPrefs {
+            newsfeed_view_mode: NewsfeedViewMode::Expanded,
+            ..ChatPrefs::default()
+        };
+        save_chat_prefs(&paths, &expanded);
+        assert_eq!(
+            load_chat_prefs(&paths).newsfeed_view_mode,
+            NewsfeedViewMode::Expanded
+        );
+        crate::settings::flush_deferred_writes();
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -2,7 +2,6 @@
 "qll_newsfeed_title" = "Newsfeed";
 "qll_newsfeed_hide" = "Hide Newsfeed";
 "qll_newsfeed_tab_for_you" = "For You";
-"qll_newsfeed_all_channels" = "All Channels";
 "qll_newsfeed_interests" = "Interests";
 "qll_newsfeed_interests_title" = "Choose your interests";
 "qll_newsfeed_interests_subtitle" = "Pick topics to tailor your For You feed.";
@@ -34,3 +33,9 @@
 "qll_newsfeed_marked_interesting" = "We'll show more posts like this.";
 "qll_newsfeed_marked_fewer" = "We'll show fewer posts like this.";
 "qll_newsfeed_failed_toggle_hidden" = "Could not update channel list visibility.";
+"qll_newsfeed_expand_view" = "Expand posts";
+"qll_newsfeed_collapse_view" = "Collapse posts";
+"qll_newsfeed_section_feeds" = "Feeds";
+"qll_newsfeed_section_channels" = "Channels in News";
+"qll_newsfeed_news_only" = "News only";
+"qll_newsfeed_no_channels_followed" = "No channels followed yet.";

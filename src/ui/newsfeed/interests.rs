@@ -4,7 +4,6 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::super::app::QuillApp;
-use super::super::newsfeed_state::InterestsDrawer;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -35,6 +34,7 @@ impl QuillApp {
             selected.insert(category_id);
         }
         self.newsfeed.draft_interests = Some(selected);
+        self.notify_sidebar(cx);
         cx.notify();
     }
 
@@ -49,8 +49,8 @@ impl QuillApp {
             cats.selected_category_ids = ids;
         }
         self.newsfeed.draft_interests = None;
-        self.newsfeed.interests_drawer = InterestsDrawer::Closed;
         self.set_note(StatusNote::info(tr(keys::Q_NEWSFEED_INTERESTS_SAVED)));
+        self.notify_sidebar(cx);
         cx.notify();
     }
 
@@ -102,7 +102,7 @@ impl QuillApp {
                         .small()
                         .ghost()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_newsfeed_interests_drawer(cx);
+                            this.dismiss_inline_newsfeed_interests(cx);
                         })),
                 )
             });

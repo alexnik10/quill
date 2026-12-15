@@ -1,24 +1,27 @@
-//! Main Newsfeed pane view: header with For You / Channels `TabBar`, Interests
-//! button, Refresh button, Premium gate notice, inline Search, folder filter
-//! pills, post/album cards, interleaved sponsored messages, and pagination.
+//! Main Newsfeed reading canvas: clean header with active feed title,
+//! persisted Collapsed/Expanded view toggle, and Refresh button; centered
+//! reading column (`max-w: 720px`) for post/album cards, interleaved sponsored
+//! messages, search results, and pagination. Navigation, search input, folder
+//! filtering, and interests live in `sidebar.rs`.
 #![deny(clippy::indexing_slicing)]
 
 use super::super::app::QuillApp;
-use super::super::newsfeed_state::{InterestsDrawer, NewsfeedTab};
+use super::super::newsfeed_state::{InlineInterestsCard, NewsfeedTab};
 use super::sponsored::{InterleavedSlot, MIN_POSTS_PER_TWO_SCREENS, interleave_sponsored};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
-use gpui_kit::component::input::Input;
-use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::lang::{keys, tr};
+use quill::settings::NewsfeedViewMode;
 use quill::state::fetch::Fetch;
 use quill::state::{FeedEdge, FeedPage, RecommendedSearch};
 use quill::telegram::envelope::{NewsfeedItem, NewsfeedRecommendation, ParsedMessage};
 
+const READING_COLUMN_MAX_WIDTH: f32 = 720.0;
+
 impl QuillApp {
-    /// Renders the full Newsfeed pane inside the main conversation slot.
+    /// Renders the full Newsfeed reading canvas inside the main conversation slot.
     pub(in crate::ui) fn newsfeed_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let active_tab = self.newsfeed.active_tab();
@@ -61,18 +64,6 @@ impl QuillApp {
             self.mark_newsfeed_read(folder_id, &newest);
         }
 
-        let interests_drawer =
-            (self.newsfeed.interests_drawer == InterestsDrawer::Open).then(|| {
-                div()
-                    .px_4()
-                    .pt_3()
-                    .child(self.render_newsfeed_interests_card(
-                        "newsfeed-interests-drawer",
-                        true,
-                        cx,
-                    ))
-            });
-
         div()
             .id("newsfeed-pane")
             .debug_selector(|| "newsfeed-pane".into())
@@ -84,7 +75,6 @@ impl QuillApp {
             .min_h_0()
             .bg(theme.background)
             .child(header)
-            .children(interests_drawer)
             .child(
                 div()
                     .id("newsfeed-scroll")
@@ -95,11 +85,29 @@ impl QuillApp {
                     .on_scroll(cx.listener(|this, _, _, _| {
                         this.record_newsfeed_activity();
                     }))
-                    .px_4()
-                    .py_3()
+                    .px_6()
+                    .py_4()
                     .child(body),
             )
             .into_any_element()
+    }
+
+    fn active_feed_title(&self, active_tab: NewsfeedTab) -> String {
+        match active_tab {
+            NewsfeedTab::ForYou => tr(keys::Q_NEWSFEED_TAB_FOR_YOU).to_string(),
+            NewsfeedTab::Channels { folder_id: 0 } => tr(keys::FILTERS_TYPE_CHANNELS).to_string(),
+            NewsfeedTab::Channels { folder_id } => self
+                .session()
+                .and_then(|s| {
+                    s.chat_list
+                        .chat_folders
+                        .iter()
+                        .find(|f| f.id == folder_id)
+                        .map(|f| f.name.clone())
+                })
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| tr(keys::FILTERS_TYPE_CHANNELS).to_string()),
+        }
     }
 
     fn render_newsfeed_header(
@@ -108,90 +116,68 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme();
-        let selected_ix = match active_tab {
-            NewsfeedTab::ForYou => 0,
-            NewsfeedTab::Channels { .. } => 1,
+        let feed_title = self.active_feed_title(active_tab);
+        let view_mode = self.newsfeed_view_mode();
+        let (toggle_icon, toggle_tooltip) = match view_mode {
+            NewsfeedViewMode::Collapsed => (IconName::Maximize, tr(keys::Q_NEWSFEED_EXPAND_VIEW)),
+            NewsfeedViewMode::Expanded => (IconName::Minimize, tr(keys::Q_NEWSFEED_COLLAPSE_VIEW)),
         };
-        let weak = cx.weak_entity();
-        let tab_bar = TabBar::new("newsfeed-tabs")
-            .selected_index(selected_ix)
-            .child(Tab::new().label(tr(keys::Q_NEWSFEED_TAB_FOR_YOU)))
-            .child(Tab::new().label(tr(keys::FILTERS_TYPE_CHANNELS)))
-            .on_click(move |ix, _, cx| {
-                let next = if *ix == 0 {
-                    NewsfeedTab::ForYou
-                } else {
-                    NewsfeedTab::Channels { folder_id: 0 }
-                };
-                let _ = weak.update(cx, |this, cx| this.switch_newsfeed_tab(next, cx));
-            });
 
         div()
             .id("newsfeed-header")
             .flex()
-            .flex_col()
+            .items_center()
+            .justify_between()
             .flex_none()
-            .gap_2()
-            .px_4()
-            .py_2()
+            .gap_3()
+            .px_6()
+            .py_3()
             .border_b_1()
             .border_color(theme.border)
             .bg(theme.sidebar)
             .child(
                 div()
+                    .id("newsfeed-header-title")
+                    .debug_selector(|| "newsfeed-header-title".into())
+                    .test_support()
+                    .text_base()
+                    .font_semibold()
+                    .truncate()
+                    .text_color(theme.foreground)
+                    .child(feed_title),
+            )
+            .child(
+                div()
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .gap_2()
+                    .gap_1()
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
+                            .id("newsfeed-view-mode-toggle")
+                            .debug_selector(|| "newsfeed-view-mode-toggle".into())
+                            .test_support()
                             .child(
-                                Button::new("newsfeed-back")
-                                    .icon(IconName::ArrowLeft)
+                                Button::new("newsfeed-view-mode-btn")
+                                    .icon(toggle_icon)
                                     .small()
                                     .ghost()
+                                    .tooltip(toggle_tooltip)
                                     .on_click(cx.listener(|this, _, _, cx| {
-                                        this.close_newsfeed_view(cx);
+                                        this.toggle_newsfeed_view_mode(cx);
                                     })),
-                            )
-                            .child(
-                                div()
-                                    .text_base()
-                                    .font_semibold()
-                                    .text_color(theme.foreground)
-                                    .child(tr(keys::Q_NEWSFEED_TITLE)),
                             ),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .child(
-                                Button::new("newsfeed-interests-btn")
-                                    .label(tr(keys::Q_NEWSFEED_INTERESTS))
-                                    .small()
-                                    .outline()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.toggle_newsfeed_interests_drawer(cx);
-                                    })),
-                            )
-                            .child(
-                                Button::new("newsfeed-refresh-btn")
-                                    .icon(IconName::RefreshCw)
-                                    .small()
-                                    .ghost()
-                                    .tooltip(tr(keys::Q_OPS_REFRESH))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.refresh_newsfeed(cx);
-                                    })),
-                            ),
+                        Button::new("newsfeed-refresh-btn")
+                            .icon(IconName::RefreshCw)
+                            .small()
+                            .ghost()
+                            .tooltip(tr(keys::Q_OPS_REFRESH))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.refresh_newsfeed(cx);
+                            })),
                     ),
             )
-            .child(tab_bar)
             .into_any_element()
     }
 
@@ -249,45 +235,23 @@ impl QuillApp {
         Option<(i32, ParsedMessage)>,
     ) {
         let theme = cx.theme();
-        let search_value = self.newsfeed.search_input.read(cx).value().to_string();
-        let search_has_text = !search_value.trim().is_empty();
-        let submit_text = search_value.clone();
-
-        let search_row = div()
-            .id("newsfeed-search-bar")
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(Input::new(&self.newsfeed.search_input).cleanable(true)),
-            )
-            .child(
-                Button::new("newsfeed-search-submit")
-                    .icon(IconName::Search)
-                    .small()
-                    .outline()
-                    .disabled(!search_has_text)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.submit_newsfeed_search(&submit_text, cx);
-                    })),
-            );
-
+        let view_mode = self.newsfeed_view_mode();
+        let list_gap = match view_mode {
+            NewsfeedViewMode::Collapsed => px(8.),
+            NewsfeedViewMode::Expanded => px(14.),
+        };
         let mut col = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .max_w(px(680.))
+            .gap(list_gap)
+            .max_w(px(READING_COLUMN_MAX_WIDTH))
             .mx_auto()
-            .w_full()
-            .child(search_row);
+            .w_full();
 
         let mut visible_msgs = Vec::new();
         let mut viewed_ads = Vec::new();
 
-        // If a search is active, show search states instead of the main For You list.
+        // If a search is active (driven from the Navigator sidebar), show search results.
         let search_state = self
             .session()
             .map(|s| s.newsfeed.search.clone())
@@ -474,7 +438,17 @@ impl QuillApp {
                 self.render_newsfeed_post_card(messages, rec, cx)
             }
             NewsfeedItem::InterestCategories => {
-                Some(self.render_newsfeed_interests_card("newsfeed-interests-inline", false, cx))
+                // Keep inline interests only as a clean dismissible first-run
+                // discovery card when the user has not chosen any interests yet.
+                let has_selected = self
+                    .session()
+                    .and_then(|s| s.newsfeed.interests.data())
+                    .is_some_and(|cats| !cats.selected_category_ids.is_empty());
+                if has_selected || self.newsfeed.inline_interests == InlineInterestsCard::Dismissed
+                {
+                    return None;
+                }
+                Some(self.render_newsfeed_interests_card("newsfeed-interests-inline", true, cx))
             }
         }
     }
@@ -490,57 +464,18 @@ impl QuillApp {
         Option<(i32, ParsedMessage)>,
     ) {
         let theme = cx.theme();
-        let folders: Vec<(i32, String)> = self
-            .session()
-            .map(|s| {
-                s.chat_list
-                    .chat_folders
-                    .iter()
-                    .map(|f| (f.id, f.name.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        let mut pills = div()
-            .id("newsfeed-folder-pills")
-            .flex()
-            .flex_wrap()
-            .gap_1p5();
-        let all_btn = Button::new("newsfeed-folder-pill-0")
-            .label(tr(keys::Q_NEWSFEED_ALL_CHANNELS))
-            .xsmall()
-            .rounded_full();
-        let all_btn = if folder_id == 0 {
-            all_btn.primary()
-        } else {
-            all_btn.outline()
+        let view_mode = self.newsfeed_view_mode();
+        let list_gap = match view_mode {
+            NewsfeedViewMode::Collapsed => px(8.),
+            NewsfeedViewMode::Expanded => px(14.),
         };
-        pills = pills.child(all_btn.on_click(cx.listener(|this, _, _, cx| {
-            this.select_newsfeed_folder(0, cx);
-        })));
-        for (fid, name) in folders {
-            let mut btn = Button::new(format!("newsfeed-folder-pill-{fid}"))
-                .label(name)
-                .xsmall()
-                .rounded_full();
-            btn = if folder_id == fid {
-                btn.primary()
-            } else {
-                btn.outline()
-            };
-            pills = pills.child(btn.on_click(cx.listener(move |this, _, _, cx| {
-                this.select_newsfeed_folder(fid, cx);
-            })));
-        }
-
         let mut col = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .max_w(px(680.))
+            .gap(list_gap)
+            .max_w(px(READING_COLUMN_MAX_WIDTH))
             .mx_auto()
-            .w_full()
-            .child(pills);
+            .w_full();
 
         let feed = self
             .session()
