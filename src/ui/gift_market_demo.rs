@@ -2,7 +2,11 @@
 //! ready chat list (injected, no live Telegram).
 //!
 //! `ready-gift-resale` opens the resale box of "Plush Pepe" with two models
-//! picked; `QUILL_DEMO_MARKET=buy` or `confirm` opens the buy box above it.
+//! picked; `QUILL_DEMO_MARKET=buy` or `confirm` opens the buy box above it,
+//! `multi` searches "Plush Pepe" and "Lol Pop" together (no model filter,
+//! merged attributes without rarity).
+//! `ready-gift-send` opens the send-gift box for Maya with two new gifts
+//! and two sold-out ones on resale.
 //! `ready-gift-auction` shows the chat-list bar of a running auction the
 //! user bid in; `QUILL_DEMO_MARKET` opens a box over it: `bid`, `info`,
 //! `about`, `send`, `active` or `bought`.
@@ -10,11 +14,11 @@
 
 use super::app::QuillApp;
 use super::demo::{demo_file_json, demo_media_allowlist, seed_ready_chats_session};
-use super::gift_market_state::MarketBox;
+use super::gift_market_state::{MarketBox, ResaleCollection};
 use super::screenshot_demo::{DemoSpec, register_demos};
 use gpui_kit::*;
 use quill::diagnostics::{DiagnosticSink, MemorySink};
-use quill::gift_manage::GiftRecipient;
+use quill::gift_manage::{GiftListFetch, GiftRecipient, SendGiftState, parse_available_gifts};
 use quill::gift_market::{
     AttributeId, AuctionState, BuyStep, ResaleBuy, ResaleFilter, ResaleSearch, ResaleSort,
     parse_acquired_gifts, parse_resale_page,
@@ -35,6 +39,12 @@ register_demos![
     )
     .setup(QuillApp::demo_gift_resale),
     DemoSpec::ready(
+        "ready-gift-send",
+        seed_gift_market_session,
+        "screenshot demo — send-gift box with NEW gift badges and resale tiles (injected, no live Telegram)"
+    )
+    .setup(QuillApp::demo_gift_send),
+    DemoSpec::ready(
         "ready-gift-auction",
         seed_gift_market_session,
         "screenshot demo — gift auction: chat-list bar, bid, info and about boxes (injected, no live Telegram)"
@@ -48,6 +58,69 @@ pub(super) const ME: i64 = 501;
 pub(super) const RESALE_GIFT: i64 = 7001;
 /// The gift sold by auction.
 pub(super) const AUCTION_GIFT: i64 = 7100;
+/// A second sold-out collection with listings on resale.
+pub(super) const SECOND_RESALE_GIFT: i64 = 7002;
+
+/// The send box's gifts: (id, title, stars, is_new, sold out, on resale).
+const SEND_GIFTS: [(i64, &str, i64, bool, bool, i32); 5] = [
+    (7003, "Desk Calendar", 50, true, false, 0),
+    (7004, "Snow Globe", 100, true, false, 0),
+    (7005, "Heart", 15, false, false, 0),
+    (RESALE_GIFT, "Plush Pepe", 500, false, true, 224),
+    (SECOND_RESALE_GIFT, "Lol Pop", 350, false, true, 85),
+];
+
+fn available_gifts() -> Value {
+    let gifts: Vec<Value> = SEND_GIFTS
+        .iter()
+        .map(|(id, title, stars, is_new, sold_out, listed)| {
+            let limits = sold_out.then(|| {
+                json!({"@type": "giftPurchaseLimits", "total_count": 5000, "remaining_count": 0})
+            });
+            json!({"@type": "availableGift", "title": title,
+                "resale_count": listed, "min_resale_star_count": 900,
+                "gift": {"@type": "gift", "id": id.to_string(), "star_count": stars,
+                    "upgrade_star_count": 0, "is_premium": false, "is_new": is_new,
+                    "overall_limits": limits, "next_send_date": 0}})
+        })
+        .collect();
+    json!({"@type": "availableGifts", "gifts": gifts})
+}
+
+/// The collections the resale box's picker offers in the demo.
+fn demo_collections() -> Vec<ResaleCollection> {
+    parse_available_gifts(&available_gifts())
+        .into_iter()
+        .filter(|gift| gift.id != RESALE_GIFT && gift.resale_count > 0)
+        .map(|gift| ResaleCollection {
+            gift_id: gift.id,
+            title: gift.title,
+            sticker: gift.sticker,
+            listed: gift.resale_count,
+        })
+        .collect()
+}
+
+/// `resale_page` as TDLib answers a search of several collections: every
+/// merged attribute has `per_mille` 0.
+fn merged_resale_page() -> Value {
+    let mut page = resale_page();
+    for (list, inner) in [
+        ("models", "model"),
+        ("symbols", "symbol"),
+        ("backdrops", "backdrop"),
+    ] {
+        if let Some(rows) = page.get_mut(list).and_then(Value::as_array_mut) {
+            for row in rows {
+                if let Some(rarity) = row.get_mut(inner).and_then(|item| item.get_mut("rarity")) {
+                    *rarity =
+                        json!({"@type": "upgradedGiftAttributeRarityPerMille", "per_mille": 0});
+                }
+            }
+        }
+    }
+    page
+}
 
 /// (id, first name, last name, avatar) of the people in the fixtures.
 const PEOPLE: [(i64, &str, &str, &str); 5] = [
@@ -241,12 +314,39 @@ pub(super) fn seed_gift_market_session(sink: Arc<MemorySink>) -> Session {
 }
 
 impl QuillApp {
-    fn demo_gift_resale(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    fn demo_gift_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(session) = self.demo_session.as_mut() {
+            let mut send = SendGiftState::opened_for(GiftRecipient {
+                sender: MessageSender::User { user_id: 502 },
+                name: "Maya Chen".into(),
+                is_self: false,
+                is_channel: false,
+            });
+            send.set_gifts_fetch(GiftListFetch::Answered(parse_available_gifts(
+                &available_gifts(),
+            )));
+            session.payments.gifts_manage.send = send;
+        }
+        self.reset_gift_inputs(false, window, cx);
+        self.open_box(crate::ui::shell::DialogKind::SendGift);
+        cx.notify();
+    }
+
+    fn demo_gift_resale(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.gift_market.stack = vec![MarketBox::Resale];
-        let step = match std::env::var("QUILL_DEMO_MARKET")
-            .unwrap_or_default()
-            .as_str()
+        self.install_resale_box_ui(demo_collections(), window, cx);
+        let mode = std::env::var("QUILL_DEMO_MARKET").unwrap_or_default();
+        if mode == "multi"
+            && let Some(search) = self
+                .gift_market_mut()
+                .and_then(|market| market.resale.as_mut())
         {
+            let mut filter = search.filter.clone();
+            filter.gift_ids.push(SECOND_RESALE_GIFT);
+            search.set_filter(filter, quill::gift_market::RESALE_SEARCH_GIFT_COUNT_DEFAULT);
+            search.apply(parse_resale_page(&merged_resale_page()), Some(ME), false);
+        }
+        let step = match mode.as_str() {
             "buy" => Some(BuyStep::View),
             "confirm" => Some(BuyStep::Confirm),
             _ => None,

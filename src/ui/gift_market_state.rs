@@ -246,8 +246,27 @@ impl RefusedFiles {
     }
 }
 
+/// A collection the resale box's picker can add to the search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ResaleCollection {
+    pub(super) gift_id: i64,
+    pub(super) title: String,
+    pub(super) sticker: Option<quill::telegram::envelope::StickerContent>,
+    pub(super) listed: i32,
+}
+
+/// The resale box's own widgets: its search field and the collections its
+/// picker offers. Built when the box opens; goes with it.
+pub(crate) struct ResaleBoxUi {
+    pub(super) query: Entity<InputState>,
+    pub(super) collections: Vec<ResaleCollection>,
+    pub(super) _changes: Subscription,
+}
+
 pub(crate) struct GiftMarketUi {
     pub(super) stack: Vec<MarketBox>,
+    /// The search field and picker of the resale box, while it is open.
+    pub(super) resale: Option<ResaleBoxUi>,
     /// Who a bid is for, "Hide My Name", and an auction waiting to open.
     pub(super) flow: MarketFlow,
     /// Sticker downloads the driver refused for the files shown now.
@@ -342,6 +361,7 @@ impl GiftMarketUi {
     pub(super) fn new() -> Self {
         Self {
             stack: Vec::new(),
+            resale: None,
             flow: MarketFlow::default(),
             refused_files: RefusedFiles::default(),
             #[cfg(test)]
@@ -378,6 +398,9 @@ impl GiftMarketUi {
         if self.stack.is_empty() {
             self.flow = MarketFlow::default();
             self.refused_files = RefusedFiles::default();
+        }
+        if !self.stack.contains(&MarketBox::Resale) {
+            self.resale = None;
         }
         let naming = self.stack.iter().any(|entry| {
             matches!(

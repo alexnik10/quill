@@ -3,12 +3,17 @@
 
 use super::{array, int32, plural, text};
 use crate::lang::{keys, tr};
-use crate::premium_hub::upgraded::{Collectible, GiftAttribute, GiftBackdrop, parse_collectible};
+use crate::premium_hub::upgraded::{
+    Collectible, GiftAttribute, GiftBackdrop, Rarity, parse_collectible,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 /// Listings per `searchGiftsForResale` page.
 pub const RESALE_PAGE_SIZE: i32 = 50;
+
+/// `getOption("gift_resale_search_gift_count_max")` until TDLib sends it.
+pub const RESALE_SEARCH_GIFT_COUNT_DEFAULT: usize = 5;
 
 /// The order of the listings (`GiftForResaleOrder`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -116,16 +121,76 @@ impl AttributeId {
     }
 }
 
-/// The sort, the payment filter and the picked attributes.
+/// The collections searched, the text query, the sort, the payment filter
+/// and the picked attributes.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Hash)]
 pub struct ResaleFilter {
+    /// The regular gifts whose collectibles are listed, the opened one
+    /// first: 1 to `gift_resale_search_gift_count_max` of them once
+    /// [`Self::normalize`]d.
+    pub gift_ids: Vec<i64>,
+    /// Matched against the names of models, symbols and backdrops.
+    pub query: String,
     pub sort: ResaleSort,
+    /// The sort runs the other way.
+    pub reverse_order: bool,
     /// Only listings payable in Stars.
     pub stars_only: bool,
     pub attributes: BTreeSet<AttributeId>,
 }
 
 impl ResaleFilter {
+    /// The search spans more than one collection: TDLib merges their
+    /// attribute lists and takes no model filter.
+    pub fn is_multi(&self) -> bool {
+        self.gift_ids.len() > 1
+    }
+
+    /// Brings the filter within what `searchGiftsForResale` accepts: `home`
+    /// first, no repeats or zero ids, at most `max` collections (one for
+    /// crafting), no query or reverse order for crafting, and no model
+    /// picks across several collections.
+    pub fn normalize(&mut self, home: i64, for_crafting: bool, max: usize) {
+        let cap = if for_crafting { 1 } else { max.max(1) };
+        let mut ids = Vec::with_capacity(cap);
+        for id in std::iter::once(home).chain(self.gift_ids.iter().copied()) {
+            if ids.len() < cap && id != 0 && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        self.gift_ids = ids;
+        let query = self.query.trim();
+        if query.len() != self.query.len() {
+            self.query = query.to_string();
+        }
+        if for_crafting {
+            self.query.clear();
+            self.reverse_order = false;
+        }
+        if self.is_multi() {
+            self.attributes
+                .retain(|id| id.kind() != AttributeKind::Model);
+        }
+    }
+
+    /// Adds or removes a collection from the picker. The opened one
+    /// (`home`) stays, and none is added past `max`: returns whether the
+    /// filter changed.
+    pub fn toggle_gift(&mut self, gift_id: i64, home: i64, max: usize) -> bool {
+        if gift_id == 0 || gift_id == home {
+            return false;
+        }
+        if let Some(at) = self.gift_ids.iter().position(|id| *id == gift_id) {
+            self.gift_ids.remove(at);
+            return true;
+        }
+        if self.gift_ids.len() >= max.max(1) {
+            return false;
+        }
+        self.gift_ids.push(gift_id);
+        true
+    }
+
     pub fn selected(&self, kind: AttributeKind) -> usize {
         self.attributes
             .iter()
@@ -177,7 +242,7 @@ pub struct Counted<T> {
     pub count: i32,
 }
 
-/// The attribute lists of a collection, most listed first.
+/// The attribute lists of the searched collections, most listed first.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ResaleAttributes {
     pub models: Vec<Counted<GiftAttribute>>,
@@ -263,6 +328,23 @@ pub fn parse_resale_page(value: &Value) -> ResalePage {
         attributes,
         next_offset: text(value, "next_offset"),
     }
+}
+
+/// The collection picker's pill: "Collections" for the opened one alone,
+/// "3 Collections" once more are picked.
+pub fn collections_label(count: usize) -> String {
+    if count > 1 {
+        plural(count as i64, "Collection", "Collections")
+    } else {
+        tr(keys::Q_MONEY_COLLECTIONS).to_string()
+    }
+}
+
+/// An attribute's rarity as the resale box shows it: none across several
+/// collections, where TDLib sends `per_mille` 0 for every merged attribute
+/// and says it must not be shown; "< 0.1%" for a real 0 of one collection.
+pub fn shown_rarity(rarity: Rarity, multi: bool) -> Option<Rarity> {
+    (!(multi && rarity == Rarity::PerMille(0))).then_some(rarity)
 }
 
 /// "{n} gifts in resale" / "No listings" (`lng_gift_resale_count`).

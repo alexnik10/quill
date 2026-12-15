@@ -183,6 +183,87 @@ fn resale_search_sends_filters_and_pages() {
     );
 }
 
+#[test]
+fn resale_search_multi_collection_query_reverse_order_and_stale_answer() {
+    let mut f = Fixture::new();
+    f.ingest(
+        r#"{"@type":"updateOption","name":"gift_resale_search_gift_count_max","value":{"@type":"optionValueInteger","value":"2"}}"#,
+    );
+    assert_eq!(
+        f.driver
+            .session
+            .payments
+            .gift_market
+            .resale_gift_count_max(),
+        2
+    );
+    f.driver.open_gift_resale(500, "Plush Pepe").unwrap();
+    f.answer("searchGiftsForResale", resale_page(&[1, 2]));
+    f.driver.load_more_gift_resale(false).unwrap();
+    let stale_extra = f.last("searchGiftsForResale")["@extra"].clone();
+
+    let mut filter = ResaleFilter {
+        gift_ids: vec![501, 500, 501, 502],
+        query: "  gold ".into(),
+        reverse_order: true,
+        ..ResaleFilter::default()
+    };
+    filter.toggle(AttributeId::Model(77));
+    filter.toggle(AttributeId::Backdrop(9));
+    f.driver.set_gift_resale_filter(filter).unwrap();
+    let sent = f.last("searchGiftsForResale");
+    assert_eq!(sent["gift_ids"], json!(["500", "501"]));
+    assert_eq!(sent["query"], "gold");
+    assert_eq!(sent["reverse_order"], true);
+    assert_eq!(sent["for_grams"], false);
+    assert_eq!(sent["for_fragment"], false);
+    assert_eq!(sent["offset"], "");
+    // Switching collection sets clears prior attribute picks.
+    assert_eq!(sent["attributes"].as_array().map(Vec::len), Some(0));
+
+    // A stale answer for the old page request is ignored.
+    let mut stale = resale_page(&[99]);
+    stale["@extra"] = stale_extra;
+    f.ingest(&stale.to_string());
+    assert!(
+        f.driver
+            .session
+            .payments
+            .gift_market
+            .resale
+            .as_ref()
+            .unwrap()
+            .load
+            .is_loading()
+    );
+
+    // Only the latest RequestId's answer applies.
+    f.answer("searchGiftsForResale", resale_page(&[10]));
+    let search = f
+        .driver
+        .session
+        .payments
+        .gift_market
+        .resale
+        .as_ref()
+        .unwrap();
+    assert!(!search.load.is_loading());
+    assert_eq!(search.listings.len(), 1);
+    assert_eq!(search.listings[0].gift.number, 10);
+
+    // Within a multi-collection search, model attributes are dropped while backdrops stay.
+    let mut multi_attr = search.filter.clone();
+    multi_attr.toggle(AttributeId::Model(77));
+    multi_attr.toggle(AttributeId::Backdrop(9));
+    f.driver.set_gift_resale_filter(multi_attr).unwrap();
+    let sent = f.last("searchGiftsForResale");
+    assert_eq!(sent["attributes"].as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        sent["attributes"][0]["@type"],
+        "upgradedGiftAttributeIdBackdrop"
+    );
+}
+
 /// The listing is bought for the recipient the send box chose, whatever
 /// chat is open.
 #[test]

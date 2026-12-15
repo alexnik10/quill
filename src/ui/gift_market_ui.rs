@@ -382,6 +382,11 @@ impl QuillApp {
                             .filter_map(|entry| entry.item.sticker.as_ref()),
                     );
                 }
+                stickers.extend(self.gift_market.resale.iter().flat_map(|ui| {
+                    ui.collections
+                        .iter()
+                        .filter_map(|collection| collection.sticker.as_ref())
+                }));
             }
             Some(MarketBox::Buy) => {
                 if let Some(buy) = market.buy.as_ref() {

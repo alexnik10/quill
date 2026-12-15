@@ -18,6 +18,8 @@ pub struct AvailableGift {
     /// Extra Stars to let the receiver upgrade the gift to a collectible.
     pub upgrade_star_count: i64,
     pub is_premium: bool,
+    /// `gift.is_new`: the tile carries a "NEW" badge.
+    pub is_new: bool,
     /// Sold by auction (`gift.auction_info`).
     pub auction: Option<crate::gift_market::GiftAuctionInfo>,
     /// `availableGift.title`: the collection name ("Plush Pepe"), which a
@@ -150,6 +152,7 @@ pub fn parse_available_gift(value: &Value) -> Option<AvailableGift> {
         star_count: int(gift.get("star_count")),
         upgrade_star_count: int(gift.get("upgrade_star_count")),
         is_premium: flag(gift, "is_premium"),
+        is_new: flag(gift, "is_new"),
         auction: crate::gift_market::GiftAuctionInfo::parse(gift.get("auction_info")),
         title: text(value, "title"),
         supply: limits("overall_limits"),

@@ -2,7 +2,7 @@
 //! filters, buying a listing, the auction boxes, the bid slider and the
 //! chat-list bar (needs the `demo-capture` feature for gpui-kit's test
 //! support). Nothing reaches Telegram: the app has no connection.
-use super::{AUCTION_GIFT, ME, RESALE_GIFT};
+use super::{AUCTION_GIFT, ME, RESALE_GIFT, SECOND_RESALE_GIFT};
 use crate::ui::app::QuillApp;
 use crate::ui::gift_market_state::{MarketBox, OpeningFrom};
 use crate::ui::keybindings::bind_keys;
@@ -41,9 +41,9 @@ fn the_resale_box_filters_and_sorts_the_listings(cx: &mut TestAppContext) {
     let (app, mut vcx) = new_app(cx, "ready-gift-auction");
     let vcx = &mut vcx;
     vcx.run_until_parked();
-    app.update_in(vcx, |app, _, cx| {
+    app.update_in(vcx, |app, window, cx| {
         assert!(app.gift_market.stack.is_empty());
-        app.open_gift_resale(RESALE_GIFT, "Plush Pepe", cx);
+        app.open_gift_resale(RESALE_GIFT, "Plush Pepe", window, cx);
         assert_eq!(app.gift_market.top(), Some(&MarketBox::Resale));
         let view = app.resale_box(cx);
         assert_eq!(view.title.as_ref(), "Plush Pepe");
@@ -467,5 +467,104 @@ fn a_link_open_ignores_a_raised_bids_recipient(cx: &mut TestAppContext) {
             app.gift_market.flow.opening(),
             Some((quill::ids::RequestId(3), OpeningFrom::Elsewhere))
         );
+    });
+}
+
+#[gpui_kit::test]
+fn the_resale_box_query_reverse_order_multi_collection_and_zero_rarity(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx, "ready-gift-resale");
+    let vcx = &mut vcx;
+    vcx.run_until_parked();
+    let query_input = app.update_in(vcx, |app, window, cx| {
+        assert_eq!(app.gift_market.top(), Some(&MarketBox::Resale));
+        if let Some(session) = app.demo_session.as_mut() {
+            session.payments.gift_market.resale_gift_count_max = Some(2);
+        }
+        let ui = app.gift_market.resale.as_ref().expect("resale box ui");
+        assert!(!ui.collections.is_empty());
+        // Toggle sort direction (reverse_order).
+        app.edit_resale_filter(|f| f.reverse_order = true, cx);
+        let search = app
+            .session()
+            .and_then(|s| s.payments.gift_market.resale.as_ref())
+            .expect("resale search");
+        assert!(search.filter.reverse_order);
+        assert!(
+            search
+                .shown_rarity(quill::premium_hub::upgraded::Rarity::PerMille(0))
+                .is_some()
+        );
+        // Add a second collection: reaches max=2, drops model attributes, hides 0-per-mille rarity.
+        app.toggle_resale_collection(SECOND_RESALE_GIFT, cx);
+        app.toggle_resale_collection(9999, cx);
+        let search = app
+            .session()
+            .and_then(|s| s.payments.gift_market.resale.as_ref())
+            .expect("resale search");
+        assert_eq!(
+            search.filter.gift_ids,
+            vec![RESALE_GIFT, SECOND_RESALE_GIFT]
+        );
+        assert_eq!(search.filter.selected(AttributeKind::Model), 0);
+        assert!(
+            search
+                .shown_rarity(quill::premium_hub::upgraded::Rarity::PerMille(0))
+                .is_none()
+        );
+        // Home collection cannot be removed.
+        app.toggle_resale_collection(RESALE_GIFT, cx);
+        let search = app
+            .session()
+            .and_then(|s| s.payments.gift_market.resale.as_ref())
+            .expect("resale search");
+        assert_eq!(
+            search.filter.gift_ids,
+            vec![RESALE_GIFT, SECOND_RESALE_GIFT]
+        );
+        let _ = app.resale_box(cx);
+        let input = app
+            .gift_market
+            .resale
+            .as_ref()
+            .expect("resale box ui")
+            .query
+            .clone();
+        input.update(cx, |state, cx| {
+            state.set_value("  pepe ", window, cx);
+            cx.emit(gpui_kit::component::input::InputEvent::Change);
+        });
+        input
+    });
+    vcx.run_until_parked();
+    let _ = query_input;
+    app.update_in(vcx, |app, _, cx| {
+        let query = app
+            .session()
+            .and_then(|s| s.payments.gift_market.resale.as_ref())
+            .map(|s| s.filter.query.clone());
+        assert_eq!(query.as_deref(), Some("pepe"));
+        // Closing the resale box drops its UI state.
+        app.market_back(cx);
+        assert!(app.gift_market.resale.is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn the_send_gift_box_marks_new_gifts(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx, "ready-gift-send");
+    let vcx = &mut vcx;
+    vcx.run_until_parked();
+    app.update_in(vcx, |app, _, _| {
+        let gifts = app
+            .session()
+            .map(|s| s.payments.gifts_manage.send.gifts().to_vec())
+            .unwrap_or_default();
+        assert_eq!(gifts.len(), 5);
+        let new_titles: Vec<&str> = gifts
+            .iter()
+            .filter(|gift| gift.is_new)
+            .map(|gift| gift.title.as_str())
+            .collect();
+        assert_eq!(new_titles, vec!["Desk Calendar", "Snow Globe"]);
     });
 }
