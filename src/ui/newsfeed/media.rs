@@ -461,9 +461,7 @@ pub(super) fn truncate_expanded_post(text: &str) -> Option<String> {
 
 fn truncate_on_word_boundary(text: &str, max_graphemes: usize) -> Option<String> {
     let mut iter = text.grapheme_indices(true);
-    let Some((byte_end, _)) = iter.nth(max_graphemes) else {
-        return None;
-    };
+    let (byte_end, _) = iter.nth(max_graphemes)?;
     let slice = text.get(..byte_end).unwrap_or(text);
     let trimmed = match slice.rfind(|c: char| c.is_whitespace()) {
         Some(ws) if ws > byte_end / 2 => slice.get(..ws).unwrap_or(slice),
