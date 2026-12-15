@@ -40,7 +40,11 @@ fn new_app(cx: &mut TestAppContext, tag: &str) -> (Entity<QuillApp>, VisualTestC
         Root::new(shell, window, cx)
     });
     let app = slot.borrow().clone().expect("app view");
-    let vcx = VisualTestContext::from_window(handle.into(), cx);
+    let mut vcx = VisualTestContext::from_window(handle.into(), cx);
+    app.update(&mut vcx, |app, _| {
+        app.chat_prefs.show_newsfeed = true;
+        app.chat_prefs.newsfeed_hide_hint_shown = false;
+    });
     (app, vcx)
 }
 
@@ -178,6 +182,14 @@ fn newsfeed_tab_right_click_hide_leaves_view_and_deep_links_settings(cx: &mut Te
         assert_eq!(app.settings.page(), Some(Page::Appearance));
         let arrival = app.settings.arrival.as_ref().expect("arrival");
         assert_eq!(arrival.target(), "appearance.show_newsfeed");
+    });
+
+    // Restore shared test-root prefs so parallel tests start clean.
+    app.update(vcx, |app, cx| {
+        app.set_chat_prefs(cx, |c| {
+            c.show_newsfeed = true;
+            c.newsfeed_hide_hint_shown = false;
+        });
     });
 }
 
