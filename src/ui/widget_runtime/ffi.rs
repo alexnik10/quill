@@ -3,6 +3,7 @@
 //! safe [`Native`] handle. Every string the C side returns is freed here;
 //! every callback catches a panic before it could cross into C++.
 use super::backend::Resources;
+use quill::message_widget::surface::{ContentSafeArea, SafeArea};
 use std::ffi::{c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex};
@@ -85,6 +86,9 @@ unsafe extern "C" {
     fn qw_set_theme(widget: *mut Widget, theme: *const c_char, len: usize);
     fn qw_set_data(widget: *mut Widget, data: *const c_char, len: usize);
     fn qw_set_width(widget: *mut Widget, width: f64);
+    fn qw_set_content_safe_area(widget: *mut Widget, area: *const ContentSafeArea);
+    fn qw_set_safe_area(widget: *mut Widget, area: *const SafeArea);
+    fn qw_set_viewport_height(widget: *mut Widget, height: f64);
     fn qw_respond(widget: *mut Widget, token: u64, failure: i32, result: *const c_char, len: usize);
     fn qw_pointer(
         widget: *mut Widget,
@@ -250,6 +254,19 @@ impl Native {
     pub fn set_width(&mut self, width: f64) {
         // SAFETY: a live widget.
         unsafe { qw_set_width(self.widget, width) }
+    }
+
+    pub fn set_content_safe_area(&mut self, area: ContentSafeArea) {
+        // SAFETY: a live widget; the C side copies the area during the call.
+        unsafe { qw_set_content_safe_area(self.widget, &area) }
+    }
+    pub fn set_safe_area(&mut self, area: SafeArea) {
+        // SAFETY: a live widget; the C side copies the area during the call.
+        unsafe { qw_set_safe_area(self.widget, &area) }
+    }
+    pub fn set_viewport_height(&mut self, height: f64) {
+        // SAFETY: a live widget.
+        unsafe { qw_set_viewport_height(self.widget, height) }
     }
 
     /// Answers request `token`: `Ok(result)` or a failure code 1..=3.

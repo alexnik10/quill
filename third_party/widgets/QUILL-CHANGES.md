@@ -32,5 +32,10 @@ Background: `docs/decisions/message-widgets.md`.
   widget-sandbox's `packages/core/profile.json`, as twidget's CMakeLists.txt
   generates it at configure time.
 
+## Left out by the script
+
+- twidget's two ends over a byte channel (`core/src/remote.*`, `wire.*`,
+  `platform_end.*`, `renderer_end.*`): Quill runs the renderer in process.
+
 Quill's glue (`native/widget/quill_widget.cpp`) and Rust backend
 (`src/ui/widget_runtime/`) are Quill's own code under its MIT license.

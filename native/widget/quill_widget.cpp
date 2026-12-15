@@ -15,7 +15,9 @@
 //
 // Options (qw_create): {width, dpr, maxHeight, visible, locale, policy, theme, storage: {local, session},
 //   data: {chatData, publicData}, context: {isCopy, canQuery, backgroundQuery, chatType, viewer: {id, firstName,
-//   lastName, username, isPremium}}, safeArea: {top, right, bottom, left, cornerLeft, cornerRight}}.
+//   lastName, username, isPremium}}, surface: "message" | "profile",
+//   contentSafeArea: {top, right, bottom, left, cornerLeft, cornerRight}, safeArea: {top, right, bottom, left},
+//   viewportHeight}. A profile page has no chat: its chatType is always "".
 
 #include "quill_widget.h"
 
@@ -284,6 +286,26 @@ twidget::StorageArea parse_area(const Json &j) {
     return area;
 }
 
+twidget::WidgetContentSafeArea parse_content_safe_area(const Json &j) {
+    twidget::WidgetContentSafeArea area;
+    area.top = j["top"].asNumber(0);
+    area.right = j["right"].asNumber(0);
+    area.bottom = j["bottom"].asNumber(0);
+    area.left = j["left"].asNumber(0);
+    area.cornerLeft = j["cornerLeft"].asNumber(0);
+    area.cornerRight = j["cornerRight"].asNumber(0);
+    return area;
+}
+
+twidget::WidgetSafeArea parse_safe_area(const Json &j) {
+    twidget::WidgetSafeArea area;
+    area.top = j["top"].asNumber(0);
+    area.right = j["right"].asNumber(0);
+    area.bottom = j["bottom"].asNumber(0);
+    area.left = j["left"].asNumber(0);
+    return area;
+}
+
 Json area_json(const twidget::StorageArea &area) {
     Json out = Json::object();
     for (const auto &[key, value] : area) out.set(key, value);
@@ -441,7 +463,13 @@ qw_widget *qw_create(const char *html, size_t html_len, const char *options, siz
         opts.context.isCopy = c["isCopy"].asBool();
         opts.context.canQuery = c["canQuery"].asBool();
         opts.context.backgroundQuery = c["backgroundQuery"].asBool();
-        opts.context.chatType = c["chatType"].asString();
+        opts.context.surface =
+            o["surface"].asString() == "profile" ? twidget::WidgetSurface::Profile : twidget::WidgetSurface::Message;
+        // A profile page is in no chat: the widget gets no chat type there.
+        if (opts.context.surface == twidget::WidgetSurface::Message) opts.context.chatType = c["chatType"].asString();
+        opts.contentSafeArea = parse_content_safe_area(o["contentSafeArea"]);
+        opts.safeArea = parse_safe_area(o["safeArea"]);
+        opts.viewportHeight = o["viewportHeight"].asNumber(0);
         // Quill never offers a wallet (TON is out of scope): no `TelegramWidget.wallet`, no wallet card.
         opts.context.wallet = false;
         if (c["viewer"].isObject()) {
@@ -548,6 +576,42 @@ void qw_set_max_height(qw_widget *w, double height) {
     if (!w || !w->renderer) return;
     try {
         w->renderer->set_max_height(height);
+    } catch (...) {
+    }
+}
+
+void qw_set_content_safe_area(qw_widget *w, const qw_content_safe_area *area) {
+    if (!w || !area) return;
+    try {
+        twidget::WidgetContentSafeArea a;
+        a.top = area->top;
+        a.right = area->right;
+        a.bottom = area->bottom;
+        a.left = area->left;
+        a.cornerLeft = area->corner_left;
+        a.cornerRight = area->corner_right;
+        w->host->setContentSafeArea(a);
+    } catch (...) {
+    }
+}
+
+void qw_set_safe_area(qw_widget *w, const qw_safe_area *area) {
+    if (!w || !area) return;
+    try {
+        twidget::WidgetSafeArea a;
+        a.top = area->top;
+        a.right = area->right;
+        a.bottom = area->bottom;
+        a.left = area->left;
+        w->host->setSafeArea(a);
+    } catch (...) {
+    }
+}
+
+void qw_set_viewport_height(qw_widget *w, double height) {
+    if (!w) return;
+    try {
+        w->host->setViewportHeight(height);
     } catch (...) {
     }
 }

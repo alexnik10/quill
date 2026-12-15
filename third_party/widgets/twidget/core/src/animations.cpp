@@ -306,7 +306,8 @@ std::string scaled_translations(std::string_view text, double factor) {
 std::optional<std::pair<std::vector<Token>, std::vector<Token>>> pair_tokens(const std::string& a, const std::string& b) {
     thread_local std::unordered_map<std::string, std::optional<std::pair<std::vector<Token>, std::vector<Token>>>> cache;
     thread_local size_t cached_bytes = 0;
-    std::string key = a + '\x01' + b;
+    // Led by the length of `a`: no two pairs share a key, so what one widget cached is what any other would compute.
+    std::string key = std::to_string(a.size()) + ':' + a + b;
     if (auto it = cache.find(key); it != cache.end()) return it->second;
     std::string from = css::normalize_colors(a), to = css::normalize_colors(b);
     if (css::iequals(from, "none") && to.find('(') != std::string::npos) from = identity(to);
@@ -1010,8 +1011,15 @@ std::optional<std::string> Animator::transition_value(int64_t id, const std::str
 }
 
 void Animator::update(const std::unordered_map<int64_t, Declared>& declarations, double now) {
-    std::unordered_map<int64_t, std::vector<Running>> next_running;
-    for (const auto& [id, values] : declarations) {
+    // In id order: the animationstart events come out in it.
+    std::vector<const std::pair<const int64_t, Declared>*> elements;
+    elements.reserve(declarations.size());
+    for (const auto& element : declarations) elements.push_back(&element);
+    std::sort(elements.begin(), elements.end(), [](const auto* a, const auto* b) { return a->first < b->first; });
+    std::map<int64_t, std::vector<Running>> next_running;
+    for (const auto* element : elements) {
+        const int64_t id = element->first;
+        const Declared& values = element->second;
         auto specs = AnimationSpec::list(values);
         if (!specs.empty()) {
             const auto& previous = running_[id];
