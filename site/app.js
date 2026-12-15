@@ -270,37 +270,37 @@ function rovingTabs(tabs, onSelect, vertical) {
 // the same theme and says so, instead of a picture of another look.
 const LOOKS = {
   classic: {
-    ready: false, classic: true, name: "Classic",
+    ready: true, classic: true, name: "Classic",
     desc: "Panels divided by thin lines. This is the default.",
     setting: "Settings → Appearance → Layout → Classic",
     alt: "Quill's Classic layout: the chat list, a group chat and the composer, divided by thin lines",
   },
   floating: {
-    ready: false, name: "Floating",
+    ready: true, name: "Floating",
     desc: "The chat list, the chat header and the composer become rounded cards and pills over the chat's wallpaper.",
     setting: "Settings → Appearance → Layout → Floating",
     alt: "Quill's Floating layout: rounded cards and pills over the chat wallpaper",
   },
   glass: {
-    ready: false, name: "Liquid Glass",
+    ready: true, name: "Liquid Glass",
     desc: "Floating surfaces such as menus, bars and the composer are drawn as clear glass over what's behind them. Experimental: so far tried on real hardware only on a Mac. It pauses while Reduce Transparency, high contrast or battery saving is on.",
     setting: "Settings → Appearance → Glass effects (Experimental)",
     alt: "Quill with Glass effects on: menus, bars and the composer drawn as clear glass",
   },
   compact: {
-    ready: false, name: "Compact",
+    ready: true, name: "Compact",
     desc: "Smaller controls and tighter rows and bars, so more of the chat list and the chat fit on screen.",
     setting: "Settings → Appearance → Compact mode",
     alt: "Quill in Compact mode, with smaller controls and tighter rows",
   },
   "floating-glass": {
-    ready: false, name: "Floating + Glass",
+    ready: true, name: "Floating + Glass",
     desc: "The Floating layout with Glass effects: the cards and pills over the wallpaper are drawn as glass.",
     setting: "Settings → Appearance → Layout → Floating, and Glass effects on",
     alt: "Quill's Floating layout with Glass effects: glass cards and pills over the chat wallpaper",
   },
   "floating-glass-compact": {
-    ready: false, name: "Floating + Glass + Compact",
+    ready: true, name: "Floating + Glass + Compact",
     desc: "All three together: glass cards over the wallpaper, with Compact mode's smaller controls and tighter rows.",
     setting: "Settings → Appearance → Layout → Floating, Glass effects on, Compact mode on",
     alt: "Quill with the Floating layout, Glass effects and Compact mode all on",
