@@ -158,6 +158,9 @@ pub enum ChatsPayload {
         /// 3600 / 3627). Refreshed by `updateChatIsMarkedAsUnread`
         /// (schema line 10588).
         is_marked_as_unread: bool,
+        /// `chat.is_marked_as_spam` (TDLib 1.8.72). Refreshed by
+        /// `updateChatIsMarkedAsSpam`.
+        is_marked_as_spam: bool,
         /// Slice CL3: `chat.unread_mention_count` (schema 1.8.67, lines
         /// 3611 / 3627). Refreshed by `updateChatUnreadMentionCount`
         /// (schema line 10567).

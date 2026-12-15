@@ -93,6 +93,7 @@ impl Session {
                 can_be_deleted_for_all_users,
                 can_be_deleted_only_for_self,
                 is_marked_as_unread,
+                is_marked_as_spam,
                 message_auto_delete_time,
                 video_chat,
                 has_welcome_messages,
@@ -175,6 +176,7 @@ impl Session {
                 );
                 if let Some(chat) = self.chats.get_mut(&chat_id.0) {
                     chat.unread_poll_vote_count = unread_poll_vote_count;
+                    chat.is_marked_as_spam = is_marked_as_spam;
                 }
                 // `chat.last_message`: the starting preview. Never replaces
                 // a newer one an `updateChatLastMessage` already set.

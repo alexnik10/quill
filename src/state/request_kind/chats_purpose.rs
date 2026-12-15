@@ -16,6 +16,7 @@ impl ChatsPurpose {
             Self::DeepLinkJoin
             | Self::ReportChat
             | Self::RemoveChatActionBar
+            | Self::MarkChatAsNotSpam
             | Self::ToggleBusinessBotPaused
             | Self::RemoveBusinessBotFromChat
             | Self::CreatePrivateChat

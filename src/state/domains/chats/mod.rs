@@ -2,6 +2,7 @@
 mod apply;
 mod error;
 mod purpose;
+mod spam_mark;
 mod state;
 
 pub use purpose::*;

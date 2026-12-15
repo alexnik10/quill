@@ -84,6 +84,7 @@
 "qll_chat_could_not_edit_message" = "Не удалось изменить сообщение";
 "qll_chat_could_not_get_message_link" = "Не удалось получить ссылку на сообщение";
 "qll_chat_could_not_hide_the_bar" = "Не удалось скрыть панель";
+"qll_chat_could_not_remove_the_spam_mark" = "Не удалось снять отметку о спаме";
 "qll_chat_could_not_jump_to_message" = "Не удалось перейти к сообщению";
 "qll_chat_could_not_jump_to_pinned" = "Не удалось перейти к закреплённому сообщению";
 "qll_chat_could_not_load_history" = "Не удалось загрузить историю";

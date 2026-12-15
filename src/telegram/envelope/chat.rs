@@ -178,6 +178,11 @@ pub(crate) fn parse_new_chat(chat: &Value) -> Result<EnvelopePayload, ParseError
             .get("is_marked_as_unread")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        // `chat.is_marked_as_spam` (TDLib 1.8.72).
+        is_marked_as_spam: chat
+            .get("is_marked_as_spam")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         // Phase B4: `chat.message_auto_delete_time` (schema 1.8.67,
         // lines 3616 / 3627). Defaults to 0 (disabled) when
         // absent — the field is new enough that older TDLib

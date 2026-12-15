@@ -82,6 +82,7 @@
 "qll_chat_could_not_edit_message" = "Impossibile modificare il messaggio";
 "qll_chat_could_not_get_message_link" = "Impossibile ottenere il link del messaggio";
 "qll_chat_could_not_hide_the_bar" = "Impossibile nascondere la barra";
+"qll_chat_could_not_remove_the_spam_mark" = "Impossibile rimuovere il segno di spam";
 "qll_chat_could_not_jump_to_message" = "Impossibile andare al messaggio";
 "qll_chat_could_not_jump_to_pinned" = "Impossibile andare al messaggio fissato";
 "qll_chat_could_not_load_history" = "Impossibile caricare la cronologia";

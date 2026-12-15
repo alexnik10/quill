@@ -85,6 +85,15 @@ pub(crate) fn parse_chat_list_payload(
                 unread_unmuted_count: unread_total(value, "unread_unmuted_count"),
             },
         )),
+        "updateChatIsMarkedAsSpam" => Ok(EnvelopePayload::ChatList(
+            ChatListPayload::UpdateChatIsMarkedAsSpam {
+                chat_id: ChatId(int53(value.get("chat_id"))?),
+                is_marked_as_spam: value
+                    .get("is_marked_as_spam")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            },
+        )),
         "updateChatIsMarkedAsUnread" => Ok(EnvelopePayload::ChatList(
             ChatListPayload::UpdateChatIsMarkedAsUnread {
                 chat_id: ChatId(int53(value.get("chat_id"))?),

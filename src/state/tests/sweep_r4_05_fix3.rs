@@ -35,7 +35,12 @@ fn held_requests_all_settle_when_lost() {
         .communities
         .sent
         .begin(id, (5, crate::state::CommunitiesPurpose::GetJoined));
-    assert_eq!(ids.len(), 6);
+    let id = ask(&mut session);
+    session
+        .chats_state
+        .not_spam_asks
+        .begin(id, crate::ids::ChatId(5));
+    assert_eq!(ids.len(), 7);
 
     for id in ids {
         let pending = session.requests.take(id).expect("registered");
@@ -47,6 +52,7 @@ fn held_requests_all_settle_when_lost() {
     assert!(session.stickers.edits.is_empty());
     assert!(session.bots.web_apps.answers_due.is_empty());
     assert!(session.communities.sent.is_empty());
+    assert!(session.chats_state.not_spam_asks.is_empty());
 }
 
 /// A refusal of an older `getRecommendedChatFolders` is not a new line: only

@@ -211,6 +211,11 @@ pub struct ChatSummary {
     /// 3600 / 3627), refreshed by `updateNewChat` and
     /// `updateChatIsMarkedAsUnread` (schema line 10588).
     pub is_marked_as_unread: bool,
+    /// `chat.is_marked_as_spam` (TDLib 1.8.72): the server marked the chat
+    /// as spam by itself, refreshed by `updateChatIsMarkedAsSpam`. A fact
+    /// TDLib reports; `markChatAsNotSpam` removes it. Drives the auto-spam
+    /// bar (tdesktop `ContactStatus` `Type::Spam`).
+    pub is_marked_as_spam: bool,
     /// Slice CL3: `chat.unread_mention_count` (schema 1.8.67, lines
     /// 3611 / 3627), refreshed by `updateChatUnreadMentionCount`
     /// (schema line 10567). Drives the @ mention badge on the row.

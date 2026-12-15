@@ -15,6 +15,7 @@ use crate::telegram::requests::{
 
 mod folders;
 mod mark_read;
+mod not_spam;
 
 impl<S: JsonSender> ConnectDriver<S> {
     /// Select a chat, inform TDLib it is open, and request history.

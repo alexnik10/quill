@@ -21,6 +21,8 @@ pub(super) enum BarKind {
     Block {
         user_id: i64,
     },
+    /// The auto-spam bar's "Not spam" (`markChatAsNotSpam`).
+    NotSpam,
 }
 
 /// What the "Block" box confirmed.
@@ -127,6 +129,16 @@ impl BarWork {
         Self::out(driver, BarKind::Unarchive, vec![moved, reset])
     }
 
+    pub(super) fn start_not_spam<S: JsonSender>(
+        driver: &mut ConnectDriver<S>,
+        chat_id: ChatId,
+    ) -> Started {
+        match driver.mark_chat_as_not_spam(chat_id) {
+            Ok(request) => Self::out(driver, BarKind::NotSpam, request.into_iter().collect()),
+            Err(_) => Started::Refused,
+        }
+    }
+
     pub(super) fn start_block<S: JsonSender>(
         driver: &mut ConnectDriver<S>,
         chat_id: ChatId,
@@ -224,7 +236,14 @@ impl QuillApp {
                 Started::Nothing => {}
             }
         } else if let Some(session) = self.demo_session.as_mut() {
-            session.set_chat_action_bar(chat_id.0, None);
+            match kind {
+                BarKind::NotSpam => {
+                    if let Some(chat) = session.chats.get_mut(&chat_id.0) {
+                        chat.is_marked_as_spam = false;
+                    }
+                }
+                _ => session.set_chat_action_bar(chat_id.0, None),
+            }
         }
         cx.notify();
     }
@@ -261,6 +280,14 @@ impl QuillApp {
                 }
             }
             (BarKind::Hide, BarEnd::Done) => {}
+            // tdesktop's "Noted!" toast.
+            (BarKind::NotSpam, BarEnd::Done) => {
+                self.set_note(StatusNote::info(format!(
+                    "{} {}",
+                    tr(keys::NEW_CONTACT_NOT_SPAM_TITLE),
+                    tr(keys::NEW_CONTACT_NOT_SPAM_TEXT)
+                )));
+            }
             (kind, BarEnd::Refused) => {
                 self.set_note(StatusNote::error(tr(refusal_key(kind))));
             }
@@ -275,6 +302,7 @@ fn refusal_key(kind: BarKind) -> quill::lang::Key {
         BarKind::Unarchive => keys::Q_CHAT_COULD_NOT_UNARCHIVE_THE_CHAT,
         BarKind::Block { .. } => keys::Q_CHAT_COULD_NOT_BLOCK_THE_USER,
         BarKind::Report => keys::Q_CHAT_COULD_NOT_REPORT_THE_CHAT,
+        BarKind::NotSpam => keys::Q_CHAT_COULD_NOT_REMOVE_THE_SPAM_MARK,
     }
 }
 

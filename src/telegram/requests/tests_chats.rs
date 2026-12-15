@@ -748,6 +748,16 @@ fn batch8_action_bar_request_shapes_match_1_8_67() {
 }
 
 #[test]
+fn mark_chat_as_not_spam_names_the_chat() {
+    // `markChatAsNotSpam chat_id:int53 = Ok;` (TDLib 1.8.72).
+    let v: Value = serde_json::from_str(&mark_chat_as_not_spam(RequestId(73), 11)).unwrap();
+    assert_eq!(
+        v,
+        json!({"@type": "markChatAsNotSpam", "@extra": "73", "chat_id": 11})
+    );
+}
+
+#[test]
 fn search_chat_messages_from_carries_the_sender() {
     use crate::telegram::envelope::MessageSender;
     let user = search_chat_messages_from(
