@@ -409,5 +409,6 @@ non-macOS word/block-selection bindings on FreeBSD.
 
 Changed by the Quill project in 2026
 (`docs/decisions/feat-shift-insert-paste.md`): `input/base/state.rs` binds
-`shift-insert` to `Paste` everywhere but macOS, next to `ctrl-v`;
-`input/base/text_spans.rs` tests it.
+`shift-insert` to `Paste` everywhere but macOS, registered before `ctrl-v` so
+menus continue to show `Ctrl+V`; `input/base/text_spans.rs` tests both the
+binding and the displayed shortcut.

@@ -311,11 +311,13 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("ctrl-x", Cut, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
         KeyBinding::new("cmd-v", Paste, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
-        KeyBinding::new("ctrl-v", Paste, Some(CONTEXT)),
-        // The older Windows and Linux paste chord.
+        // The older Windows and Linux paste chord. Registered before `ctrl-v`
+        // because `highest_precedence_binding_for_action` picks the last
+        // registered binding for menu display, so `ctrl-v` must stay last.
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("shift-insert", Paste, Some(CONTEXT)),
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("ctrl-v", Paste, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
         KeyBinding::new("ctrl-a", MoveHome, Some(CONTEXT)),
         #[cfg(target_os = "macos")]

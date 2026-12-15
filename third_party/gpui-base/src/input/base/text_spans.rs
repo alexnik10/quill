@@ -1014,6 +1014,20 @@ mod state_tests {
             input.update(cx, |state, cx| state.focus(window, cx));
         });
         cx.run_until_parked();
+        cx.update(|window, cx| {
+            let os = cx.platform_info().os;
+            let keystrokes: Vec<String> = window
+                .highest_precedence_binding_for_action(&Paste)
+                .map(|binding| {
+                    binding
+                        .keystrokes()
+                        .iter()
+                        .map(|stroke| stroke.unparse(os))
+                        .collect()
+                })
+                .unwrap_or_default();
+            assert_eq!(keystrokes, ["ctrl-v"]);
+        });
         cx.simulate_keystrokes("ctrl-v");
         cx.simulate_keystrokes("shift-insert");
         input.read_with(&cx, |state, _| assert_eq!(state.value(), "xyzxyz"));
