@@ -62,7 +62,7 @@
       "match": ["Call(?!back)", "VideoChat"],
       "highlights": [
         {"text": "Audio and video calls with screen sharing", "methods": ["createCall", "acceptCall"]},
-        {"text": "Opus 1.6.1 with DRED packet recovery, using TDLib's call packet recovery model", "methods": ["getCallPacketRecoveryModel"], "file": "scripts/build-tgcalls.sh", "pattern": "OPUS_TAG=v1\\.6\\.1"},
+        {"text": "Opus 1.6.1 with DRED packet recovery in group calls, using TDLib's recovery model", "methods": ["getCallPacketRecoveryModel"], "file": "scripts/build-tgcalls.sh", "pattern": "OPUS_TAG=v1\\.6\\.1"},
         {"text": "Group voice and video chats", "methods": ["joinGroupCall"]}
       ]
     },

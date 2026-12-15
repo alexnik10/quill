@@ -36,17 +36,20 @@ the `=` pinned crates. Updates there are deliberate and visually verified.
 
 1. In a work tree, check out the new commit under `native/td` (read-only toward
    tdlib/td, never push there).
-2. `src/pins.rs`: `TDLIB_GIT_COMMIT`, `TDLIB_CMAKE_VERSION`, `TD_API_TL_SHA256`,
-   `TD_API_TL_BYTES`, `TD_API_TL_UPSTREAM_URL`.
+2. `src/pins.rs`: `TDLIB_GIT_COMMIT`, `TDLIB_CMAKE_VERSION`, `TDLIB_MTPROTO_LAYER`,
+   `TD_API_TL_SHA256`, `TD_API_TL_BYTES`, `TD_API_TL_UPSTREAM_URL`.
 3. `bash scripts/vendor-td-schema.sh` re-vendors `schema/td_api.tl`; copy the printed
-   size and hash into `src/pins.rs`. The `vendored_schema_equals_official_commit` test
-   checks them.
+   size, hash and MTProto layer into `src/pins.rs`. The
+   `vendored_schema_equals_official_commit` test checks size and hash. The script also
+   writes `schema/td_api.previous-names.txt` from the schema it replaces, which the
+   compatibility card uses for "new in this TDLib"; commit it.
 4. Regenerate `native/patches/tdlib-quill-takeout-contacts.patch` against the new
    commit and rebuild with `bash scripts/build-tdlib.sh` (and
    `scripts/build-tdlib-windows.ps1`); both read the pin from `src/pins.rs`.
 5. Fix every removed or changed constructor the issue lists that Quill uses.
 6. `docs/build.md` (version line) and `schema/README.md`, `THIRD_PARTY.md`. The
-   README badge is edited by the merge pipeline, not feature PRs: ask for it.
+   README's compatibility card and the site's numbers come from
+   `scripts/tdlib_compat.py` at deploy, so they need no edit.
 7. Gate, then a decision doc (`docs/decisions/codex-tdlib-X.Y.Z.md`, see 1.8.68).
 
 ## GPUI Kit
