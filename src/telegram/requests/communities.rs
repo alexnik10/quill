@@ -4,7 +4,7 @@
 use super::notification_settings_value;
 use crate::ids::RequestId;
 use crate::state::CommunityMember;
-use crate::telegram::envelope::ChatNotificationSettings;
+use crate::telegram::envelope::{ChatNotificationSettings, CommunityAdminRights};
 use serde_json::{Value, json};
 
 fn member_sender(member: CommunityMember) -> Value {
@@ -193,6 +193,69 @@ pub fn get_community_member_chats(
         "@extra": extra.as_extra(),
         "community_id": community_id,
         "member_id": member_sender(member),
+    })
+    .to_string()
+}
+
+/// `getCommunityAdministrators community_id:int53 =
+/// CommunityAdministrators;` (TDLib 1.8.72; requires administrator
+/// privileges).
+pub fn get_community_administrators(extra: RequestId, community_id: i64) -> String {
+    json!({
+        "@type": "getCommunityAdministrators",
+        "@extra": extra.as_extra(),
+        "community_id": community_id,
+    })
+    .to_string()
+}
+
+/// `getCommunityBannedMembers community_id:int53 query:string offset:int32
+/// limit:int32 = CommunityBannedMembers;` (TDLib 1.8.72; `limit` up to
+/// 200).
+pub fn get_community_banned_members(
+    extra: RequestId,
+    community_id: i64,
+    query: &str,
+    offset: i32,
+    limit: i32,
+) -> String {
+    json!({
+        "@type": "getCommunityBannedMembers",
+        "@extra": extra.as_extra(),
+        "community_id": community_id,
+        "query": query,
+        "offset": offset,
+        "limit": limit,
+    })
+    .to_string()
+}
+
+/// `setCommunityMemberAdministratorRights community_id:int53 user_id:int53
+/// rights:communityAdministratorRights = Ok;` (TDLib 1.8.72). `None`
+/// sends `null`, which demotes the user. `can_manage_community` is
+/// "implied by any other privilege", so it is set when any right is.
+pub fn set_community_member_administrator_rights(
+    extra: RequestId,
+    community_id: i64,
+    user_id: i64,
+    rights: Option<CommunityAdminRights>,
+) -> String {
+    let rights = rights.map_or(Value::Null, |rights| {
+        json!({
+            "@type": "communityAdministratorRights",
+            "can_manage_community": rights.any(),
+            "can_change_info": rights.can_change_info,
+            "can_edit_chat_list": rights.can_edit_chat_list,
+            "can_promote_members": rights.can_promote_members,
+            "can_ban_members": rights.can_ban_members,
+        })
+    });
+    json!({
+        "@type": "setCommunityMemberAdministratorRights",
+        "@extra": extra.as_extra(),
+        "community_id": community_id,
+        "user_id": user_id,
+        "rights": rights,
     })
     .to_string()
 }

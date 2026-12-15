@@ -25,7 +25,6 @@
 "qll_ops_add_my_tag" = "新增我的標籤";
 "qll_ops_address" = "地址";
 "qll_ops_admins" = "管理員";
-"qll_ops_admins_banned_pending_requests" = "{administrator_count} 位管理員 · {banned_count} 個封鎖 · {add_chat_request_count} 個待處理請求";
 "qll_ops_age_verification" = "年齡驗證";
 "qll_ops_agree_continue" = "同意並繼續";
 "qll_ops_all_accounts" = "所有帳號";

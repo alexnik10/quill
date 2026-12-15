@@ -23,6 +23,13 @@ pub struct ParsedCommunity {
     /// `status` is `communityMemberStatusCreator` — the only status
     /// `deleteCommunity` accepts ("requires owner privileges").
     pub is_owner: bool,
+    /// The owner or an administrator (`communityMemberStatusAdministrator`):
+    /// the status `getCommunityAdministrators` requires.
+    pub is_administrator: bool,
+    /// The owner, or an administrator whose
+    /// `communityAdministratorRights.can_promote_members` is set
+    /// (`setCommunityMemberAdministratorRights`).
+    pub can_promote_members: bool,
     /// The owner, or an administrator whose
     /// `communityAdministratorRights.can_change_info` is set
     /// (`setCommunityName` / `setCommunityPhoto`).
@@ -83,6 +90,7 @@ pub(crate) fn parse_community(value: &Value) -> Option<ParsedCommunity> {
         .and_then(Value::as_str)
         .unwrap_or_default();
     let is_owner = status_type == "communityMemberStatusCreator";
+    let is_administrator = is_owner || status_type == "communityMemberStatusAdministrator";
     let admin_right = |right: &str| {
         status_type == "communityMemberStatusAdministrator"
             && status
@@ -105,6 +113,8 @@ pub(crate) fn parse_community(value: &Value) -> Option<ParsedCommunity> {
         photo: parse_chat_photo_small(value.get("photo")),
         date: int53(value.get("date")).ok().unwrap_or(0).sat_i32(),
         is_owner,
+        is_administrator,
+        can_promote_members: is_owner || admin_right("can_promote_members"),
         can_change_info: is_owner || admin_right("can_change_info"),
         can_ban_members: is_owner || admin_right("can_ban_members"),
         members_can_edit_chat_list: value
@@ -238,5 +248,146 @@ pub(crate) fn parse_community_member_chats(value: &Value) -> CommunityMemberChat
     CommunityMemberChats {
         owned_chat_ids: int53_list(value.get("owned_chat_ids")),
         joined_chat_ids: int53_list(value.get("joined_chat_ids")),
+    }
+}
+
+/// TDLib 1.8.72 `communityAdministratorRights`, without
+/// `can_manage_community`: that one is "implied by any other privilege",
+/// so it is sent as [`CommunityAdminRights::any`] and never edited on its
+/// own (tdesktop's community rights box lists these four).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
+pub struct CommunityAdminRights {
+    pub can_change_info: bool,
+    pub can_edit_chat_list: bool,
+    pub can_promote_members: bool,
+    pub can_ban_members: bool,
+}
+
+impl CommunityAdminRights {
+    /// Every right: what the owner holds.
+    pub const ALL: Self = Self {
+        can_change_info: true,
+        can_edit_chat_list: true,
+        can_promote_members: true,
+        can_ban_members: true,
+    };
+
+    /// Any right is held: the user is an administrator.
+    pub fn any(self) -> bool {
+        self.can_change_info
+            || self.can_edit_chat_list
+            || self.can_promote_members
+            || self.can_ban_members
+    }
+
+    /// Only the rights `limit` also holds.
+    pub fn within(self, limit: Self) -> Self {
+        Self {
+            can_change_info: self.can_change_info && limit.can_change_info,
+            can_edit_chat_list: self.can_edit_chat_list && limit.can_edit_chat_list,
+            can_promote_members: self.can_promote_members && limit.can_promote_members,
+            can_ban_members: self.can_ban_members && limit.can_ban_members,
+        }
+    }
+}
+
+/// TDLib 1.8.72 `communityAdministrator user_id:int53
+/// status:CommunityMemberStatus`; the status is the creator or an
+/// administrator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedCommunityAdmin {
+    pub user_id: i64,
+    /// `communityMemberStatusCreator`: holds every right, can't be edited.
+    pub is_creator: bool,
+    /// `communityMemberStatusAdministrator.can_be_edited`: the current
+    /// user may change this administrator's rights.
+    pub can_be_edited: bool,
+    pub rights: CommunityAdminRights,
+}
+
+/// TDLib 1.8.72 `communityBannedMember member_id:MessageSender
+/// banned_by_user_id:int53 ban_date:int32`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedCommunityBannedMember {
+    pub member: MessageSender,
+    pub banned_by_user_id: i64,
+    pub ban_date: i32,
+}
+
+/// TDLib 1.8.72 `communityBannedMembers total_count:int32
+/// members:vector<communityBannedMember>`: one page of
+/// `getCommunityBannedMembers`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ParsedCommunityBannedMembers {
+    /// "Approximate total number of banned members found".
+    pub total_count: i32,
+    pub members: Vec<ParsedCommunityBannedMember>,
+}
+
+fn parse_admin_rights(value: Option<&Value>) -> CommunityAdminRights {
+    let right = |name: &str| {
+        value
+            .and_then(|rights| rights.get(name))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    };
+    CommunityAdminRights {
+        can_change_info: right("can_change_info"),
+        can_edit_chat_list: right("can_edit_chat_list"),
+        can_promote_members: right("can_promote_members"),
+        can_ban_members: right("can_ban_members"),
+    }
+}
+
+fn parse_community_admin(value: &Value) -> Option<ParsedCommunityAdmin> {
+    let status = value.get("status")?;
+    let (is_creator, can_be_edited, rights) = match status.get("@type").and_then(Value::as_str)? {
+        "communityMemberStatusCreator" => (true, false, CommunityAdminRights::ALL),
+        "communityMemberStatusAdministrator" => (
+            false,
+            status
+                .get("can_be_edited")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            parse_admin_rights(status.get("rights")),
+        ),
+        _ => return None,
+    };
+    Some(ParsedCommunityAdmin {
+        user_id: int53(value.get("user_id")).ok()?,
+        is_creator,
+        can_be_edited,
+        rights,
+    })
+}
+
+/// `communityAdministrators administrators:vector<communityAdministrator>`.
+pub(crate) fn parse_community_administrators(value: &Value) -> Vec<ParsedCommunityAdmin> {
+    value
+        .get("administrators")
+        .and_then(Value::as_array)
+        .map(|admins| admins.iter().filter_map(parse_community_admin).collect())
+        .unwrap_or_default()
+}
+
+pub(crate) fn parse_community_banned_members(value: &Value) -> ParsedCommunityBannedMembers {
+    ParsedCommunityBannedMembers {
+        total_count: int53_or_zero(value.get("total_count")).sat_i32(),
+        members: value
+            .get("members")
+            .and_then(Value::as_array)
+            .map(|members| {
+                members
+                    .iter()
+                    .filter_map(|member| {
+                        Some(ParsedCommunityBannedMember {
+                            member: parse_message_sender(member.get("member_id")).ok()?,
+                            banned_by_user_id: int53_or_zero(member.get("banned_by_user_id")),
+                            ban_date: int53_or_zero(member.get("ban_date")).sat_i32(),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }

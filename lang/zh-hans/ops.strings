@@ -25,7 +25,6 @@
 "qll_ops_add_my_tag" = "添加我的标签";
 "qll_ops_address" = "地址";
 "qll_ops_admins" = "管理员";
-"qll_ops_admins_banned_pending_requests" = "{administrator_count} 位管理员 · {banned_count} 个封禁 · {add_chat_request_count} 个待处理请求";
 "qll_ops_age_verification" = "年龄验证";
 "qll_ops_agree_continue" = "同意并继续";
 "qll_ops_all_accounts" = "所有账号";

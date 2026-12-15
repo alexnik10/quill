@@ -61,6 +61,21 @@ impl Session {
                     fetch.answered(asked, chats);
                 }
             }
+            CommunitiesPayload::Administrators(admins) => {
+                if let Some((CommunitiesPurpose::GetAdministrators, community_id)) =
+                    communities_purpose(pending)
+                    && let Some(fetch) = self.communities.administrators.get_mut(&community_id)
+                {
+                    fetch.answered(asked, admins);
+                }
+            }
+            CommunitiesPayload::BannedMembers(page) => {
+                if let Some((CommunitiesPurpose::GetBannedMembers { offset }, community_id)) =
+                    communities_purpose(pending)
+                {
+                    self.apply_community_banned_page(community_id, offset, asked, page);
+                }
+            }
         }
     }
 
@@ -167,6 +182,7 @@ impl Session {
             }
             CommunitiesPurpose::ToggleMemberBanned { member, is_banned } => {
                 if !is_banned {
+                    self.drop_unbanned_member(community_id, member);
                     return;
                 }
                 CommunityOutcome::MemberBanned {
@@ -174,11 +190,21 @@ impl Session {
                     member,
                 }
             }
+            CommunitiesPurpose::SetAdminRights { user_id, change } => {
+                self.outdate_community_administrators(community_id);
+                CommunityOutcome::AdminRightsSaved {
+                    community_id,
+                    user_id,
+                    change,
+                }
+            }
             CommunitiesPurpose::ToggleCollapsed { .. }
             | CommunitiesPurpose::GetJoined
             | CommunitiesPurpose::GetOwnedBots
             | CommunitiesPurpose::GetAddChatRequests { .. }
-            | CommunitiesPurpose::GetMemberChats { .. } => return,
+            | CommunitiesPurpose::GetMemberChats { .. }
+            | CommunitiesPurpose::GetAdministrators
+            | CommunitiesPurpose::GetBannedMembers { .. } => return,
         };
         self.communities.outcomes.push_back(outcome);
     }
@@ -322,6 +348,25 @@ impl Session {
                     fetch.failed(asked, error_reason(err), true);
                 }
                 return;
+            }
+            CommunitiesPurpose::GetAdministrators => {
+                if let Some(fetch) = self.communities.administrators.get_mut(&community_id) {
+                    fetch.failed(asked, error_reason(err), false);
+                }
+                return;
+            }
+            CommunitiesPurpose::GetBannedMembers { .. } => {
+                if let Some(state) = self.communities.banned_members.get_mut(&community_id) {
+                    state.list.failed(asked, error_reason(err), false);
+                }
+                return;
+            }
+            CommunitiesPurpose::SetAdminRights { user_id, .. } => {
+                CommunityOutcome::AdminRightsFailed {
+                    community_id,
+                    user_id,
+                    reason: error_reason(err),
+                }
             }
             CommunitiesPurpose::GetJoined | CommunitiesPurpose::GetOwnedBots => return,
         };

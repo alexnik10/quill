@@ -29,6 +29,7 @@ mod chat_window_views;
 mod closing;
 mod closing_refused;
 mod communities;
+mod communities_admins;
 mod composer_suggestions_idle;
 mod connect_flow;
 mod deep_link_routing;

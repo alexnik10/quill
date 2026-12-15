@@ -44,4 +44,37 @@ pub enum CommunitiesPurpose {
         member: CommunityMember,
         is_banned: bool,
     },
+    /// `getCommunityAdministrators`; answers `communityAdministrators`.
+    GetAdministrators,
+    /// One page of `getCommunityBannedMembers` from `offset`; the first
+    /// (`offset == 0`) replaces the list. The search the page is for
+    /// stays with the list (`CommunityBannedState::query`): only the
+    /// request the list waits for may answer.
+    GetBannedMembers { offset: i32 },
+    /// `setCommunityMemberAdministratorRights` for `user_id`; answers
+    /// `ok`, and the administrators are asked again.
+    SetAdminRights {
+        user_id: i64,
+        change: AdminRightsChange,
+    },
+}
+
+/// What a `setCommunityMemberAdministratorRights` does to its user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AdminRightsChange {
+    /// A user who was not an administrator gets rights.
+    Promote,
+    /// An administrator's rights change.
+    Edit,
+    /// An administrator loses every right.
+    Dismiss,
+}
+
+impl From<crate::telegram::envelope::MessageSender> for CommunityMember {
+    fn from(sender: crate::telegram::envelope::MessageSender) -> Self {
+        match sender {
+            crate::telegram::envelope::MessageSender::User { user_id } => Self::User(user_id),
+            crate::telegram::envelope::MessageSender::Chat { chat_id } => Self::Chat(chat_id),
+        }
+    }
 }

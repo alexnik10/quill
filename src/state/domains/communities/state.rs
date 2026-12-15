@@ -5,6 +5,7 @@ use crate::state::fetch::Fetch;
 use crate::state::*;
 use crate::telegram::envelope::{
     ChatNotificationSettings, CommunityAddChatRequest, CommunityMemberChats, OptionValue,
+    ParsedCommunityAdmin,
 };
 use std::collections::{HashSet, VecDeque};
 
@@ -104,6 +105,17 @@ pub enum CommunityOutcome {
         request: RequestId,
         reason: String,
     },
+    /// `setCommunityMemberAdministratorRights` answered `ok`.
+    AdminRightsSaved {
+        community_id: i64,
+        user_id: i64,
+        change: AdminRightsChange,
+    },
+    AdminRightsFailed {
+        community_id: i64,
+        user_id: i64,
+        reason: String,
+    },
 }
 
 /// The `createCommunity` in flight and the picture its identity box chose
@@ -155,6 +167,10 @@ pub struct CommunitiesState {
     pub sent: crate::state::held::Holds<(i64, CommunitiesPurpose)>,
     /// `getCommunityMemberChats`, by community and member.
     pub member_chats: HashMap<(i64, CommunityMember), Fetch<CommunityMemberChats>>,
+    /// `getCommunityAdministrators`, by community id.
+    pub administrators: HashMap<i64, Fetch<Vec<ParsedCommunityAdmin>>>,
+    /// `getCommunityBannedMembers`, by community id.
+    pub banned_members: HashMap<i64, CommunityBannedState>,
     /// The settings each in-flight `setCommunityNotificationSettings`
     /// sent; on `ok` they become the community's.
     pub notification_sends: HashMap<RequestId, (i64, ChatNotificationSettings)>,
@@ -179,6 +195,8 @@ impl CommunitiesState {
             add_chat_requests: HashMap::new(),
             sent: Default::default(),
             member_chats: HashMap::new(),
+            administrators: HashMap::new(),
+            banned_members: HashMap::new(),
             notification_sends: HashMap::new(),
             outcomes: VecDeque::new(),
             chat_count_max: DEFAULT_COMMUNITY_PEERS_MAX,

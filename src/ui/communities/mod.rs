@@ -12,7 +12,12 @@
 //! [`QuillApp::drain_communities`].
 #![deny(clippy::indexing_slicing)]
 
+mod admins;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod admins_banned_tests;
 mod ban;
+mod banned;
 mod boxes;
 mod chooser;
 mod create;
@@ -179,6 +184,37 @@ pub(crate) enum CommunityBox {
         name: String,
         owned_chat_ids: Vec<i64>,
     },
+    /// Community administrators list (`getCommunityAdministrators`).
+    Admins { community_id: i64 },
+    /// Pick a user to promote to community administrator.
+    PickAdmin {
+        community_id: i64,
+        search: Entity<InputState>,
+        _typed: Subscription,
+    },
+    /// Confirm promoting a user to community administrator.
+    ConfirmPromoteAdmin { community_id: i64, user_id: i64 },
+    /// Edit or assign a community administrator's rights.
+    EditAdminRights {
+        community_id: i64,
+        user_id: i64,
+        rights: quill::telegram::envelope::CommunityAdminRights,
+        can_be_edited: bool,
+        is_new: bool,
+        ask: Ask,
+    },
+    /// Confirm dismissing a community administrator.
+    ConfirmDismissAdmin {
+        community_id: i64,
+        user_id: i64,
+        ask: Ask,
+    },
+    /// Community removed/banned members list (`getCommunityBannedMembers`).
+    Banned {
+        community_id: i64,
+        search: Entity<InputState>,
+        _typed: Subscription,
+    },
 }
 
 /// What the identity box holds while the visibility box asks.
@@ -243,6 +279,39 @@ pub(crate) struct CommunitiesUi {
     pub(crate) row_menu: Option<RowMenu>,
     /// The pending requests list's scroll, for the community it shows.
     pub(crate) requests_view: RequestsView,
+    /// The removed users list's scroll and paging, keyed by community and query.
+    pub(crate) banned_view: BannedView,
+}
+
+/// The removed users list's scroll and paging, keyed by community and search
+/// query so switching either resets scroll position and pagination state.
+#[derive(Default)]
+pub(crate) struct BannedView {
+    community_id: Option<i64>,
+    query: String,
+    pub(crate) scroll: ScrollHandle,
+    pub(crate) asked: crate::ui::scroll_load::Asked,
+}
+
+impl BannedView {
+    pub(crate) fn of(&mut self, community_id: i64, query: &str) -> &Self {
+        if self.community_id != Some(community_id) || self.query != query {
+            *self = Self {
+                community_id: Some(community_id),
+                query: query.to_owned(),
+                ..Self::default()
+            };
+        }
+        self
+    }
+
+    pub(crate) fn reset(&mut self, community_id: i64) {
+        *self = Self {
+            community_id: Some(community_id),
+            query: String::new(),
+            ..Self::default()
+        };
+    }
 }
 
 /// The pending requests list's scroll and paging, keyed by its community:
@@ -507,7 +576,9 @@ impl QuillApp {
         if let Some(
             CommunityBox::Visibility { ask, .. }
             | CommunityBox::ConfirmAdd { ask, .. }
-            | CommunityBox::ConfirmProcessAll { ask, .. },
+            | CommunityBox::ConfirmProcessAll { ask, .. }
+            | CommunityBox::EditAdminRights { ask, .. }
+            | CommunityBox::ConfirmDismissAdmin { ask, .. },
         ) = self.admin.community.flow.open.as_mut()
         {
             *ask = Ask::Out(request);

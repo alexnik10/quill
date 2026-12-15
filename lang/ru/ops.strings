@@ -23,7 +23,6 @@
 "qll_ops_add_my_tag" = "Добавить мой тег";
 "qll_ops_address" = "Адрес";
 "qll_ops_admins" = "Администраторы";
-"qll_ops_admins_banned_pending_requests" = "Админов: {administrator_count} · Заблокировано: {banned_count} · Запросов: {add_chat_request_count}";
 "qll_ops_age_verification" = "Проверка возраста";
 "qll_ops_agree_continue" = "Принять и продолжить";
 "qll_ops_all_accounts" = "Все аккаунты";

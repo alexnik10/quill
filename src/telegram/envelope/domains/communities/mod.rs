@@ -17,4 +17,10 @@ pub enum CommunitiesPayload {
     AddChatRequests(CommunityAddChatRequests),
     /// `communityMemberChats` — the `getCommunityMemberChats` answer.
     MemberChats(CommunityMemberChats),
+    /// `communityAdministrators` — the `getCommunityAdministrators` answer
+    /// (TDLib 1.8.72).
+    Administrators(Vec<ParsedCommunityAdmin>),
+    /// `communityBannedMembers` — one page of `getCommunityBannedMembers`
+    /// (TDLib 1.8.72).
+    BannedMembers(ParsedCommunityBannedMembers),
 }

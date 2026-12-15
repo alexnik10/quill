@@ -4,7 +4,9 @@
 
 use super::*;
 use quill::lang::trn;
-use quill::state::{CommunityError, CommunityOutcome, DEFAULT_COMMUNITY_PEERS_MAX};
+use quill::state::{
+    AdminRightsChange, CommunityError, CommunityOutcome, DEFAULT_COMMUNITY_PEERS_MAX,
+};
 
 impl QuillApp {
     /// The limit toast (`CommunityPeersLimitToast`), for the chat being
@@ -136,6 +138,47 @@ impl QuillApp {
                 keys::COMMUNITY_BAN_DONE,
                 &[("user", &self.community_member_name(member))],
             )),
+            CommunityOutcome::AdminRightsSaved {
+                community_id,
+                user_id,
+                change,
+            } => {
+                if let Some(live) = self.live.as_mut() {
+                    let _ = live.driver.fetch_community_administrators(community_id);
+                }
+                if matches!(
+                    self.admin.community.flow.open,
+                    Some(
+                        CommunityBox::EditAdminRights {
+                            community_id: c,
+                            user_id: u,
+                            ..
+                        } | CommunityBox::ConfirmDismissAdmin {
+                            community_id: c,
+                            user_id: u,
+                            ..
+                        }
+                    ) if c == community_id && u == user_id
+                ) {
+                    self.show_community_box(CommunityBox::Admins { community_id }, cx);
+                }
+                match change {
+                    AdminRightsChange::Promote => StatusNote::info(tr_with(
+                        keys::Q_COMMUNITY_ADMIN_PROMOTED,
+                        &[(
+                            "user",
+                            &self.community_member_name(CommunityMember::User(user_id)),
+                        )],
+                    )),
+                    AdminRightsChange::Edit => {
+                        StatusNote::info(tr(keys::Q_COMMUNITY_ADMIN_RIGHTS_SAVED))
+                    }
+                    AdminRightsChange::Dismiss => {
+                        StatusNote::info(tr(keys::Q_COMMUNITY_ADMIN_DISMISSED))
+                    }
+                }
+            }
+            CommunityOutcome::AdminRightsFailed { reason, .. } => StatusNote::error(reason),
         };
         self.set_note(note);
         cx.notify();

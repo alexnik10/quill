@@ -307,7 +307,6 @@
 "qll_ops_add_my_tag" = "Add my tag";
 "qll_ops_address" = "Address";
 "qll_ops_admins" = "Admins";
-"qll_ops_admins_banned_pending_requests" = "{administrator_count} admins · {banned_count} banned · {add_chat_request_count} pending requests";
 "qll_ops_age_verification" = "Age Verification";
 "qll_ops_agree_continue" = "Agree & Continue";
 "qll_ops_all_accounts" = "All accounts";
