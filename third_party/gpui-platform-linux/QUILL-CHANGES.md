@@ -309,3 +309,14 @@ Changed by the Quill project in 2026 (`src/linux/platform.rs`,
   while a tracked modifier is held, after dropping client `RefCell` borrows.
 - Test: `is_gpui_modifier_keysym` unit test in `src/linux/platform.rs`.
 
+
+## Wayland touchscreen input
+
+- `src/linux/wayland/client.rs`: binds `wl_touch` and forwards contacts to
+  the window as `PlatformInput::Touch`, so gpui's touch gesture recognizer
+  scrolls with momentum, taps and long-presses instead of the compositor's
+  emulated pointer drags.
+- Motions are sent once per `wl_touch` frame (a pending motion is sent
+  before its release), with `TouchEvent::timestamp` mapped from the event's
+  `time` by `touch_instant`: fling velocity follows when the compositor saw
+  the finger, not when a busy main thread handled it.

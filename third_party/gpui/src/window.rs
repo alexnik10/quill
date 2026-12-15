@@ -7685,7 +7685,19 @@ impl Window {
                 );
                 self.dispatch_mouse_event(&long_press, cx);
                 if started {
-                    let claimed = self.default_prevented;
+                    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+                    let mut claimed = self.default_prevented;
+                    // QUILL: on a Linux touchscreen a long press nobody
+                    // claimed is a right click where it started, as touch
+                    // platforms open context menus: Quill's chat and message
+                    // menus (forward, select) open on a right mouse down.
+                    // The press then counts as claimed, so lifting the finger
+                    // is not also a tap.
+                    #[cfg(target_os = "linux")]
+                    if !claimed {
+                        self.dispatch_long_press_right_click(long_press.start_position, cx);
+                        claimed = true;
+                    }
                     self.touch_gestures.resolve_long_press(claimed);
                     if !claimed {
                         self.long_press_capture = None;
@@ -7696,6 +7708,34 @@ impl Window {
                 }
             }
         }
+    }
+
+    /// QUILL: a right click synthesized from an unclaimed touch long press,
+    /// see `dispatch_recognized_touch_gesture`.
+    #[cfg(target_os = "linux")]
+    fn dispatch_long_press_right_click(&mut self, position: Point<Pixels>, cx: &mut App) {
+        self.mouse_position = position;
+        cx.propagate_event = true;
+        self.dispatch_mouse_event(
+            &crate::MouseDownEvent {
+                button: MouseButton::Right,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            },
+            cx,
+        );
+        cx.propagate_event = true;
+        self.dispatch_mouse_event(
+            &MouseUpEvent {
+                button: MouseButton::Right,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            },
+            cx,
+        );
     }
 
     fn schedule_long_press_timer(&mut self, cx: &mut App) {
@@ -12552,6 +12592,7 @@ mod tests {
                         position: point(px(x), px(0.)),
                         predicted_position: None,
                         force: None,
+                        timestamp: None,
                     }
                     .to_platform_input(),
                     cx,

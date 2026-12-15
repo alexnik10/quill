@@ -38,7 +38,7 @@ use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     protocol::{
         wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
-        wl_shm_pool, wl_surface,
+        wl_shm_pool, wl_surface, wl_touch,
     },
 };
 use wayland_protocols::ext::background_effect::v1::client::{
@@ -108,7 +108,8 @@ use gpui::{
     KeyUpEvent, Keystroke, Modifiers, ModifiersChangedEvent, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, NavigationDirection, Pixels, PlatformDisplay,
     PlatformFrameSignal, PlatformInput, PlatformKeyboardLayout, PlatformWindow, Point, ScrollDelta,
-    ScrollEvent, ScrollSource, SharedString, Size, TouchPhase, WindowButtonLayout, WindowKind,
+    ScrollEvent, ScrollSource, SharedString, Size, TouchEvent, TouchId, TouchPhase,
+    WindowButtonLayout, WindowKind,
     WindowParams, point, px, size,
 };
 use gpui_renderer_wgpu::{CompositorGpuHint, GpuContext};
@@ -430,6 +431,14 @@ pub(crate) struct WaylandClientState {
     pinch_gesture: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
     pinch_scale: f32,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
+    // QUILL: touchscreen contacts, keyed by the compositor's touch id (which
+    // it may reuse), each with the window it started on, a gpui id that is
+    // never reused, and its last position.
+    wl_touch: Option<wl_touch::WlTouch>,
+    touches: FxHashMap<i32, ActiveTouch>,
+    next_touch_id: u64,
+    // QUILL: maps wl_touch event times onto `Instant`, see `touch_instant`.
+    touch_clock_base: Option<Instant>,
     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
     data_device: Option<wl_data_device::WlDataDevice>,
     primary_selection: Option<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1>,
@@ -1165,6 +1174,10 @@ impl WaylandConnection {
             compositor_gpu,
             wl_seat: seat,
             wl_pointer: None,
+            wl_touch: None,
+            touches: FxHashMap::default(),
+            next_touch_id: 1,
+            touch_clock_base: None,
             wl_keyboard: None,
             pinch_gesture: None,
             pinch_scale: 1.0,
@@ -2127,6 +2140,182 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
 
                 state.wl_pointer = Some(pointer);
             }
+            // QUILL: bind the touchscreen so contacts reach gpui's touch
+            // gesture recognizer instead of arriving as emulated pointer drags.
+            if capabilities.contains(wl_seat::Capability::Touch) {
+                if state.wl_touch.is_none() {
+                    state.wl_touch = Some(seat.get_touch(qh, ()));
+                }
+            } else if let Some(wl_touch) = state.wl_touch.take() {
+                wl_touch.release();
+            }
+        }
+    }
+}
+
+// QUILL: one touchscreen contact in progress.
+struct ActiveTouch {
+    window: WaylandWindowStatePtr,
+    id: TouchId,
+    position: Point<Pixels>,
+    // Time of a motion not yet sent to the window: motions are sent once per
+    // wl_touch frame, see `wl_touch::Event::Frame` below.
+    pending_motion: Option<u32>,
+}
+
+// QUILL: a wl_touch time jump this large (clock wrap, another clock) is not
+// delivery latency: `touch_instant` starts a new base.
+const TOUCH_CLOCK_RESYNC: Duration = Duration::from_secs(60);
+
+// QUILL: maps a wl_touch event time (milliseconds on the compositor's clock)
+// to an `Instant`, so gpui measures fling velocity on when the compositor
+// saw the touch, not on when the busy main thread got to it. The base is
+// `now - time` at a touch down, lowered by later touch downs that arrive
+// sooner (delivery is never early, so the lowest is the best estimate of
+// the clock's zero). It moves only at a touch down with no other touch
+// active, so the times of one gesture stay evenly spaced.
+fn touch_instant(base: &mut Option<Instant>, time: u32, resync: bool) -> Option<Instant> {
+    let since_zero = Duration::from_millis(u64::from(time));
+    if resync && let Some(candidate) = Instant::now().checked_sub(since_zero) {
+        let keep = base.is_some_and(|base| {
+            candidate >= base && candidate.duration_since(base) < TOUCH_CLOCK_RESYNC
+        });
+        if !keep {
+            *base = Some(candidate);
+        }
+    }
+    base.and_then(|base| base.checked_add(since_zero))
+}
+
+// QUILL: forwards wl_touch contacts to the window as `PlatformInput::Touch`.
+// gpui turns them into scrolls with momentum, taps and long presses.
+impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        let touch_event = |id, phase, position, timestamp| {
+            PlatformInput::Touch(TouchEvent {
+                id,
+                phase,
+                position,
+                predicted_position: None,
+                force: None,
+                timestamp,
+            })
+        };
+        match event {
+            wl_touch::Event::Down {
+                serial,
+                time,
+                surface,
+                id,
+                x,
+                y,
+            } => {
+                let Some(window) = get_window(&mut state, &surface.id()) else {
+                    return;
+                };
+                // A touch down is a press: popups and interactive moves may
+                // use its serial like a button press.
+                state.serial_tracker.update_with_focused_surface(
+                    SerialKind::MousePress,
+                    serial,
+                    Some(window.surface()),
+                );
+                let resync = state.touches.is_empty();
+                let timestamp = touch_instant(&mut state.touch_clock_base, time, resync);
+                let position = point(px(x as f32), px(y as f32));
+                let touch_id = TouchId(state.next_touch_id);
+                state.next_touch_id += 1;
+                if let Some(stale) = state.touches.insert(
+                    id,
+                    ActiveTouch {
+                        window: window.clone(),
+                        id: touch_id,
+                        position,
+                        pending_motion: None,
+                    },
+                ) {
+                    let input =
+                        touch_event(stale.id, TouchPhase::Cancelled, stale.position, None);
+                    drop(state);
+                    stale.window.handle_input(input);
+                    state = client.borrow_mut();
+                }
+                drop(state);
+                window.handle_input(touch_event(
+                    touch_id,
+                    TouchPhase::Started,
+                    position,
+                    timestamp,
+                ));
+            }
+            // Only recorded here: the motions of one frame (every finger, and
+            // any backlog the compositor merged) go out together at its end.
+            wl_touch::Event::Motion { time, id, x, y } => {
+                if let Some(touch) = state.touches.get_mut(&id) {
+                    touch.position = point(px(x as f32), px(y as f32));
+                    touch.pending_motion = Some(time);
+                }
+            }
+            wl_touch::Event::Frame => {
+                let mut moved = Vec::new();
+                for touch in state.touches.values_mut() {
+                    if let Some(time) = touch.pending_motion.take() {
+                        moved.push((touch.window.clone(), touch.id, touch.position, time));
+                    }
+                }
+                let mut timed = Vec::with_capacity(moved.len());
+                for (window, id, position, time) in moved {
+                    let timestamp = touch_instant(&mut state.touch_clock_base, time, false);
+                    timed.push((window, touch_event(id, TouchPhase::Moved, position, timestamp)));
+                }
+                drop(state);
+                for (window, input) in timed {
+                    window.handle_input(input);
+                }
+            }
+            wl_touch::Event::Up { time, id, .. } => {
+                let Some(touch) = state.touches.remove(&id) else {
+                    return;
+                };
+                // A motion in the same frame as the release still counts.
+                let motion = touch.pending_motion.map(|motion_time| {
+                    let timestamp = touch_instant(&mut state.touch_clock_base, motion_time, false);
+                    touch_event(touch.id, TouchPhase::Moved, touch.position, timestamp)
+                });
+                let timestamp = touch_instant(&mut state.touch_clock_base, time, false);
+                drop(state);
+                if let Some(motion) = motion {
+                    touch.window.handle_input(motion);
+                }
+                touch.window.handle_input(touch_event(
+                    touch.id,
+                    TouchPhase::Ended,
+                    touch.position,
+                    timestamp,
+                ));
+            }
+            wl_touch::Event::Cancel => {
+                let touches: Vec<_> = state.touches.drain().map(|(_, touch)| touch).collect();
+                drop(state);
+                for touch in touches {
+                    touch.window.handle_input(touch_event(
+                        touch.id,
+                        TouchPhase::Cancelled,
+                        touch.position,
+                        None,
+                    ));
+                }
+            }
+            _ => {}
         }
     }
 }
