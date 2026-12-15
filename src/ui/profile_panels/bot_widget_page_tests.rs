@@ -13,15 +13,17 @@
 
 use crate::ui::app::QuillApp;
 use crate::ui::keybindings::bind_keys;
+use crate::ui::profile_modal::MODAL_WIDTH;
 use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::{DialogKind, QuillShell};
+use crate::ui::shell_layout::INFO_PANEL_WIDTH;
 use crate::ui::widgets_state::WidgetStorage;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use quill::message_widget::{Permission, WidgetKey};
 use quill::state::InfoPanelTarget;
-use quill::telegram::envelope::{BotInfo, BotProfileWidget, ParsedUser};
+use quill::telegram::envelope::{BotInfo, BotProfileWidget, MessageSender, ParsedUser};
 
 const BOT_ID: i64 = 77_001;
 
@@ -216,4 +218,117 @@ fn restricted_bot_falls_back_to_standard_profile(cx: &mut TestAppContext) {
         !find(&mut vcx, "bot-widget-opt-in-card"),
         "restricted bots do not show the opt-in card either"
     );
+}
+
+#[gpui_kit::test]
+fn bot_profile_widget_fits_info_panel_inner_width_and_tracks_viewport_height(
+    cx: &mut TestAppContext,
+) {
+    let _prefs = crate::ui::appearance::own_appearance_prefs("bot-widget-width");
+    let (app, _shell, mut vcx) = new_app(cx);
+    seed_bot_with_widget(&app, &mut vcx, false, "");
+
+    app.update_in(&mut vcx, |app, window, cx| {
+        app.widgets.storage = WidgetStorage::Forgotten;
+        app.set_chat_prefs(cx, |prefs| prefs.message_widgets = Permission::On);
+        app.open_info_panel_target(InfoPanelTarget::User(BOT_ID), window, cx);
+    });
+    frames(&mut vcx);
+    // One extra pass so the paint probe's deferred notify lands and reconciles.
+    frames(&mut vcx);
+
+    let viewport = vcx
+        .debug_bounds("bot-widget-page-viewport")
+        .expect("bot widget viewport bounds");
+    let placeholder = vcx
+        .debug_bounds("bot-widget-placeholder")
+        .expect("bot widget placeholder bounds");
+    let measured_w = f32::from(viewport.size.width).floor();
+    let measured_h = f64::from(f32::from(viewport.size.height).floor());
+    assert!(
+        measured_w > 0.0 && measured_w <= INFO_PANEL_WIDTH,
+        "info panel viewport width {measured_w} must fit inside INFO_PANEL_WIDTH ({INFO_PANEL_WIDTH})"
+    );
+    assert!(
+        placeholder.right() <= viewport.right(),
+        "widget canvas ({:?}) must not overflow viewport right edge ({:?})",
+        placeholder.right(),
+        viewport.right()
+    );
+
+    let key = WidgetKey::bot_profile(BOT_ID);
+    let initial_vh = app.read_with(&vcx, |app, _| {
+        let entry = app.widgets.entries.get(&key).expect("profile widget entry");
+        let host_width = entry.presence.width();
+        assert_eq!(
+            host_width, measured_w,
+            "bot profile widget host must receive the measured inner info panel width"
+        );
+        assert!(
+            host_width <= INFO_PANEL_WIDTH,
+            "host width {host_width} must not exceed INFO_PANEL_WIDTH ({INFO_PANEL_WIDTH})"
+        );
+        let (vh, _) = entry.profile_layout.expect("profile layout");
+        assert_eq!(
+            vh, measured_h,
+            "viewportHeight must match measured viewport height"
+        );
+        vh
+    });
+
+    // Hiding the sticky Start bar expands the viewport height; verify forwarding updates.
+    seed_bot_with_widget(&app, &mut vcx, true, "");
+    frames(&mut vcx);
+    frames(&mut vcx);
+
+    let taller_viewport = vcx
+        .debug_bounds("bot-widget-page-viewport")
+        .expect("taller bot widget viewport bounds");
+    let taller_h = f64::from(f32::from(taller_viewport.size.height).floor());
+    assert!(
+        taller_h > initial_vh,
+        "viewport height should grow when sticky Start bar hides ({taller_h} vs {initial_vh})"
+    );
+    app.read_with(&vcx, |app, _| {
+        let entry = app.widgets.entries.get(&key).expect("profile widget entry");
+        let (vh, _) = entry.profile_layout.expect("profile layout");
+        assert_eq!(vh, taller_h);
+    });
+}
+
+#[gpui_kit::test]
+fn bot_profile_widget_widens_for_profile_modal(cx: &mut TestAppContext) {
+    let _prefs = crate::ui::appearance::own_appearance_prefs("bot-widget-modal-width");
+    let (app, _shell, mut vcx) = new_app(cx);
+    seed_bot_with_widget(&app, &mut vcx, true, "");
+
+    app.update_in(&mut vcx, |app, window, cx| {
+        app.widgets.storage = WidgetStorage::Forgotten;
+        app.set_chat_prefs(cx, |prefs| prefs.message_widgets = Permission::On);
+        app.open_avatar_profile(MessageSender::User { user_id: BOT_ID }, window, cx);
+    });
+    frames(&mut vcx);
+    frames(&mut vcx);
+
+    let viewport = vcx
+        .debug_bounds("bot-widget-page-viewport")
+        .expect("modal bot widget viewport bounds");
+    let placeholder = vcx
+        .debug_bounds("bot-widget-placeholder")
+        .expect("modal bot widget placeholder bounds");
+    let measured_w = f32::from(viewport.size.width).floor();
+    assert!(
+        measured_w > INFO_PANEL_WIDTH && measured_w <= MODAL_WIDTH,
+        "modal viewport width {measured_w} should exceed INFO_PANEL_WIDTH and fit inside MODAL_WIDTH ({MODAL_WIDTH})"
+    );
+    assert!(
+        placeholder.right() <= viewport.right(),
+        "modal widget canvas must not overflow viewport right edge"
+    );
+
+    let key = WidgetKey::bot_profile(BOT_ID);
+    app.read_with(&vcx, |app, _| {
+        let entry = app.widgets.entries.get(&key).expect("profile widget entry");
+        assert_eq!(entry.presence.width(), measured_w);
+    });
 }

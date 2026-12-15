@@ -22,7 +22,7 @@ use quill::state::InfoPanelTarget;
 use quill::telegram::envelope::MessageSender;
 use std::time::{Duration, Instant};
 
-const MODAL_WIDTH: f32 = 380.;
+pub(in crate::ui) const MODAL_WIDTH: f32 = 380.;
 const OPEN_FADE: Duration = Duration::from_millis(160);
 const CLOSE_FADE: Duration = Duration::from_millis(110);
 /// How far the card rises while fading in.

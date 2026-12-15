@@ -13,6 +13,7 @@ use quill::message_widget::surface::ContentSafeArea;
 use quill::message_widget::{Lifecycle, WidgetKey};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::time::Instant;
 
 /// What one runtime was started for: a new value restarts it.
@@ -387,6 +388,23 @@ pub(super) struct Noted {
     pub width: f32,
 }
 
+/// Where the active bot profile widget is presented: the right info panel or
+/// the wider centered profile modal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ProfileHost {
+    InfoPanel,
+    Modal,
+}
+
+/// Measured inner viewport `(width, height)` in CSS px of the active bot
+/// profile widget container, updated by its paint probe.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct ProfileViewport {
+    pub host: ProfileHost,
+    pub width: f32,
+    pub height: f32,
+}
+
 /// Geometry of a bot profile widget drawn in this frame.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(super) struct ProfileNoted {
@@ -425,6 +443,8 @@ pub(crate) struct WidgetsUi {
     pub(super) passes: Cell<Passes>,
     /// Profile widget drawn in the main window's current render pass (`&self`).
     pub(super) profile_pass: Cell<ProfilePass>,
+    /// Measured inner bounds of the active bot profile widget viewport (`&self`).
+    pub(super) profile_viewport: Rc<Cell<Option<ProfileViewport>>>,
     /// Bot user id for which the user chose "View standard info" instead of
     /// its profile widget; cleared when closing or switching profiles.
     pub(super) standard_info_bot: Option<i64>,
