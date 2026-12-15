@@ -348,7 +348,7 @@ impl QuillApp {
 crate::ui::shell::register_dialogs! {
     /// Community removed/banned members list.
     CommunityBanned => DialogSpec::new(
-        5418,
+        5424,
         |app| matches!(app.admin.community.flow.open, Some(CommunityBox::Banned { .. })),
         QuillApp::build_community_banned_dialog,
     )

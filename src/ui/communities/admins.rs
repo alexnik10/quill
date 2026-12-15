@@ -665,21 +665,21 @@ impl QuillApp {
 crate::ui::shell::register_dialogs! {
     /// Community administrators list.
     CommunityAdmins => DialogSpec::new(
-        5415,
+        5421,
         |app| matches!(app.admin.community.flow.open, Some(CommunityBox::Admins { .. })),
         QuillApp::build_community_admins_dialog,
     )
     .close(|app, _, cx| app.flush_and_close_community_box(cx)),
     /// Pick a user to promote to community administrator.
     CommunityPickAdmin => DialogSpec::new(
-        5416,
+        5422,
         |app| matches!(app.admin.community.flow.open, Some(CommunityBox::PickAdmin { .. })),
         QuillApp::build_community_pick_admin_dialog,
     )
     .close(|app, _, cx| app.flush_and_close_community_box(cx)),
     /// Edit a community administrator's rights.
     CommunityAdminRights => DialogSpec::new(
-        5417,
+        5423,
         |app| matches!(
             app.admin.community.flow.open,
             Some(CommunityBox::EditAdminRights { .. })
