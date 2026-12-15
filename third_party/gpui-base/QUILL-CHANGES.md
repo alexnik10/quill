@@ -71,8 +71,11 @@ New in the 1.0.0 bump (Quill's own, not ports of the 0.13.0 patch):
   made in and ignore other windows. Quill's GPU reset reopens a window
   around the kept Root (`Window::take_over`) under a new id, so they compare
   through `App::replacing_window_id` (Quill's gpui) and keep answering in
-  the replacement. Covered by
-  `tab_with_nothing_focused_still_moves_focus_after_a_reset`
+  the replacement: `replacing_window_id` maps the id Root was made in to
+  the window that took it over (or to itself), so the replacement matches
+  and any other window still does not. Covered by
+  `tab_with_nothing_focused_still_moves_focus_after_a_reset` and
+  `tab_scrolls_the_focused_control_into_view_after_a_take_over`
   (`src/ui/startup_failure/device_loss_tests.rs`).
 - Tests: upstream's wheel-chaining tests (`virtual_list`, the textarea and
   text view ones) step the wheel glide's frames; the mixed-direction half of
