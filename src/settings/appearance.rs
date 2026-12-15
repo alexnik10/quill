@@ -610,8 +610,16 @@ mod tests {
             day_theme: crate::app_theme::ThemeId::Builtin(crate::app_theme::BuiltinTheme::Day),
             night_theme: crate::app_theme::ThemeId::Custom("Ocean".into()),
             theme_accents: [("night".to_string(), 0xca7896)].into(),
-            custom_theme_sources: [("Ocean".to_string(), "/tmp/ocean.tdesktop-theme".to_string())]
-                .into(),
+            // The load keeps only absolute paths, and "/tmp/..." is not
+            // absolute on Windows: build one that is on every OS.
+            custom_theme_sources: [(
+                "Ocean".to_string(),
+                std::env::temp_dir()
+                    .join("ocean.tdesktop-theme")
+                    .to_string_lossy()
+                    .into_owned(),
+            )]
+            .into(),
             system_accent: true,
             font_family: "Avenir".into(),
             power_saving: crate::power_saving::Flag::StickersChat.bit(),
