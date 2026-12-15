@@ -135,7 +135,7 @@ fn turning_widgets_off_stops_every_widget(cx: &mut TestAppContext) {
     use quill::message_widget::{Lifecycle, WidgetKey, storage::Stored};
     let _prefs = crate::ui::appearance::own_appearance_prefs("widget-consent-off");
     let (app, _shell, mut vcx) = new_app(cx, "ready-chats");
-    let key = WidgetKey {
+    let key = WidgetKey::Message {
         chat_id: ChatId(11),
         message_id: MessageId(5),
     };

@@ -293,14 +293,23 @@ impl QuillApp {
                             })),
                     ),
             )
-            .child(
+            .child(if self.showing_bot_widget_page() {
+                div()
+                    .id("profile-modal-body")
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .child(content)
+            } else {
                 div()
                     .id("profile-modal-body")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .child(content),
-            );
+                    .child(content)
+            });
         Some(
             DismissLayer::new(
                 "profile-modal",

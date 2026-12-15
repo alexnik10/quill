@@ -166,6 +166,13 @@ pub enum BotsPurpose {
     GetWidgetQueryAnswer,
     /// `getWidgetPublicData` for an on-screen widget that asked to poll.
     GetWidgetPublicData,
+    /// `getBotProfileWidgetQueryAnswer` (TDLib 1.8.72) for a bot profile
+    /// widget's query; the bot user id rides the pending request
+    /// (`request_for_user`).
+    GetBotProfileWidgetQueryAnswer,
+    /// `getBotProfileWidgetPublicData` (TDLib 1.8.72) for an on-screen bot
+    /// profile widget that asked to poll.
+    GetBotProfileWidgetPublicData,
     /// `inviteUsersToBot` (TDLib 1.8.71) from the "Invite to Bot" box,
     /// whose `Sending` stage holds the request. Response is `ok`; a
     /// refusal lands in `bots.invite_refusals` under the request.

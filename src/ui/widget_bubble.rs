@@ -92,7 +92,7 @@ impl QuillApp {
         let MessageContent::Widget(content) = &message.content else {
             return None;
         };
-        let key = WidgetKey {
+        let key = WidgetKey::Message {
             chat_id: message.chat_id,
             message_id: message.id,
         };
@@ -272,7 +272,7 @@ impl QuillApp {
 }
 
 /// The layer over a running widget's frame that hands it the mouse.
-fn widget_input_layer(
+pub(in crate::ui) fn widget_input_layer(
     app: WeakEntity<QuillApp>,
     key: WidgetKey,
     cursor: Option<CursorStyle>,
@@ -357,7 +357,7 @@ pub(super) fn frame_scale(frame_width: f32, card_width: f32) -> f32 {
 }
 
 /// A CSS cursor as GPUI's; `None` leaves the history's.
-fn cursor_style(css: &str) -> Option<CursorStyle> {
+pub(in crate::ui) fn cursor_style(css: &str) -> Option<CursorStyle> {
     Some(match css {
         "pointer" => CursorStyle::PointingHand,
         "text" => CursorStyle::IBeam,
@@ -379,7 +379,7 @@ fn cursor_style(css: &str) -> Option<CursorStyle> {
 
 /// "Widget stopped", centered over the last frame on the dark backing
 /// the time takes over a picture (Telegram Desktop `drawStopped`).
-fn stopped_pill() -> AnyElement {
+pub(in crate::ui) fn stopped_pill() -> AnyElement {
     div()
         .absolute()
         .inset_0()
@@ -400,7 +400,7 @@ fn stopped_pill() -> AnyElement {
 }
 
 /// The card of a widget that never drew: its name and that it could not start.
-fn fallback_card(id: u64) -> AnyElement {
+pub(in crate::ui) fn fallback_card(id: u64) -> AnyElement {
     div()
         .id(("widget-card", id))
         .flex()
@@ -417,4 +417,97 @@ fn fallback_card(id: u64) -> AnyElement {
                 .child(tr(keys::Q_CHAT_WIDGET_FAILED)),
         )
         .into_any_element()
+}
+
+impl QuillApp {
+    /// The widget's theme (`WidgetTheme` JSON) on its bubble or profile page,
+    /// and the surface background color, from Quill's theme (every color
+    /// flattened onto the surface).
+    pub(super) fn widget_theme_for(
+        &self,
+        outgoing: bool,
+        is_profile: bool,
+        cx: &App,
+    ) -> (String, [u8; 3]) {
+        use super::chat_theme as t;
+        let look = self.bubble_look(cx);
+        let bg = if is_profile {
+            t::bg_canvas()
+        } else if outgoing {
+            look.outgoing_fill()
+        } else {
+            t::bg_bubble_incoming()
+        };
+        let text: Rgba = if outgoing && !is_profile {
+            look.outgoing_text().into()
+        } else {
+            t::text_primary()
+        };
+        let flat = |c: Rgba, alpha: f32| -> Rgba {
+            let a = c.a * alpha;
+            Rgba {
+                r: c.r * a + bg.r * (1.0 - a),
+                g: c.g * a + bg.g * (1.0 - a),
+                b: c.b * a + bg.b * (1.0 - a),
+                a: 1.0,
+            }
+        };
+        let hex = |c: Rgba| {
+            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            format!("#{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b))
+        };
+        let (hint, accent, button, button_text) = if outgoing && !is_profile {
+            (flat(text, 0.7), text, text, bg)
+        } else {
+            (
+                t::text_muted(),
+                t::accent(),
+                t::accent_strong(),
+                t::text_on_fill(),
+            )
+        };
+        let luminance = |c: Rgba| 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        let dark = luminance(bg) < 0.45;
+        let font = f32::from(look.font).clamp(8.0, 64.0);
+        let theme = serde_json::json!({
+            "colorScheme": if dark { "dark" } else { "light" },
+            "params": {
+                "bg_color": hex(bg),
+                "text_color": hex(flat(text, 1.0)),
+                "hint_color": hex(flat(hint, 1.0)),
+                "link_color": hex(flat(accent, 1.0)),
+                "button_color": hex(flat(button, 1.0)),
+                "button_text_color": hex(flat(button_text, 1.0)),
+                "secondary_bg_color": hex(flat(accent, 0.12)),
+                "accent_text_color": hex(flat(accent, 1.0)),
+                "subtitle_text_color": hex(flat(hint, 1.0)),
+                "destructive_text_color": hex(flat(t::danger(), 1.0)),
+                "section_bg_color": hex(flat(t::bg_subtle(), 1.0)),
+                "section_header_text_color": hex(flat(accent, 1.0)),
+                "section_separator_color": hex(flat(hint, 0.3)),
+                "header_bg_color": hex(flat(t::bg_subtle(), 1.0)),
+                "bottom_bar_bg_color": hex(flat(t::bg_subtle(), 1.0)),
+            },
+            "button": {
+                "bg": hex(flat(button, 1.0)),
+                "text": hex(flat(button_text, 1.0)),
+                "radius": format!("{}px", f32::from(gpui_kit::component::theme::ActiveTheme::theme(cx).radius).round()),
+                "padding": "8px 16px",
+                "height": "36px",
+                "pressedOpacity": 0.8,
+                "disabledOpacity": 0.5,
+            },
+            "text": {"fontSize": font, "lineHeight": 1.35, "padding": "8px 12px"},
+        });
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        (theme.to_string(), [byte(bg.r), byte(bg.g), byte(bg.b)])
+    }
+
+    pub(super) fn widget_theme(&self, outgoing: bool, cx: &App) -> (String, [u8; 3]) {
+        self.widget_theme_for(outgoing, false, cx)
+    }
+
+    pub(super) fn widget_profile_theme(&self, cx: &App) -> (String, [u8; 3]) {
+        self.widget_theme_for(false, true, cx)
+    }
 }

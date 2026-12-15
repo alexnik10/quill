@@ -435,6 +435,7 @@ mod tests {
             verification: Default::default(),
             emoji_status_id: 0,
             emoji_status_until: None,
+            restriction_reason: String::new(),
         }
     }
 

@@ -89,7 +89,7 @@ fn a_failed_storage_write_stays_pending_until_one_takes() {
 }
 
 fn key(n: i64) -> WidgetKey {
-    WidgetKey {
+    WidgetKey::Message {
         chat_id: ChatId(1),
         message_id: quill::ids::MessageId(n),
     }
@@ -197,6 +197,7 @@ fn the_selection_stays_until_the_content_changes() {
             is_copy: false,
             can_send_queries: false,
             can_send_background_queries: false,
+            has_viewer: false,
         },
         50.0,
     );
@@ -212,6 +213,7 @@ fn new_content_replaces_what_was_bound_to_the_old() {
         is_copy: false,
         can_send_queries: false,
         can_send_background_queries: false,
+        has_viewer: false,
     };
     let mut entry = entry();
     entry.identity = Some(identity("old"));

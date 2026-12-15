@@ -9,6 +9,7 @@ use super::widget_runtime::Runtime;
 use gpui_kit::{EntityId, Task};
 use quill::ids::ChatId;
 use quill::message_widget::storage::{Area, Stored};
+use quill::message_widget::surface::ContentSafeArea;
 use quill::message_widget::{Lifecycle, WidgetKey};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -21,6 +22,8 @@ pub(super) struct Identity {
     pub is_copy: bool,
     pub can_send_queries: bool,
     pub can_send_background_queries: bool,
+    /// For profile widgets, whether the viewer is exposed (`is_bot_started`).
+    pub has_viewer: bool,
 }
 
 /// When to poll the public data of a widget that asked for it.
@@ -235,6 +238,9 @@ pub(super) struct Live<R = Runtime> {
     pub queries: HashMap<quill::ids::RequestId, u64>,
     /// The theme and bubble color the runtime has, to send only changes.
     pub theme: (String, [u8; 3]),
+    /// Profile surface layout (`viewport_height`, `content_safe_area`) last
+    /// sent to the runtime, so only changes are forwarded.
+    pub surface_layout: Option<(f64, ContentSafeArea)>,
     /// What the runtime itself asked for last (it animates): it ticks only
     /// while it is shown ([`ticks`]); hidden, the ask stays here, so
     /// coming back ticks it again.
@@ -249,6 +255,7 @@ impl<R> Live<R> {
             runtime,
             queries: HashMap::new(),
             theme,
+            surface_layout: None,
             wants_frames: false,
             cursor: String::new(),
             pointer: Pointer::default(),
@@ -273,6 +280,8 @@ pub(super) struct WidgetEntry {
     pub frame: Option<(OwnedImage, f32, f32)>,
     /// The height the bubble gives it at the owner's width, CSS px.
     pub height: f32,
+    /// For profile widgets, the latest `(viewport_height, content_safe_area)`.
+    pub profile_layout: Option<(f64, ContentSafeArea)>,
     pub presence: Presence,
     /// The window of its last press (`None`: the main one), where the
     /// links it opens and the copies it makes show while that window draws
@@ -327,6 +336,7 @@ impl WidgetEntry {
             polled: None,
             frame: None,
             height,
+            profile_layout: None,
             presence: Presence::Hidden { since: 0 },
             input_window: None,
             poll: Poll::Off,
@@ -377,6 +387,24 @@ pub(super) struct Noted {
     pub width: f32,
 }
 
+/// Geometry of a bot profile widget drawn in this frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct ProfileNoted {
+    pub width: f32,
+    pub viewport_height: f64,
+    pub content_safe_area: ContentSafeArea,
+}
+
+/// Pending reconciliation for bot profile widgets in the main window.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) enum ProfilePass {
+    #[default]
+    Idle,
+    /// A main-window render pass is in progress; holds the profile widget
+    /// drawn in this frame, if any.
+    Queued(Option<(WidgetKey, ProfileNoted)>),
+}
+
 /// What the history passes of this frame drew, per window.
 #[derive(Default)]
 pub(super) struct Passes {
@@ -395,6 +423,11 @@ pub(crate) struct WidgetsUi {
     pub(super) clock: u64,
     /// Rows note themselves here while they render (`&self`).
     pub(super) passes: Cell<Passes>,
+    /// Profile widget drawn in the main window's current render pass (`&self`).
+    pub(super) profile_pass: Cell<ProfilePass>,
+    /// Bot user id for which the user chose "View standard info" instead of
+    /// its profile widget; cleared when closing or switching profiles.
+    pub(super) standard_info_bot: Option<i64>,
     /// `sessionStorage`: lives while the app runs, never written.
     pub(super) session: HashMap<WidgetKey, Area>,
     /// The loop taking the runtimes' frames and events, from the first

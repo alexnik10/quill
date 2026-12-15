@@ -4,7 +4,7 @@ use super::*;
 use crate::telegram::envelope::TdError;
 
 fn key(message: i64) -> WidgetKey {
-    WidgetKey {
+    WidgetKey::Message {
         chat_id: ChatId(5),
         message_id: MessageId(message),
     }
@@ -247,4 +247,78 @@ fn a_storage_commit_past_the_quota_or_to_an_unknown_area_is_refused() {
     over.insert("k".into(), "x".repeat(QUOTA_BYTES));
     assert_eq!(storage::commit("local", over.clone()), None);
     assert_eq!(storage::commit("session", over), None);
+}
+
+#[test]
+fn bot_profile_storage_path_is_isolated_and_allows_page_heights() {
+    let dir = temp_dir("profile-isolation");
+    let msg_key = WidgetKey::Message {
+        chat_id: ChatId(42),
+        message_id: MessageId(100),
+    };
+    let profile_key = WidgetKey::BotProfile { bot_user_id: 42 };
+    assert_eq!(
+        storage::file(&dir, profile_key)
+            .file_name()
+            .and_then(|n| n.to_str()),
+        Some("profile_42.json")
+    );
+    assert_ne!(
+        storage::file(&dir, msg_key),
+        storage::file(&dir, profile_key)
+    );
+
+    let mut stored = Stored::default();
+    stored.local.insert("theme".into(), "compact".into());
+    stored.height = Some(1200.0);
+    storage::save(&dir, profile_key, &stored).unwrap();
+    assert_eq!(
+        storage::load(&dir, profile_key),
+        stored,
+        "profile widgets may persist heights up to PAGE_MAX_HEIGHT"
+    );
+    assert_eq!(storage::load(&dir, msg_key), Stored::default());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bot_profile_context_hides_viewer_and_queries_before_start_and_never_exposes_wallet() {
+    use super::surface::{WidgetViewer, bot_profile_context_json};
+    use crate::telegram::envelope::BotProfileWidget;
+
+    let viewer = WidgetViewer {
+        id: 500,
+        first_name: "Ada".into(),
+        last_name: String::new(),
+        username: "ada".into(),
+        is_premium: true,
+    };
+
+    let pre_start = BotProfileWidget {
+        html: "<p>hi</p>".into(),
+        public_data: String::new(),
+        chat_data: String::new(),
+        is_bot_started: false,
+        can_send_queries: true,
+        can_send_background_queries: true,
+    };
+    let ctx = bot_profile_context_json(&pre_start, Some(&viewer));
+    assert_eq!(ctx["canQuery"], false);
+    assert_eq!(ctx["backgroundQuery"], false);
+    assert!(ctx.get("viewer").is_none(), "no viewer before bot start");
+    assert!(ctx.get("wallet").is_none(), "wallet must never be exposed");
+
+    let started = BotProfileWidget {
+        is_bot_started: true,
+        ..pre_start
+    };
+    let ctx = bot_profile_context_json(&started, Some(&viewer));
+    assert_eq!(ctx["canQuery"], true);
+    assert_eq!(ctx["backgroundQuery"], true);
+    assert!(ctx.get("wallet").is_none(), "wallet must never be exposed");
+    assert_eq!(ctx["viewer"]["id"], 500);
+    assert_eq!(ctx["viewer"]["firstName"], "Ada");
+    assert!(ctx["viewer"]["lastName"].is_null());
+    assert_eq!(ctx["viewer"]["username"], "ada");
+    assert_eq!(ctx["viewer"]["isPremium"], true);
 }

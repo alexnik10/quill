@@ -13,11 +13,42 @@ use crate::ids::{ChatId, MessageId};
 use crate::telegram::envelope::TdError;
 use std::time::Duration;
 
-/// One widget message.
+/// One widget instance: either a message widget in a chat or a bot's
+/// interactive profile page widget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct WidgetKey {
-    pub chat_id: ChatId,
-    pub message_id: MessageId,
+pub enum WidgetKey {
+    Message {
+        chat_id: ChatId,
+        message_id: MessageId,
+    },
+    BotProfile {
+        bot_user_id: i64,
+    },
+}
+
+impl WidgetKey {
+    pub const fn message(chat_id: ChatId, message_id: MessageId) -> Self {
+        Self::Message {
+            chat_id,
+            message_id,
+        }
+    }
+
+    pub const fn bot_profile(bot_user_id: i64) -> Self {
+        Self::BotProfile { bot_user_id }
+    }
+
+    pub const fn is_profile(self) -> bool {
+        matches!(self, Self::BotProfile { .. })
+    }
+
+    /// Maximum height in CSS px for this widget's surface.
+    pub const fn max_height(self) -> f32 {
+        match self {
+            Self::Message { .. } => MAX_HEIGHT,
+            Self::BotProfile { .. } => surface::PAGE_MAX_HEIGHT,
+        }
+    }
 }
 
 /// Whether message widgets run at all, for the whole app. A widget is a

@@ -17,6 +17,20 @@ pub struct BotCommand {
     pub is_ephemeral: bool,
 }
 
+/// `botProfileWidget` (TDLib 1.8.72, `schema/td_api.tl:3222`):
+/// `botProfileWidget html:string public_data:string chat_data:string
+/// is_bot_started:Bool can_send_queries:Bool can_send_background_queries:Bool
+/// = BotProfileWidget`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BotProfileWidget {
+    pub html: String,
+    pub public_data: String,
+    pub chat_data: String,
+    pub is_bot_started: bool,
+    pub can_send_queries: bool,
+    pub can_send_background_queries: bool,
+}
+
 /// `botInfo` subset (TDLib 1.8.67, `schema/td_api.tl:2430`): only what the
 /// bot panel renders — `short_description`, `description`,
 /// `commands:vector<botCommand>` (a bare vector of `botCommand`, not the
@@ -67,6 +81,9 @@ pub struct BotInfo {
     /// `botInfo.affiliate_program`: the bot's running or ending affiliate
     /// program, if it has one.
     pub affiliate_program: Option<crate::earn::ProgramInfo>,
+    /// `botInfo.profile_widget` (TDLib 1.8.72): interactive profile widget
+    /// shown instead of the bot's standard info page when widgets are allowed.
+    pub profile_widget: Option<BotProfileWidget>,
 }
 
 /// `botCommands bot_user_id:int53 commands:vector<botCommand>` (schema line
@@ -213,6 +230,41 @@ pub(crate) fn parse_bot_info(value: Option<&Value>) -> Option<BotInfo> {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         affiliate_program: crate::earn::ProgramInfo::parse(value.get("affiliate_program")),
+        profile_widget: parse_bot_profile_widget(value.get("profile_widget")),
+    })
+}
+
+/// `botProfileWidget` (TDLib 1.8.72, `schema/td_api.tl:3222`). Null/absent → `None`.
+pub(crate) fn parse_bot_profile_widget(value: Option<&Value>) -> Option<BotProfileWidget> {
+    let value = value.filter(|v| v.is_object())?;
+    Some(BotProfileWidget {
+        html: value
+            .get("html")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        public_data: value
+            .get("public_data")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        chat_data: value
+            .get("chat_data")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        is_bot_started: value
+            .get("is_bot_started")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        can_send_queries: value
+            .get("can_send_queries")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        can_send_background_queries: value
+            .get("can_send_background_queries")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 
@@ -331,5 +383,64 @@ mod tests {
         }))
         .expect("user");
         assert!(!person.can_join_groups);
+    }
+
+    #[test]
+    fn bot_profile_widget_parses_all_fields_and_defaults_to_none() {
+        let info = parse_bot_info(Some(&json!({
+            "@type": "botInfo",
+            "profile_widget": {
+                "@type": "botProfileWidget",
+                "html": "<p>Hello</p>",
+                "public_data": "{\"v\":1}",
+                "chat_data": "{\"c\":2}",
+                "is_bot_started": true,
+                "can_send_queries": true,
+                "can_send_background_queries": false,
+            }
+        })))
+        .expect("bot info");
+        let pw = info.profile_widget.expect("profile_widget");
+        assert_eq!(pw.html, "<p>Hello</p>");
+        assert_eq!(pw.public_data, "{\"v\":1}");
+        assert_eq!(pw.chat_data, "{\"c\":2}");
+        assert!(pw.is_bot_started);
+        assert!(pw.can_send_queries);
+        assert!(!pw.can_send_background_queries);
+
+        let absent = parse_bot_info(Some(&json!({"@type": "botInfo"}))).expect("bot info");
+        assert_eq!(absent.profile_widget, None);
+
+        let null_pw = parse_bot_info(Some(&json!({"@type": "botInfo", "profile_widget": null})))
+            .expect("bot info");
+        assert_eq!(null_pw.profile_widget, None);
+    }
+
+    #[test]
+    fn user_restriction_reason_is_parsed_from_restriction_info() {
+        let restricted = parse_user(&json!({
+            "id": 7,
+            "first_name": "Bot",
+            "type": {"@type": "userTypeBot"},
+            "restriction_info": {
+                "@type": "restrictionInfo",
+                "restriction_reason": "Not available in your region",
+                "has_sensitive_content": false,
+            }
+        }))
+        .expect("user");
+        assert_eq!(
+            restricted.restriction_reason,
+            "Not available in your region"
+        );
+
+        let unrestricted = parse_user(&json!({
+            "id": 8,
+            "first_name": "Bot",
+            "type": {"@type": "userTypeBot"},
+            "restriction_info": null,
+        }))
+        .expect("user");
+        assert!(unrestricted.restriction_reason.is_empty());
     }
 }

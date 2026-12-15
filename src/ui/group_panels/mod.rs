@@ -262,6 +262,7 @@ impl QuillApp {
         }
         self.common_groups.close();
         self.forget_emoji_access_shown();
+        self.reset_bot_widget_standard_info();
         // The members block belongs to the panel that closed.
         self.inline_members.reset();
         cx.notify();
@@ -452,15 +453,25 @@ impl QuillApp {
                 )
                 // Phase B2: the content scrolls — the encryption-key
                 // section can push a contact panel past the window
-                // height.
-                .child(
+                // height. Bot profile widget pages manage their own scroll
+                // area so the sticky Start bar stays pinned at the bottom.
+                .child(if self.showing_bot_widget_page() {
+                    div()
+                        .id("info-panel-body")
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .flex_col()
+                        .overflow_hidden()
+                        .child(content)
+                } else {
                     div()
                         .id("info-panel-body")
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
-                        .child(content),
-                )
+                        .child(content)
+                })
                 .into_any_element(),
         )
     }
