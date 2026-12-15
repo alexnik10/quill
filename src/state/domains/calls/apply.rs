@@ -213,6 +213,23 @@ impl Session {
                     };
                 }
             }
+            CallsPayload::CallPacketRecoveryModel { version, file } => {
+                let effective = if file.usable_path().is_none()
+                    && let Some(known) = self.media.files.get(&file.id.0)
+                    && known.usable_path().is_some()
+                {
+                    known.clone()
+                } else {
+                    file.clone()
+                };
+                if self
+                    .calls
+                    .packet_recovery_model
+                    .apply_model(extra, version, &effective)
+                {
+                    self.remember_files(std::slice::from_ref(&file));
+                }
+            }
         }
     }
 }

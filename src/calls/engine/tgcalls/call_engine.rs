@@ -432,4 +432,12 @@ impl CallEngine for TgcallsEngine {
     fn is_available(&self) -> bool {
         true
     }
+
+    fn supports_opus_dred(&self) -> bool {
+        self.api.supports_opus_dred()
+    }
+
+    fn set_opus_dnn_weights_path(&mut self, path: Option<std::path::PathBuf>) {
+        self.opus_dnn_weights_path = path;
+    }
 }

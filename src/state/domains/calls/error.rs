@@ -121,6 +121,12 @@ impl Session {
                     ));
                 }
             }
+            Some(RequestPurpose::GetCallPacketRecoveryModel) => {
+                self.calls.packet_recovery_model.apply_error(
+                    extra,
+                    call_request_error_line(err, "Could not fetch packet recovery model"),
+                );
+            }
             // Phase C3a: group-call request failures surface on
             // the group-call overlay (shown and cleared by the
             // UI). A failed `joinVideoChat` leaves any tracked

@@ -18,6 +18,7 @@ mod call_uploads;
 mod hang_up;
 mod late_engine;
 mod media;
+mod packet_recovery;
 mod sound_watch;
 mod swap;
 mod transport;

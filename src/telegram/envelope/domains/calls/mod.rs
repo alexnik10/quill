@@ -99,4 +99,8 @@ pub enum CallsPayload {
     Data { base64: Option<String> },
     /// Live story updates and answers (`envelope::live_story`).
     LiveStory(LiveStoryPayload),
+    /// TDLib 1.8.72 `callPacketRecoveryModel` (`schema/td_api.tl:8180`):
+    /// the `getCallPacketRecoveryModel` answer carrying the Opus 1.6 DRED
+    /// packet recovery model file.
+    CallPacketRecoveryModel { version: i32, file: ParsedFile },
 }

@@ -125,6 +125,25 @@ pub struct ConnectParams {
     pub opus_dnn_weights: Option<Vec<u8>>,
 }
 
+/// Upper size guard (64 MiB) when reading the Opus 1.6 DRED packet recovery
+/// model file from disk.
+pub const MAX_OPUS_DNN_WEIGHTS_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Safely reads an Opus 1.6 DRED packet recovery model file from disk with a
+/// 64 MiB upper size guard. Returns `None` on missing, empty, oversized, or
+/// unreadable files (never panics).
+pub fn read_opus_dnn_weights(path: &std::path::Path) -> Option<Vec<u8>> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_OPUS_DNN_WEIGHTS_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.is_empty() || bytes.len() as u64 > MAX_OPUS_DNN_WEIGHTS_BYTES {
+        return None;
+    }
+    Some(bytes)
+}
+
 /// Phase C2b: the exact `callProtocol` capability reported to TDLib.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineProtocol {

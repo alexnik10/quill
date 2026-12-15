@@ -13,7 +13,8 @@ impl CallsPurpose {
             | Self::GetVideoChatInviteLink { .. }
             | Self::GetVideoChatRtmpUrl { .. }
             | Self::SearchAddPeopleOnServer
-            | Self::SearchAddPeoplePublic => RequestKind::Lookup,
+            | Self::SearchAddPeoplePublic
+            | Self::GetCallPacketRecoveryModel => RequestKind::Lookup,
             Self::CreateCall { .. }
             | Self::AcceptCall { .. }
             | Self::SendCallSignalingData

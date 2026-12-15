@@ -92,6 +92,7 @@ fn create_instance(
     reaper: &Reaper,
     context: &Arc<GroupContext>,
     video: *mut qc_video_capture,
+    opus_dnn_weights_path: Option<std::path::PathBuf>,
 ) -> Option<(Native<qc_group>, String)> {
     let config = match (context.presentation, context.conference.is_some()) {
         (false, false) => c"{\"presentation\":false}",
@@ -99,7 +100,25 @@ fn create_instance(
         (false, true) => c"{\"presentation\":false,\"e2e\":true}",
         (true, true) => c"{\"presentation\":true,\"e2e\":true}",
     };
-    let native_config = quill_calls_sys::qc_group_config::from_parts(config, None, 0, false);
+    let weights = if !context.presentation {
+        opus_dnn_weights_path
+            .as_deref()
+            .and_then(read_opus_dnn_weights)
+    } else {
+        None
+    };
+    let (dred_loss, dred_recv) = if weights.is_some() {
+        // Matches tdesktop's `kDefaultDredLossPercent` (calls_group_engine.cpp).
+        (25, true)
+    } else {
+        (0, false)
+    };
+    let native_config = quill_calls_sys::qc_group_config::from_parts(
+        config,
+        weights.as_deref(),
+        dred_loss,
+        dred_recv,
+    );
     let callbacks = context.callbacks();
     // SAFETY: `native_config` borrows `config` for this synchronous call; the
     // context behind `callbacks.user` lives until `qc_group_destroy` returns;
@@ -270,7 +289,12 @@ impl TgcallsEngine {
         if let Some(crypto) = crypto.as_ref() {
             context = context.conference(Arc::clone(crypto));
         }
-        let run = offer::make_call(self.api, &self.reaper, Arc::new(context))?;
+        let run = offer::make_call(
+            self.api,
+            &self.reaper,
+            Arc::new(context),
+            self.opus_dnn_weights_path.clone(),
+        )?;
         self.offers.calls.insert(
             group_call_id,
             offer::CallOffer {
