@@ -5,12 +5,13 @@
 
 use super::super::app::QuillApp;
 use super::super::chat_row::chat_avatar;
-use super::super::newsfeed_state::HiddenChannelEntry;
+use super::super::newsfeed_state::{HiddenChannelEntry, NewsfeedItemKey};
 use super::media::{
     clamp_collapsed_preview, collect_post_media, format_compact_count, format_newsfeed_time,
     post_body_text, render_collapsed_media_thumb, render_expanded_media_preview,
     truncate_expanded_post,
 };
+use super::transition::{TransitionSample, lerp};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -40,28 +41,44 @@ struct PostChannelMeta {
 
 impl QuillApp {
     /// Renders either a Collapsed post row, an Expanded post/album card, or an
-    /// inline Undo card if the channel was hidden in this session.
+    /// inline Undo card if the channel was hidden in this session, wrapped for
+    /// smooth height transitions and scroll-anchor tracking.
     pub(super) fn render_newsfeed_post_card(
         &self,
         messages: &[ParsedMessage],
         recommendation: Option<NewsfeedRecommendation>,
+        sample: &TransitionSample,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let primary = messages.first()?;
         let chat_id = primary.chat_id;
+        let key = NewsfeedItemKey::Post {
+            chat_id: chat_id.0,
+            message_id: primary.id.0,
+        };
         if let Some(hidden) = self.newsfeed.hidden_channels.get(&chat_id.0) {
-            return Some(self.render_hidden_channel_card(hidden, cx));
+            let card = self.render_hidden_channel_card(hidden, cx);
+            return Some(self.wrap_animated_newsfeed_card(key, sample.target, sample, card));
         }
 
         let meta = self.resolve_post_channel_meta(primary);
-        match self.newsfeed_view_mode() {
-            NewsfeedViewMode::Collapsed => {
-                Some(self.render_collapsed_post_row(messages, &meta, recommendation, cx))
-            }
-            NewsfeedViewMode::Expanded => {
-                Some(self.render_expanded_post_card(messages, &meta, recommendation, cx))
-            }
-        }
+        let card = match sample.target {
+            NewsfeedViewMode::Collapsed => self.render_collapsed_post_row(
+                messages,
+                &meta,
+                recommendation,
+                sample.expansion,
+                cx,
+            ),
+            NewsfeedViewMode::Expanded => self.render_expanded_post_card(
+                messages,
+                &meta,
+                recommendation,
+                sample.expansion,
+                cx,
+            ),
+        };
+        Some(self.wrap_animated_newsfeed_card(key, sample.target, sample, card))
     }
 
     fn resolve_post_channel_meta(&self, primary: &ParsedMessage) -> PostChannelMeta {
@@ -103,6 +120,7 @@ impl QuillApp {
         messages: &[ParsedMessage],
         meta: &PostChannelMeta,
         recommendation: Option<NewsfeedRecommendation>,
+        expansion: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -222,7 +240,11 @@ impl QuillApp {
 
         let row_selector = format!("newsfeed-collapsed-row-{}", message_id.0);
         let pad_x = px(m.row_inset.max(10.));
-        let pad_y = px((m.row_inset * 0.75).max(8.));
+        let pad_y = px(lerp(
+            (m.row_inset * 0.75).max(8.),
+            m.row_inset.max(10.),
+            expansion,
+        ));
         let card_bg = if self.card_glass(cx).is_some() {
             theme.secondary.opacity(0.84)
         } else {
@@ -253,6 +275,7 @@ impl QuillApp {
         messages: &[ParsedMessage],
         meta: &PostChannelMeta,
         recommendation: Option<NewsfeedRecommendation>,
+        expansion: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -549,7 +572,12 @@ impl QuillApp {
 
         let card_selector = format!("newsfeed-expanded-card-{}", message_id.0);
         let m = self.density();
-        let pad = px(m.row_inset.max(10.));
+        let pad_x = px(m.row_inset.max(10.));
+        let pad_y = px(lerp(
+            (m.row_inset * 0.75).max(8.),
+            m.row_inset.max(10.),
+            expansion,
+        ));
         let card_bg = if self.card_glass(cx).is_some() {
             theme.secondary.opacity(0.84)
         } else {
@@ -562,7 +590,8 @@ impl QuillApp {
             .flex()
             .flex_col()
             .gap(px(m.row_gap.max(8.)))
-            .p(pad)
+            .px(pad_x)
+            .py(pad_y)
             .rounded_lg()
             .bg(card_bg)
             .border_1()

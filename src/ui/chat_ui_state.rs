@@ -330,6 +330,11 @@ pub(crate) struct ChatUi {
     /// Text a chat open handed over without a window at hand, for this
     /// chat's composer (`QuillApp::apply_compose_after_open`).
     pub(super) compose_after_open: Option<String>,
+    /// Return point back to Newsfeed when this chat was opened from a Newsfeed
+    /// post, channel link, media preview, or Newsfeed Navigator row. Lives on
+    /// `ChatUi` so switching chats, closing the chat, or switching accounts
+    /// drops it automatically.
+    pub(super) newsfeed_return: Option<super::newsfeed_state::NewsfeedReturnPoint>,
     /// A Send in a bot's "All" view waiting for its new thread.
     pub(super) bot_thread: super::composer::bot_thread::BotThreadStart,
     /// Same-chat reply draft (tdesktop `FieldHeader::replyToMessage`).

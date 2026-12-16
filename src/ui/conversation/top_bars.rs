@@ -49,6 +49,8 @@ impl QuillApp {
         let inset = px(self.density().header_inset_x);
         let mut card = div()
             .id("conversation-bars-card")
+            .debug_selector(|| "conversation-bars-card".into())
+            .test_support()
             .flex()
             .flex_col()
             .block_mouse_except_scroll()

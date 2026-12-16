@@ -7,9 +7,12 @@
 
 use super::super::app::QuillApp;
 use super::super::chrome::bars::BarLine;
-use super::super::newsfeed_state::{CompactInterestsDrawer, InlineInterestsCard, NewsfeedTab};
+use super::super::newsfeed_state::{
+    CompactInterestsDrawer, InlineInterestsCard, NewsfeedTab, ViewModeTransition,
+};
 use super::media::collect_uncached_media_files;
 use super::sponsored::{InterleavedSlot, MIN_POSTS_PER_TWO_SCREENS, interleave_sponsored};
+use super::transition::{TransitionSample, lerp, newsfeed_animations_enabled};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::Input;
@@ -58,10 +61,34 @@ impl QuillApp {
             );
         }
 
+        // Reconcile anchor / transition scroll and measure card bounds for this frame.
+        let view_mode = self.newsfeed_view_mode();
+        let now = cx.background_executor().now();
+        let animate = newsfeed_animations_enabled(cx);
+        let (sample, finished_anchor) = self
+            .newsfeed
+            .view_transition
+            .sample(view_mode, animate, now);
+        let m = self.density();
+        let collapsed_gap = (m.message_gap + 2.).max(4.);
+        let expanded_gap = (m.sender_gap + 4.).max(8.);
+        let list_gap = lerp(collapsed_gap, expanded_gap, sample.expansion);
+        self.reconcile_newsfeed_scroll(&sample, list_gap, finished_anchor, cx);
+        self.newsfeed
+            .card_metrics
+            .begin_frame(f32::from(self.newsfeed.scroll.bounds().size.width));
+        self.newsfeed.last_list_gap.set(list_gap);
+        if sample.active {
+            self.request_animation_tick(60, cx);
+        }
+        let list_gap_px = px(list_gap);
+
         // Collect visible messages for ViewMetricsTracker, media downloads, and sponsored views.
         let (body, visible_msgs, viewed_ads, read_mark) = match active_tab {
-            NewsfeedTab::ForYou => self.render_for_you_body(cx),
-            NewsfeedTab::Channels { folder_id } => self.render_channels_body(folder_id, cx),
+            NewsfeedTab::ForYou => self.render_for_you_body(&sample, list_gap_px, cx),
+            NewsfeedTab::Channels { folder_id } => {
+                self.render_channels_body(folder_id, &sample, list_gap_px, cx)
+            }
         };
 
         if !visible_msgs.is_empty() {
@@ -107,8 +134,19 @@ impl QuillApp {
         let pad_x = px((m.header_inset_x + 4.).max(12.));
         let pad_y = px((m.header_inset_y + 4.).max(8.));
         let scroll_handle = self.newsfeed.scroll.clone();
+        let last_top_inset = self.newsfeed.last_top_inset.clone();
         let on_scroll = cx.listener(|this, _, _, _| {
             this.record_newsfeed_activity();
+            this.newsfeed.pending_scroll_restore = None;
+            if this.newsfeed.view_transition.is_animating() {
+                let reading_top = this.newsfeed_reading_top();
+                let new_anchor = this.newsfeed.card_metrics.top_visible_anchor(reading_top);
+                if let ViewModeTransition::Animating { anchor, .. } =
+                    &mut this.newsfeed.view_transition
+                {
+                    *anchor = new_anchor;
+                }
+            }
         });
 
         self.chrome_pane_with_header(
@@ -117,6 +155,7 @@ impl QuillApp {
             header,
             compact_bar,
             move |top_inset| {
+                last_top_inset.set(top_inset);
                 div()
                     .id("newsfeed-scroll")
                     .flex_1()
@@ -458,6 +497,8 @@ impl QuillApp {
 
     fn render_for_you_body(
         &self,
+        sample: &TransitionSample,
+        list_gap: Pixels,
         cx: &mut Context<Self>,
     ) -> (
         AnyElement,
@@ -466,12 +507,6 @@ impl QuillApp {
         Option<(i32, ParsedMessage)>,
     ) {
         let theme = cx.theme();
-        let view_mode = self.newsfeed_view_mode();
-        let m = self.density();
-        let list_gap = match view_mode {
-            NewsfeedViewMode::Collapsed => px((m.message_gap + 2.).max(4.)),
-            NewsfeedViewMode::Expanded => px((m.sender_gap + 4.).max(8.)),
-        };
         let mut col = div()
             .flex()
             .flex_col()
@@ -525,6 +560,7 @@ impl QuillApp {
                         if let Some(el) = self.render_recommended_item(
                             item,
                             results.recommendation_id,
+                            sample,
                             &mut visible_msgs,
                             cx,
                         ) {
@@ -596,6 +632,7 @@ impl QuillApp {
                                     && let Some(el) = self.render_recommended_item(
                                         item,
                                         *rec_id,
+                                        sample,
                                         &mut visible_msgs,
                                         cx,
                                     )
@@ -606,7 +643,8 @@ impl QuillApp {
                             InterleavedSlot::Sponsored(ad_ix) => {
                                 if let Some(ad) = ads.as_ref().and_then(|a| a.messages.get(ad_ix)) {
                                     viewed_ads.push(ad.clone());
-                                    col = col.child(self.render_newsfeed_sponsored_card(ad, cx));
+                                    col = col
+                                        .child(self.render_newsfeed_sponsored_card(ad, sample, cx));
                                 }
                             }
                         }
@@ -643,6 +681,7 @@ impl QuillApp {
         &self,
         item: &NewsfeedItem,
         recommendation_id: i64,
+        sample: &TransitionSample,
         visible_msgs: &mut Vec<ParsedMessage>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -656,7 +695,12 @@ impl QuillApp {
                     recommendation_id,
                     rank: *recommendation_rank,
                 });
-                self.render_newsfeed_post_card(std::slice::from_ref(message.as_ref()), rec, cx)
+                self.render_newsfeed_post_card(
+                    std::slice::from_ref(message.as_ref()),
+                    rec,
+                    sample,
+                    cx,
+                )
             }
             NewsfeedItem::MessageAlbum {
                 messages,
@@ -667,7 +711,7 @@ impl QuillApp {
                     recommendation_id,
                     rank: *first_recommendation_rank,
                 });
-                self.render_newsfeed_post_card(messages, rec, cx)
+                self.render_newsfeed_post_card(messages, rec, sample, cx)
             }
             NewsfeedItem::InterestCategories => {
                 // Keep inline interests only as a clean dismissible first-run
@@ -688,6 +732,8 @@ impl QuillApp {
     fn render_channels_body(
         &self,
         folder_id: i32,
+        sample: &TransitionSample,
+        list_gap: Pixels,
         cx: &mut Context<Self>,
     ) -> (
         AnyElement,
@@ -696,12 +742,6 @@ impl QuillApp {
         Option<(i32, ParsedMessage)>,
     ) {
         let theme = cx.theme();
-        let view_mode = self.newsfeed_view_mode();
-        let m = self.density();
-        let list_gap = match view_mode {
-            NewsfeedViewMode::Collapsed => px((m.message_gap + 2.).max(4.)),
-            NewsfeedViewMode::Expanded => px((m.sender_gap + 4.).max(8.)),
-        };
         let mut col = div()
             .flex()
             .flex_col()
@@ -775,9 +815,12 @@ impl QuillApp {
                     InterleavedSlot::FeedItem(ix) => {
                         if let Some(msg) = feed.items.get(ix) {
                             visible_msgs.push(msg.clone());
-                            if let Some(el) =
-                                self.render_newsfeed_post_card(std::slice::from_ref(msg), None, cx)
-                            {
+                            if let Some(el) = self.render_newsfeed_post_card(
+                                std::slice::from_ref(msg),
+                                None,
+                                sample,
+                                cx,
+                            ) {
                                 col = col.child(el);
                             }
                         }
@@ -785,7 +828,7 @@ impl QuillApp {
                     InterleavedSlot::Sponsored(ad_ix) => {
                         if let Some(ad) = ads.as_ref().and_then(|a| a.messages.get(ad_ix)) {
                             viewed_ads.push(ad.clone());
-                            col = col.child(self.render_newsfeed_sponsored_card(ad, cx));
+                            col = col.child(self.render_newsfeed_sponsored_card(ad, sample, cx));
                         }
                     }
                 }

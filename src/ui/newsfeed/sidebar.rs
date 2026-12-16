@@ -412,8 +412,10 @@ impl QuillApp {
 
         for ch in channels {
             let chat_id = ch.id;
+            let row_id = format!("newsfeed-sidebar-channel-{}", chat_id.0);
             let mut row = div()
-                .id(("newsfeed-sidebar-channel", chat_id.0 as u64))
+                .id(SharedString::from(row_id))
+                .test_support()
                 .flex()
                 .items_center()
                 .justify_between()

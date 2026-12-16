@@ -61,7 +61,8 @@ impl QuillApp {
     }
 
     /// Back from the conversation (Escape, the header's back button): the
-    /// topic list first in a one-column forum, else the chat list.
+    /// topic list first in a one-column forum, then back to Newsfeed if opened
+    /// from there, else the chat list.
     pub(in crate::ui) fn step_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.newsfeed.is_open() {
             self.close_newsfeed_view(cx);
@@ -69,6 +70,8 @@ impl QuillApp {
         }
         if self.shell_input().back_to_topics() {
             self.deselect_topic_ui(cx);
+        } else if self.has_newsfeed_return() {
+            self.return_to_newsfeed(window, cx);
         } else {
             self.back_to_chat_list(window, cx);
         }

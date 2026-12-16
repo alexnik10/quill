@@ -143,7 +143,11 @@ impl QuillApp {
             NewsfeedAction::OpenChat,
             recommendation,
         );
-        self.select_listed_chat(chat_id, window, cx);
+        let ret = self.capture_newsfeed_return_point(cx);
+        let open = ChatOpen::new(chat_id).with_newsfeed_return(ret);
+        if self.select_chat_request(open, window, cx) {
+            self.focus_opened_chat(window, cx);
+        }
     }
 
     /// Jumps to a specific post in its channel and reports
@@ -162,8 +166,13 @@ impl QuillApp {
             NewsfeedAction::OpenMessage,
             recommendation,
         );
-        let open = ChatOpen::new(chat_id).at(message_id);
-        self.select_chat_request(open, window, cx);
+        let ret = self.capture_newsfeed_return_point(cx);
+        let open = ChatOpen::new(chat_id)
+            .at(message_id)
+            .with_newsfeed_return(ret);
+        if self.select_chat_request(open, window, cx) {
+            self.focus_opened_chat(window, cx);
+        }
     }
 
     /// Copies the message link and reports `NewsfeedAction::CopyMessageLink`.
@@ -272,8 +281,13 @@ impl QuillApp {
             NewsfeedAction::OpenMedia { file_type },
             recommendation,
         );
-        let open = ChatOpen::new(chat_id).at(message_id);
-        self.select_chat_request(open, window, cx);
+        let ret = self.capture_newsfeed_return_point(cx);
+        let open = ChatOpen::new(chat_id)
+            .at(message_id)
+            .with_newsfeed_return(ret);
+        if self.select_chat_request(open, window, cx) {
+            self.focus_opened_chat(window, cx);
+        }
     }
 
     /// Marks a recommended message as interesting or fewer-like-this.
