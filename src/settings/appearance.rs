@@ -89,11 +89,10 @@ pub const INTERFACE_SCALE_DEFAULT: u16 = 100;
 /// The scales the Appearance dialog offers.
 pub const INTERFACE_SCALE_CHOICES: [u16; 11] = [75, 80, 85, 90, 100, 125, 150, 175, 200, 250, 300];
 
-/// Clamp a stored scale into the supported range and snap it to steps of 5
-/// (prefs files are user-editable).
+/// Clamp a stored scale into the supported range (75–300%), supporting
+/// arbitrary 1% steps (such as 120%).
 pub fn clamp_interface_scale(pct: u16) -> u16 {
-    let clamped = pct.clamp(INTERFACE_SCALE_MIN, INTERFACE_SCALE_MAX);
-    ((clamped + 2) / 5 * 5).clamp(INTERFACE_SCALE_MIN, INTERFACE_SCALE_MAX)
+    pct.clamp(INTERFACE_SCALE_MIN, INTERFACE_SCALE_MAX)
 }
 
 /// Where the chat wallpaper comes from: one choice, not a colour beside a
@@ -207,6 +206,10 @@ pub struct AppearancePrefs {
     /// account's Telegram wallpaper.
     #[serde(flatten, default)]
     pub wallpaper: WallpaperSource,
+    /// Hide all chat wallpapers (account, chat, and theme) and render a
+    /// solid theme surface background instead.
+    #[serde(default)]
+    pub disable_chat_wallpaper: bool,
     /// tdesktop "Tile background" for photo wallpapers, kept per theme
     /// (`tileDay` / `tileNight`): the photo repeats at its own size
     /// instead of covering the area.
@@ -377,6 +380,7 @@ impl Default for AppearancePrefs {
             power_saving: 0,
             battery_saver: BatterySaver::Follow,
             wallpaper: WallpaperSource::Theme,
+            disable_chat_wallpaper: false,
             wallpaper_tile_day: false,
             wallpaper_tile_night: false,
             adaptive_for_wide: false,
@@ -557,15 +561,15 @@ mod tests {
     }
 
     #[test]
-    fn interface_scale_clamps_and_snaps() {
+    fn interface_scale_clamps() {
         assert_eq!(clamp_interface_scale(0), 75);
         assert_eq!(clamp_interface_scale(50), 75);
         assert_eq!(clamp_interface_scale(75), 75);
-        assert_eq!(clamp_interface_scale(82), 80);
-        assert_eq!(clamp_interface_scale(83), 85);
+        assert_eq!(clamp_interface_scale(82), 82);
         assert_eq!(clamp_interface_scale(90), 90);
         assert_eq!(clamp_interface_scale(100), 100);
-        assert_eq!(clamp_interface_scale(133), 135);
+        assert_eq!(clamp_interface_scale(120), 120);
+        assert_eq!(clamp_interface_scale(133), 133);
         assert_eq!(clamp_interface_scale(150), 150);
         assert_eq!(clamp_interface_scale(999), 300);
         assert!(
@@ -625,6 +629,7 @@ mod tests {
             power_saving: crate::power_saving::Flag::StickersChat.bit(),
             battery_saver: BatterySaver::Ignore,
             wallpaper: WallpaperSource::Telegram,
+            disable_chat_wallpaper: true,
             wallpaper_tile_day: true,
             wallpaper_tile_night: false,
             adaptive_for_wide: true,
