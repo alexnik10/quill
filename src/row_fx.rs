@@ -8,8 +8,9 @@
 //! scale and fade so the list reads consistently.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// `st::dialogsOnlineBadgeDuration`.
 pub const DURATION: Duration = Duration::from_millis(150);
@@ -165,7 +166,8 @@ impl RowFxMap {
 #[cfg(test)]
 mod tests {
     use super::{DURATION, RowFxMap};
-    use std::time::{Duration, Instant};
+    use crate::clock::Instant;
+    use std::time::Duration;
 
     #[test]
     fn first_sight_snaps() {

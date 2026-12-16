@@ -1,9 +1,10 @@
 //! Tests for `quill::cpal_stream` (see its module docs for why they live
 //! in the app target).
 
+use quill::clock::Instant;
 use std::sync::mpsc::{Sender, channel};
 use std::thread::ThreadId;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cpal::ErrorKind;
 use quill::cpal_stream::*;

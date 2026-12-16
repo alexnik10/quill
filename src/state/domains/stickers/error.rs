@@ -63,7 +63,7 @@ impl Session {
                         effect_id,
                         pending.id,
                         err.code,
-                        std::time::Instant::now(),
+                        crate::clock::Instant::now(),
                     );
                 }
             }

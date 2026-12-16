@@ -820,8 +820,8 @@ pub(super) fn demo_file_json(id: i32, path: &str, completed: bool) -> String {
 /// incomplete login attempt (injected, no live Telegram).
 pub(super) fn demo_sessions() -> Vec<ParsedSession> {
     use quill::telegram::envelope::SessionDevice;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = quill::clock::SystemTime::now()
+        .duration_since(quill::clock::UNIX_EPOCH)
         .map(|d| d.as_secs() as i32)
         .unwrap_or(0);
     vec![

@@ -25,10 +25,11 @@ use super::transport::{
     BackendStatus, Correction, Engine, EngineHealth, RATE_TOLERANCE, Want, reconcile,
 };
 use super::{Backend, ErrorKind, Picture, PictureStats, PlayerError, Present, Pulled, Purpose};
+use quill::clock::Instant;
 use quill::video_decode::{BgraPool, OpenOptions, PixelOutput, Pixels, Player, VideoFrame};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::super::audio::StreamSound;
 use gpui_kit::RenderImage;
@@ -535,13 +536,13 @@ mod tests {
     use super::super::Backend;
     use super::{FfmpegBackend, NV12_RETRY, nv12_allowed, output_for, render_image};
     use crate::ui::audio::{SharedOutput, share_output_with_video};
+    use quill::clock::Instant;
     use quill::video_decode::{
         AudioChunk, BgraPool, Demuxer, Item, MediaInfo, OpenOptions, PixelOutput, Player,
         VideoFrame,
     };
     use std::path::Path;
     use std::sync::mpsc;
-    use std::time::Instant;
 
     /// A clip that is all sound; says when the decoder starts on it (its
     /// sound end, the tap, is made by then).

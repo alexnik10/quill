@@ -7,7 +7,8 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::{DUE_SLACK, Pixels, Player, Presenting, VideoFrame, lock, synced_position, take_due};
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// The longest the UI is told to sleep before the next picture, so a wrong
 /// guess (a clock jump, a slow decoder) costs at most this.

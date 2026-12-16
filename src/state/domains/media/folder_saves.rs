@@ -219,8 +219,8 @@ mod tests {
     fn saved_documents_round_trip_and_prune_missing_files() {
         let root = std::env::temp_dir().join(format!(
             "quill-saved-docs-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .map_or(0, |d| d.as_nanos())
         ));
         std::fs::create_dir_all(&root).unwrap();

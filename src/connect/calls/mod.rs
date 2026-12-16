@@ -4,6 +4,7 @@ use crate::calls::engine::{
     CallEngine, ConnectParams, EngineError, MediaDevice, MediaDeviceKind, RtcServer,
     TransportState, pick_camera,
 };
+use crate::clock::Instant;
 use crate::ids::RequestId;
 use crate::locks::LockExt;
 use crate::state::CallsPurpose;
@@ -16,7 +17,6 @@ use crate::telegram::requests::{
     send_call_debug_information, send_call_log, send_call_rating_detail, send_call_signaling_data,
 };
 use std::sync::Arc;
-use std::time::Instant;
 
 mod history;
 mod lifecycle;

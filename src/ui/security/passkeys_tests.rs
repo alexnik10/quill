@@ -179,7 +179,7 @@ fn the_privacy_row_without_passkeys_follows_webauthn(cx: &mut TestAppContext) {
         if let Some(session) = app.demo_session.as_mut() {
             let passkeys = &mut session.settings.passkeys;
             let ask = quill::ids::RequestId(0);
-            passkeys.list_asked(ask, std::time::Instant::now());
+            passkeys.list_asked(ask, quill::clock::Instant::now());
             passkeys.accept_list(ask, Vec::new());
         }
         app.close_passkeys(cx);

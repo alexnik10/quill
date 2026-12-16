@@ -15,6 +15,7 @@
 
 mod processes;
 
+use crate::clock::Instant;
 use processes::Processes;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::ErrorKind;
@@ -22,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long a teardown keeps trying to delete its generation.
 pub(super) const RETRY_FOR: Duration = Duration::from_secs(2);

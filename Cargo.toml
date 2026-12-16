@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "third_party/gpui-base", "crates/text-conformance", "crates/quill-calls-sys", "crates/webview-protocol", "crates/webview-host", "crates/panic-guard"]
+members = [".", "third_party/gpui-base", "crates/text-conformance", "crates/quill-calls-sys", "crates/webview-protocol", "crates/webview-host", "crates/panic-guard", "crates/quill-wasm-demo"]
 resolver = "2"
 
 # Never crash (docs/contributing/panic-safety.md, phases A and B). Test code is
@@ -109,13 +109,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 fast_image_resize = { version = "6", optional = true }
 # ICC colour management for decoded image files (already in the tree via `image`).
 moxcms = { version = "0.8", optional = true }
-# JPEG XL image files on Windows and Linux, and on macOS before ImageIO reads
-# them (pure Rust, colour-managed through moxcms).
-jxl-oxide = { version = "0.12", optional = true, default-features = false, features = ["rayon", "moxcms"] }
-libloading = "0.9"
-libc = "0.2"
 log = "0.4"
-quill-calls-sys = { path = "crates/quill-calls-sys" }
 qrcode = { version = "0.15", optional = true, default-features = false, features = ["image"] }
 rand = "0.10"
 # Window handles: macOS sharing type, Windows display affinity (capture blocking).
@@ -125,21 +119,10 @@ serde = { version = "1", features = ["derive"] }
 # with its keys in their order. GPUI turns it on too, but core builds need it.
 serde_json = { version = "1", features = ["preserve_order"] }
 semver = "1"
-# In-process audio: call tones, notification sounds, voice/audio playback
-# (CoreAudio / WASAPI / ALSA via cpal; MP3/AAC/FLAC/Vorbis/WAV via symphonia).
-rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav"] }
-# Ogg/Opus voice notes (symphonia has no Opus decoder): pure-Rust Ogg demux
-# and RFC 8251-conformant Opus decoder, no C dependency.
-ogg = { version = "0.9", optional = true }
-opus-decoder = { version = "0.1", optional = true }
-# Voice-note recording: microphone via cpal (same backend rodio plays
-# through) and a pure-Rust Opus encoder, muxed with `ogg`. No external binary.
-cpal = { version = "0.18", optional = true, default-features = false }
 # Call noise suppression (docs/decisions/call-capture.md): RNNoise ported to
 # Rust, run on Quill's own 10 ms microphone frames before tgcalls encodes
 # them. Pure Rust; the library only, not its command-line tool.
 nnnoiseless = { version = "0.5.2", default-features = false }
-rusty-opus = { version = "1", optional = true }
 # Wallpaper patterns: Telegram ships them as (gzipped) SVG. Already in the
 # lockfile through GPUI; no text or raster-image features are needed.
 resvg = { version = "0.51", default-features = false, features = ["svgz"], optional = true }
@@ -148,7 +131,6 @@ resvg = { version = "0.51", default-features = false, features = ["svgz"], optio
 # Windows renderer, with these features; tiny-skia through resvg).
 cosmic-text = { version = "0.19", optional = true }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"], optional = true }
-ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
 sha2 = "0.11"
 # Emoji set packs (docs/decisions/emoji-set-style.md): stored (uncompressed)
 # zip entries only. The Windows in-app updater (src/update_install/bundle.rs)
@@ -194,16 +176,8 @@ cbc = "0.2"
 hmac = "0.13"
 hkdf = "0.13"
 # Passkeys from a phone (hybrid / caBLE v2, docs/decisions/passkeys-hybrid.md):
-# the tunnel's AES-256-GCM, and its websocket. tungstenite brings no TLS of its
-# own; it runs over a rustls stream with the ring provider and the webpki
-# roots, the same stack ureq already links. No OpenSSL.
+# the tunnel's AES-256-GCM.
 aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-# Verifies the Ed25519 signature on update packages (src/update_install/signature.rs).
-ring = { version = "0.17", default-features = false, features = ["alloc"] }
-webpki-roots = "1"
-interprocess = { version = "2", default-features = false }
 # Interface language packs (docs/decisions/language-packs.md): lock-free reads
 # of the current strings from render code, CLDR plural rules (ICU4X,
 # Unicode-3.0) and GPUI's string type without GPUI itself.
@@ -228,9 +202,32 @@ features = ["gpui-pre", "component", "assets", "syntect", "x11"]
 version = "=1.0.0"
 optional = true
 
+# Desktop-only native/network/IPC dependencies excluded from wasm32-unknown-unknown.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+libloading = "0.9"
+libc = "0.2"
+quill-calls-sys = { path = "crates/quill-calls-sys" }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Verifies the Ed25519 signature on update packages (src/update_install/signature.rs).
+ring = { version = "0.17", default-features = false, features = ["alloc"] }
+webpki-roots = "1"
+interprocess = { version = "2", default-features = false }
+jxl-oxide = { version = "0.12", optional = true, default-features = false, features = ["rayon", "moxcms"] }
+rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav"] }
+ogg = { version = "0.9", optional = true }
+opus-decoder = { version = "0.1", optional = true }
+cpal = { version = "0.18", optional = true, default-features = false }
+rusty-opus = { version = "1", optional = true }
+ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Browser monotonic and wall-clock time (`std::time::Instant::now` panics on wasm32-unknown-unknown).
+web-time = "1.1"
+
 # The Linux and Windows in-app updater (src/update_install/bundle.rs, not built
-# on macOS) reads the release tarball; flate2 above does the gunzip.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
+# on macOS or wasm32) reads the release tarball; flate2 above does the gunzip.
+[target.'cfg(not(any(target_os = "macos", target_arch = "wasm32")))'.dependencies]
 tar = { version = "0.4", default-features = false }
 
 # tray-icon is GTK/libappindicator on Linux and needs gtk::init plus a GTK main

@@ -16,13 +16,14 @@ use crate::ui::screenshot_demo::{DemoSpec, register_demos};
 use gpui_kit::*;
 use quill::calls::engine::{MediaDevice, MediaDeviceKind, RemoteVideoState};
 use quill::calls::live_video::LiveKey;
+use quill::clock::Instant;
 use quill::diagnostics::DiagnosticSink;
 use quill::state::{ActiveCall, Session};
 use quill::telegram::client::copy_and_parse;
 use quill::telegram::envelope::{CallState, ReadyParams};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The demo call and its peer.
 pub(super) const CALL: i32 = 4501;

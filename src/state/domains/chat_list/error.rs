@@ -242,7 +242,7 @@ impl Session {
         }
         // A 404 ends a list. Any other failure (a timeout, a 500) waits
         // and asks again, or paging stopped until the next reconnect.
-        let now = std::time::Instant::now();
+        let now = crate::clock::Instant::now();
         let list = &mut self.chat_list;
         match pending.map(|p| p.purpose) {
             Some(RequestPurpose::LoadChats) => {

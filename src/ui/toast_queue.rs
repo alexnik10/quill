@@ -8,11 +8,12 @@
 
 use super::status_note::{NoteKind, StatusNote};
 use gpui_kit::Task;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The note when none is current.
 static NO_NOTE: LazyLock<StatusNote> = LazyLock::new(StatusNote::default);
@@ -422,7 +423,8 @@ impl ToastQueue {
 mod tests {
     use super::ToastQueue;
     use crate::ui::status_note::StatusNote;
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     fn secs(start: Instant, s: u64) -> Instant {
         start + Duration::from_secs(s)

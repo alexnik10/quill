@@ -261,7 +261,7 @@ enum PoolState {
     /// again after [`POOL_RETRY`], not on every frame.
     Failed {
         size: (u32, u32),
-        at: std::time::Instant,
+        at: quill::clock::Instant,
     },
 }
 
@@ -292,7 +292,7 @@ impl Surfaces {
                 Some(pool) => PoolState::Ready { size, pool },
                 None => PoolState::Failed {
                     size,
-                    at: std::time::Instant::now(),
+                    at: quill::clock::Instant::now(),
                 },
             };
         }
@@ -435,7 +435,7 @@ mod tests {
     use super::*;
     use quill::calls::live_video::LiveRotation;
     use quill::calls::live_video::convert::gradient_frame;
-    use std::time::Instant;
+    use quill::clock::Instant;
 
     fn frame(width: u16, height: u16, rotation: LiveRotation) -> LiveFrame {
         LiveFrame::new(

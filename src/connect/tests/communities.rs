@@ -546,7 +546,7 @@ fn every_community_gets_its_full_info_once_in_the_poll() {
     );
     let outcome = rig.driver.poll_ticks(
         crate::connect::TickScope::Background,
-        std::time::Instant::now(),
+        crate::clock::Instant::now(),
         super::ONLINE,
     );
     assert!(outcome.progressed);

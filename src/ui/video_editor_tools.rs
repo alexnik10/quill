@@ -11,11 +11,11 @@ use super::video_editor::{VideoEditorDialog, palette};
 use super::video_editor_timeline::{Drag, StagePress};
 use super::video_player::{PlayState, Purpose, VideoPlayer, supported, video_frame};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::sticker_video::square_crop;
 use quill::video_edit::{Crop, quality_levels, turned_size};
 use quill::video_timeline::{CropArea, crop_dragged, crop_grab_at};
-use std::time::Instant;
 
 /// `photoEditorCropPointSize`: the corner brackets are twice this long.
 const BRACKET: f32 = 20.0;

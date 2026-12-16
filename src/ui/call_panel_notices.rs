@@ -210,11 +210,11 @@ mod tests {
             user_id: 11,
             is_outgoing: true,
             is_video: false,
-            progress: quill::state::CallProgress::first(state, std::time::Instant::now()),
-            started_at: std::time::Instant::now(),
+            progress: quill::state::CallProgress::first(state, quill::clock::Instant::now()),
+            started_at: quill::clock::Instant::now(),
             action: quill::state::CallAction::Idle,
             transport: transport.map_or_else(Default::default, |state| {
-                CallTransport::reported(state, Default::default(), std::time::Instant::now())
+                CallTransport::reported(state, Default::default(), quill::clock::Instant::now())
                     .unwrap_or(CallTransport::Failed {
                         reason: String::new(),
                         link: None,

@@ -13,7 +13,7 @@
 #![deny(clippy::indexing_slicing)]
 
 pub mod gain;
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 mod output;
 pub mod ring;
 pub mod watch;
@@ -173,7 +173,7 @@ fn mixed_sample<'a>(frames: impl Iterator<Item = &'a [u8]>, index: usize) -> i16
 /// device.
 pub struct StreamPlayer {
     audio: std::sync::Arc<StreamAudio>,
-    #[cfg(feature = "ui")]
+    #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
     _output: output::Output,
 }
 
@@ -181,7 +181,7 @@ impl StreamPlayer {
     /// Open the output named `device` (a speaker name as the engine lists it; `None`
     /// or an unknown name is the system default) at `volume`.
     pub fn open(device: Option<&str>, volume: f32, muted: bool) -> Result<Self, String> {
-        #[cfg(feature = "ui")]
+        #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
         {
             let (output, audio) = output::Output::open(device, volume, muted)?;
             Ok(Self {
@@ -189,7 +189,7 @@ impl StreamPlayer {
                 _output: output,
             })
         }
-        #[cfg(not(feature = "ui"))]
+        #[cfg(any(not(feature = "ui"), target_arch = "wasm32"))]
         {
             let _ = (device, volume, muted);
             Err("This build has no audio output.".into())

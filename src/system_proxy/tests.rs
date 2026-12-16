@@ -4,10 +4,10 @@ use super::{
     proxy_from_env, proxy_from_gsettings, reread_due, serve,
 };
 use crate::calls::proxy::ProxyKind;
+use crate::clock::Instant;
 use crate::proxy::{ProxyDraft, ProxyEntry};
 use crate::telegram::envelope::ConnectionState;
 use std::sync::mpsc::sync_channel;
-use std::time::Instant;
 
 fn proxy(kind: ProxyKind, server: &str, port: u16) -> ProxyDraft {
     let mut proxy = ProxyDraft::empty(kind);

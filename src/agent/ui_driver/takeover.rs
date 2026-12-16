@@ -501,9 +501,9 @@ static FACTS: Mutex<Facts> = Mutex::new(Facts {
 /// Demos and tests pin the clock here (0: the real clock).
 static CLOCK: AtomicU64 = AtomicU64::new(0);
 
-fn epoch() -> std::time::Instant {
-    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    *EPOCH.get_or_init(std::time::Instant::now)
+fn epoch() -> crate::clock::Instant {
+    static EPOCH: std::sync::OnceLock<crate::clock::Instant> = std::sync::OnceLock::new();
+    *EPOCH.get_or_init(crate::clock::Instant::now)
 }
 
 /// Milliseconds on the takeover clock (starts at 1, so 0 means "never").

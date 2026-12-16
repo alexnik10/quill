@@ -2,9 +2,9 @@
 //! the creation options, the added passkey and failures. Nothing is
 //! optimistic: a passkey leaves the list only after the server confirmed
 //! the removal, and joins it only with the server's `passkey`.
+use crate::clock::Instant;
 use crate::passkeys::{PasskeysPayload, PasskeysPurpose};
 use crate::state::*;
-use std::time::Instant;
 
 fn passkeys_purpose(purpose: Option<RequestPurpose>) -> Option<PasskeysPurpose> {
     match purpose {

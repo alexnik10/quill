@@ -8,7 +8,7 @@ use super::*;
 use crate::advanced::debug_mode::call_log;
 use crate::calls::engine::StreamState;
 use crate::calls::stream_audio::watch::PlaybackWatch;
-use std::time::Instant;
+use crate::clock::Instant;
 
 impl<S: JsonSender> ConnectDriver<S> {
     pub(crate) fn watch_call_sound(&mut self, now: Instant) {

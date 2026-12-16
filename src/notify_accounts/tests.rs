@@ -96,7 +96,7 @@ fn the_setting_appears_with_two_accounts() {
 
 #[test]
 fn background_status_follows_the_authorization_state() {
-    let now = std::time::Instant::now();
+    let now = crate::clock::Instant::now();
     assert_eq!(
         background_status(&AuthorizationState::WaitTdlibParameters, now),
         BackgroundStatus::Connecting { since: now }
@@ -137,7 +137,7 @@ fn background_status_follows_the_authorization_state() {
 fn a_refused_database_stops_the_background_client_and_says_so() {
     let status = background_status(
         &AuthorizationState::StartupFailed(crate::auth::StartupFailure::WrongKey),
-        std::time::Instant::now(),
+        crate::clock::Instant::now(),
     );
     assert_eq!(status.label(), Some("Couldn't open this account"));
     assert!(status.stops_client());
@@ -512,7 +512,7 @@ fn a_click_shown_for_one_account_never_runs_on_the_next() {
 #[test]
 fn a_start_that_never_leaves_connecting_fails_after_the_give_up() {
     use super::CONNECT_GIVE_UP;
-    let began = std::time::Instant::now();
+    let began = crate::clock::Instant::now();
     let connecting = |at| background_status(&AuthorizationState::WaitTdlibParameters, at);
     let first = connecting(began);
     // Later polls keep the time the start began.
@@ -537,7 +537,7 @@ fn a_start_that_never_leaves_connecting_fails_after_the_give_up() {
 #[test]
 fn a_handed_off_connect_gives_up_by_its_own_start() {
     use super::CONNECT_GIVE_UP;
-    let started = std::time::Instant::now();
+    let started = crate::clock::Instant::now();
     let handed_off = background_status(&AuthorizationState::WaitTdlibParameters, started);
     let later = started + CONNECT_GIVE_UP;
     assert!(matches!(

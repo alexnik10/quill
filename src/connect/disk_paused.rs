@@ -51,7 +51,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             .session
             .media
             .disk_search
-            .due(std::time::Instant::now())
+            .due(crate::clock::Instant::now())
             || keys.is_empty()
         {
             return Ok(());

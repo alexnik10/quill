@@ -1,6 +1,6 @@
 //! The player's clock.
 
-use std::time::Instant;
+use crate::clock::Instant;
 
 /// Whether time runs, and why not.
 #[derive(Clone, Copy, Debug, PartialEq)]

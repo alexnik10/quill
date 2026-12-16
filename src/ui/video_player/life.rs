@@ -5,7 +5,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::PlayerError;
-use std::time::Instant;
+use quill::clock::Instant;
 
 pub(super) enum Life {
     /// `awaiting`: a new picture is wanted since then (opened, seeked,

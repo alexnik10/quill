@@ -11,6 +11,7 @@ use super::gift_market_demo::{ME, RESALE_GIFT, listing, resale_page, seed_gift_m
 use super::gift_market_state::{CraftStage, MarketBox};
 use super::screenshot_demo::{DemoSpec, register_demos};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::diagnostics::MemorySink;
 use quill::gift_market::{
     CraftGate, CraftGift, CraftResult, CraftSession, ResaleFilter, ResaleSearch, parse_resale_page,
@@ -20,7 +21,7 @@ use quill::premium_hub::upgraded::parse_collectible;
 use quill::state::Session;
 use serde_json::Value;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 register_demos![
     DemoSpec::ready(

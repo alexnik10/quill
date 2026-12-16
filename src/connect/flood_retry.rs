@@ -9,10 +9,11 @@
 //! second copy can go out meanwhile. Everything else surfaces as before,
 //! with the "Too many attempts" notice for user actions (reducer side).
 use super::*;
+use crate::clock::Instant;
 use crate::ids::{ChatId, RequestId};
 use crate::state::{PENDING_REQUEST_TTL, RequestPurpose};
 use crate::telegram::envelope::{Envelope, EnvelopePayload};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A read is re-sent at most this many times after a 429.
 pub const FLOOD_RETRY_MAX_ATTEMPTS: u8 = 3;

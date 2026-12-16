@@ -847,7 +847,7 @@ fn group_call_unanswered_mute_toggle_is_swept_and_settling_resumes() {
     ingest_call_json(&mut driver, &seq, &sink, &me);
     assert!(is_muted_self(&driver), "held while the request is pending");
     driver.session.connection = crate::telegram::envelope::ConnectionState::Ready;
-    let later = std::time::Instant::now() + crate::state::PENDING_REQUEST_TTL;
+    let later = crate::clock::Instant::now() + crate::state::PENDING_REQUEST_TTL;
     assert!(
         driver
             .session

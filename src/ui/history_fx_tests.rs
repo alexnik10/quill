@@ -164,7 +164,7 @@ fn the_date_shows_as_soon_as_a_separator_leaves_the_top(cx: &mut TestAppContext)
 fn a_finished_reaction_fly_leaves_the_slot(cx: &mut TestAppContext) {
     let (app, mut vcx) = opened(cx);
     let vcx = &mut vcx;
-    let long_ago = std::time::Instant::now()
+    let long_ago = quill::clock::Instant::now()
         .checked_sub(Duration::from_secs(5))
         .expect("the clock has run for five seconds");
     app.update(vcx, |app, cx| {

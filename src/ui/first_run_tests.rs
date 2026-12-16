@@ -87,7 +87,7 @@ fn the_replay_from_settings_plays_over_the_signed_in_app(cx: &mut TestAppContext
     // Without its clip the notice shows at once; then the highlights.
     vcx.update(|_, cx| {
         app.update(cx, |app, _| {
-            app.first_run = FirstRun::welcome(None, std::time::Instant::now());
+            app.first_run = FirstRun::welcome(None, quill::clock::Instant::now());
         });
     });
     frames(&mut vcx);

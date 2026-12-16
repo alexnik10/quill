@@ -18,6 +18,7 @@ use super::screen::{
     ShareVisibility, SourceId, SourceKind, Thumbnail, fit_capture_size, nv12_to_i420,
 };
 use super::{CaptureError, CaptureEvent, FrameSink, VideoFrame};
+use crate::clock::Instant;
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
@@ -45,7 +46,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long to wait for a ScreenCaptureKit completion handler.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);

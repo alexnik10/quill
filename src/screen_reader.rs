@@ -63,7 +63,8 @@ mod platform {
 /// up yet, or that restarted, is picked up on a later call instead of never.
 #[cfg(any(all(feature = "ui", target_os = "linux"), test))]
 mod watcher {
-    use std::time::{Duration, Instant};
+    use crate::clock::Instant;
+    use std::time::Duration;
 
     /// How long after a watch that never reached the bus the next may start;
     /// it doubles with each miss in a row, up to `MAX_DOUBLINGS` times.
@@ -149,7 +150,7 @@ mod watcher {
     #[cfg(test)]
     mod tests {
         use super::{EndGuard, RETRY_AFTER, Watch};
-        use std::time::Instant;
+        use crate::clock::Instant;
 
         #[test]
         fn a_watcher_that_panics_still_ends_its_watch() {
@@ -210,9 +211,9 @@ mod watcher {
 #[cfg(all(feature = "ui", target_os = "linux"))]
 mod platform {
     use super::watcher::{EndGuard, Watch};
+    use crate::clock::Instant;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Instant;
 
     static ON: AtomicBool = AtomicBool::new(false);
     static WATCH: Mutex<Watch> = Mutex::new(Watch::Idle);

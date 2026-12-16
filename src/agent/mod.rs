@@ -38,11 +38,50 @@ pub mod cli;
 pub mod events;
 pub mod grants;
 pub mod guide;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod link;
+#[cfg(target_arch = "wasm32")]
+pub mod link {
+    use std::path::PathBuf;
+
+    pub fn executable() -> Option<PathBuf> {
+        None
+    }
+
+    pub fn shown_executable() -> Option<PathBuf> {
+        None
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
+#[cfg(target_arch = "wasm32")]
+pub mod mcp {
+    pub fn run() -> i32 {
+        1
+    }
+}
 pub mod pacing;
 pub mod prompts;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod server;
+#[cfg(target_arch = "wasm32")]
+pub mod server {
+    pub const HEADER: &str = "quill-agent 1";
+    pub const OFF_MESSAGE: &str = concat!(
+        "Agent access is off in Quill. Ask the user to turn it on in Quill: ",
+        switch_place!(),
+        "."
+    );
+    pub const REVOKED_MESSAGE: &str = concat!(
+        "The user disconnected this agent in Quill. Don't reconnect; ask the user to press Allow again for it in Quill: ",
+        settings_place!(),
+        "."
+    );
+
+    pub fn connected_agents() -> usize {
+        0
+    }
+}
 mod subscription;
 pub mod summary;
 pub mod td;

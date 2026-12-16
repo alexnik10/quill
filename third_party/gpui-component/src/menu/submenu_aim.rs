@@ -19,7 +19,8 @@
 //! the two panels are. It holds the wake-up `W` (a `Task` in an app) for as
 //! long as the aim waits, so leaving the stage cancels it; tests use `()`.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 
 use gpui::{Bounds, Pixels, Point, point};
 

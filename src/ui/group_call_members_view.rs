@@ -8,8 +8,8 @@
 use super::app::QuillApp;
 use super::frame_clock::{follow_app, trace_slice_render};
 use gpui_kit::*;
+use quill::clock::Instant;
 use std::ops::Range;
-use std::time::Instant;
 
 pub(super) const ROW_HEIGHT: f32 = 56.;
 

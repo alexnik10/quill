@@ -2,6 +2,7 @@
 //! no `updateChatActiveStories` for chats past the point loaded.
 use super::super::*;
 use super::*;
+use crate::clock::Instant;
 use crate::diagnostics::{DiagnosticSink, MemorySink};
 use crate::ids::AccountKey;
 use crate::platform::MemorySecretStore;
@@ -11,7 +12,7 @@ use crate::telegram::envelope::StoryListView;
 use serde_json::Value;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 struct Lists {
     driver: ConnectDriver<Arc<RecordingSender>>,

@@ -3,10 +3,10 @@
 
 use super::Key;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::notify::OsNotification;
 use quill::notify::custom::{self, FAST_ANIM_MS, SLOW_HIDE_MS};
 use std::path::PathBuf;
-use std::time::Instant;
 
 /// A value moving from `from` to `to` (tdesktop `anim::value`).
 #[derive(Debug, Clone, Copy)]

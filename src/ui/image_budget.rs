@@ -38,6 +38,7 @@
 
 use super::image_decode::{self, DecodeSize};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::telegram::envelope::MiniThumbnail;
 use smallvec::SmallVec;
@@ -47,7 +48,7 @@ use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 mod cache_scope;
 mod cells;
@@ -1225,7 +1226,7 @@ mod tests {
         note_activity();
         let due = idle_trim_due().expect("activity schedules a trim");
         assert!(
-            due >= std::time::Instant::now()
+            due >= quill::clock::Instant::now()
                 + IDLE_AFTER.saturating_sub(std::time::Duration::from_millis(50))
         );
         super::IDLE_TRIMMED.with(|trimmed| trimmed.set(super::ACTIVITY.with(|a| a.get())));

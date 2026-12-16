@@ -1,13 +1,14 @@
 //! Exit with TDLib clients open, closing and closed. Each case is a child
 //! process re-running one test, since the exit itself is under test.
 use super::*;
+use crate::clock::Instant;
 use crate::diagnostics::DiagnosticSink;
 use crate::diagnostics::MemorySink;
 use crate::telegram::client::{LiveTdJson, copy_and_parse};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const CHILD: &str = "QUILL_TEST_HUB_EXIT_CHILD";
 

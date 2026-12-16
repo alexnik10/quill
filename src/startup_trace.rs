@@ -5,10 +5,10 @@
 //! load after the first call.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::{SystemTime, UNIX_EPOCH};
 use crate::locks::LockExt;
 use std::io::Write;
 use std::sync::{Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 struct Trace {
     file: std::fs::File,

@@ -265,7 +265,7 @@ fn a_failed_owner_save_is_retried_after_its_deadline_without_a_new_claim() {
     // The folder's place is taken by a file: the owner file cannot be saved.
     std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
     std::fs::write(&folder, b"in the way").unwrap();
-    let start = std::time::Instant::now();
+    let start = crate::clock::Instant::now();
     t.driver.claim_account_owner(start);
     assert_eq!(
         t.driver.owner_claim,

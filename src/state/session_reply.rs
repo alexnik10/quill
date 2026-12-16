@@ -20,7 +20,7 @@ pub enum ReplyTarget {
     /// limit, a 500): the strip keeps loading, and the row is asked for
     /// again once `until` is over, up to [`MAX_REPLY_ATTEMPTS`] asks.
     Retry {
-        until: std::time::Instant,
+        until: crate::clock::Instant,
         attempts: u8,
     },
 }
@@ -588,7 +588,8 @@ impl Session {
                 .get(&(message.chat_id.0, message.id.0))
             {
                 None => {}
-                Some(ReplyTarget::Retry { until, .. }) if std::time::Instant::now() >= *until => {}
+                Some(ReplyTarget::Retry { until, .. })
+                    if crate::clock::Instant::now() >= *until => {}
                 Some(_) => continue,
             }
             let target_chat = reply.target_chat(message.chat_id);
@@ -693,7 +694,7 @@ impl Session {
                 self.messages.reply_targets.insert(
                     key,
                     ReplyTarget::Retry {
-                        until: std::time::Instant::now(),
+                        until: crate::clock::Instant::now(),
                         attempts,
                     },
                 );
@@ -771,7 +772,7 @@ impl Session {
         chat_id: ChatId,
         message_id: MessageId,
         code: i32,
-        now: std::time::Instant,
+        now: crate::clock::Instant,
     ) {
         let Some(ReplyTarget::Loading { attempts, .. }) =
             self.messages.reply_targets.get(&(chat_id.0, message_id.0))
@@ -862,7 +863,7 @@ impl Session {
     /// Stories the shown chats' rows reply to that are not cached yet, for
     /// `getStory` (the strip's picture comes from them). One known to be
     /// gone, or waiting out a failure at `now`, is left out.
-    pub fn reply_story_candidates(&self, now: std::time::Instant) -> Vec<(ChatId, i32)> {
+    pub fn reply_story_candidates(&self, now: crate::clock::Instant) -> Vec<(ChatId, i32)> {
         let mut wanted: Vec<(ChatId, i32)> = self
             .chats_shown()
             .iter()

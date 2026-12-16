@@ -26,8 +26,9 @@ use super::super::frame_grid::{self, ContentGrid, Source};
 use super::super::frame_grid::{Vsync, display_grid};
 use super::{Picture, PlayState, VideoPlayer};
 use gpui_kit::*;
+use quill::clock::Instant;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Called with the element's width in logical pixels when it changes.
 pub(crate) type WidthReport = Rc<dyn Fn(f32, &mut App)>;

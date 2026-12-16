@@ -417,8 +417,8 @@ fn a_sent_sticker_flies_from_the_panel_to_its_message_and_lands(cx: &mut TestApp
     assert_eq!(send_fly::flight_state(), Some(false), "armed, waiting");
 
     // TDLib's answer: the message with the clock's date.
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = quill::clock::SystemTime::now()
+        .duration_since(quill::clock::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i32;
     app.update(vcx, |app, cx| {

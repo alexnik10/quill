@@ -6,8 +6,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::{Player, Shared, State, lock};
+use crate::clock::Instant;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The decode thread's turns so far, and whether it ended.
 #[derive(Debug, Default)]

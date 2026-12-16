@@ -6,8 +6,8 @@ use quill::lang::{Key, keys, tr, tr_with};
 use quill::local_time::{civil_local, hhmm};
 
 pub(super) fn now_unix() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    quill::clock::SystemTime::now()
+        .duration_since(quill::clock::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 

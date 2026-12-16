@@ -120,7 +120,7 @@ impl QuillApp {
                     .unwrap_or(chat.unread_count)
             }),
         };
-        let rows_started = std::time::Instant::now();
+        let rows_started = quill::clock::Instant::now();
         let mark = self.chrome_mark();
         let (build, splice, patch) = match messages {
             RowsInput::Build(messages) => (Some(messages), None, Vec::new()),
@@ -355,7 +355,7 @@ impl QuillApp {
         // highlight fade, even onto the message highlighted before.
         match (highlight_id, jump_serial) {
             (Some(_), serial) if self.history.highlight_fade.map(|f| f.0) != Some(serial) => {
-                self.history.highlight_fade = Some((serial, std::time::Instant::now()));
+                self.history.highlight_fade = Some((serial, quill::clock::Instant::now()));
             }
             (None, _) => self.history.highlight_fade = None,
             _ => {}
@@ -883,7 +883,7 @@ impl QuillApp {
         {
             self.frame
                 .motion
-                .start_reveal(prev_count, std::time::Instant::now());
+                .start_reveal(prev_count, quill::clock::Instant::now());
         }
         // A sent message turns a freeform wallpaper.
         if following && !newer_page && outgoing {

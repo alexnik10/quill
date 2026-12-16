@@ -22,10 +22,11 @@
 //!   own (`select_check::Frame`).
 #![deny(clippy::indexing_slicing)]
 
+use quill::clock::Instant;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// `st::itemRevealDuration`.
 pub(crate) const REVEAL_DURATION: Duration = Duration::from_millis(150);
@@ -366,7 +367,8 @@ mod tests {
         CheckOf, Glide, MotionState, REVEAL_DURATION, SELECTION_MODE_DURATION, SELECTION_OFFSET,
         SelectionFx, bubble_slide, ease_out_circ, linear, progress, reveal_active, reveal_shift,
     };
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)

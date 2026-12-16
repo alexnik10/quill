@@ -2,6 +2,7 @@
 //! notice, the stale pending-request sweep, and the history Retry state.
 use super::super::*;
 use super::*;
+use crate::clock::Instant;
 use crate::diagnostics::{DiagnosticSink, MemorySink};
 use crate::ids::{AccountKey, ChatId, RequestId};
 use crate::platform::MemorySecretStore;
@@ -10,7 +11,7 @@ use crate::telegram::client::copy_and_parse;
 use crate::telegram::envelope::{ErrorClass, TdError};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 struct Harness {
     driver: ConnectDriver<Arc<RecordingSender>>,

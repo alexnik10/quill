@@ -232,7 +232,7 @@ fn a_kept_tail_keeps_the_replied_messages_of_rows_paged_out() {
         ChatId(7),
         MessageId(50),
         400,
-        std::time::Instant::now(),
+        crate::clock::Instant::now(),
     );
     switch(&mut session, 8);
     assert_eq!(len(&session, 7), CLOSED_TAIL_KEEP);
@@ -897,7 +897,7 @@ fn a_reported_ad_stays_hidden_after_its_chat_is_dropped() {
         session.sponsored_message(ChatId(1), 9001).is_none(),
         "and its ads"
     );
-    assert!(session.sponsored_fetch_due(ChatId(1), std::time::Instant::now()));
+    assert!(session.sponsored_fetch_due(ChatId(1), crate::clock::Instant::now()));
     // TDLib's list still has the ad when the chat opens again.
     switch(&mut session, 1);
     sponsored_answer(&mut session, &seq, &sink, 1);

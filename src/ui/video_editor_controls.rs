@@ -13,13 +13,13 @@ use gpui_kit::TestSupportExt;
 use gpui_kit::component::{Icon, Sizable};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::video_edit::{quality_label, quality_levels};
 use quill::video_timeline::{
     QUALITY_DOT, QUALITY_DOT_ACTIVE, QUALITY_HEIGHT, QUALITY_LABEL_SKIP, QUALITY_LINE,
     QUALITY_LINE_GAP, quality_dot_x, quality_index_at,
 };
-use std::time::Instant;
 
 /// `photoEditorButtonBarWidth` / `photoEditorButtonBarHeight`.
 const BAR_WIDTH: f32 = 422.0;

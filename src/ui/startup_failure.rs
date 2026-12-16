@@ -23,12 +23,13 @@ pub(crate) use device_loss::{recover_after_gpu_loss, reopen_main_window};
 #[cfg(target_os = "linux")]
 use gpui_kit::ForegroundExecutor;
 use gpui_kit::Platform;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use std::cell::Cell;
 use std::rc::Rc;
 #[cfg(target_os = "linux")]
 use std::rc::Weak;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Report `error` from opening the main window and end the process.
 #[expect(

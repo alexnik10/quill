@@ -207,8 +207,8 @@ fn append_line(path: &Path, message: &str, max_bytes: u64) {
     if std::fs::metadata(path).is_ok_and(|m| m.len() > max_bytes) {
         let _ = std::fs::rename(path, path.with_extension("log.old"));
     }
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let stamp = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map(|d| format!("{}.{:03}", d.as_secs(), d.subsec_millis()))
         .unwrap_or_else(|_| "0".into());
     if let Ok(mut file) = std::fs::OpenOptions::new()

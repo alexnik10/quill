@@ -18,7 +18,7 @@ pub struct ChatSponsoredMessages {
     pub dismissed: std::collections::HashSet<i64>,
     /// When the response arrived (tdesktop `lastReceived`): refetches inside
     /// `SPONSORED_REFETCH_AFTER` are skipped.
-    pub fetched_at: Option<std::time::Instant>,
+    pub fetched_at: Option<crate::clock::Instant>,
     /// The ads placed in the history so far, in placement order (tdesktop
     /// `Entry::item`): each sits after the message it was placed under and
     /// stays there as newer messages arrive. An ad not listed here is not in

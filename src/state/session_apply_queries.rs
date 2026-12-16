@@ -29,8 +29,8 @@ impl Session {
                 .results
                 .first()
                 .map(|result| (result.title.as_str(), result.description.as_str()));
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let now = crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .map_or(0, |since| since.as_secs() as i64);
             self.location.weather_answered(pending.id, first, now);
             return;

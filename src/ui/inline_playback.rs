@@ -12,6 +12,7 @@ use super::play_intent::{PlayKind, PlayTarget};
 use super::playback_state::{ChatMessage, GifPlayback, GifRun, PlayingGif};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::{ChatId, FileId, MessageId};
 use quill::lang::{keys, tr};
 use quill::local_path::sandboxed_display_path;
@@ -19,7 +20,6 @@ use quill::telegram::envelope::MessageContent;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
 
 /// The `image/gif` file a message loops in its row: a GIF animation, or a
 /// GIF sent as a picture file, which tdesktop plays as an animation too
@@ -427,7 +427,7 @@ impl QuillApp {
     }
 
     /// The one wake-up task, due at `due`; it replaces the task that ran.
-    fn arm_record_timer(&mut self, due: std::time::Instant, cx: &mut Context<Self>) {
+    fn arm_record_timer(&mut self, due: quill::clock::Instant, cx: &mut Context<Self>) {
         // window-scope: the step runs as the window the recording was made in (`recording_tick_in_window`).
         // screen-scope: the recording is the app's alone and ends with the account switch (its farewell cancels it).
         let task = cx.spawn(async move |this, cx| {

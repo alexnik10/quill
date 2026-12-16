@@ -17,8 +17,9 @@
 #![cfg(feature = "ui")]
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use std::sync::mpsc::{Sender, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cpal::{ErrorKind, FromSample, Sample};
 

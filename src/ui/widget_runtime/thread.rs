@@ -6,13 +6,14 @@ use super::backend::Resources;
 use super::ffi::{Native, Shared};
 use super::{Frame, Inbox, Input, Launch, Outbox, RuntimeEvent, WIDGETS, clock_ms, paint};
 use gpui_kit::RenderImage;
+use quill::clock::Instant;
 use quill::message_widget::link::{self, LinkKind};
 use quill::message_widget::storage;
 use serde_json::Value;
 use smallvec::SmallVec;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tiny_skia::{Color, Pixmap, Rect};
 
 /// What the thread keeps between paints.

@@ -21,9 +21,10 @@ use objc2_app_kit::{
     NSPressGestureRecognizer, NSStringDrawing, NSTouchTypeMask, NSView,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSTimer};
+use quill::clock::Instant;
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `st::slideWrapDuration` and `st::dialogsOnlineBadgeDuration`.
 const ANIMATION: Duration = Duration::from_millis(150);

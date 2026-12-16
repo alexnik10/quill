@@ -22,6 +22,7 @@ use super::selection_html::rich_html_note;
 use super::status_note::StatusNote;
 use super::wake_wait::{PassEnd, PollPace, backlog_hold, run_poll_loop};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::connect::{ClosingSet, ConnectBlocker, LiveConnect, start_background_live_connect};
 use quill::diagnostics::DiscardSink;
 use quill::ids::{AccountKey, ChatId};
@@ -36,7 +37,7 @@ use quill::settings::{
 };
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 mod account_row;
 mod calls;

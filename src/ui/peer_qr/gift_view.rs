@@ -7,13 +7,13 @@
 
 use super::super::app::QuillApp;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::peer_qr::gift_pattern::{
     ENTRY_MS, GiftMetrics, SYMBOL_ALPHA, gift_models, gift_symbols, model_scale, symbol_opacity,
 };
 use quill::peer_qr::pattern::{Falloff, LAYER_BAND, Rect, drift_offset, overlaps};
 use quill::peer_qr::theme::ThemeGift;
 use std::sync::Arc;
-use std::time::Instant;
 
 /// Symbols are drawn in this many opacity steps: GPUI paints images at
 /// full opacity, so each step is its own layer.

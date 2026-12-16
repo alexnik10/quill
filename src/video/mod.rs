@@ -78,8 +78,8 @@ pub fn write_video_note_thumbnail(src: &Path) -> Option<VideoNoteThumbnail> {
     let _guard = crate::local_path::lock_shared_media_cache();
     let dir = video_note_thumbnail_dir();
     crate::local_path::secure_create_dir(&dir).ok()?;
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .ok()?
         .as_nanos();
     let dest = dir.join(format!("{}-{nanos}.jpg", std::process::id()));
@@ -588,6 +588,11 @@ fn wait_for_cancelable_child(
         let waited = child.wait();
         (leave_spawned(extraction), waited)
     };
+    #[cfg(not(any(unix, windows)))]
+    let (cancelled, waited) = {
+        let waited = child.wait();
+        (leave_spawned(extraction), waited)
+    };
     if cancelled {
         // Cancelled: the killer's signal ended the child and it is reaped
         // here. (The UI drops stale completions by epoch instead of showing
@@ -713,7 +718,7 @@ pub type PreviewFrame = Arc<Mutex<(u64, Vec<u8>)>>;
 pub struct VideoNoteCapture {
     path: PathBuf,
     log: PathBuf,
-    started: std::time::Instant,
+    started: crate::clock::Instant,
     capture: Capture,
     preview: PreviewFrame,
     size: i32,
@@ -782,7 +787,7 @@ impl VideoNoteCapture {
         Ok(Self {
             path,
             log,
-            started: std::time::Instant::now(),
+            started: crate::clock::Instant::now(),
             capture: Capture::Recording(child),
             preview: frames,
             size,

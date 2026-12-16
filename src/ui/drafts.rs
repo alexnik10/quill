@@ -120,8 +120,8 @@ impl QuillApp {
         &self,
         cx: &Context<Self>,
     ) -> (DraftContent, Option<SendReply>, u64) {
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now_ms = quill::clock::SystemTime::now()
+            .duration_since(quill::clock::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
         let Some(chat_id) = self.open_chat_id() else {
@@ -241,8 +241,8 @@ impl QuillApp {
         delayed: bool,
         cx: &mut Context<Self>,
     ) {
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now_ms = quill::clock::SystemTime::now()
+            .duration_since(quill::clock::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
         if self.live.is_some() {
@@ -359,8 +359,8 @@ impl QuillApp {
             return;
         };
         let editing = self.screen.chat_ui.is_editing();
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now_ms = quill::clock::SystemTime::now()
+            .duration_since(quill::clock::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
         let _ = live.driver.sync_outgoing_typing(text, editing, now_ms);

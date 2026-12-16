@@ -4,8 +4,9 @@ use crate::calls::engine::{
     StreamChannel, StreamFeeder, StreamFetchError, StreamPort, StreamQuality, StreamReply,
     StreamState,
 };
+use crate::clock::Instant;
 use crate::ids::RequestId;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The server's clock in these tests.
 const SERVER_NOW_MS: i64 = 1_700_000_042_750;

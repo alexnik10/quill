@@ -232,7 +232,7 @@ fn hand_clips(app: &Entity<QuillApp>, vcx: &VisualTestContext) -> usize {
 fn assert_still_open(
     app: &Entity<QuillApp>,
     vcx: &VisualTestContext,
-    first: &[Option<std::time::Instant>],
+    first: &[Option<quill::clock::Instant>],
 ) {
     let now = app.read_with(vcx, |app, _| app.players.stickers.first_frames());
     let gone: Vec<_> = first.iter().filter(|at| !now.contains(at)).collect();

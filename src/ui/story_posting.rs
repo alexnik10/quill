@@ -140,8 +140,8 @@ fn expiry_of(period: i32) -> StoryExpiry {
 }
 
 fn now_millis() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    quill::clock::SystemTime::now()
+        .duration_since(quill::clock::UNIX_EPOCH)
         .map(|since| since.as_millis() as u64)
         .unwrap_or(1)
 }

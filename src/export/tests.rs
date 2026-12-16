@@ -890,7 +890,7 @@ fn a_link_hears_its_worker_end_at_once() {
     assert!(!export.link.worker_ended());
     drop(worker);
     assert!(export.link.worker_ended());
-    let far_off = std::time::Instant::now() + Duration::from_secs(3600);
+    let far_off = crate::clock::Instant::now() + Duration::from_secs(3600);
     assert!(export.link.wait_ended(far_off), "no wait once it ended");
 }
 

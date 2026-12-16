@@ -10,6 +10,7 @@
 use super::super::*;
 use super::*;
 use crate::calls::engine::RemoteVideoState;
+use crate::clock::Instant;
 use crate::diagnostics::{DiagnosticSink, MemorySink};
 use crate::ids::AccountKey;
 use crate::platform::MemorySecretStore;
@@ -21,7 +22,7 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const CLIENT_ID: i32 = 1;
 

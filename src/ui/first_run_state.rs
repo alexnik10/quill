@@ -7,7 +7,8 @@
 use super::motion::{elapsed_since, progress};
 use super::video_player::{PlayState, Transport, VideoPlayer};
 use gpui_kit::Task;
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 /// How long the clip takes to rise out of black.
 pub(super) const FADE_IN: Duration = Duration::from_millis(900);
@@ -350,7 +351,8 @@ pub(super) fn outro_start(
 mod tests {
     use super::super::video_player::{PlayState, Transport};
     use super::{FirstRun, OUTRO, Outro, intro_look, outro_start};
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     fn transport(state: PlayState, position: f64) -> Transport {
         Transport {

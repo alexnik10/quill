@@ -195,7 +195,7 @@ impl QuillApp {
         call: &ActiveGroupCall,
         participant: &ParsedGroupCallParticipant,
         self_speaking: bool,
-        now: std::time::Instant,
+        now: quill::clock::Instant,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         trace_slice_render("group-member-row");

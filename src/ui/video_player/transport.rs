@@ -8,8 +8,9 @@
 //! the elapsed label and the seek bar move without a timer.
 #![deny(clippy::indexing_slicing)]
 
+use quill::clock::Instant;
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Where playback is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -659,7 +660,8 @@ mod tests {
         BackendStatus, Command, Correction, Engine, EngineHealth, Flow, LANDING_WAIT, PlayStart,
         PlayState, TransportMachine, Want, merge_ranges, reconcile,
     };
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     fn ready(position: f64) -> BackendStatus {
         BackendStatus {

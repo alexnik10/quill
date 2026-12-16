@@ -311,7 +311,7 @@ pub(crate) struct ComposerUi {
     /// When this window's AI button last appeared (its sparkle blinks from
     /// there); `None` while it is not drawn. Set and cleared as the button
     /// draws, so each window follows its own composer.
-    pub(super) ai_button_since: std::cell::Cell<Option<std::time::Instant>>,
+    pub(super) ai_button_since: std::cell::Cell<Option<quill::clock::Instant>>,
     /// Composer `#hashtag` / `:emoji` autocomplete popup.
     pub(super) suggest: super::composer_suggest::SuggestUi,
     pub(super) emoji_words: super::emoji_words_ui::EmojiWordsUi,

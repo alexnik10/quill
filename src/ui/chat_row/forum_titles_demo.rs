@@ -60,8 +60,8 @@ impl QuillApp {
             // Its topics have not arrived: the line reads "Loading…".
             (73, "New Forum", &[]),
         ];
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now = quill::clock::SystemTime::now()
+            .duration_since(quill::clock::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         if let Some(owned) = copy_and_parse(
             r#"{"@type":"updateUser","user":{"id":81,"first_name":"Maya","last_name":"","type":{"@type":"userTypeRegular"}}}"#,

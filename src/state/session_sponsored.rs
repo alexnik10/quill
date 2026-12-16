@@ -71,7 +71,7 @@ impl Session {
                 messages_between,
                 views,
                 dismissed,
-                fetched_at: Some(std::time::Instant::now()),
+                fetched_at: Some(crate::clock::Instant::now()),
                 placed,
             },
         );
@@ -98,7 +98,7 @@ impl Session {
     /// Whether `getChatSponsoredMessages` should be sent for `chat_id`: not
     /// after the user hid ads, and not again within five minutes of the last
     /// response (tdesktop `TooEarlyForRequest`).
-    pub fn sponsored_fetch_due(&self, chat_id: ChatId, now: std::time::Instant) -> bool {
+    pub fn sponsored_fetch_due(&self, chat_id: ChatId, now: crate::clock::Instant) -> bool {
         if self.sponsored_hidden() {
             return false;
         }
@@ -175,7 +175,7 @@ impl Session {
     /// ad joins the end of the history. Only for lists without
     /// `messages_between`, fetched within the last five minutes, while the
     /// window holds the latest message. Returns whether an ad was placed.
-    pub fn place_sponsored_at_end(&mut self, now: std::time::Instant) -> bool {
+    pub fn place_sponsored_at_end(&mut self, now: crate::clock::Instant) -> bool {
         if self.open_sponsored_layout() != Some(SponsoredLayout::AppendAtEnd) {
             return false;
         }
@@ -249,7 +249,7 @@ impl Session {
     /// the end of the open chat's history (not placed, or placed with its
     /// media still downloading). The bottom of the history is not its end
     /// yet, so the pull to the next channel waits.
-    pub fn sponsored_unshown_at_end(&self, chat_id: ChatId, now: std::time::Instant) -> bool {
+    pub fn sponsored_unshown_at_end(&self, chat_id: ChatId, now: crate::clock::Instant) -> bool {
         if self.open_chat_id() != Some(chat_id)
             || self.open_sponsored_layout() != Some(SponsoredLayout::AppendAtEnd)
             || !self.sponsored_list_fresh(chat_id, now)
@@ -270,7 +270,7 @@ impl Session {
     }
 
     /// tdesktop `TooEarlyForRequest(list.received)`.
-    fn sponsored_list_fresh(&self, chat_id: ChatId, now: std::time::Instant) -> bool {
+    fn sponsored_list_fresh(&self, chat_id: ChatId, now: crate::clock::Instant) -> bool {
         self.messages
             .sponsored
             .get(&chat_id.0)

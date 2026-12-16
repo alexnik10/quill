@@ -4,6 +4,7 @@ use super::*;
 use crate::calls::engine::CallEngine;
 use crate::calls::engine::{MediaDevice, MediaDeviceKind, MockEngine, RemoteVideoState};
 use crate::calls::live_video::{LiveEnd, LiveFrame, LiveKey, LiveRotation};
+use crate::clock::Instant;
 use crate::diagnostics::DiagnosticSink;
 use crate::diagnostics::MemorySink;
 use crate::state::ActiveCall;
@@ -11,7 +12,6 @@ use crate::telegram::client::copy_and_parse;
 use crate::telegram::envelope::{CallState, MessageSender};
 use serde_json::Value;
 use std::sync::Arc;
-use std::time::Instant;
 
 mod camera_join;
 mod conference;
@@ -366,8 +366,8 @@ fn driver_group_call_management_shapes_and_gates() {
     assert_eq!(sent["@type"], "createVideoChat");
     assert_eq!(sent["start_date"], 0);
     assert_eq!(sent["is_rtmp_stream"], false);
-    let future = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let future = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64
         + 3600;

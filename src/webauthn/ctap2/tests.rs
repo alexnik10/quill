@@ -8,11 +8,12 @@ use super::fake::{CID, CREDENTIAL_ID, FakeKey, Script};
 use super::hid::parse_descriptor;
 use super::pin::{PERMISSION_MAKE_CREDENTIAL, Protocol, SharedSecret, pin_token};
 use super::*;
+use crate::clock::Instant;
 use crate::webauthn::options::{CreationOptions, RequestOptions, UserVerification};
 use ciborium::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn script(edit: impl FnOnce(&mut Script)) -> Arc<Mutex<Script>> {
     let mut script = Script::default();

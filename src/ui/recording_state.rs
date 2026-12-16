@@ -139,7 +139,7 @@ enum RecordWake {
     Armed {
         /// Read by the tests that watch when the wake-up falls.
         #[cfg_attr(not(test), allow(dead_code))]
-        due: std::time::Instant,
+        due: quill::clock::Instant,
         _task: gpui_kit::Task<()>,
     },
 }
@@ -326,7 +326,11 @@ impl RecordingUi {
 
     /// The recording's next wake-up is the task `task`, due at `due`; the
     /// one that ran before is dropped. `false` when nothing records.
-    pub(super) fn set_wake(&mut self, due: std::time::Instant, task: gpui_kit::Task<()>) -> bool {
+    pub(super) fn set_wake(
+        &mut self,
+        due: quill::clock::Instant,
+        task: gpui_kit::Task<()>,
+    ) -> bool {
         let Some(capture) = self.capture_mut() else {
             return false;
         };
@@ -337,7 +341,7 @@ impl RecordingUi {
     /// The wait until the capture's next deadline, `None` when it has none.
     pub(super) fn wake_in(&self) -> Option<std::time::Duration> {
         let capture = self.capture()?;
-        let now = std::time::Instant::now();
+        let now = quill::clock::Instant::now();
         let (acting, limit) = match &capture.media {
             CaptureMedia::Voice(voice) => (!voice.is_paused(), None),
             CaptureMedia::Video(video) => (true, Some(video.time_left())),
@@ -362,7 +366,7 @@ impl RecordingUi {
 
     /// When the next wake-up is due, if one is armed.
     #[cfg(test)]
-    pub(super) fn wake_due(&self) -> Option<std::time::Instant> {
+    pub(super) fn wake_due(&self) -> Option<quill::clock::Instant> {
         match &self.capture()?.wake {
             RecordWake::Armed { due, .. } => Some(*due),
             RecordWake::Stopped => None,

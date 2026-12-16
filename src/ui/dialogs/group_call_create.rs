@@ -32,12 +32,13 @@ use quill::calls::group_call_create::{
     SCHEDULE_MIN_AHEAD_SECS, before_create, check_schedule, countdown, countdown_wait,
     default_schedule_at, join_as_step, schedule_max,
 };
+use quill::clock::Instant;
 use quill::ids::{ChatId, RequestId};
 use quill::lang::{keys, tr, tr_with, trn};
 use quill::telegram::envelope::MessageSender;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The open create flow: the chat, what it creates and the step on screen.
 pub(crate) struct GroupCallCreate {

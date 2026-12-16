@@ -17,9 +17,9 @@ use gpui_kit::gpui::{
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::autoscroll::{Pull, pull, release_stops, scroll_step};
+use quill::clock::Instant;
 use quill::ids::AccountChat;
 use std::rc::{Rc, Weak};
-use std::time::Instant;
 
 /// `PaintCursorImage` is 27 px in tdesktop.
 const MARK_SIZE: f32 = 27.;

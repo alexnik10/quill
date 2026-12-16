@@ -29,13 +29,13 @@ use super::composer_state::DraftClear;
 use super::status_note::StatusNote;
 use super::user_error::user_error;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::composer::{ComposerSnapshot, PrepareError, PreparedMedia};
 use quill::ids::{AccountKey, ChatId, RequestId};
 use quill::lang::{keys, tr, tr_with};
 use quill::text_split::SplitText;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
 
 /// The slots with a send being prepared.
 #[derive(Default)]

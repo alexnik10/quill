@@ -22,6 +22,7 @@ use gpui_kit::{
     px, size,
 };
 use quill::calls::engine::StreamState;
+use quill::clock::Instant;
 use quill::ids::{ChatId, FileId};
 use quill::live_story::fallback_levels;
 use quill::state::LiveBursts;
@@ -29,7 +30,7 @@ use quill::story_viewer::{LiveStoryCall, StoryViewerItem, StoryViewerKind};
 use quill::telegram::envelope::{
     MessageSender, ParsedGroupCallMessage, StickerFormat, StickerItem,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn message(id: i32, date: i32, stars: i64) -> ParsedGroupCallMessage {
     ParsedGroupCallMessage {

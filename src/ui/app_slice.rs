@@ -351,14 +351,14 @@ impl QuillApp {
         };
         // screen-scope: the trim sweeps the caches of whichever windows are open when it runs.
         self.slices.idle_trim = Some(cx.spawn(async move |this, cx| {
-            let wait = due.saturating_duration_since(std::time::Instant::now());
+            let wait = due.saturating_duration_since(quill::clock::Instant::now());
             if !wait.is_zero() {
                 cx.background_executor().timer(wait).await;
             }
             let _ = this.update(cx, |this, cx| {
                 this.slices.idle_trim = None;
                 match super::image_budget::idle_trim_due() {
-                    Some(due) if due > std::time::Instant::now() => {
+                    Some(due) if due > quill::clock::Instant::now() => {
                         this.schedule_idle_image_trim(cx);
                     }
                     Some(_) => this.run_idle_image_trim(&cache, cx),

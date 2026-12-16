@@ -23,11 +23,12 @@
 //! threads (and the shared hub keeps `libtdjson` loaded).
 
 use super::*;
+use crate::clock::Instant;
 use crate::ids::AccountKey;
 use crate::state::ShutdownPhase;
 use crate::telegram::client::{OwnedEnvelope, ReceiveBridge};
 use crate::telegram::envelope::AuthorizationState;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A client still closing after this long is logged once. Not a deadline:
 /// it keeps being drained until Closed.

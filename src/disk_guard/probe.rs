@@ -36,6 +36,11 @@ pub fn read_volume(path: &Path) -> Volume {
     read_available(nearest_existing(path))
 }
 
+#[cfg(not(any(unix, windows)))]
+fn read_available(_path: &Path) -> Volume {
+    Volume::NoSizes
+}
+
 /// [`read_volume`] without what only a slow query can add: on macOS the
 /// purgeable space, which `NSURL` asks CacheDelete for (tens of ms, and it
 /// holds the process-wide file cache lock that AppKit's launch waits on).

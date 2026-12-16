@@ -20,7 +20,7 @@ pub fn chat_unavailable(session: &Session, chat: &ChatSummary) -> bool {
 /// `SponsoredMessages::hasUnshownFor`: the open channel has an ad that
 /// will join the end of its history but has not yet, so the bottom is not
 /// the end yet (`Session::sponsored_unshown_at_end`).
-pub fn sponsored_unshown(session: &Session, chat: ChatId, now: std::time::Instant) -> bool {
+pub fn sponsored_unshown(session: &Session, chat: ChatId, now: crate::clock::Instant) -> bool {
     session.sponsored_unshown_at_end(chat, now)
 }
 

@@ -22,9 +22,10 @@
 
 use super::motion::{Glide, ease_out_circ, elapsed_since, linear, progress};
 use gpui_kit::*;
+use quill::clock::Instant;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// `st::boxDuration` / `emojiPanShowDuration` / toast `durationFadeIn`.
 pub(crate) const ENTER: Duration = Duration::from_millis(200);
@@ -392,7 +393,8 @@ impl Element for MeasureSize {
 mod tests {
     use super::{ENTER, EXIT, Presence, SWAP};
     use crate::ui::motion::linear;
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)

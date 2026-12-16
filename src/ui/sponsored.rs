@@ -64,7 +64,7 @@ pub(super) fn apply_ready_sponsored(
     if let Some(owned) = copy_and_parse(&json, seq, &dyn_sink) {
         session.apply(owned);
     }
-    session.place_sponsored_at_end(std::time::Instant::now());
+    session.place_sponsored_at_end(quill::clock::Instant::now());
 }
 
 /// One `sponsoredMessage` row: Sponsored / Recommended label, title, content,

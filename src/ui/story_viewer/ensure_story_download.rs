@@ -92,7 +92,7 @@ impl QuillApp {
     /// record), and the retry waits out its backoff. Returns
     /// whether a fetch ran.
     pub(in crate::ui) fn warm_story_custom_emoji(&mut self) -> bool {
-        self.warm_story_custom_emoji_with(std::time::Instant::now(), |app, ids| {
+        self.warm_story_custom_emoji_with(quill::clock::Instant::now(), |app, ids| {
             app.live
                 .as_mut()
                 .is_some_and(|live| live.driver.warm_story_custom_emoji_stickers(ids))
@@ -103,7 +103,7 @@ impl QuillApp {
     /// whether the fetch succeeded.
     pub(in crate::ui) fn warm_story_custom_emoji_with(
         &mut self,
-        now: std::time::Instant,
+        now: quill::clock::Instant,
         fetch: impl FnOnce(&mut Self, &[i64]) -> bool,
     ) -> bool {
         let ids = self.story_custom_emoji_fetch_ids();

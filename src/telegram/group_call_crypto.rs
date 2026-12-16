@@ -20,6 +20,7 @@
 //! summed up in the calls log when it ends.
 
 use crate::calls::engine::FrameCrypto;
+use crate::clock::Instant;
 use crate::telegram::ffi::TdJson;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -28,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const EXTRA_PREFIX: &str = "quill-e2e:";
 

@@ -2,8 +2,9 @@ use crate::{
     BackGestureEvent, Bounds, Capslock, Context, Empty, IntoElement, Keystroke, LongPressEvent,
     Modifiers, Pixels, Point, Render, TouchDragEvent, Window, point, seal::Sealed,
 };
+use gpui_scheduler::Instant;
 use smallvec::SmallVec;
-use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf, time::Instant};
+use std::{any::Any, fmt::Debug, ops::Deref, path::PathBuf};
 
 /// An event from a platform input source.
 pub trait InputEvent: Sealed + 'static {

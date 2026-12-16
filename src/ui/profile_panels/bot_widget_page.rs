@@ -26,6 +26,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr, tr_with};
 use quill::message_widget::storage;
@@ -36,7 +37,6 @@ use quill::message_widget::{Lifecycle, MIN_HEIGHT, PLACEHOLDER_HEIGHT, WidgetKey
 use quill::state::InfoPanelTarget;
 use quill::telegram::envelope::BotProfileWidget;
 use std::sync::Arc;
-use std::time::Instant;
 
 /// Default viewport height (CSS px) passed to `Surface::Profile` before the
 /// viewport paint probe reports the container's measured height.

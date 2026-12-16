@@ -6,7 +6,7 @@ use crate::calls::engine::{
     BroadcastChannel, BroadcastPartRequest, BroadcastPartStatus, BroadcastRequestId, EngineEvent,
     GroupCallMode, StreamQuality, StreamState,
 };
-use std::time::Instant;
+use crate::clock::Instant;
 
 fn group_call_json(participant_count: i32, need_rejoin: bool) -> String {
     format!(
@@ -189,8 +189,8 @@ fn empty_stream_list_shows_no_stream() {
 fn an_mtproto_stream_gets_the_servers_time_without_asking_tdlib() {
     let (dir, mut driver, recorder, handle, sink, seq) = joined_stream_call(GroupCallMode::Stream);
     // TDLib says the server is an hour ahead of this machine.
-    let local_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let local_ms = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .expect("after 1970")
         .as_millis() as i64;
     let server_s = local_ms / 1000 + 3600;
@@ -636,7 +636,7 @@ fn a_refused_stream_connect_is_a_join_error_not_a_crash() {
     // would accept it now, and the call must still be failed.
     assert!(call.transport.answer().is_empty());
     driver
-        .pump_group_call_transport([Some(555), None], std::time::Instant::now())
+        .pump_group_call_transport([Some(555), None], crate::clock::Instant::now())
         .expect("pump");
     let call = driver
         .session

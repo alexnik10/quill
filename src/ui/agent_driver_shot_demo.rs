@@ -141,7 +141,7 @@ fn demo_screenshot(app: &mut QuillApp, window: &mut Window, cx: &mut Context<Qui
         let options = ShotOptions {
             full_resolution: true,
         };
-        let asked = std::time::Instant::now();
+        let asked = quill::clock::Instant::now();
         let ticket = match bridge::post_with_shot("Claude Code", UiCommand::ReadTree, Some(options)) {
             Ok(ticket) => ticket,
             Err(error) => {

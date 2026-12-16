@@ -6,13 +6,14 @@ use super::closing::{CloseWait, closed};
 use super::tests::new_app;
 use crate::ui::app::QuillApp;
 use gpui_kit::TestAppContext;
+use quill::clock::Instant;
 use quill::connect::{CLOSE_GRACE, Closable, CloseOutcome, QUIT_CLOSE_DEADLINE};
 use quill::ids::AccountKey;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const CLOSED: u8 = 1;
 const LOST: u8 = 2;

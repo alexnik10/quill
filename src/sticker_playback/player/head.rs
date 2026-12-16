@@ -9,7 +9,8 @@
 //! first frames are never skipped while the clip opens.
 #![deny(clippy::indexing_slicing)]
 
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// Frames asked for ahead of the one shown (the ready queue).
 pub const AHEAD: usize = 3;

@@ -20,9 +20,10 @@ use super::screen::{
 };
 use super::screen_bgra::{bgra_thumbnail, bgra_to_i420};
 use super::{CaptureError, CaptureEvent, FrameSink, VideoFrame};
+use crate::clock::Instant;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use x11rb::connection::Connection;
 use x11rb::protocol::composite::{ConnectionExt as _, Redirect};
 use x11rb::protocol::randr::ConnectionExt as _;

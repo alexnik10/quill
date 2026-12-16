@@ -11,10 +11,11 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::*;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::premium_hub::PremiumFeature;
 use quill::state::Session;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `kToastDuration`.
 const DURATION: Duration = Duration::from_secs(9);

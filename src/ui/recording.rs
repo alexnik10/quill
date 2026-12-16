@@ -492,8 +492,8 @@ impl QuillApp {
             .voice()
             .is_some_and(|capture| !capture.is_paused());
         let video = self.recording.video().is_some();
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now_ms = quill::clock::SystemTime::now()
+            .duration_since(quill::clock::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
         // The recording's own window decides the chat, not the main

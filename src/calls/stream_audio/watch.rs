@@ -5,8 +5,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use crate::calls::engine::StreamState;
+use crate::clock::Instant;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const NO_SOUND_LIMIT: Duration = Duration::from_secs(5);
 /// How long after a failed reopen the next one is tried.
@@ -156,7 +157,8 @@ mod tests {
         FallBack, NO_SOUND_LIMIT, OutputState, PlaybackHealth, PlaybackWatch, REOPEN_RETRY,
     };
     use crate::calls::engine::StreamState::{Joined, Live, NoStream};
-    use std::time::{Duration, Instant};
+    use crate::clock::Instant;
+    use std::time::Duration;
 
     const SILENT: PlaybackHealth = PlaybackHealth {
         frames: 0,

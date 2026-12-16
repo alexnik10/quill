@@ -7,6 +7,7 @@
 use super::owned_image::OwnedImage;
 use super::widget_runtime::Runtime;
 use gpui_kit::{EntityId, Task};
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::message_widget::storage::{Area, Stored};
 use quill::message_widget::surface::ContentSafeArea;
@@ -14,7 +15,6 @@ use quill::message_widget::{Lifecycle, WidgetKey};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::time::Instant;
 
 /// What one runtime was started for: a new value restarts it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

@@ -16,10 +16,10 @@
 //! in-process read is cheap). The parsers are pure and tested.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::{SystemTime, UNIX_EPOCH};
 use crate::lang::{keys, tr};
 use crate::locks::LockExt;
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How long one answer is trusted. tdesktop re-queries macOS every few
 /// seconds as well (`kQuerySettingsEachMs`).

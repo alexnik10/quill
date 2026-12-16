@@ -87,7 +87,7 @@ fn a_tap_is_held_then_committed_after_the_window() {
 #[test]
 fn a_held_tap_sets_the_poll_loops_next_deadline() {
     let (mut driver, _recorder, _sink, _seq) = driver_parts();
-    let now = std::time::Instant::now();
+    let now = crate::clock::Instant::now();
     assert_eq!(driver.next_deadline(now, 1_000), None);
     driver
         .add_paid_reaction(ChatId(-100), MessageId(7), 1, None, 1_000)

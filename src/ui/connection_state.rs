@@ -3,7 +3,7 @@
 
 use super::status_note::{NoteKind, StatusNote};
 use super::toast_queue::ToastQueue;
-use std::time::Instant;
+use quill::clock::Instant;
 
 /// The connection as the account on screen shows it: its status, the
 /// status note and the toasts, presence sync. A field of `OnScreen`; the
@@ -219,7 +219,7 @@ mod tests {
     fn a_finished_toast_frees_the_note() {
         let mut c = connection();
         c.set_note_in(None, StatusNote::error("Couldn't send"));
-        c.advance_toasts(std::time::Instant::now() + std::time::Duration::from_secs(7));
+        c.advance_toasts(quill::clock::Instant::now() + std::time::Duration::from_secs(7));
         assert!(c.note().is_empty());
         c.set_note_in(None, StatusNote::silent("sending…"));
         assert_eq!(c.status_note(), "sending…");

@@ -1646,7 +1646,7 @@ fn quill_modal_overlays_block_menu_bar_activation(cx: &mut TestAppContext) {
     // First-run onboarding active.
     app.update(&mut vcx, |app, cx| {
         app.first_run = FirstRun::Highlights {
-            since: std::time::Instant::now(),
+            since: quill::clock::Instant::now(),
         };
         cx.notify();
     });

@@ -68,7 +68,7 @@ pub(crate) struct ViewerUi {
     /// another chat with the same id.
     pub(super) pending_seek: Option<(ChatMessage, f64)>,
     /// Last mouse movement over the viewer (controls auto-hide clock).
-    pub(super) last_activity: std::time::Instant,
+    pub(super) last_activity: quill::clock::Instant,
     /// Toolbar, arrows and caption: up, or faded out after the idle wait.
     pub(super) visibility: super::viewer_parts::ControlsVisibility,
     /// The video controller's sliders, drag previews, scrubber hover and
@@ -210,7 +210,7 @@ impl ViewerUi {
             reorient: Default::default(),
             hdr: Default::default(),
             pending_seek: None,
-            last_activity: std::time::Instant::now(),
+            last_activity: quill::clock::Instant::now(),
             visibility: Default::default(),
             album_pin: Default::default(),
             controls: Default::default(),

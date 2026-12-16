@@ -163,7 +163,14 @@ impl From<&str> for DownloadError {
     }
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", target_arch = "wasm32"))]
+fn fetch(_url: &str, _progress: &Progress) -> Result<Vec<u8>, DownloadError> {
+    Err(DownloadError::from(
+        "Dictionary downloads are unavailable in the web demo.",
+    ))
+}
+
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 fn fetch(url: &str, progress: &Progress) -> Result<Vec<u8>, DownloadError> {
     use std::io::Read;
 

@@ -20,6 +20,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::gift_market::{
     CRAFT_SLOTS, CraftGate, CraftGift, CraftResult, CraftRun, CraftSession, GiftMarketState,
     attribute_chances, craft_colors, craft_failed_text, format_percent, shows_craftable_link,
@@ -29,7 +30,6 @@ use quill::lang::{keys, tr, tr_with};
 use quill::local_time::{civil_local, hhmm, now_unix, short_month_name};
 use quill::premium_hub::ReceivedGift;
 use quill::telegram::envelope::StickerContent;
-use std::time::Instant;
 
 /// The forge runs at least this long, like tdesktop's animation.
 pub(super) const FORGE_SECONDS: f32 = 3.;

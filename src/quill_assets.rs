@@ -213,14 +213,24 @@ impl gpui_kit::gpui::AssetSource for QuillAssets {
         if let Some(png) = quill::app_icon::asset(path) {
             return Ok(Some(std::borrow::Cow::Borrowed(png)));
         }
-        match gpui_kit::assets::Assets.load(path) {
-            Ok(Some(data)) => Ok(Some(data)),
-            _ => QuillIcons.load(path),
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            match gpui_kit::assets::Assets.load(path) {
+                Ok(Some(data)) => Ok(Some(data)),
+                _ => QuillIcons.load(path),
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            QuillIcons.load(path)
         }
     }
 
     fn list(&self, path: &str) -> gpui_kit::gpui::Result<Vec<gpui_kit::gpui::SharedString>> {
+        #[cfg(not(target_arch = "wasm32"))]
         let mut out = gpui_kit::assets::Assets.list(path)?;
+        #[cfg(target_arch = "wasm32")]
+        let mut out = Vec::new();
         out.extend(QuillIcons.list(path)?);
         Ok(out)
     }

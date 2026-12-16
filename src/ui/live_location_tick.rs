@@ -8,8 +8,9 @@
 
 use super::app::QuillApp;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The wait before the next redraw: the label's own pace, but never a
 /// busy loop.

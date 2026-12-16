@@ -18,15 +18,15 @@
 //! Design: `docs/decisions/call-capture.md`.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::locks::LockExt;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 pub mod denoise;
 pub mod device_thread;
 pub mod feeder;
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 pub mod mic_cpal;
 #[cfg(all(feature = "ui", target_os = "linux"))]
 pub mod pipewire_dl;

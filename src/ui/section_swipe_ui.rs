@@ -20,10 +20,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::chat_swipe::{Phase, SwipeAction};
+use quill::clock::Instant;
 use quill::ids::{ChatId, MessageId};
 use quill::section_swipe::{Direction, Look, Offer, SectionSwipe, Shown};
 use quill::state::ForumColumn;
-use std::time::Instant;
 
 /// tdesktop's 150 px `swipeBackSize` box less a quarter on each side.
 const CIRCLE: f32 = 75.;

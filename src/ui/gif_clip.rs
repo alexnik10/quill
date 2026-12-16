@@ -15,12 +15,13 @@
 
 use gpui_kit::RenderImage;
 use image::{AnimationDecoder, ImageDecoder, ImageResult, RgbaImage};
+use quill::clock::Instant;
 use smallvec::SmallVec;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A GIF's canvas may not be larger than this on a side.
 const MAX_CANVAS_SIDE: u32 = 4096;

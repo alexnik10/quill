@@ -5,9 +5,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use gpui_kit::Task;
+use quill::clock::Instant;
 use quill::state::AuthRequestError;
 use quill::telegram::envelope::{AuthorizationState, CodeDelivery, EmailResetState};
-use std::time::Instant;
 
 fn seconds(since: Instant) -> i64 {
     i64::try_from(since.elapsed().as_secs()).unwrap_or(0)

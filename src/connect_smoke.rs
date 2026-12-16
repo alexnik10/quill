@@ -3,6 +3,7 @@
 //! passwords.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::connect::{
     CLIENT_CLOSE_TIMEOUT, ConnectBlocker, ConnectDriver, JsonSender, LiveConnect,
     start_live_connect,
@@ -12,7 +13,7 @@ use crate::platform::live_secret_store;
 use crate::telegram::client::OwnedEnvelope;
 use crate::telegram::envelope::AuthorizationState;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Default wall-clock budget for `--connect-smoke`.
 pub const CONNECT_SMOKE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -184,8 +185,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!(
             "quill-smoke-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));

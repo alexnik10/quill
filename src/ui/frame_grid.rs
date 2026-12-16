@@ -40,8 +40,9 @@
 //! docs/decisions/anim-frame-coalesce.md.
 #![deny(clippy::indexing_slicing)]
 
+use quill::clock::Instant;
 use std::cell::RefCell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// When one of a display's frames is shown, and the time between two.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -6,7 +6,29 @@
 //!
 //! Exit codes are [`Exit`]; `quill agent --help` and the guide list them.
 
+#[cfg(not(target_arch = "wasm32"))]
 mod client;
+#[cfg(target_arch = "wasm32")]
+mod client {
+    use super::{Exit, Failure};
+    use serde_json::Value;
+
+    pub fn call_tool(
+        _name: &str,
+        _arguments: &Value,
+        _start: bool,
+        _client: &str,
+    ) -> Result<Value, Failure> {
+        Err(Failure::new(
+            Exit::Connection,
+            "Agent CLI is unavailable in the web demo.",
+        ))
+    }
+
+    pub(super) fn no_data_folder() -> Failure {
+        Failure::new(Exit::Token, "Agent CLI is unavailable in the web demo.")
+    }
+}
 pub mod command;
 mod connect;
 mod describe;
@@ -302,8 +324,8 @@ fn save_images(global: &Global, result: &Value) -> Result<Vec<String>, Failure> 
             format!("Could not create {} ({e}).", dir.display()),
         )
     })?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let stamp = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or_default();
     let mut saved = Vec::new();

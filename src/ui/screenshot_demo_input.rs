@@ -30,8 +30,8 @@ pub(crate) async fn run_steps(demo_window: AnyWindowHandle, cx: &mut AsyncApp) {
     for step in script.split(';') {
         if let Some(log) = step_log.as_mut() {
             use std::io::Write;
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let now = quill::clock::SystemTime::now()
+                .duration_since(quill::clock::UNIX_EPOCH)
                 .map(|d| d.as_millis())
                 .unwrap_or_default();
             let _ = writeln!(log, "{now} {}", step.trim());

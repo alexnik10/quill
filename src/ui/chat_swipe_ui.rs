@@ -23,10 +23,11 @@ use quill::chat_swipe::{
     ACTION_WIDTH, ChatSwipeFacts, ICON_SIZE, Phase, RowSwipe, SwipeAction, SwipeLabel,
     SwipeMachine, resolve_label,
 };
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::state::ChatSummary;
 use quill::telegram::envelope::MUTE_FOREVER;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Swipe state owned by the app.
 pub(super) struct ChatSwipeState {

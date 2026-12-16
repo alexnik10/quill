@@ -701,7 +701,7 @@ impl QuillApp {
 
     /// One wake-up at the hide deadline `at`. A move pushed the deadline
     /// meanwhile: the next wake-up replaces this task (`rearm_timer`).
-    fn stream_hide_wake(at: std::time::Instant, cx: &mut Context<Self>) -> Task<()> {
+    fn stream_hide_wake(at: quill::clock::Instant, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
             let wait = at.saturating_duration_since(cx.background_executor().now());
             cx.background_executor().timer(wait).await;

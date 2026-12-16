@@ -7,7 +7,8 @@
 //! with the window that owns it.
 #![deny(clippy::indexing_slicing)]
 
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// How often the loop looks again while the tray registers.
 pub const LOOK_AGAIN: Duration = Duration::from_millis(100);

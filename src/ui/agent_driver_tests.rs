@@ -840,7 +840,7 @@ fn forced_tree_frame_cost(cx: &mut TestAppContext) {
     let measure = |vcx: &mut VisualTestContext, forced: bool| {
         vcx.update(|window, _| window.set_a11y_forced(forced));
         vcx.update(|window, cx| window.render_frame(cx));
-        let start = std::time::Instant::now();
+        let start = quill::clock::Instant::now();
         for _ in 0..frames {
             vcx.update(|window, cx| window.render_frame(cx));
         }
@@ -852,7 +852,7 @@ fn forced_tree_frame_cost(cx: &mut TestAppContext) {
     let (nodes, read) = vcx.update(|window, cx| {
         window.set_a11y_forced(true);
         window.render_frame(cx);
-        let start = std::time::Instant::now();
+        let start = quill::clock::Instant::now();
         let nodes = crate::ui::agent_driver_tree::raw_tree(window)
             .map(|tree| tree.nodes.len())
             .unwrap_or(0);

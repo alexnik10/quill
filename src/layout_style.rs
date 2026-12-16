@@ -32,6 +32,14 @@ impl LayoutStyle {
         }
     }
 
+    /// Flip between Classic and Floating.
+    pub const fn toggled(self) -> Self {
+        match self {
+            Self::Classic => Self::Floating,
+            Self::Floating => Self::Classic,
+        }
+    }
+
     /// `QUILL_DEMO_LAYOUT`, for demos and captures: it wins over the
     /// stored choice. Read once: it never changes after launch.
     pub fn demo_override() -> Option<Self> {

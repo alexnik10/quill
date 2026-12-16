@@ -263,8 +263,8 @@ fn roster() -> std::sync::MutexGuard<'static, Roster> {
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 

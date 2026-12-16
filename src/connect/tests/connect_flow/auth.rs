@@ -840,7 +840,7 @@ fn the_request_sweep_leaves_the_parameters_request_waiting() {
         let mut driver = ConnectDriver::new(session, recorder, test_credentials(), prepared);
         driver.kickoff().unwrap();
         driver.session.connection = connection;
-        let an_hour_later = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+        let an_hour_later = crate::clock::Instant::now() + std::time::Duration::from_secs(3600);
         let network = crate::net_watch::NetworkState {
             epoch: 0,
             available: true,

@@ -22,12 +22,12 @@ use quill::ids::ChatId;
 use quill::lang::{keys, tr};
 use quill::stories_strip as metrics;
 
+use quill::clock::Instant;
 use quill::state::{Session, StoryUpload, UploadId, UploadStage};
 use quill::story_ring::StoryRing;
 use quill::story_upload_ring::{RingFrame, RingInk, UploadRing, UploadShown};
 use quill::telegram::envelope::StoryContentView;
 use std::collections::HashMap;
-use std::time::Instant;
 
 /// The rings of the posts the strip has seen.
 #[derive(Default)]

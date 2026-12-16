@@ -51,6 +51,7 @@ pub mod checklist;
 pub mod child_reap;
 pub mod child_timeout;
 pub mod clear_history;
+pub mod clock;
 pub mod clock_style;
 pub mod code_language;
 pub mod collectible_info;
@@ -63,6 +64,7 @@ pub mod connect_smoke;
 pub mod contacts_index;
 pub mod corner_buttons;
 pub mod country_select;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod cpal_stream;
 pub mod crash_log;
 pub mod credentials;
@@ -247,6 +249,10 @@ pub mod settings_account;
 pub mod settings_catalog;
 pub mod share_box;
 pub mod signin;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod single_instance;
+#[cfg(target_arch = "wasm32")]
+#[path = "single_instance_wasm.rs"]
 pub mod single_instance;
 pub mod spell_catalog;
 pub mod spell_dict;
@@ -327,9 +333,9 @@ pub mod video_timeline;
 pub mod view_metrics;
 pub mod viewer_extras;
 pub mod voice;
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 pub mod voice_input;
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 pub mod voice_opus;
 pub mod wake;
 pub mod wallpaper_raster;

@@ -12,10 +12,11 @@ use crate::ui::video_player::VideoPlayer;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::{ChatId, RequestId};
 use quill::live_story::{STAR_EFFECT_MS, level_for_stars, pin_finish, star_effect_shift};
 use quill::telegram::envelope::{GroupCallMessageLevel, MessageSender, ParsedGroupCallMessage};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `StarEffect`: a badge rises from the Stars button for 2 s.
 pub(super) const EFFECT_DURATION: Duration = Duration::from_millis(STAR_EFFECT_MS);

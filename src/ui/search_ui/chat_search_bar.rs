@@ -534,7 +534,7 @@ impl QuillApp {
             focused,
             self.search_is_open(),
             self.frame.window_active.get() && !cfg!(test),
-            std::time::Instant::now(),
+            quill::clock::Instant::now(),
         );
         if frame.moving {
             self.request_animation_tick(60, cx);

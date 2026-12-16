@@ -145,7 +145,7 @@ pub enum DiskSearch {
     },
     /// The last ask failed: none goes out before `until`.
     Failed {
-        until: std::time::Instant,
+        until: crate::clock::Instant,
         wait: std::time::Duration,
     },
     Done,
@@ -153,7 +153,7 @@ pub enum DiskSearch {
 
 impl DiskSearch {
     /// A search may go out at `now`: never asked, or its pause is over.
-    pub fn due(&self, now: std::time::Instant) -> bool {
+    pub fn due(&self, now: crate::clock::Instant) -> bool {
         match self {
             Self::NotAsked => true,
             Self::Failed { until, .. } => now >= *until,
@@ -162,7 +162,7 @@ impl DiskSearch {
     }
 
     /// `request` failed at `now`: only the ask that is out acts.
-    pub(crate) fn failed(&mut self, request: RequestId, now: std::time::Instant) {
+    pub(crate) fn failed(&mut self, request: RequestId, now: crate::clock::Instant) {
         let Self::Asked {
             request: asked,
             wait,

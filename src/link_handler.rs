@@ -25,13 +25,14 @@
 //! ownership rule) is pure so every platform tests it.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::lang::{keys, tr, tr_with};
 use crate::locks::LockExt;
 #[cfg(any(test, target_os = "macos"))]
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Who handles `tg:` links right now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -802,8 +803,8 @@ mod tests {
         linux_query_args, linux_set_args, macos_state, parse_xdg_default, status_text,
         windows_scheme_entries, windows_state,
     };
+    use crate::clock::Instant;
     use std::path::Path;
-    use std::time::Instant;
 
     fn finished_thread() -> std::thread::JoinHandle<Option<()>> {
         std::thread::spawn(|| Some(()))

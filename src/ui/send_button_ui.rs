@@ -16,13 +16,13 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{TestSupportExt, *};
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::send_button::{
     SendButtonInputs, SendButtonKind, SendMorph, format_slowmode, morph_layers, send_button_kind,
 };
 use quill::send_rights::SendKind;
 use std::sync::OnceLock;
-use std::time::Instant;
 
 /// Diameter of the round button.
 const BUTTON_SIZE: f32 = 32.;

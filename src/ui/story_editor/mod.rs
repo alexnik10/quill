@@ -195,7 +195,7 @@ impl Panel {
 /// fade), on the frame clock.
 pub(super) enum EnhanceLabel {
     Hidden,
-    Shown { since: std::time::Instant },
+    Shown { since: quill::clock::Instant },
 }
 
 pub(super) struct StoryEditor {
@@ -230,7 +230,7 @@ pub(super) struct StoryEditor {
     pub(super) canvas_bounds:
         std::rc::Rc<std::cell::Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     /// The last press, for double-click.
-    pub(super) last_press: Option<(std::time::Instant, EntryNumber)>,
+    pub(super) last_press: Option<(quill::clock::Instant, EntryNumber)>,
     /// The pill whose style the last click turned, and its look before,
     /// so a double click can put it back.
     pub(super) last_cycle: Option<(EntryNumber, ItemKind)>,
@@ -239,7 +239,7 @@ pub(super) struct StoryEditor {
     /// A line under the canvas: a failed render or save.
     pub(super) note: Option<String>,
     /// The clips on the canvas loop from here.
-    opened_at: std::time::Instant,
+    opened_at: quill::clock::Instant,
     /// A GIF picked before its file was here.
     gif_wait: clips::GifWait,
 }
@@ -279,7 +279,7 @@ impl StoryEditor {
             last_cycle: None,
             weather: areas_geo::WeatherFetch::Idle,
             note: None,
-            opened_at: std::time::Instant::now(),
+            opened_at: quill::clock::Instant::now(),
             gif_wait: clips::GifWait::Idle,
         }
     }

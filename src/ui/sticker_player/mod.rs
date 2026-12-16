@@ -36,6 +36,7 @@ pub(super) use view::StickerView;
 use super::image_budget::PaintStamp;
 use futures_channel::oneshot;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::sticker_playback::player::{
     AHEAD, ClipKey, ClipView, Engine, PlayHead, PlayMode, Timeline, edge_for,
@@ -46,7 +47,7 @@ use std::cell::Cell;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Bytes the engine keeps for stored frames and open sources together.
 /// The three decode-all caches it replaces held up to 176 MB.

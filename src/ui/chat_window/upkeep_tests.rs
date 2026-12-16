@@ -203,7 +203,7 @@ fn escape_in_a_chat_window_drops_its_reply_only(cx: &mut TestAppContext) {
 fn each_window_lifts_its_own_corner_buttons(cx: &mut TestAppContext) {
     let h = new_app(cx);
     let _chat_window = h.open_in_new_window(OTHER, cx);
-    let now = std::time::Instant::now();
+    let now = quill::clock::Instant::now();
     read(&h, Some(OTHER), cx, |app, _| {
         app.frame.surfaces.corner_lift.borrow_mut().go(
             1.,

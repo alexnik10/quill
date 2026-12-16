@@ -43,7 +43,9 @@ fn the_microphone_opens_on_a_worker_and_the_pump_picks_it_up() {
     });
     driver.session.calls.active_group_call = Some(joined_unmuted_call(4242));
 
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert!(!driver.call_audio.is_open(), "the pump does not wait");
     assert_ne!(
         on_thread.recv().unwrap(),
@@ -55,7 +57,9 @@ fn the_microphone_opens_on_a_worker_and_the_pump_picks_it_up() {
     let (worker, opening) = std::sync::mpsc::channel();
     worker.send(answer).unwrap();
     driver.call_audio.set_opening(opening);
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert!(driver.call_audio.is_open(), "the pump took the source");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -75,15 +79,21 @@ fn a_tap_opened_after_the_call_stopped_wanting_it_is_dropped() {
         }
     });
     driver.session.calls.active_group_call = Some(joined_unmuted_call(4242));
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
 
     driver.session.calls.active_group_call = None;
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     release.send(()).unwrap();
     was_answered.recv().unwrap();
 
     driver.session.calls.active_group_call = Some(joined_unmuted_call(4242));
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert_eq!(
         driver.call_audio.error(),
         None,
@@ -127,25 +137,33 @@ fn speaking_is_sent_to_tdlib_and_withdrawn_on_mute() {
         .inject(Box::new(SharedLevel(level.clone())));
 
     // No call: nothing opens, nothing is sent.
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert!(!driver.call_audio.is_open());
     assert!(sent().is_empty());
 
     // Joined and unmuted: the tap opens; a quiet window sends nothing.
     driver.session.calls.active_group_call = Some(joined_unmuted_call(4242));
     *level.0.lock().unwrap() = Some(0.05);
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert!(driver.call_audio.is_open());
     assert!(sent().is_empty());
     assert_eq!(driver.group_call_self_level(), (0.05, false));
 
     // A pump without a completed window changes nothing.
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert_eq!(driver.group_call_self_level(), (0.05, false));
 
     // Voice: speaking, sent once with your audio source.
     *level.0.lock().unwrap() = Some(1.3);
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert_eq!(driver.group_call_self_level(), (1.3, true));
     let requests = sent();
     assert_eq!(requests.len(), 1);
@@ -161,7 +179,9 @@ fn speaking_is_sent_to_tdlib_and_withdrawn_on_mute() {
         .as_mut()
         .unwrap()
         .is_muted_self = true;
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert!(!driver.call_audio.is_open());
     assert_eq!(driver.group_call_self_level(), (0.0, false));
     let requests = sent();
@@ -170,7 +190,9 @@ fn speaking_is_sent_to_tdlib_and_withdrawn_on_mute() {
 
     // Muted: a loud window is never read.
     *level.0.lock().unwrap() = Some(2.0);
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert_eq!(sent().len(), 2);
     std::fs::remove_dir_all(dir).ok();
 }
@@ -225,18 +247,22 @@ fn a_lost_microphone_withdraws_the_speaking_mark() {
         .call_audio
         .inject(Box::new(SharedLosable(tap.clone())));
     driver.session.calls.active_group_call = Some(joined_unmuted_call(4242));
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert_eq!(driver.group_call_self_level(), (1.3, true));
     assert_eq!(sent(), vec![true]);
     // The microphone goes: the tile stops speaking and TDLib is told.
     tap.lost.store(true, std::sync::atomic::Ordering::SeqCst);
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert!(!driver.call_audio.is_open());
     assert_eq!(driver.group_call_self_level(), (0.0, false));
     assert_eq!(sent(), vec![true, false]);
     assert!(driver.group_call_level_error().is_some());
     // The poll loop wakes for the reopen, and stops asking once it is due.
-    let now = std::time::Instant::now();
+    let now = crate::clock::Instant::now();
     assert!(driver.call_audio_reopen_deadline(now).is_some());
     assert_eq!(
         driver.call_audio_reopen_deadline(now + std::time::Duration::from_secs(6)),
@@ -251,7 +277,9 @@ fn an_unknown_audio_source_sends_nothing() {
     let level = Arc::new(TestLevel(Mutex::new(Some(1.5))));
     driver.call_audio.inject(Box::new(SharedLevel(level)));
     driver.session.calls.active_group_call = Some(joined_unmuted_call(0));
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert_eq!(
         driver.group_call_self_level(),
         (1.5, true),
@@ -297,14 +325,14 @@ fn peer_microphone_state_follows_the_engine_hook() {
     };
     assert!(!muted(&driver));
     handle.emit_remote_audio_muted(77, true);
-    driver.request_tick(std::time::Instant::now());
+    driver.request_tick(crate::clock::Instant::now());
     assert!(muted(&driver));
     // Another call's state is dropped.
     handle.emit_remote_audio_muted(78, false);
-    driver.request_tick(std::time::Instant::now());
+    driver.request_tick(crate::clock::Instant::now());
     assert!(muted(&driver));
     handle.emit_remote_audio_muted(77, false);
-    driver.request_tick(std::time::Instant::now());
+    driver.request_tick(crate::clock::Instant::now());
     assert!(!muted(&driver));
     std::fs::remove_dir_all(dir).ok();
 }
@@ -316,7 +344,8 @@ fn peer_microphone_state_follows_the_engine_hook() {
 /// after tdesktop's 1.5 s and TDLib hears you stopped.
 #[test]
 fn your_level_and_speaking_move_on_polls_without_updates() {
-    use std::time::{Duration, Instant};
+    use crate::clock::Instant;
+    use std::time::Duration;
     let (dir, recorder, mut driver, _seq) = group_call_test_driver();
     let speaking_sent = || {
         recorder
@@ -402,14 +431,14 @@ fn peer_battery_low_follows_the_engine_event() {
     assert!(!low(&driver));
     let report = |call_id, is_low| EngineEvent::PeerBatteryLow { call_id, is_low };
     handle.emit_engine_event(report(77, true));
-    assert!(driver.request_tick(std::time::Instant::now()));
+    assert!(driver.request_tick(crate::clock::Instant::now()));
     assert!(low(&driver));
     // Another call's report is dropped.
     handle.emit_engine_event(report(78, false));
-    driver.request_tick(std::time::Instant::now());
+    driver.request_tick(crate::clock::Instant::now());
     assert!(low(&driver));
     handle.emit_engine_event(report(77, false));
-    driver.request_tick(std::time::Instant::now());
+    driver.request_tick(crate::clock::Instant::now());
     assert!(!low(&driver));
     std::fs::remove_dir_all(dir).ok();
 }
@@ -434,13 +463,13 @@ fn signal_bars_follow_the_engine_event() {
         call_id: 77,
         bars: 3,
     });
-    assert!(driver.request_tick(std::time::Instant::now()));
+    assert!(driver.request_tick(crate::clock::Instant::now()));
     assert_eq!(bars(&driver), Some(3));
     handle.emit_engine_event(EngineEvent::SignalBars {
         call_id: 78,
         bars: 1,
     });
-    driver.request_tick(std::time::Instant::now());
+    driver.request_tick(crate::clock::Instant::now());
     assert_eq!(bars(&driver), Some(3));
     std::fs::remove_dir_all(dir).ok();
 }
@@ -449,7 +478,8 @@ fn signal_bars_follow_the_engine_event() {
 /// poll sends it again, and TDLib hears you speak.
 #[test]
 fn a_refused_speaking_send_is_offered_again_on_the_next_poll() {
-    use std::time::{Duration, Instant};
+    use crate::clock::Instant;
+    use std::time::Duration;
     let (dir, mut driver, sender, _sink, _seq) = super::support::toggle_driver();
     let level = Arc::new(TestLevel(Mutex::new(None)));
     driver

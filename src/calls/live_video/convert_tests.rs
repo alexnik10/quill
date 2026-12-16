@@ -393,7 +393,7 @@ fn the_test_picture_is_a_frame_and_moves() {
 fn median_us(runs: usize, mut work: impl FnMut()) -> u128 {
     let mut times: Vec<u128> = (0..runs)
         .map(|_| {
-            let started = std::time::Instant::now();
+            let started = crate::clock::Instant::now();
             work();
             started.elapsed().as_micros()
         })

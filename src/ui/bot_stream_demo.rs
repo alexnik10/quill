@@ -166,7 +166,7 @@ fn record(dir: std::path::PathBuf, window: &mut Window, cx: &mut Context<QuillAp
         cx.background_executor()
             .timer(Duration::from_millis(800))
             .await;
-        let t0 = std::time::Instant::now();
+        let t0 = quill::clock::Instant::now();
         let script = script();
         let end = script.last().map_or(0, |(at, _)| *at) + TAIL_MS;
         let mut next = 0usize;

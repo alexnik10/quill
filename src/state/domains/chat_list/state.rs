@@ -10,7 +10,7 @@ pub enum NewChatsAsk {
     Out(RequestId),
     /// It was answered (or failed) at this time: the next waits out the
     /// update period.
-    Answered(std::time::Instant),
+    Answered(crate::clock::Instant),
 }
 
 impl ChatListState {
@@ -36,8 +36,10 @@ impl ChatListState {
         if let Some(NewChatsAsk::Out(out)) = self.folder_new_chats_ask.get(&folder_id)
             && Some(*out) == request
         {
-            self.folder_new_chats_ask
-                .insert(folder_id, NewChatsAsk::Answered(std::time::Instant::now()));
+            self.folder_new_chats_ask.insert(
+                folder_id,
+                NewChatsAsk::Answered(crate::clock::Instant::now()),
+            );
         }
     }
 }
@@ -228,7 +230,7 @@ impl ChatListState {
         &mut self,
         folder_id: i32,
         code: i32,
-        now: std::time::Instant,
+        now: crate::clock::Instant,
         request: Option<RequestId>,
     ) {
         self.folder_paging

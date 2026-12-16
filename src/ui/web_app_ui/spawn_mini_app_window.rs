@@ -120,7 +120,7 @@ impl QuillApp {
         self.mini_apps.window = Some(MiniAppWindow {
             child: Some(child),
             writer: HelperWriter::spawn(stdin),
-            helper: launch_flow::HelperState::starting(std::time::Instant::now()),
+            helper: launch_flow::HelperState::starting(quill::clock::Instant::now()),
             events,
             launch,
             theme: theme_params(cx),

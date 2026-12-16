@@ -4,11 +4,12 @@
 use super::super::frame_clock::TickDraw;
 use super::{ClipSpec, HeadId, OPENING_FPS, Player, display_of, high_rate, open_gave_up};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::sticker_playback::player::{PlayMode, edge_for};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Where a view's clip and head stand.
 enum ViewState {

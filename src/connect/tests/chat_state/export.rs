@@ -46,7 +46,7 @@ fn an_account_off_screen_still_forwards_its_exports_requests() {
         .unwrap();
     driver.poll_ticks(
         crate::connect::TickScope::Background,
-        std::time::Instant::now(),
+        crate::clock::Instant::now(),
         ONLINE,
     );
 

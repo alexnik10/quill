@@ -4,8 +4,8 @@
 use super::*;
 use crate::ui::status_note::StatusNote;
 use crate::ui::video_player::controls::SliderDrag;
+use quill::clock::Instant;
 use quill::lang::{keys, tr, tr_with};
-use std::time::Instant;
 
 impl QuillApp {
     /// MED1: `SliderEvent` sink for the viewer video seek slider. Drag

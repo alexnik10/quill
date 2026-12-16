@@ -36,7 +36,7 @@ pub fn discard_frame_cache(file_id: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use crate::clock::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn gif_frame_cache_passes_display_sandbox_random_temp_does_not() {

@@ -26,10 +26,11 @@ use gpui_kit::{
 use quill::calls::engine::StreamState;
 use quill::calls::live_video::convert::i420_size;
 use quill::calls::live_video::{LiveFrame, LiveRotation, LiveSource, LiveState};
+use quill::clock::Instant;
 use quill::diagnostics::DiagnosticSink;
 use quill::state::ActiveGroupCall;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn frames(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();

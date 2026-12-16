@@ -232,8 +232,8 @@ fn work_dir() -> PathBuf {
 }
 
 fn stamp() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos())
 }
 

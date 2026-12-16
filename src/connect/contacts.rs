@@ -175,7 +175,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         &mut self,
         user_id: i64,
     ) -> Result<Option<RequestId>, ConnectSendError> {
-        self.fetch_userpic_full_info_at(user_id, std::time::Instant::now())
+        self.fetch_userpic_full_info_at(user_id, crate::clock::Instant::now())
     }
 
     /// [`Self::fetch_userpic_full_info`] at `now`. The ask is recorded once
@@ -183,7 +183,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     pub fn fetch_userpic_full_info_at(
         &mut self,
         user_id: i64,
-        now: std::time::Instant,
+        now: crate::clock::Instant,
     ) -> Result<Option<RequestId>, ConnectSendError> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);

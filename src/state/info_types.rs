@@ -769,8 +769,8 @@ pub fn event_log_relative_time_for(date_unix: i32, now_unix: i64) -> String {
 /// current wall clock. `pub` (not `pub(crate)`) because the `ui` module
 /// is built against the lib as an external crate.
 pub fn event_log_relative_time(date_unix: i32) -> String {
-    let now_unix = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now_unix = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     event_log_relative_time_for(date_unix, now_unix)
@@ -779,8 +779,8 @@ pub fn event_log_relative_time(date_unix: i32) -> String {
 /// Phase A1: wall-clock milliseconds. Used to timestamp
 /// `supergroupFullInfo` arrivals so the slow-mode expiry decays locally.
 pub fn unix_ms_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
 }

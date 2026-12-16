@@ -20,7 +20,7 @@ pub fn sandboxed_display_path(candidate: &str, allowed_roots: &[PathBuf]) -> Opt
         return None;
     }
     let roots = roots_key(allowed_roots);
-    let now = std::time::Instant::now();
+    let now = crate::clock::Instant::now();
     if let Some(verdict) = VERDICTS
         .lock_or_recover()
         .get(candidate)
@@ -57,7 +57,7 @@ fn remember_verdict(
     path: Option<PathBuf>,
     ttl: std::time::Duration,
 ) {
-    let now = std::time::Instant::now();
+    let now = crate::clock::Instant::now();
     let mut cache = VERDICTS.lock_or_recover();
     if SWEEP_GENERATION.load(Ordering::Acquire) != generation {
         return;
@@ -90,7 +90,7 @@ const VERDICT_CAP: usize = 8192;
 
 /// Keep the memo below [`VERDICT_CAP`] after one more insert: drop expired
 /// entries first, then evict oldest-first until a slot is free.
-fn make_room(cache: &mut VerdictCache, now: std::time::Instant) {
+fn make_room(cache: &mut VerdictCache, now: crate::clock::Instant) {
     if cache.len() < VERDICT_CAP {
         return;
     }
@@ -115,7 +115,7 @@ fn make_room(cache: &mut VerdictCache, now: std::time::Instant) {
 /// One display check of a path against one set of roots.
 struct Verdict {
     roots: u64,
-    at: std::time::Instant,
+    at: crate::clock::Instant,
     path: Option<PathBuf>,
     ttl: std::time::Duration,
 }
@@ -254,9 +254,16 @@ pub(crate) fn cache_temp_dir() -> PathBuf {
     }
     #[cfg(not(any(test, feature = "test-support")))]
     {
-        // Render paths resolve cache roots every frame; read `TMPDIR` once.
-        static TEMP: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-        TEMP.get_or_init(std::env::temp_dir).clone()
+        #[cfg(target_arch = "wasm32")]
+        {
+            PathBuf::from("/wasm-tmp")
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            // Render paths resolve cache roots every frame; read `TMPDIR` once.
+            static TEMP: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+            TEMP.get_or_init(std::env::temp_dir).clone()
+        }
     }
 }
 
@@ -391,6 +398,15 @@ fn remove_stale_tombstones(temp: &Path) {
 /// directories that are too permissive. Only manages components strictly
 /// below the temp dir; each is checked with `symlink_metadata` so a planted
 /// symlink is removed, never followed. Rejects paths outside the temp dir.
+#[cfg(target_arch = "wasm32")]
+pub fn secure_create_dir(_path: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "no filesystem on wasm32",
+    ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn secure_create_dir(path: &Path) -> std::io::Result<()> {
     let temp = std::env::temp_dir();
     let rel = path.strip_prefix(&temp).map_err(|_| {
@@ -458,8 +474,8 @@ pub fn restrict_file(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clock::{SystemTime, UNIX_EPOCH};
     use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     /// Sweep 03-070: the scope follows the account put on screen, so a
     /// second account's scratch is not under the first one's folder.
@@ -516,7 +532,7 @@ mod tests {
 
     #[test]
     fn verdict_cache_hard_cap_evicts_oldest_first() {
-        let base = std::time::Instant::now();
+        let base = crate::clock::Instant::now();
         let mut cache = VerdictCache::new();
         let verdict = |at| {
             vec![Verdict {

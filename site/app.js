@@ -150,21 +150,94 @@ function setupGallery() {
 
 // The hero clip only plays while it's on screen, and not at all for people
 // who asked for reduced motion (they see the poster frame instead).
-function setupHeroVideo() {
-  const video = document.getElementById("hero-video");
-  if (!video) return;
+function hasBrowserGraphics() {
+  if (typeof WebAssembly !== "object") return false;
+  if ("gpu" in navigator) return true;
+  try {
+    const canvas = document.createElement("canvas");
+    return Boolean(canvas.getContext("webgl2"));
+  } catch {
+    return false;
+  }
+}
+
+function setupHeroDemo() {
+  const screen = document.getElementById("hero-laptop-screen");
+  const frame = document.getElementById("hero-demo-frame");
+  const bar = document.getElementById("hero-demo-bar");
+  const caption = document.getElementById("hero-demo-caption");
+  const toggle = document.getElementById("hero-demo-toggle");
+  if (!screen || !frame || !hasBrowserGraphics()) return;
+
+  let tourAuto = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let loaded = false;
+
+  const updateBar = (auto, text) => {
+    tourAuto = Boolean(auto);
+    if (caption && text) {
+      caption.textContent = `Live Rust + WebGPU demo · ${text}`;
+    }
+    if (toggle) {
+      toggle.hidden = false;
+      toggle.textContent = tourAuto ? "Pause tour" : "Resume tour";
+      toggle.setAttribute("aria-pressed", String(!tourAuto));
+    }
+  };
+
+  const fallback = () => {
+    screen.classList.remove("is-live");
+    frame.hidden = true;
+    frame.removeAttribute("src");
+    if (bar) bar.hidden = true;
+  };
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow || !event.data || typeof event.data !== "object") return;
+    if (event.data.type === "quill-demo-ready") {
+      loaded = true;
+      frame.hidden = false;
+      screen.classList.add("is-live");
+      if (bar) bar.hidden = false;
+      updateBar(event.data.auto, event.data.caption || "Interactive");
+    } else if (event.data.type === "quill-tour-status") {
+      updateBar(event.data.auto, event.data.caption || "Interactive");
+    } else if (event.data.type === "quill-demo-error") {
+      fallback();
+    }
+  });
+
+  if (toggle) {
+    toggle.addEventListener("click", () => {
+      if (!frame.contentWindow) return;
+      frame.contentWindow.postMessage(
+        { type: tourAuto ? "quill-tour-pause" : "quill-tour-resume" },
+        "*",
+      );
+    });
+  }
+
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const play = () => { if (!reduce.matches) video.play().catch(() => {}); };
-  if (reduce.matches) {
-    video.removeAttribute("autoplay");
-    video.pause();
-  }
-  if ("IntersectionObserver" in window) {
-    new IntersectionObserver((entries) => {
-      for (const entry of entries) entry.isIntersecting ? play() : video.pause();
-    }).observe(video);
-  }
-  reduce.addEventListener("change", () => (reduce.matches ? video.pause() : play()));
+  reduce.addEventListener("change", () => {
+    if (frame.contentWindow) {
+      frame.contentWindow.postMessage(
+        { type: "quill-reduced-motion", reduced: reduce.matches },
+        "*",
+      );
+    }
+  });
+
+  const mount = () => {
+    if (bar) bar.hidden = false;
+    frame.hidden = false;
+    frame.src = "demo.html";
+    // If WASM fails to boot within 20s (e.g., offline or blocked), keep the crisp poster.
+    setTimeout(() => {
+      if (!loaded) fallback();
+    }, 20000);
+  };
+
+  if ("requestIdleCallback" in window) requestIdleCallback(mount, { timeout: 600 });
+  else setTimeout(mount, 100);
 }
 
 function setupCopy() {
@@ -301,7 +374,7 @@ function setupLooks() {
 setupCopy();
 const showInstallFromHash = setupInstallTabs();
 setupOsTabs(document.getElementById("agents"));
-setupHeroVideo();
+setupHeroDemo();
 setupGallery();
 setupLooks();
 // The release cards and notes arrive late and push the install

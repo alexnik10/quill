@@ -190,7 +190,7 @@ mod badge_tests {
         assert_eq!(
             row_badge(
                 &BackgroundStatus::Connecting {
-                    since: std::time::Instant::now(),
+                    since: quill::clock::Instant::now(),
                 },
                 unread(3),
             ),

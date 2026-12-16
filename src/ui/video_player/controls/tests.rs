@@ -3,7 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::{IconName, PANEL_OPACITY, SliderDrag, VideoControlsState, volume_icon};
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 #[test]
 fn the_volume_icon_follows_the_level() {
@@ -81,9 +82,10 @@ mod ui {
         Window, div, px, size,
     };
     use gpui_kit::{TestAppContext, VisualTestContext};
+    use quill::clock::Instant;
     use std::cell::Cell;
     use std::rc::Rc;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     fn transport(state: PlayState, volume: f32) -> Transport {
         Transport {

@@ -14,10 +14,11 @@
 
 use super::motion::elapsed_since;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::layout_style::Curve;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How a crossing looks: its length and where each page is drawn at eased
 /// time `t` in a region `width` wide, `forward` or back.

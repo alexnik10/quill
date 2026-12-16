@@ -213,7 +213,8 @@ fn only_a_definite_answer_marks_the_reply_target_gone() {
 
 #[test]
 fn a_failed_reply_fetch_is_retried_when_online_with_a_wait_and_a_limit() {
-    use std::time::{Duration, Instant};
+    use crate::clock::Instant;
+    use std::time::Duration;
     let (mut session, _sink, _seq) = seeded();
     session.connection = ConnectionState::Ready;
     let wanted = |session: &Session| session.composer_reply_fetch_wanted(ChatId(7), MessageId(999));

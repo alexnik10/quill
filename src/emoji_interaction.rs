@@ -11,11 +11,12 @@
 //! emoji).
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::ids::{ChatId, MessageId, RequestId};
 use crate::telegram::envelope::StickerItem;
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `kAccumulateSeenRequests`: one "watching" action per emoji and
 /// chat in this many milliseconds.

@@ -10,6 +10,10 @@
 mod backend;
 mod canvas;
 mod effects;
+#[cfg(not(target_arch = "wasm32"))]
+mod ffi;
+#[cfg(target_arch = "wasm32")]
+#[path = "ffi_wasm.rs"]
 mod ffi;
 pub(crate) mod fonts;
 mod geometry;
@@ -250,9 +254,9 @@ fn fail(outbox: &Mutex<Outbox>, reason: String) {
 /// Milliseconds on the widgets' clock (`performance.now()`), from the
 /// first call in the process.
 pub fn clock_ms() -> f64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static START: std::sync::OnceLock<quill::clock::Instant> = std::sync::OnceLock::new();
     START
-        .get_or_init(std::time::Instant::now)
+        .get_or_init(quill::clock::Instant::now)
         .elapsed()
         .as_secs_f64()
         * 1000.0

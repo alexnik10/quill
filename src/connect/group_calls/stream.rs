@@ -12,6 +12,7 @@ use crate::calls::engine::{
 use crate::calls::speaker_levels::LevelGate;
 use crate::calls::stream_audio::gain::clamp_volume;
 use crate::calls::stream_audio::watch::PlaybackWatch;
+use crate::clock::Instant;
 use crate::state::Session;
 use crate::telegram::envelope::{
     CallsPayload, CommonPayload, Envelope, EnvelopePayload, ErrorClass, OptionValue, TdError,
@@ -20,7 +21,6 @@ use crate::telegram::requests::{get_group_call_stream_segment, get_group_call_st
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 /// Events handled per poll, so a burst never stalls the UI thread.
 const EVENTS_PER_TICK: usize = 64;
@@ -133,8 +133,8 @@ impl<S: JsonSender> StreamPort for DriverStreamPort<'_, S> {
 
 /// This machine's Unix time in ms.
 fn local_time_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map_or(0, |since| {
             i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
         })

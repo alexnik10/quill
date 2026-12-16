@@ -155,7 +155,7 @@ fn opening_the_story_after_a_failure_asks_again_at_once() {
 fn each_failure_doubles_the_wait_up_to_the_cap() {
     let mut h = Harness::new();
     let stories = &mut h.driver.session.stories;
-    let now = std::time::Instant::now();
+    let now = crate::clock::Instant::now();
     stories.story_fetch_failed((7, 5), None, now);
     stories.story_fetch_failed((7, 5), None, now);
     assert_eq!(

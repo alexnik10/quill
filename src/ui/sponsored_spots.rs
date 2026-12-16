@@ -289,7 +289,7 @@ impl QuillApp {
         }
         let placed = self
             .session_mut()
-            .is_some_and(|session| session.place_sponsored_at_end(std::time::Instant::now()));
+            .is_some_and(|session| session.place_sponsored_at_end(quill::clock::Instant::now()));
         if placed {
             self.notify_conversation(cx);
             cx.notify();

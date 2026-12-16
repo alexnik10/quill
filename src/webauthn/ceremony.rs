@@ -15,11 +15,12 @@ use super::ctap2::pin::{
 };
 use super::ctap2::{Authenticator, Control, CtapError, HidDevice, HidError, status};
 use super::{Assertion, CeremonyError, CreationOptions, Registration, RequestOptions};
+use crate::clock::Instant;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zeroize::Zeroizing;
 
 /// How often the worker looks for a key while none is plugged in.

@@ -9,7 +9,7 @@
 //! `WheelNav` ([`SwipeNav::is_spent`]), so no second machine tracks it.
 
 use super::wheel::{VIEWER_TRACKPAD_GESTURE_GAP, WheelSource};
-use std::time::Instant;
+use crate::clock::Instant;
 
 /// Swipe distance that arms the gesture (tdesktop `kThresholdWidth`).
 pub const VIEWER_SWIPE_THRESHOLD_PX: f32 = 50.0;

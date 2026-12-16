@@ -2,8 +2,8 @@
 
 use super::input::{KeyOutcome, Pointer};
 use super::*;
+use quill::clock::Instant;
 use quill::story_scene::{Rgba, ShapeKind};
-use std::time::Instant;
 
 fn editor() -> StoryEditor {
     StoryEditor::new(

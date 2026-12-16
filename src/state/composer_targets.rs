@@ -4,8 +4,9 @@
 //! `FieldHeader`: the shown message is looked up, an edit refreshes it, and
 //! a destroyed message cancels the reply or the edit).
 use super::*;
+use crate::clock::Instant;
 use crate::composer::ComposerEdit;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Most fetched reply-bar targets kept; a new fetch past it clears the rest.
 const COMPOSER_REPLY_FETCH_MAX: usize = 32;

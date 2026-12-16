@@ -89,7 +89,10 @@ impl WgpuRendererCore {
     }
 
     /// Draws one snapshot scene and submits it; a failure loses its texture.
-    pub(super) fn try_draw_snapshot(&mut self, snapshot: &SnapshotScene) -> Option<wgpu::SubmissionIndex> {
+    pub(super) fn try_draw_snapshot(
+        &mut self,
+        snapshot: &SnapshotScene,
+    ) -> Option<Option<wgpu::SubmissionIndex>> {
         self.draw_snapshot(snapshot)
             .inspect_err(|error| {
                 log::error!("snapshot not drawn: {error:#}");
@@ -99,7 +102,7 @@ impl WgpuRendererCore {
     }
 
     /// Draws one snapshot scene into its texture and submits it.
-    fn draw_snapshot(&mut self, snapshot: &SnapshotScene) -> Result<wgpu::SubmissionIndex> {
+    fn draw_snapshot(&mut self, snapshot: &SnapshotScene) -> Result<Option<wgpu::SubmissionIndex>> {
         anyhow::ensure!(self.snapshots_supported(), "no snapshots on this path");
         let texture = self.snapshot_target(snapshot.slot, snapshot.size)?;
         let size = Size {

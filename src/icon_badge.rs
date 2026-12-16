@@ -64,20 +64,23 @@ enum BadgeStage {
     /// Handed to the platform at `since`, not answered.
     Pending {
         count: u32,
-        since: std::time::Instant,
+        since: crate::clock::Instant,
     },
     /// The platform showed it.
     Delivered(u32),
     /// The platform could not show it at `at`: the same count is asked again
     /// after [`FAILED_RETRY_AFTER`], a different one at once.
-    Failed { count: u32, at: std::time::Instant },
+    Failed {
+        count: u32,
+        at: crate::clock::Instant,
+    },
 }
 
 impl BadgeStage {
     /// The UI wants `unread` shown at `now`: whether to push it now. A count
     /// already shown, or in flight, or one that just failed, is not pushed
     /// again.
-    fn request(&mut self, unread: u32, now: std::time::Instant) -> bool {
+    fn request(&mut self, unread: u32, now: crate::clock::Instant) -> bool {
         match *self {
             BadgeStage::Delivered(shown) if shown == unread => false,
             BadgeStage::Pending { count, since }
@@ -106,7 +109,7 @@ impl BadgeStage {
 
     /// The platform's answer for `count`; a newer request that overtook it
     /// stays pending.
-    fn answered(&mut self, count: u32, shown: bool, now: std::time::Instant) {
+    fn answered(&mut self, count: u32, shown: bool, now: crate::clock::Instant) {
         if matches!(*self, BadgeStage::Pending { count: asked, .. } if asked == count) {
             *self = if shown {
                 BadgeStage::Delivered(count)
@@ -122,7 +125,7 @@ impl BadgeStage {
         all(any(target_os = "linux", target_os = "freebsd"), feature = "ui"),
         test
     ))]
-    fn abandoned(&mut self, now: std::time::Instant) {
+    fn abandoned(&mut self, now: crate::clock::Instant) {
         if let BadgeStage::Pending { count, .. } = *self {
             *self = BadgeStage::Failed { count, at: now };
         }
@@ -179,7 +182,7 @@ fn trace(line: &str) {
 /// tray timer); emits only on change.
 pub fn sync_icon_badge(session: Option<&Session>) {
     let unread = crate::notify_accounts::total_unread(session).count;
-    sync_with(&BADGE, unread, std::time::Instant::now(), push_badge);
+    sync_with(&BADGE, unread, crate::clock::Instant::now(), push_badge);
 }
 
 /// The OS may have lost or reset the badge without telling us (the app
@@ -194,7 +197,7 @@ pub fn invalidate_icon_badge() {
 fn sync_with(
     badge: &std::sync::Mutex<BadgeStage>,
     unread: u32,
-    now: std::time::Instant,
+    now: crate::clock::Instant,
     push: impl FnOnce(u32) -> Push,
 ) {
     if !crate::locks::lock_or_recover(badge).request(unread, now) {
@@ -462,7 +465,7 @@ struct WorkerEnd<'a>(&'a std::sync::Mutex<BadgeStage>);
 ))]
 impl Drop for WorkerEnd<'_> {
     fn drop(&mut self) {
-        crate::locks::lock_or_recover(self.0).abandoned(std::time::Instant::now());
+        crate::locks::lock_or_recover(self.0).abandoned(crate::clock::Instant::now());
     }
 }
 
@@ -491,7 +494,11 @@ fn launcher_loop() {
             connection = zbus::blocking::Connection::session().ok();
         }
         let Some(conn) = &connection else {
-            crate::locks::lock_or_recover(&BADGE).answered(count, false, std::time::Instant::now());
+            crate::locks::lock_or_recover(&BADGE).answered(
+                count,
+                false,
+                crate::clock::Instant::now(),
+            );
             continue;
         };
         let mut props: std::collections::HashMap<&str, zbus::zvariant::Value> =
@@ -511,7 +518,7 @@ fn launcher_loop() {
         crate::locks::lock_or_recover(&BADGE).answered(
             count,
             sent.is_ok(),
-            std::time::Instant::now(),
+            crate::clock::Instant::now(),
         );
     }
 }
@@ -544,9 +551,9 @@ mod tests {
 
     use std::sync::Mutex;
 
-    fn t0() -> std::time::Instant {
-        static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-        *T0.get_or_init(std::time::Instant::now)
+    fn t0() -> crate::clock::Instant {
+        static T0: std::sync::OnceLock<crate::clock::Instant> = std::sync::OnceLock::new();
+        *T0.get_or_init(crate::clock::Instant::now)
     }
 
     #[test]
@@ -653,7 +660,7 @@ mod tests {
         sync_with(&badge, 5, t0(), |_| Push::Handed);
         drop(WorkerEnd(&badge));
         // `WorkerEnd` stamps the real clock: retry relative to it.
-        let now = std::time::Instant::now();
+        let now = crate::clock::Instant::now();
         assert!(matches!(
             *badge.lock().unwrap(),
             BadgeStage::Failed { count: 5, .. }

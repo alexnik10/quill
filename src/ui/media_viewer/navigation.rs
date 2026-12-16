@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::ui::viewer_parts::{Pointer, SwipeTimer};
-use std::time::Instant;
+use quill::clock::Instant;
 
 impl QuillApp {
     /// Phase 4.5: open the fullscreen media viewer on the clicked message.

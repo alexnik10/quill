@@ -32,13 +32,14 @@ mod platform;
 mod tests;
 
 use crate::calls::proxy::ProxyKind;
+use crate::clock::Instant;
 use crate::locks::lock_or_recover;
 use crate::proxy::{ProxyDraft, ProxyEntry};
 use crate::telegram::envelope::ConnectionState;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The comment that marks the system proxy's entry in TDLib's list.
 /// How long a step TDLib refused waits before it is sent again.

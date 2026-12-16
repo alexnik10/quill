@@ -83,7 +83,7 @@ fn a_poll_whose_request_was_dropped_is_due_again(cx: &mut TestAppContext) {
         );
         entry.poll = Poll::Asking {
             request: quill::ids::RequestId(4242),
-            asked: std::time::Instant::now(),
+            asked: quill::clock::Instant::now(),
         };
         app.widgets.entries.insert(key, entry);
         app.schedule_widget_polls(cx);
@@ -130,7 +130,7 @@ fn an_answer_waiting_for_the_drain_is_not_a_dropped_poll(cx: &mut TestAppContext
         );
         entry.poll = Poll::Asking {
             request: RequestId(4243),
-            asked: std::time::Instant::now(),
+            asked: quill::clock::Instant::now(),
         };
         app.widgets.entries.insert(key, entry);
         let answer = WidgetAnswer::PublicData {

@@ -4,9 +4,9 @@
 //! does not run out while a busy machine is slow between two steps.
 #![deny(clippy::indexing_slicing)]
 
+use quill::clock::Instant;
 #[cfg(test)]
 use std::time::Duration;
-use std::time::Instant;
 
 #[derive(Debug, Default)]
 pub(in crate::ui) struct StoryClock {

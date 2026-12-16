@@ -10,8 +10,9 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::ai_compose::{ai_button_visible, prefs};
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `kAnimationDuration`.
 const BLINK: Duration = Duration::from_millis(640);

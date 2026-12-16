@@ -63,11 +63,12 @@ pub(crate) use transport::{PlayState, Transport};
 
 use gpui_kit::*;
 use pacing::PresentEstimator;
+use quill::clock::Instant;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use transport::{BackendStatus, Command, LiveStatus, PlayStart, TransportMachine, Want};
 
 /// What a clip is opened for.

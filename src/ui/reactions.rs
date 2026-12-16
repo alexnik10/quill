@@ -415,7 +415,7 @@ impl QuillApp {
                 chat_id: chat_id.0,
                 message_id: message_id.0,
                 glyph: emoji_presentation(emoji).into(),
-                started: std::time::Instant::now(),
+                started: quill::clock::Instant::now(),
             }),
             _ => None,
         };

@@ -220,8 +220,8 @@ impl QuillApp {
         if expiration_date == 0 {
             return tr(keys::Q_PEOPLE_NEVER_EXPIRES).into();
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now = quill::clock::SystemTime::now()
+            .duration_since(quill::clock::UNIX_EPOCH)
             .map(|duration| duration.as_secs() as i64)
             .unwrap_or(0);
         let remaining = i64::from(expiration_date) - now;

@@ -4,7 +4,8 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::video_player::VideoPlayer;
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 /// `(chat id, story id)`.
 pub(super) type StoryKey = (i64, i32);

@@ -8,12 +8,12 @@
 use super::super::app::QuillApp;
 use super::PatternSwap;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::peer_qr::pattern::{
     ENTRY_STAGGER_MS, Falloff, LAYER_BAND, Metrics, POP_DELAY_MS, Rect, SWAP_MS, SWAP_STAGGER_MS,
     drift_offset, overlaps, pick_index, pop_scale, shrink_scale, tiles,
 };
 use std::sync::Arc;
-use std::time::Instant;
 
 /// One emoji to paint, centered on `(x, y)` in the box.
 pub(super) struct DrawnTile {

@@ -834,7 +834,7 @@ fn an_invitation_stays_until_its_join_goes_out_and_a_failed_payload_clears_the_j
         "one conference join at a time"
     );
     harness.3.release_group_offers();
-    harness.1.pump_call_media(std::time::Instant::now());
+    harness.1.pump_call_media(crate::clock::Instant::now());
     assert_eq!(sent_count(&harness.2, "joinGroupCall"), 1);
     let _ = std::fs::remove_dir_all(&harness.0);
 }

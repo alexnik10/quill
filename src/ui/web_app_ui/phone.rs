@@ -8,9 +8,9 @@
 //! The popup is the web view helper's native one, so it shows over the app.
 
 use super::*;
+use quill::clock::Instant;
 use quill::ids::{ChatId, RequestId};
 use quill::telegram::requests::ContactShare;
-use std::time::Instant;
 
 /// How long unblocking the bot may take before the share fails.
 const UNBLOCK_TIMEOUT: Duration = Duration::from_secs(15);
@@ -269,8 +269,8 @@ impl QuillApp {
 mod tests {
     // No `super::*`: the kit's glob brings its own `test` attribute.
     use super::{PhoneFlow, PhoneStep, SEND_TIMEOUT, UNBLOCK_TIMEOUT};
+    use quill::clock::Instant;
     use quill::ids::RequestId;
-    use std::time::Instant;
 
     #[test]
     fn unblocking_sends_once_the_unblock_is_answered() {

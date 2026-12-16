@@ -24,7 +24,7 @@ enum InlineStage {
     /// ([`QuillApp::flush_inline_return`]).
     Opening {
         parameter: String,
-        until: std::time::Instant,
+        until: quill::clock::Instant,
     },
     /// The start went out; only messages after `baseline` can bring the
     /// user back.
@@ -126,7 +126,7 @@ impl QuillApp {
             username: username.to_string(),
             stage: InlineStage::Opening {
                 parameter: parameter.to_string(),
-                until: std::time::Instant::now() + OPENING_WAIT,
+                until: quill::clock::Instant::now() + OPENING_WAIT,
             },
         });
     }
@@ -251,7 +251,7 @@ impl QuillApp {
             InlineStage::Started { baseline } => baseline,
             // A lookup that nobody answered gives the trip up.
             InlineStage::Opening { until, .. } => {
-                if std::time::Instant::now() >= until {
+                if quill::clock::Instant::now() >= until {
                     self.composer_ui.inline_return = None;
                 }
                 return;

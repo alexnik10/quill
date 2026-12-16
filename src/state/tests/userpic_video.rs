@@ -3,8 +3,8 @@
 //! info names it; everyone else, and every still photo, keeps the still.
 use super::common::*;
 use super::*;
+use crate::clock::Instant;
 use crate::state::USERPIC_INFO_RETRY;
-use std::time::Instant;
 
 const USER: i64 = 8301;
 

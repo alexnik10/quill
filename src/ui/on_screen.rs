@@ -456,7 +456,7 @@ impl QuillApp {
         self.twofa_forget_flow();
         // The side column slides out drawing the panels it last had, which
         // name the old account's users and chats.
-        self.frame.panels = super::panel_reveal::PanelReveal::new(std::time::Instant::now());
+        self.frame.panels = super::panel_reveal::PanelReveal::new(quill::clock::Instant::now());
         cx.notify();
     }
 

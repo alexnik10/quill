@@ -2,8 +2,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::{ChatId, Part, Place};
+use quill::clock::Instant;
 use quill::sticker_playback::player::{ClipView, Timeline};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long a view keeps ticking for an open that has not answered. The
 /// engine always answers an open (ready or failed) and wakes the UI, so

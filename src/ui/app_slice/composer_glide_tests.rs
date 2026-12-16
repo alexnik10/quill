@@ -2,7 +2,8 @@
 //! bar moves, with the layout's glide off, or with animations off.
 
 use super::ComposerGlide;
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 const MS: u16 = 250;
 

@@ -371,8 +371,8 @@ pub fn retry_wait_ms(bad_tries: u32, since_last_try_ms: u64) -> Option<u64> {
 }
 
 pub fn unix_ms_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
 }
 

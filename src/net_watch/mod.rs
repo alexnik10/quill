@@ -19,12 +19,13 @@ mod platform;
 #[cfg(test)]
 mod tests;
 
+use crate::clock::Instant;
 use crate::locks::lock_or_recover;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6, UdpSocket};
 use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const TELEGRAM_V4: SocketAddr =
     SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(149, 154, 167, 51), 443));
@@ -107,13 +108,18 @@ impl Path {
                 link: link(local.ip()),
             }),
             Err(error)
-                if error.raw_os_error() == Some(NO_SUCH_IP_VERSION)
-                    || matches!(
-                        error.kind(),
-                        io::ErrorKind::NetworkUnreachable
-                            | io::ErrorKind::HostUnreachable
-                            | io::ErrorKind::AddrNotAvailable
-                    ) =>
+                if {
+                    #[cfg(any(unix, windows))]
+                    let no_such_ip = error.raw_os_error() == Some(NO_SUCH_IP_VERSION);
+                    #[cfg(not(any(unix, windows)))]
+                    let no_such_ip = false;
+                    no_such_ip
+                } || matches!(
+                    error.kind(),
+                    io::ErrorKind::NetworkUnreachable
+                        | io::ErrorKind::HostUnreachable
+                        | io::ErrorKind::AddrNotAvailable
+                ) =>
             {
                 Self::NoRoute
             }

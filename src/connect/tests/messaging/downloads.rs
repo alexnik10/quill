@@ -161,7 +161,7 @@ fn chat_list_photo_downloads_on_ingest_and_dedupes() {
             crate::connect::TickScope::OnScreen {
                 settings_open: false,
             },
-            std::time::Instant::now(),
+            crate::clock::Instant::now(),
             ONLINE,
         );
     };
@@ -624,7 +624,7 @@ fn tick_on_screen(driver: &mut ConnectDriver<Arc<RecordingSender>>) {
         crate::connect::TickScope::OnScreen {
             settings_open: false,
         },
-        std::time::Instant::now(),
+        crate::clock::Instant::now(),
         ONLINE,
     );
 }
@@ -701,7 +701,7 @@ fn a_claimed_avatar_survives_an_error_a_cancel_and_data_saver() {
     assert_eq!(driver.session.user_photo_path(45), None);
     driver.poll_ticks(
         crate::connect::TickScope::Background,
-        std::time::Instant::now(),
+        crate::clock::Instant::now(),
         ONLINE,
     );
     assert!(avatar_downloads(&recorder, 95).is_empty());
@@ -1020,7 +1020,7 @@ fn a_failed_saved_pause_search_asks_again_and_a_stale_answer_is_ignored() {
         r#"{{"@type":"error","@extra":"{}","code":500,"message":"INTERNAL"}}"#,
         request.0
     );
-    let before = std::time::Instant::now();
+    let before = crate::clock::Instant::now();
     session.apply(copy_and_parse(&failed, &seq, &sink).unwrap());
     let DiskSearch::Failed { until, wait } = session.media.disk_search else {
         panic!("the failed search pauses: {:?}", session.media.disk_search);
@@ -1052,7 +1052,7 @@ fn a_lost_saved_pause_search_asks_again() {
     // that settles it like a failure.
     let sink_conn = crate::telegram::ConnectionState::Ready;
     session.connection = sink_conn;
-    let later = std::time::Instant::now() + crate::state::PENDING_REQUEST_TTL * 2;
+    let later = crate::clock::Instant::now() + crate::state::PENDING_REQUEST_TTL * 2;
     assert!(session.sweep_stale_requests(later, crate::state::PENDING_REQUEST_TTL, |_| false));
     assert!(matches!(
         session.media.disk_search,
@@ -1064,7 +1064,7 @@ fn a_lost_saved_pause_search_asks_again() {
 /// before the next ask, and another request's failure changes nothing.
 #[test]
 fn a_refused_saved_pause_search_backs_off() {
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     let mut search = asked_search(&[(7, 99)]);
     search.failed(RequestId(SEARCH_REQUEST.0 + 1), t0);
     assert!(matches!(search, DiskSearch::Asked { .. }), "not its ask");

@@ -7,8 +7,8 @@
 //! days-from-civil inverse.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::{SystemTime, UNIX_EPOCH};
 use crate::lang::{Key, keys, tr, tr_with};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A broken-down wall-clock time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -5,6 +5,7 @@
 
 use super::paint::{Brush, LiveStroke, new_scene_file};
 use super::{EnhanceLabel, Gesture, Mode, PaintTool, Panel, StoryEditor, TextEdit};
+use quill::clock::Instant;
 use quill::story_scene::geometry::{
     HandleDrag, MAX_IMAGE_SIZE_RATIO, MAX_SIZE_RATIO, clamp_center, contains, default_item_width,
     drag_handle, handle_at, pan_media, snap, zoom_media,
@@ -12,7 +13,7 @@ use quill::story_scene::geometry::{
 use quill::story_scene::{
     EntryNumber, EraseChange, Item, ItemKind, LineItem, Placement, ShapeItem, ShapeKind,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Screen pixels, turned into canvas pixels by `zoom`.
 const HANDLE_RADIUS: f64 = 10.0;

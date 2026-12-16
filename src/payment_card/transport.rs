@@ -57,14 +57,25 @@ pub trait Transport: Send + Sync {
 #[cfg(feature = "ui")]
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 
+#[cfg(all(feature = "ui", target_arch = "wasm32"))]
+#[derive(Default)]
+pub struct UreqTransport;
+
+#[cfg(all(feature = "ui", target_arch = "wasm32"))]
+impl Transport for UreqTransport {
+    fn post(&self, _request: &HttpRequest) -> Result<HttpResponse, TransportError> {
+        Err(TransportError::Other)
+    }
+}
+
 /// HTTPS only, no redirects, answers of any status read as data (Stripe
 /// reports card errors with a 402 and a JSON body).
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 pub struct UreqTransport {
     agent: ureq::Agent,
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 impl Default for UreqTransport {
     fn default() -> Self {
         let agent = ureq::Agent::config_builder()
@@ -78,7 +89,7 @@ impl Default for UreqTransport {
     }
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 fn transport_error(error: &ureq::Error) -> TransportError {
     match error {
         ureq::Error::HostNotFound => TransportError::HostNotFound,
@@ -89,7 +100,7 @@ fn transport_error(error: &ureq::Error) -> TransportError {
     }
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 impl Transport for UreqTransport {
     fn post(&self, request: &HttpRequest) -> Result<HttpResponse, TransportError> {
         let mut builder = self.agent.post(&request.url);

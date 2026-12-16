@@ -3,8 +3,8 @@
 
 use super::common::{AtomicU64, MemorySink, apply_json, session};
 use super::{Arc, ChatId, MessageContent, MessageId, ParsedMessage, RequestPurpose, Session};
+use crate::clock::Instant;
 use crate::state::{SPONSORED_REFETCH_AFTER, SponsoredLayout, SponsoredPlacement};
-use std::time::Instant;
 
 fn post(chat: i64, id: i64) -> ParsedMessage {
     ParsedMessage {

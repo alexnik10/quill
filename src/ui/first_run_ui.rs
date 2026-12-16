@@ -16,10 +16,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{Key, keys, tr};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
 
 static INTRO_MP4: &[u8] = include_bytes!("../../assets/onboarding/intro.mp4");
 static LOGO_PNG: &[u8] = include_bytes!("../../assets/icons/hicolor/128x128/apps/quill.png");
@@ -137,8 +137,8 @@ fn write_clip(
     let partial = dir.join(format!(
         "intro-{hash:016x}.{}-{}.part",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        quill::clock::SystemTime::now()
+            .duration_since(quill::clock::UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos())
     ));
     let mut file = std::fs::OpenOptions::new()

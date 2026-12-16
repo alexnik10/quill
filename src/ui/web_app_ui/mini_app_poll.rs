@@ -78,7 +78,7 @@ impl QuillApp {
         self.end_lost_data_sends(cx);
         self.end_lost_write_access();
         let overdue = self.mini_apps.window.as_ref().is_some_and(|window| {
-            window.helper.start_due_in(std::time::Instant::now()) == Some(Duration::ZERO)
+            window.helper.start_due_in(quill::clock::Instant::now()) == Some(Duration::ZERO)
         });
         if overdue {
             // The helper started but never said ready: close the launch.
@@ -124,7 +124,7 @@ impl QuillApp {
     /// its next look: while one is open.
     fn mini_app_watch_due(&self) -> Option<Duration> {
         let window = self.mini_apps.window.as_ref()?;
-        if let Some(due) = window.helper.start_due_in(std::time::Instant::now()) {
+        if let Some(due) = window.helper.start_due_in(quill::clock::Instant::now()) {
             return Some(due.max(WATCH_TICK));
         }
         let tick =

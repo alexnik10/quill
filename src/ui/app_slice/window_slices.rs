@@ -8,10 +8,10 @@ use super::super::anim_layer::{AnimationLayer, Layer};
 use super::super::app::QuillApp;
 use super::{AppSlice, SliceKind, SliceParts};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Instant;
 
 /// The header slice's height before its first measure: one bar.
 const FIRST_TOP_HEIGHT: f32 = 48.;

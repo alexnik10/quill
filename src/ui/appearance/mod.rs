@@ -100,7 +100,16 @@ impl QuillApp {
         // `safe_app_root` has no `./quill-data` fallback (security: never
         // scatter account state under the launch directory); without a
         // platform data dir the prefs fall back to the temp dir.
-        let root = safe_app_root().unwrap_or_else(|| std::env::temp_dir().join("quill-appearance"));
+        let root = safe_app_root().unwrap_or_else(|| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                std::path::PathBuf::from("/wasm-appearance")
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                std::env::temp_dir().join("quill-appearance")
+            }
+        });
         quill::settings::app_prefs_paths(&root)
     }
 

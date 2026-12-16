@@ -102,6 +102,7 @@ pub fn stop_shared_before_tdlib_teardown(api: &TdJson) {
 }
 
 fn register_exit_hook() {
+    #[cfg(not(target_arch = "wasm32"))]
     // SAFETY: `stop_shared_at_exit` is a plain `extern "C" fn()` that
     // catches every panic. A failed registration leaves exit as before.
     let _ = unsafe { libc::atexit(stop_shared_at_exit) };
@@ -128,8 +129,11 @@ extern "C" fn stop_shared_at_exit() {
 /// directories may have registered first, so they go here.
 fn leave_without_teardown() {
     crate::scratch::remove_all();
+    #[cfg(not(target_arch = "wasm32"))]
     // SAFETY: `_exit` takes a plain status and never returns.
-    unsafe { libc::_exit(EXIT_STATUS.load(Ordering::SeqCst)) }
+    unsafe {
+        libc::_exit(EXIT_STATUS.load(Ordering::SeqCst))
+    }
 }
 
 #[cfg(test)]

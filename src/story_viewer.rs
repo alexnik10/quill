@@ -14,6 +14,7 @@
 //! `src/story_composer.rs` and DECISIONS.md Phase 9.3).
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::ids::{ChatId, FileId};
 use crate::lang::{keys, tr};
 use crate::story_tray_walk::{StoryStep, TrayWalk, plan_step};
@@ -22,7 +23,7 @@ use crate::telegram::envelope::{
 };
 use crate::text::TextEntity;
 use crate::voice::format_voice_duration;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Phase 9.6: how long a photo (or live/unsupported placeholder) story stays
 /// on screen before auto-advance. A client-side constant — the TDLib schema

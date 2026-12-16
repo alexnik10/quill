@@ -3,8 +3,8 @@ use super::*;
 
 #[test]
 fn driver_sends_photo_and_document_from_picked_paths() {
+    use crate::clock::{SystemTime, UNIX_EPOCH};
     use crate::composer::{AttachmentKind, ComposerAttachment, ComposerSnapshot};
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     let store = MemorySecretStore::new();
     let (dir, prepared) = prepared_tmp(&store);

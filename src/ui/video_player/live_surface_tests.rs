@@ -8,9 +8,10 @@ use gpui_kit::{SurfaceDrawState, SurfaceFormat};
 use quill::calls::live_video::convert::{
     I420, gradient_frame, i420_to_bgra, i420_to_nv12_packed, nv12_packed_len,
 };
+use quill::clock::Instant;
 use quill::video_decode::{YuvColor, YuvMatrix, nv12_to_bgra};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn planes(width: u16, height: u16) -> Vec<u8> {
     gradient_frame(width, height, 7)

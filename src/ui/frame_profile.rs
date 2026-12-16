@@ -10,8 +10,9 @@
 
 use super::app::QuillApp;
 use gpui_kit::*;
+use quill::clock::Instant;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The profiler's one stage. `Off` without `QUILL_FRAME_PROFILE`; `Armed`
 /// until the first frame turns tracing on; then `Running`, writing a report

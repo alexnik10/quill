@@ -16,6 +16,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::theme::ActiveTheme;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::peer_qr::color::Rgba;
 use quill::peer_qr::layout::{
@@ -24,7 +25,6 @@ use quill::peer_qr::layout::{
 };
 use quill::peer_qr::pattern::Rect;
 use quill::peer_qr::state::{QrAction, QrPanel};
-use std::time::Instant;
 
 /// Frames a second while something in the box moves.
 const FPS: u32 = 60;

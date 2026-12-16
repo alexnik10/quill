@@ -4,10 +4,11 @@ use super::{
     AUDIO_HIGH_SECS, AUDIO_LOW_SECS, AudioShared, AudioTap, Clock, Demuxer, IDLE_WAIT, Item,
     PixelOutput, SYNC_TOLERANCE, Shared, State, VideoFrame, lock,
 };
+use crate::clock::Instant;
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Step {

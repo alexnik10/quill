@@ -12,9 +12,10 @@ use super::motion::MotionState;
 use gpui_kit::component::theme::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use quill::clock::Instant;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Whether the older and the newer page are due, `above` and `below` being
 /// how far the viewport is from the loaded window's ends.
@@ -538,7 +539,8 @@ impl QuillApp {
 #[cfg(test)]
 mod tests {
     use crate::ui::history_fx::{DateMotion, ScrollDate, jump_fade, jump_fade_active};
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)

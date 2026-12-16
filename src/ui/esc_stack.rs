@@ -40,7 +40,7 @@ macro_rules! layer {
 pub(super) static ESC_LAYERS: &[EscLayer] = &[
     layer!(
         "first-run-intro",
-        |app| app.first_run.intro_skippable(std::time::Instant::now()),
+        |app| app.first_run.intro_skippable(quill::clock::Instant::now()),
         |app, _, cx| app.skip_first_run_intro(cx)
     ),
     layer!(

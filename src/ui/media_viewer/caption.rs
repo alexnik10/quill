@@ -26,8 +26,8 @@ use crate::ui::glass::{GlassRole, GlassSurface as _};
 use crate::ui::message_text::{RichTextSource, custom_emoji_paths, measure_rich_text};
 use crate::ui::motion::Glide;
 use gpui_kit::component::scroll::ScrollableElement as _;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
-use std::time::Instant;
 
 /// `st::fadeWrapDuration`.
 const EXPAND_DURATION: Duration = Duration::from_millis(200);

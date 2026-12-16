@@ -116,8 +116,8 @@ pub(super) fn write_jpeg(picture: &image::RgbaImage, dir: &Path) -> Option<PathB
         image::Rgb([over(r), over(g), over(b)])
     });
     quill::local_path::secure_create_dir(dir).ok()?;
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = quill::clock::SystemTime::now()
+        .duration_since(quill::clock::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     let dest = dir.join(format!("{}-{nanos}.jpg", std::process::id()));
     let file = std::fs::File::create(&dest).ok()?;

@@ -150,7 +150,7 @@ fn turning_widgets_off_stops_every_widget(cx: &mut TestAppContext) {
             },
         );
         entry.lifecycle = Lifecycle::Due { streak: 0 };
-        entry.poll = Poll::Due(std::time::Instant::now());
+        entry.poll = Poll::Due(quill::clock::Instant::now());
         app.widgets.entries.insert(key, entry);
         app.turn_off_widgets(cx);
         let entry = &app.widgets.entries[&key];

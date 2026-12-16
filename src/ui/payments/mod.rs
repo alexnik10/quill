@@ -663,8 +663,8 @@ fn subscription_row(
                 StarSubscriptionTypeData::Unknown => tr(keys::Q_MONEY_SUBSCRIPTION).to_string(),
             }),
     };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = quill::clock::SystemTime::now()
+        .duration_since(quill::clock::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     let expired = (sub.expiration_date as i64) <= now;

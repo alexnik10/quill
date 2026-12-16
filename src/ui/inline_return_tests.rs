@@ -121,7 +121,7 @@ fn an_unanswered_lookup_and_a_refused_start_end_the_round_trip(cx: &mut TestAppC
             },
         }
     };
-    let now = std::time::Instant::now();
+    let now = quill::clock::Instant::now();
     app.update_in(&mut vcx, |app, window, cx| {
         app.composer_ui.inline_return =
             Some(opening(app, now + std::time::Duration::from_secs(60)));

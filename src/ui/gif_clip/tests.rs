@@ -366,7 +366,7 @@ fn a_gif_that_decodes_slower_than_it_plays_goes_on_where_it_waited() {
         assert!(builder.push(solid(color), ms(100)));
     }
     let clip = builder.started().expect("playing");
-    let started = std::time::Instant::now();
+    let started = quill::clock::Instant::now();
     let third = clip.frame_for(Some(started), ms(250)).expect("third");
     // 500 ms in, only 300 ms have decoded: the third picture holds.
     let held = clip.frame_for(Some(started), ms(500)).expect("held");

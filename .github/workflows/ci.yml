@@ -524,3 +524,21 @@ jobs:
         run: cargo deny --locked check advisories
       - name: THIRD_PARTY_LICENSES.md is current
         run: bash scripts/third-party-licenses.sh --check
+
+  wasm-demo:
+    name: wasm-demo-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: tests (DemoTourState)
+        run: cargo test -p quill-wasm-demo --locked
+      - name: check (wasm32-unknown-unknown)
+        env:
+          RUSTFLAGS: --cfg getrandom_backend="wasm_js"
+        run: cargo check -p quill-wasm-demo --target wasm32-unknown-unknown --locked

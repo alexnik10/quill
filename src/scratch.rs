@@ -12,7 +12,8 @@ pub use owned_file::OwnedFile;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, Once, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
+use std::time::SystemTime;
 
 static DIRS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static HOOK: Once = Once::new();
@@ -39,6 +40,7 @@ fn check_prefix(prefix: &str) {
 }
 
 fn register_hook() {
+    #[cfg(not(target_arch = "wasm32"))]
     HOOK.call_once(|| {
         // SAFETY: `remove_all` is a plain `extern "C" fn()` that never unwinds.
         // A failed registration only means the directory is left behind.
@@ -289,7 +291,8 @@ fn newest_change(path: &Path, depth: u32) -> Option<SystemTime> {
 #[cfg(test)]
 mod tests {
     use super::{create_private_root, process_dir, run_once, sweep_stale, unique_dir};
-    use std::time::{Duration, SystemTime};
+    use std::time::Duration;
+    use std::time::SystemTime;
 
     const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 

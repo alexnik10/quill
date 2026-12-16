@@ -1,0 +1,54 @@
+[package]
+name = "quill-wasm-demo"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "Interactive browser WASM demo of Quill's real GPUI UI over an offline demo session"
+repository = "https://github.com/shinycake/quill"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+quill = { path = "../..", default-features = false, features = ["ui"] }
+gpui = { version = "=0.3.0", default-features = false }
+gpui-base = { version = "=1.0.0" }
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component", "assets", "syntect"] }
+gpui_platform_web = { version = "=0.3.0", default-features = false }
+gpui_renderer_wgpu = { version = "=0.3.0", default-features = false }
+console_error_panic_hook = "0.1.7"
+js-sys = "0.3"
+log = "0.4"
+serde_json = { version = "1", features = ["preserve_order"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "Event", "EventTarget", "CustomEvent", "CustomEventInit", "MessageEvent", "MediaQueryList", "Performance"] }
+web-time = "1.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif", "ico", "tiff", "qoi", "tga"] }
+fast_image_resize = "6"
+moxcms = "0.8"
+smallvec = "1"
+qrcode = { version = "0.15", default-features = false, features = ["image"] }
+resvg = { version = "0.51", default-features = false, features = ["svgz"] }
+cosmic-text = "0.19"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+inventory = "0.3"
+raw-window-handle = "0.6.2"
+base64 = { version = "0.23", default-features = false, features = ["std"] }
+futures-channel = "0.3"
+zeroize = { version = "1", features = ["zeroize_derive"] }
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
+unicode-segmentation = "1.13"
+quill-webview-protocol = { path = "../webview-protocol" }
+directories = "6"
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
+flate2 = "1"
+unicode-bidi = "0.3"
+spellbook = "0.4"

@@ -10,8 +10,8 @@
 #![deny(clippy::indexing_slicing)]
 
 use gpui_kit::*;
+use quill::clock::Instant;
 use std::sync::{Arc, LazyLock, OnceLock};
-use std::time::Instant;
 
 /// Tile side, in points.
 const CANVAS: f32 = 128.;

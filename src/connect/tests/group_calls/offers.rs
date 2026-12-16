@@ -2,7 +2,7 @@
 //! it off the UI thread. Each site sends once it lands, and a press, a leave
 //! or a failure during the wait leaves no half-open call.
 use super::*;
-use std::time::Instant;
+use crate::clock::Instant;
 
 fn sent_count(recorder: &RecordingSender, type_name: &str) -> usize {
     recorder

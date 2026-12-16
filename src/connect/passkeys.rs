@@ -2,6 +2,7 @@
 //! Lists them, removes one, and creates one: the creation options for the
 //! ceremony (`crate::webauthn`) and its result to the server.
 use super::*;
+use crate::clock::Instant;
 use crate::ids::RequestId;
 use crate::passkeys::{
     PasskeyAdd, PasskeyList, PasskeysPurpose, add_login_passkey, get_login_passkeys,
@@ -9,7 +10,6 @@ use crate::passkeys::{
 };
 use crate::state::{RequestPurpose, SettingsPurpose};
 use crate::webauthn::Registration;
-use std::time::Instant;
 
 fn purpose(purpose: PasskeysPurpose) -> RequestPurpose {
     RequestPurpose::Settings(SettingsPurpose::Passkeys(purpose))

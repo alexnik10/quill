@@ -3,13 +3,14 @@
 //! `quill agent` ([`super::cli`]) both connect through here.
 
 use super::server::{self, HEADER, code};
+use crate::clock::Instant;
 use crate::single_instance::{Connection, Endpoint};
 use interprocess::local_socket::{Stream, prelude::*};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long to wait for a Quill this process started to open its socket.
 const LAUNCH_WAIT: Duration = Duration::from_secs(45);

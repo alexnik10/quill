@@ -610,19 +610,19 @@ pub enum SystemStepState {
     /// Sent as this request, not answered.
     InFlight {
         step: crate::system_proxy::SystemProxyStep,
-        at: std::time::Instant,
+        at: crate::clock::Instant,
         request: crate::ids::RequestId,
     },
     /// TDLib accepted it.
     Accepted {
         step: crate::system_proxy::SystemProxyStep,
-        at: std::time::Instant,
+        at: crate::clock::Instant,
     },
     /// TDLib answered with an error, or the step never left: it waits
     /// `system_proxy::RETRY` before it is sent again.
     Refused {
         step: crate::system_proxy::SystemProxyStep,
-        at: std::time::Instant,
+        at: crate::clock::Instant,
     },
 }
 

@@ -12,8 +12,9 @@ use crate::ui::sidebar_reveal::SLIDE_DURATION;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Entity, TestAppContext, VisualTestContext, px, size};
+use quill::clock::Instant;
 use quill::state::InfoPanelTarget;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const HALF: Duration = Duration::from_millis(100);
 

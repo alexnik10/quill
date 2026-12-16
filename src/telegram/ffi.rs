@@ -1,6 +1,9 @@
+#[cfg(not(target_arch = "wasm32"))]
 use libloading::Library;
+#[cfg(not(target_arch = "wasm32"))]
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicU64, Ordering};
 use thiserror::Error;
 
@@ -82,6 +85,7 @@ pub fn loaded_library_origin() -> Option<LibraryOrigin> {
     resolve_tdjson_path()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct TdJson {
     _library: Library,
     create_client_id: unsafe extern "C" fn() -> c_int,
@@ -92,6 +96,53 @@ pub struct TdJson {
         unsafe extern "C" fn(c_int, Option<unsafe extern "C" fn(c_int, *const c_char)>),
 }
 
+#[cfg(target_arch = "wasm32")]
+pub struct TdJson;
+
+#[cfg(target_arch = "wasm32")]
+impl TdJson {
+    pub fn load_from(_path: &Path) -> Result<Self, TdJsonError> {
+        Err(TdJsonError::NotFound)
+    }
+
+    pub fn load_default() -> Result<Self, TdJsonError> {
+        Err(TdJsonError::NotFound)
+    }
+
+    pub fn install_redacted_log(&self, _max_verbosity: i32) {}
+
+    pub fn secure_native_logging(&self) -> Result<(), TdJsonError> {
+        Err(TdJsonError::NotFound)
+    }
+
+    pub fn check_pinned_version(&self) -> Result<(), TdJsonError> {
+        Err(TdJsonError::NotFound)
+    }
+
+    pub fn native_log_count() -> u64 {
+        0
+    }
+
+    pub fn create_client_id(&self) -> i32 {
+        0
+    }
+
+    pub fn send(&self, _client_id: i32, _request: &str) -> Result<(), TdJsonError> {
+        Err(TdJsonError::NotFound)
+    }
+
+    pub fn wake_receive(&self) {}
+
+    pub fn receive(&self, _timeout: f64) -> Option<String> {
+        None
+    }
+
+    pub fn execute(&self, _request: &str) -> Result<Option<String>, TdJsonError> {
+        Err(TdJsonError::NotFound)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl TdJson {
     pub fn load_from(path: &Path) -> Result<Self, TdJsonError> {
         crate::first_load::settle(path);
@@ -234,6 +285,7 @@ impl TdJson {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for TdJson {
     fn drop(&mut self) {
         // Clear the native log callback before `dlclose`. Do not call other
@@ -248,10 +300,13 @@ impl Drop for TdJson {
 }
 
 /// The verbosity TDLib logs fatal errors at.
+#[cfg(not(target_arch = "wasm32"))]
 const FATAL_LOG_VERBOSITY: c_int = 0;
 
+#[cfg(not(target_arch = "wasm32"))]
 static NATIVE_LOG_COUNT: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(not(target_arch = "wasm32"))]
 fn is_ok_response(body: &str) -> bool {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else {
         return false;
@@ -261,6 +316,7 @@ fn is_ok_response(body: &str) -> bool {
         .is_some_and(|t| t == "ok")
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn option_string_value(body: &str) -> Option<String> {
     let v = serde_json::from_str::<serde_json::Value>(body).ok()?;
     if v.get("@type")?.as_str()? != "optionValueString" {
@@ -269,6 +325,7 @@ fn option_string_value(body: &str) -> Option<String> {
     Some(v.get("value")?.as_str()?.to_owned())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 unsafe extern "C" fn redacted_native_log(verbosity: c_int, _message: *const c_char) {
     // Do not call any TDLib function from this callback.
     // Do not inspect `_message`; native logs can contain account data.

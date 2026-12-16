@@ -735,6 +735,11 @@ fn os_spawn(mut command: std::process::Command) -> OsOpen {
     }
 }
 
+#[cfg(all(not(any(unix, windows)), not(any(test, feature = "test-support"))))]
+fn os_spawn(_command: std::process::Command) -> OsOpen {
+    OsOpen::Answered(false)
+}
+
 /// Answers once `child` exits, with whether it exited with success. When no
 /// thread can wait for it, the helper did start, so that is the answer.
 #[cfg(unix)]
@@ -1098,8 +1103,8 @@ mod tests {
             "quill-file-store-{}-{}-{}",
             tag,
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos()
         ));

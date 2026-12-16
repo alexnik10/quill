@@ -10,11 +10,12 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::request;
+use crate::clock::Instant;
 use crate::ids::RequestId;
 use crate::state::fetch::Fetch;
 use crate::webauthn::{Assertion, RequestOptions, options::encode_base64url};
 use serde_json::json;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The error tdesktop reports for a user handle that names no data centre
 /// (`FinishPasskeyLogin`).

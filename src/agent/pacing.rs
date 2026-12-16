@@ -8,10 +8,11 @@
 //! to, and goes with it on log-out); nothing is retried for the agent. First messages to people who never
 //! wrote to the user are capped at [`NEW_PEERS_PER_DAY`].
 
+use crate::clock::Instant;
 use crate::ids::AccountKey;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const SAME_CHAT_GAP: Duration = Duration::from_millis(1500);
 const ANY_GAP: Duration = Duration::from_millis(400);
@@ -252,8 +253,9 @@ mod tests {
     use super::{
         ANY_GAP, NEW_PEERS_PER_DAY, Refusal, SAME_CHAT_GAP, STATE, State, book, flood_seconds,
     };
+    use crate::clock::Instant;
     use crate::ids::AccountKey;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     #[test]
     fn flood_errors_name_their_seconds() {

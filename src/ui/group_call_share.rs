@@ -55,8 +55,8 @@ impl QuillApp {
         });
         let can_send_other = match (self.session(), chat) {
             (Some(session), Some(chat)) => {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
+                let now = quill::clock::SystemTime::now()
+                    .duration_since(quill::clock::UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs() as i64);
                 SendRights::for_chat(session, chat, now).allows(SendKind::Stickers)
             }

@@ -79,9 +79,9 @@ const POLL_PACE: PollPace = PollPace {
 #[derive(Debug)]
 pub(super) struct PolledRedraw {
     /// The last full redraw the poll asked for.
-    last_full: std::time::Instant,
+    last_full: quill::clock::Instant,
     /// The last chat-list redraw (or full redraw, which includes it).
-    last_list: std::time::Instant,
+    last_list: quill::clock::Instant,
     /// What is owed and not drawn yet.
     owed: Owed,
 }
@@ -136,7 +136,7 @@ fn gap_for((active_gap, inactive_gap): (Duration, Duration), active: bool) -> Du
 }
 
 impl PolledRedraw {
-    pub(super) fn new(now: std::time::Instant) -> Self {
+    pub(super) fn new(now: quill::clock::Instant) -> Self {
         Self {
             last_full: now,
             last_list: now,
@@ -160,9 +160,10 @@ impl PolledRedraw {
     }
 
     /// When the soonest owed redraw comes due, from `now`.
-    pub(super) fn next_due(&self, active: bool, now: std::time::Instant) -> Option<Duration> {
-        let left =
-            |gap: Duration, last: std::time::Instant| gap.saturating_sub(now.duration_since(last));
+    pub(super) fn next_due(&self, active: bool, now: quill::clock::Instant) -> Option<Duration> {
+        let left = |gap: Duration, last: quill::clock::Instant| {
+            gap.saturating_sub(now.duration_since(last))
+        };
         let full = self.full_gap(active).map(|gap| left(gap, self.last_full));
         let list = self.list_gap(active).map(|gap| left(gap, self.last_list));
         let conversation = self.owed.conversation.then_some(Duration::ZERO);
@@ -187,10 +188,10 @@ impl PolledRedraw {
         &mut self,
         need: RedrawNeed,
         active: bool,
-        now: std::time::Instant,
+        now: quill::clock::Instant,
     ) -> PolledAction {
         self.record(need, active);
-        let since = |last: std::time::Instant| now.duration_since(last);
+        let since = |last: quill::clock::Instant| now.duration_since(last);
         if self
             .full_gap(active)
             .is_some_and(|gap| since(self.last_full) >= gap)
@@ -214,7 +215,7 @@ impl PolledRedraw {
     /// A full redraw now, whatever is pending and however recently the
     /// window drew: for what only a render hands out (a forced reply),
     /// which must not wait for the inactive window's interval.
-    pub(super) fn drawn(&mut self, now: std::time::Instant) -> PolledAction {
+    pub(super) fn drawn(&mut self, now: quill::clock::Instant) -> PolledAction {
         self.owed.clear();
         self.last_full = now;
         self.last_list = now;
@@ -233,7 +234,7 @@ impl QuillApp {
             run_poll_loop(executor, &quill::wake::UPDATES, POLL_PACE, hold, || {
                 this.update(cx, |this, cx| {
                     let work_left = this.poll_pass(cx);
-                    let now = std::time::Instant::now();
+                    let now = quill::clock::Instant::now();
                     let active = this.frame.window_active.get();
                     let redraw = this.delivery.polled_redraw.next_due(active, now);
                     this.live.as_ref().map(|live| {
@@ -287,7 +288,7 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         let active = self.frame.window_active.get();
-        let now = std::time::Instant::now();
+        let now = quill::clock::Instant::now();
         let action = if deliver {
             self.delivery.polled_redraw.drawn(now)
         } else {
@@ -402,7 +403,7 @@ impl QuillApp {
         // before one poll runs; a `prev_auth`-only check then sees
         // Ready → Closed and misses the restart entirely.
         let mut saw_logging_out = matches!(prev_auth, AuthorizationState::LoggingOut);
-        let budget_start = std::time::Instant::now();
+        let budget_start = quill::clock::Instant::now();
         let mut budget_hit = false;
         live.driver.begin_batch();
         // Requests the agent UI driver refused are answered like TDLib's
@@ -463,7 +464,7 @@ impl QuillApp {
         // The driver's timed work (`quill::connect::ticks`).
         let ticks = live.driver.poll_ticks(
             quill::connect::TickScope::OnScreen { settings_open },
-            std::time::Instant::now(),
+            quill::clock::Instant::now(),
             quill::net_watch::latest(),
         );
         progressed |= ticks.progressed;
@@ -671,9 +672,10 @@ pub(in crate::ui) mod viewer_progress_tests;
 #[cfg(test)]
 mod tests {
     use super::{POLL_PACE, PolledAction, PolledRedraw, logout_restart_trigger};
+    use quill::clock::Instant;
     use quill::state::RedrawNeed;
     use quill::telegram::envelope::AuthorizationState;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)

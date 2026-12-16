@@ -163,9 +163,9 @@ static LIMITER: Mutex<Limiter> = Mutex::new(Limiter {
 });
 
 fn now_ms() -> u64 {
-    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    static EPOCH: std::sync::OnceLock<crate::clock::Instant> = std::sync::OnceLock::new();
     EPOCH
-        .get_or_init(std::time::Instant::now)
+        .get_or_init(crate::clock::Instant::now)
         .elapsed()
         .as_millis() as u64
 }

@@ -1,7 +1,8 @@
 //! The notification windows' fade hold and tick clock.
 #![deny(clippy::indexing_slicing)]
 
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 use super::{FRAME, INPUT_CHECK_MS, NotifyWindows};
 
@@ -58,7 +59,7 @@ impl Hold {
 pub(super) enum Clock {
     Stopped,
     Running {
-        due: std::time::Instant,
+        due: quill::clock::Instant,
         _task: gpui_kit::Task<()>,
     },
 }

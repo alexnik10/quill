@@ -1,5 +1,6 @@
 use super::super::*;
 use super::*;
+use crate::clock::Instant;
 use crate::diagnostics::{DiagnosticSink, MemorySink};
 use crate::ids::AccountKey;
 use crate::net_watch::NetworkState;
@@ -10,7 +11,7 @@ use crate::telegram::envelope::ConnectionState;
 use serde_json::Value;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn network(epoch: u64, available: bool) -> NetworkState {
     NetworkState { epoch, available }

@@ -16,6 +16,7 @@ use gpui_kit::component::input::{Input, InputContentType, InputEvent, InputState
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::*;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::AccountKey;
 use quill::lang::{keys, tr, tr_with};
 use quill::passcode::{
@@ -30,7 +31,7 @@ pub(crate) use stages::{
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The dialog's pages (tdesktop opens a separate section per step).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

@@ -12,11 +12,12 @@ use crate::ui::shell::QuillShell;
 use gpui_kit::AppContext;
 use gpui_kit::component::Root;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
+use quill::clock::Instant;
 use quill::ids::{AccountKey, ChatId};
 use quill::notify::NotificationAction;
 use quill::notify_accounts::ChatClick;
 use quill::notify_call::{CallNotificationAction, CallPick};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(super) fn new_app(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
     let (app, _, vcx) = new_app_shell(cx);

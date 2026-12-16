@@ -197,7 +197,7 @@ fn a_failed_background_start_waits_for_its_delay_then_is_due(cx: &mut TestAppCon
     app.update_in(&mut vcx, |app, _, cx| {
         app.credentials = Some(credentials());
         app.finish_background_start(account(1), Err(ConnectBlocker::StoreError), cx);
-        let now = std::time::Instant::now();
+        let now = quill::clock::Instant::now();
         let wait = app
             .background
             .next_restart(now)
@@ -218,7 +218,8 @@ fn a_failed_background_start_waits_for_its_delay_then_is_due(cx: &mut TestAppCon
 /// delay instead of running the start pass every 40 ms.
 #[gpui_kit::test]
 fn a_due_client_that_cannot_start_waits_again_instead_of_staying_due(cx: &mut TestAppContext) {
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
     let (app, mut vcx) = new_app(cx);
     vcx.run_until_parked();
     let root = temp_root();

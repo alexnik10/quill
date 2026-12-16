@@ -19,12 +19,13 @@ use super::{Preview, SendMenu, tracker};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::*;
 use gpui_kit::{TestSupportExt, *};
+use quill::clock::Instant;
 use quill::lang::{keys, tr, tr_with};
 use quill::message_effects_picker::{
     PREVIEW_BUTTON, PREVIEW_SIDE, PREVIEW_TOGGLE_MS, can_send, preview_origin,
 };
 use quill::sticker_playback::player::PlayMode;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The sample bubble: wide enough that its left edge is off the card.
 const BUBBLE_WIDTH: f32 = 240.;

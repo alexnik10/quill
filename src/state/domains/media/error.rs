@@ -20,7 +20,7 @@ impl Session {
         {
             self.media
                 .disk_search
-                .failed(pending.id, std::time::Instant::now());
+                .failed(pending.id, crate::clock::Instant::now());
         }
         // A place without a tile keeps the coordinate card.
         if let Some(pending) = pending

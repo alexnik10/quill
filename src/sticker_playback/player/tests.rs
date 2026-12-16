@@ -3,9 +3,10 @@ use super::head::{PAUSE_GAP, REPAINT_GAP, pick};
 use super::source::{Packer, Source};
 use super::store::{self, Scratch, Store};
 use super::*;
+use crate::clock::Instant;
 use std::io::Write;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn timeline(frames: u32, file_fps: f64, step: u32) -> Timeline {
     Timeline {

@@ -24,12 +24,12 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// connection strip needs to know whether a proxy is enabled), and
     /// again whenever a mutation marked the list stale.
     pub fn maybe_fetch_proxies(&mut self) -> Result<Option<RequestId>, ConnectSendError> {
-        self.maybe_fetch_proxies_at(std::time::Instant::now())
+        self.maybe_fetch_proxies_at(crate::clock::Instant::now())
     }
 
     fn maybe_fetch_proxies_at(
         &mut self,
-        now: std::time::Instant,
+        now: crate::clock::Instant,
     ) -> Result<Option<RequestId>, ConnectSendError> {
         if !self.proxy_path_active() {
             return Err(ConnectSendError::InvalidRequest);
@@ -50,12 +50,12 @@ impl<S: JsonSender> ConnectDriver<S> {
         if let Some(out) = self.session.settings.proxy.ops.fetch_out() {
             return Ok(out);
         }
-        self.send_get_proxies_at(std::time::Instant::now())
+        self.send_get_proxies_at(crate::clock::Instant::now())
     }
 
     fn send_get_proxies_at(
         &mut self,
-        now: std::time::Instant,
+        now: crate::clock::Instant,
     ) -> Result<RequestId, ConnectSendError> {
         if !self.proxy_path_active() {
             return Err(ConnectSendError::InvalidRequest);
@@ -78,12 +78,12 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// Refetch after a mutation marked the list stale (called from
     /// `ingest`, the `refresh_*_if_stale` pattern).
     pub fn refresh_proxies_if_stale(&mut self) -> Result<Option<RequestId>, ConnectSendError> {
-        self.refresh_proxies_if_stale_at(std::time::Instant::now())
+        self.refresh_proxies_if_stale_at(crate::clock::Instant::now())
     }
 
     pub(crate) fn refresh_proxies_if_stale_at(
         &mut self,
-        now: std::time::Instant,
+        now: crate::clock::Instant,
     ) -> Result<Option<RequestId>, ConnectSendError> {
         // `parity:data-proxy-web`: carriers TDLib opened or closed.
         self.run_carrier_work();
@@ -116,7 +116,7 @@ impl<S: JsonSender> ConnectDriver<S> {
                     Some(step) => {
                         proxy.system_step = SystemStepState::InFlight {
                             step: step.clone(),
-                            at: std::time::Instant::now(),
+                            at: crate::clock::Instant::now(),
                             request: extra,
                         }
                     }
@@ -399,7 +399,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.session.settings.proxy.system_step = SystemStepState::Idle;
             return false;
         };
-        let now = std::time::Instant::now();
+        let now = crate::clock::Instant::now();
         if let SystemStepState::Refused { step: last, at } =
             &self.session.settings.proxy.system_step
             && *last == step

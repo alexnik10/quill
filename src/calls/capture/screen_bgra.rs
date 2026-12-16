@@ -7,7 +7,8 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::screen::{Thumbnail, fit_capture_size};
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// One BGRA pixel, or `None` past the end of the buffer.
 fn pixel(src: &[u8], stride: usize, x: usize, y: usize) -> Option<(i32, i32, i32)> {

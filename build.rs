@@ -19,9 +19,11 @@ fn main() -> Result<(), String> {
     let manifest = PathBuf::from(env("CARGO_MANIFEST_DIR")?);
     let out = PathBuf::from(env("OUT_DIR")?);
     lang_keys(&manifest, &out)?;
-    thorvg(&manifest, &out)?;
-    if std::env::var_os("CARGO_FEATURE_UI").is_some() {
-        widgets(&manifest)?;
+    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
+        thorvg(&manifest, &out)?;
+        if std::env::var_os("CARGO_FEATURE_UI").is_some() {
+            widgets(&manifest)?;
+        }
     }
     #[cfg(windows)]
     windows_icon(&manifest, &out)?;

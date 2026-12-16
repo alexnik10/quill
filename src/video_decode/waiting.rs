@@ -4,8 +4,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::{PixelOutput, Player, Shared, State, lock};
+use crate::clock::Instant;
 use std::sync::{Condvar, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 impl Shared {
     pub(super) fn new(video_frames: usize, output: PixelOutput) -> Self {

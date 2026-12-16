@@ -44,7 +44,7 @@ impl QuillApp {
     fn demo_promoted_chat_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.demo_promoted_chats(window, cx);
         if let Some(session) = self.demo_session.as_mut() {
-            session.restore_psa_about(Default::default(), std::time::Instant::now());
+            session.restore_psa_about(Default::default(), quill::clock::Instant::now());
             session.open_chat(quill::ids::ChatId(91));
         }
     }

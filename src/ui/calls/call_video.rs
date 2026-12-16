@@ -374,7 +374,7 @@ mod tests {
     // `gpui_kit::*` above brings its own `test` attribute; these are plain.
     use core::prelude::v1::test;
     use quill::calls::engine::RemoteVideoState::{Active, Inactive, Paused};
-    use std::time::Instant;
+    use quill::clock::Instant;
 
     fn call(
         state: CallState,

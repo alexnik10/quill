@@ -38,10 +38,11 @@ mod tests;
 
 use super::ceremony::{self, Ceremony, CeremonyEvent, DeviceSource, UsbKeys};
 use super::{CreationOptions, RequestOptions};
+use crate::clock::Instant;
 use ble::ScannerFactory;
 use rand::Rng;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tunnel::Connector;
 
 /// How long Quill waits to learn whether Bluetooth works before it shows
@@ -72,8 +73,8 @@ impl Environment {
     /// This computer: its Bluetooth, the real tunnel servers, its USB
     /// keys.
     pub fn platform() -> Self {
-        let now_unix = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now_unix = crate::clock::SystemTime::now()
+            .duration_since(crate::clock::UNIX_EPOCH)
             .map(|elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
             .unwrap_or(0);
         Self {

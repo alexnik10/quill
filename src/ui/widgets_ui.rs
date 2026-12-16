@@ -24,8 +24,9 @@ use quill::message_widget::{
     initial_height, victim,
 };
 
+use quill::clock::Instant;
 use quill::telegram::envelope::{ChatKind, MessageContent, WidgetContent};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Storage writes wait this long for more (Telegram Desktop's debounce).
 const SAVE_AFTER: Duration = Duration::from_secs(1);

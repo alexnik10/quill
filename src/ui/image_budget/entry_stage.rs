@@ -2,7 +2,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::Load;
-use std::time::Instant;
+use quill::clock::Instant;
 
 /// Where an entry's decode stands, set where its result is first seen. The
 /// load (and the decode task it holds) is in every stage, so an entry that

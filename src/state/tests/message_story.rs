@@ -354,7 +354,7 @@ fn a_chat_windows_story_message_asks_for_its_story() {
         &sink,
         r#"{"@type":"updateNewMessage","message":{"id":3,"chat_id":21,"is_outgoing":false,"date":1,"content":{"@type":"messageStory","story_poster_chat_id":7,"story_id":9,"via_mention":false}}}"#,
     );
-    let now = std::time::Instant::now();
+    let now = crate::clock::Instant::now();
     assert!(
         !session
             .reply_story_candidates(now)

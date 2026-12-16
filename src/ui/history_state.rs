@@ -162,7 +162,7 @@ pub(crate) struct HistoryUi {
     /// The channel's ads drawn in the main history (`sponsored_spots`).
     pub(super) sponsored: super::sponsored_spots::SponsoredInHistory,
     /// `(jump serial, start)` of the running jump-highlight fade.
-    pub(super) highlight_fade: Option<(u64, std::time::Instant)>,
+    pub(super) highlight_fade: Option<(u64, quill::clock::Instant)>,
     /// B11: the reaction that just flew from the message (message, glyph,
     /// start). The first frame after the fly's run takes it out
     /// (`reaction_fly_for`), so none outlives its animation.
@@ -212,7 +212,7 @@ pub(crate) struct HistoryUi {
     pub(super) vanishing: std::cell::RefCell<Vec<super::vanish::Vanishing>>,
     /// The instant the rows being worked out are judged at, so the rows key
     /// and the build agree on how far each dissolve has got.
-    pub(super) vanish_now: std::cell::Cell<Option<std::time::Instant>>,
+    pub(super) vanish_now: std::cell::Cell<Option<quill::clock::Instant>>,
     /// Frames in a row the dissolve list was borrowed elsewhere
     /// (`vanish::conflict_keeps_running`).
     pub(super) vanish_conflicts: std::cell::Cell<u16>,

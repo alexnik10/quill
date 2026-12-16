@@ -19,10 +19,10 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::calls::audio_level::{LEVEL_ANIMATION_MS, LevelAnimation};
 use quill::calls::speaker_levels::{SpeakerLook, row_blob_radii, row_userpic_scale};
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::telegram::envelope::ParsedGroupCallParticipant;
 use std::path::Path;
-use std::time::Instant;
 
 /// The member list's userpic size.
 const USERPIC: f32 = 40.;

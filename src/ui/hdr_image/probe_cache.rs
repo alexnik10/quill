@@ -8,10 +8,11 @@
 
 use crate::ui::QuillApp;
 use gpui_kit::{AppContext, Context, Task};
+use quill::clock::Instant;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Paths remembered before the cache starts over (a few KB of paths).
 const CAPACITY: usize = 1024;
@@ -100,7 +101,7 @@ pub(crate) fn has_hdr(path: &Path, cx: &mut Context<QuillApp>) -> bool {
 #[cfg(feature = "demo-capture")]
 mod tests {
     use super::{Entry, Lookup, lookup};
-    use std::time::Instant;
+    use quill::clock::Instant;
 
     #[test]
     fn a_running_probe_is_waited_for_never_started_again() {
