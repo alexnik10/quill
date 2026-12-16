@@ -21,8 +21,20 @@ pub enum AuthPurpose {
     /// password screen ("Forgot password?"). Resend re-issues this call —
     /// TDLib enforces the server-side cooldown, no local countdown.
     RequestAuthenticationPasswordRecovery,
+    /// `checkAuthenticationPasswordRecoveryCode` before completing recovery.
+    CheckAuthenticationPasswordRecoveryCode,
     /// Slice A10: `recoverAuthenticationPassword` with the emailed code.
     RecoverAuthenticationPassword,
+    /// `isLoginEmailAddressRequired` check for current account.
+    IsLoginEmailAddressRequired,
+    /// `getOauthLinkInfo`: load Telegram OAuth request details.
+    GetOauthLinkInfo,
+    /// `checkOauthRequestMatchCode`: verify match emoji when `match_code_first`.
+    CheckOauthRequestMatchCode,
+    /// `acceptOauthRequest`: approve non-TON Telegram OAuth login.
+    AcceptOauthRequest,
+    /// `declineOauthRequest`: decline Telegram OAuth login.
+    DeclineOauthRequest,
     /// Slice A1: `requestQrCodeAuthentication` from the phone screen.
     RequestQrCodeAuthentication,
     /// `resetAuthenticationEmailAddress` on the email-code step.
@@ -69,7 +81,13 @@ flat_purposes!(Auth(AuthPurpose) {
     CheckAuthenticationPassword,
     ResendAuthenticationCode,
     RequestAuthenticationPasswordRecovery,
+    CheckAuthenticationPasswordRecoveryCode,
     RecoverAuthenticationPassword,
+    IsLoginEmailAddressRequired,
+    GetOauthLinkInfo,
+    CheckOauthRequestMatchCode,
+    AcceptOauthRequest,
+    DeclineOauthRequest,
     RequestQrCodeAuthentication,
     ResetAuthenticationEmail,
     GetCountries,

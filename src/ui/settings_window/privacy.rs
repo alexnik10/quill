@@ -7,6 +7,8 @@ use super::QuillApp;
 use super::rows::{group, link_row};
 use crate::ui::navigation::NavigationAction as Nav;
 use crate::ui::privacy::{PrivacyEditorTarget, new_chat_privacy_value, privacy_key_value};
+use gpui_kit::component::button::*;
+use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::lang::{keys, tr};
 use quill::settings_catalog::Page;
@@ -31,6 +33,10 @@ impl QuillApp {
     }
 
     pub(super) fn privacy_page(&mut self, cx: &mut Context<Self>) -> Div {
+        let login_email_required = self
+            .session()
+            .is_some_and(|s| s.login_email_required())
+            .then(|| self.login_email_required_card(cx));
         let password_check = self
             .session()
             .is_some_and(|s| s.check_password_suggested())
@@ -108,6 +114,7 @@ impl QuillApp {
             .flex_col()
             .gap_6()
             .w_full()
+            .children(login_email_required)
             .children(password_check)
             .child(group(Some(tr(keys::Q_SETTINGS_PRIVACY_SECURITY)), security))
             .child(group(Some(tr(keys::Q_PREFS_WHO_CAN_SEE)), seen))
@@ -144,6 +151,45 @@ impl QuillApp {
             cx,
         );
         self.setting_spot(rule_settings(key), row, cx)
+    }
+
+    fn login_email_required_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("login-email-required-card")
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px_3()
+            .py_2p5()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().danger.opacity(0.4))
+            .bg(cx.theme().danger.opacity(0.08))
+            .child(
+                div()
+                    .text_sm()
+                    .font_semibold()
+                    .child(tr(keys::Q_PREFS_LOGIN_EMAIL_REQUIRED_TITLE)),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(tr(keys::Q_PREFS_LOGIN_EMAIL_REQUIRED_ABOUT)),
+            )
+            .child(
+                div().flex().justify_end().child(
+                    Button::new("login-email-required-setup")
+                        .label(tr(keys::Q_CHATLIST_SUGGESTION_LOGIN_EMAIL_CTA))
+                        .primary()
+                        .small()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_twofa_login_email(window, cx);
+                        })),
+                ),
+            )
+            .into_any_element()
     }
 }
 

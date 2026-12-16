@@ -2,16 +2,19 @@
 use super::*;
 use crate::ids::RequestId;
 use crate::state::AuthPurpose;
-use crate::state::{PasswordOp, PasswordRecovery, RequestPurpose, is_auth_submit};
+use crate::state::{
+    LoginEmailRequirement, PasswordOp, PasswordRecovery, RequestPurpose, is_auth_submit,
+};
 use crate::telegram::envelope::{AuthorizationState, EmailResetState};
 use crate::telegram::requests::{
     cancel_password_reset, cancel_recovery_email_address_verification, check_authentication_code,
-    check_authentication_email_code, check_authentication_password, check_login_email_address_code,
-    check_phone_number_code, check_recovery_email_address_code, get_countries, get_country_code,
-    get_password_state, recover_authentication_password, recover_password,
-    request_authentication_password_recovery, request_password_recovery,
-    request_qr_code_authentication, resend_authentication_code, resend_login_email_address_code,
-    resend_phone_number_code, resend_recovery_email_address_code,
+    check_authentication_email_code, check_authentication_password,
+    check_authentication_password_recovery_code, check_login_email_address_code,
+    check_password_recovery_code, check_phone_number_code, check_recovery_email_address_code,
+    get_countries, get_country_code, get_password_state, is_login_email_address_required,
+    recover_authentication_password, recover_password, request_authentication_password_recovery,
+    request_password_recovery, request_qr_code_authentication, resend_authentication_code,
+    resend_login_email_address_code, resend_phone_number_code, resend_recovery_email_address_code,
     reset_authentication_email_address, reset_password, send_phone_number_code,
     set_authentication_email_address, set_authentication_phone_number, set_login_email_address,
     set_password, set_recovery_email_address,
@@ -483,6 +486,45 @@ impl<S: JsonSender> ConnectDriver<S> {
         Ok(sent)
     }
 
+    /// Verify the emailed 2FA password recovery code with TDLib's
+    /// `checkPasswordRecoveryCode` before showing the new-password form.
+    pub fn check_twofa_recovery_code(&mut self, code: &str) -> Result<RequestId, ConnectSendError> {
+        if code.is_empty() || self.session.auth_state.twofa_flow.recovery().is_none() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        self.password_op_send(PasswordOp::CheckRecoveryCode, |extra| {
+            check_password_recovery_code(extra, code)
+        })
+    }
+
+    /// Ask TDLib whether this account is required to set a login email
+    /// (`isLoginEmailAddressRequired`: `Ok` = required, `Error` = not required).
+    pub fn check_login_email_required(&mut self) -> Result<Option<RequestId>, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        if matches!(
+            self.session.auth_state.login_email_requirement,
+            LoginEmailRequirement::Checking(_)
+        ) {
+            return Ok(None);
+        }
+        let extra = self.session.request(
+            RequestPurpose::Auth(AuthPurpose::IsLoginEmailAddressRequired),
+            None,
+        );
+        self.session.auth_state.login_email_requirement = LoginEmailRequirement::Checking(extra);
+        if let Err(err) = self
+            .sender
+            .send_json(&is_login_email_address_required(extra))
+        {
+            self.session.requests.take(extra);
+            self.session.auth_state.login_email_requirement = LoginEmailRequirement::Unknown;
+            return Err(err);
+        }
+        Ok(Some(extra))
+    }
+
     /// Batch 6: `recoverPassword` (schema 1.8.67, line 11479) with the
     /// emailed code. An empty `new_password` removes the password
     /// (tdesktop's "Disable cloud password" on the recovery screen).
@@ -600,6 +642,32 @@ impl<S: JsonSender> ConnectDriver<S> {
         if self.session.auth_state.password_recovery == PasswordRecovery::Idle {
             self.session.auth_state.password_recovery = PasswordRecovery::Requested(extra);
         }
+        Ok(extra)
+    }
+
+    /// Verify the emailed recovery code during login via
+    /// `checkAuthenticationPasswordRecoveryCode` before `recoverAuthenticationPassword`.
+    pub fn check_authentication_password_recovery_code(
+        &mut self,
+        code: &str,
+    ) -> Result<RequestId, ConnectSendError> {
+        if !matches!(self.session.auth, AuthorizationState::WaitPassword { .. }) {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        if !matches!(
+            self.session.auth_state.password_recovery,
+            PasswordRecovery::CodeSent | PasswordRecovery::CodeVerified
+        ) {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        if code.is_empty() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let extra = self.login_request(
+            RequestPurpose::CheckAuthenticationPasswordRecoveryCode,
+            |extra| check_authentication_password_recovery_code(extra, code),
+        )?;
+        self.session.auth_state.password_recovery = PasswordRecovery::CheckingCode(extra);
         Ok(extra)
     }
 

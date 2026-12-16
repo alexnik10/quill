@@ -577,3 +577,33 @@ pub fn get_country_code(extra: RequestId) -> String {
 pub fn reset_authentication_email_address(extra: RequestId) -> String {
     json!({"@type":"resetAuthenticationEmailAddress", "@extra":extra.as_extra()}).to_string()
 }
+
+/// `checkAuthenticationPasswordRecoveryCode recovery_code:string = Ok;`
+/// (works only in `authorizationStateWaitPassword`).
+pub fn check_authentication_password_recovery_code(
+    extra: RequestId,
+    recovery_code: &str,
+) -> String {
+    json!({
+        "@type": "checkAuthenticationPasswordRecoveryCode",
+        "@extra": extra.as_extra(),
+        "recovery_code": recovery_code,
+    })
+    .to_string()
+}
+
+/// `checkPasswordRecoveryCode recovery_code:string = Ok;`
+/// (checks the Settings 2FA password recovery code before `recoverPassword`).
+pub fn check_password_recovery_code(extra: RequestId, recovery_code: &str) -> String {
+    json!({
+        "@type": "checkPasswordRecoveryCode",
+        "@extra": extra.as_extra(),
+        "recovery_code": recovery_code,
+    })
+    .to_string()
+}
+
+/// `isLoginEmailAddressRequired = Ok;` (`Ok` = required, `Error` = not required).
+pub fn is_login_email_address_required(extra: RequestId) -> String {
+    json!({"@type": "isLoginEmailAddressRequired", "@extra": extra.as_extra()}).to_string()
+}

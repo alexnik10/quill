@@ -707,3 +707,6 @@
 "qll_misc_key_group_messages" = "Messages";
 "qll_misc_back_to_account" = "Back to {account}";
 "qll_misc_account_already_signed_in" = "This account is already signed in. Switched to it.";
+"qll_misc_recovery_code_verified_about" = "Recovery code verified. Continue to complete account recovery and remove two-step verification.";
+"qll_misc_complete_recovery" = "Complete recovery";
+"qll_misc_verifying_recovery_code" = "Verifying recovery code…";

@@ -41,6 +41,7 @@ pub(super) const HARD_DIALOGS: &[&str] = &[
     "AccountLifecycle",
     "Passcode",
     "TwoFa",
+    "OauthApproval",
     "Passkeys",
     "PasskeyCeremony",
     "PasskeyDelete",

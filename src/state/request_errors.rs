@@ -42,6 +42,7 @@ pub(crate) fn password_op_error_line(op: PasswordOp, err: &TdError) -> String {
             PasswordOp::ResendCode => tr(keys::Q_OPS_ERR_CODE_RESEND),
             PasswordOp::AbortEmailSetup => tr(keys::Q_OPS_ERR_SETUP_ABORT),
             PasswordOp::CheckEmailCode
+            | PasswordOp::CheckRecoveryCode
             | PasswordOp::RecoverPassword
             | PasswordOp::CheckLoginEmailCode => tr(keys::Q_OPS_ERR_CODE_WRONG),
             PasswordOp::RequestRecoveryCode => tr(keys::Q_OPS_ERR_NO_RECOVERY),

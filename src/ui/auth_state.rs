@@ -289,7 +289,11 @@ impl AuthUi {
 
 /// Inputs and flags of the sign-in switched away from; a client still
 /// signing in is closed by the retire itself (`background_status`).
-impl super::on_screen::Farewell for AuthUi {}
+impl super::on_screen::Farewell for AuthUi {
+    fn farewell(app: &mut QuillApp, _window: &mut Window, _cx: &mut Context<QuillApp>) {
+        app.close_oauth_dialog();
+    }
+}
 
 /// The synthetic mode's authorization state (no client, no demo session)
 /// and whether a screenshot demo shows the sign-in inputs. The process's,

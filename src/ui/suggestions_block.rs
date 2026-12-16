@@ -76,6 +76,9 @@ impl QuillApp {
                 [user_id] => self.open_send_gift_to_user(*user_id, window, cx),
                 _ => self.open_gift_recipients(window, cx),
             },
+            Suggestion::SetLoginEmail { .. } => {
+                self.open_twofa_login_email(window, cx);
+            }
             Suggestion::SetBirthdate | Suggestion::SetProfilePhoto => {
                 self.navigate(Nav::Profile, window, cx)
             }
@@ -179,6 +182,12 @@ impl QuillApp {
             theme.accent.opacity(0.1),
         );
         let phone_check = matches!(suggestion, Suggestion::CheckPhone);
+        let can_dismiss = !matches!(
+            suggestion,
+            Suggestion::SetLoginEmail {
+                can_be_hidden: false
+            }
+        );
         let tap = suggestion.clone();
         let dismiss = suggestion.clone();
         let keep = suggestion.clone();
@@ -243,17 +252,19 @@ impl QuillApp {
                 .border_color(border)
                 .bg(fill)
                 .child(body)
-                .child(
-                    Button::new("suggestion-dismiss")
-                        .icon(IconName::X)
-                        .ghost()
-                        .small()
-                        .tooltip(tr(keys::Q_MISC_HIDE))
-                        .accessibility_label(tr(keys::Q_MISC_HIDE_SUGGESTION))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.dismiss_suggestion(&dismiss, cx);
-                        })),
-                )
+                .when(can_dismiss, |card| {
+                    card.child(
+                        Button::new("suggestion-dismiss")
+                            .icon(IconName::X)
+                            .ghost()
+                            .small()
+                            .tooltip(tr(keys::Q_MISC_HIDE))
+                            .accessibility_label(tr(keys::Q_MISC_HIDE_SUGGESTION))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.dismiss_suggestion(&dismiss, cx);
+                            })),
+                    )
+                })
                 .into_any_element(),
         )
     }
@@ -308,6 +319,49 @@ mod tests {
                 session.chat_list.suggestions.add_action(ACTION_BIRTHDATE);
             }
             assert_eq!(app.current_suggestion(), None);
+        });
+    }
+
+    #[gpui_kit::test]
+    fn mandatory_login_email_suggestion_hides_dismiss_and_opens_login_email(
+        cx: &mut TestAppContext,
+    ) {
+        use gpui_kit::test::TestWindowExt;
+        use quill::chatlist_suggestions::ACTION_SET_LOGIN_EMAIL;
+        let _prefs = own_appearance_prefs("quill-login-email-suggestion-ui");
+        let (app, mut vcx) = new_app(cx);
+        let vcx = &mut vcx;
+        app.update(vcx, |app, cx| {
+            if let Some(session) = app.demo_session.as_mut() {
+                session.chat_list.suggestions.login_email_can_be_hidden = false;
+                session
+                    .chat_list
+                    .suggestions
+                    .add_action(ACTION_SET_LOGIN_EMAIL);
+            }
+            assert_eq!(
+                app.current_suggestion(),
+                Some(Suggestion::SetLoginEmail {
+                    can_be_hidden: false
+                })
+            );
+            app.notify_sidebar(cx);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("suggestion-dismiss").is_none());
+        });
+        let bounds = vcx
+            .debug_bounds("suggestion-body")
+            .expect("suggestion card body");
+        vcx.simulate_click(bounds.center(), gpui_kit::Modifiers::default());
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.render_frame(cx));
+        app.read_with(vcx, |app, _| {
+            assert!(app.twofa.is_open());
+            assert_eq!(app.twofa.view(), crate::ui::TwofaView::LoginEmail);
         });
     }
 }

@@ -40,6 +40,12 @@ register_demos![
         "screenshot demo — data & storage (injected, no live Telegram)"
     )
     .setup(QuillApp::demo_ready_storage_usage),
+    DemoSpec::chat_list("ready-oauth").setup(|app, _, cx| app.demo_oauth(false, false, cx)),
+    DemoSpec::chat_list("ready-oauth-match-code")
+        .setup(|app, _, cx| app.demo_oauth(true, false, cx)),
+    DemoSpec::chat_list("ready-oauth-ton").setup(|app, _, cx| app.demo_oauth(false, true, cx)),
+    DemoSpec::chat_list("ready-twofa-recovery").setup(QuillApp::demo_twofa_recovery_verified),
+    DemoSpec::chat_list("ready-login-email-required").setup(QuillApp::demo_login_email_required),
 ];
 
 impl QuillApp {
@@ -147,5 +153,108 @@ impl QuillApp {
         self.appearance.font_size_px = 16;
         self.open_settings_on(quill::settings_catalog::Page::Appearance, cx);
         self.set_note(StatusNote::silent("screenshot demo — appearance settings"));
+    }
+
+    pub(crate) fn apply_demo_matrix_env(&mut self, cx: &mut Context<Self>) {
+        if std::env::var("QUILL_DEMO_THEME").as_deref() == Ok("dark") {
+            self.appearance.theme = ThemeChoice::Dark;
+        }
+        if std::env::var("QUILL_DEMO_MATRIX").as_deref() == Ok("floating-glass-compact") {
+            self.appearance.density = quill::density::Density::Compact;
+            self.appearance.glassiness =
+                quill::glass::GlassCoverage::Notch(quill::glass::Glassiness::Full);
+            self.appearance.folder_tabs_view = quill::folder_icons::FolderTabsView::Left;
+            self.notify_sidebar(cx);
+        }
+    }
+
+    fn demo_oauth(&mut self, match_code_first: bool, request_ton: bool, cx: &mut Context<Self>) {
+        self.apply_demo_matrix_env(cx);
+        if let Some(session) = self.demo_session.as_mut() {
+            let info = quill::oauth::OauthLinkInfo {
+                user_id: 1,
+                url: "https://t.me/oauth?client=demo".into(),
+                domain: "docs.example.org".into(),
+                from_app: request_ton,
+                verified_app_name: if request_ton {
+                    "TonWeb Studio".into()
+                } else {
+                    String::new()
+                },
+                bot_user_id: 777,
+                request_write_access: true,
+                request_phone_number_access: true,
+                request_ton_wallet_access: request_ton,
+                browser: "Safari 19.2".into(),
+                platform: "macOS".into(),
+                ip_address: "198.51.100.42".into(),
+                location: "Amsterdam, Netherlands".into(),
+                match_code_first,
+                match_codes: if match_code_first {
+                    vec!["🦊".into(), "🚀".into(), "🍀".into(), "🌊".into()]
+                } else {
+                    Vec::new()
+                },
+            };
+            let req = quill::ids::RequestId(700);
+            session.auth_state.oauth.begin_load(
+                info.url.clone(),
+                info.display_target(),
+                info.location.clone(),
+                req,
+            );
+            session.auth_state.oauth.info_received(Some(req), info);
+        }
+        self.set_note(StatusNote::silent("screenshot demo — telegram oauth"));
+        cx.notify();
+    }
+
+    fn demo_twofa_recovery_verified(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_demo_matrix_env(cx);
+        self.open_settings(Some(quill::settings_catalog::Page::Privacy), cx);
+        self.open_twofa(cx);
+        self.goto_twofa_view(TwofaView::Recover, window, cx);
+        if let Some(session) = self.demo_session.as_mut() {
+            session.auth_state.password_state =
+                quill::state::PasswordCache::Fresh(quill::telegram::envelope::PasswordState {
+                    has_password: true,
+                    password_hint: "favorite tea".into(),
+                    has_recovery_email_address: true,
+                    pending_email: None,
+                    has_passport_data: false,
+                    login_email_address_pattern: String::new(),
+                    pending_reset_date: 0,
+                });
+            session.auth_state.twofa_flow =
+                quill::state::TwofaFlow::RecoveryCodeVerified("a***@example.com".into());
+        }
+        self.twofa
+            .code
+            .update(cx, |input, cx| input.set_value("731904", window, cx));
+        self.set_note(StatusNote::silent(
+            "screenshot demo — 2FA recovery verified",
+        ));
+        cx.notify();
+    }
+
+    fn demo_login_email_required(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_demo_matrix_env(cx);
+        if let Some(session) = self.demo_session.as_mut() {
+            session.auth_state.login_email_requirement =
+                quill::state::LoginEmailRequirement::Required;
+            session.auth_state.password_state =
+                quill::state::PasswordCache::Fresh(quill::telegram::envelope::PasswordState {
+                    has_password: true,
+                    password_hint: String::new(),
+                    has_recovery_email_address: true,
+                    pending_email: None,
+                    has_passport_data: false,
+                    login_email_address_pattern: String::new(),
+                    pending_reset_date: 0,
+                });
+        }
+        self.open_settings(Some(quill::settings_catalog::Page::Privacy), cx);
+        self.set_note(StatusNote::silent("screenshot demo — login email required"));
+        cx.notify();
     }
 }

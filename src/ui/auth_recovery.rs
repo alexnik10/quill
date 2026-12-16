@@ -18,14 +18,9 @@ use zeroize::Zeroize;
 /// `recoverAuthenticationPassword`. The code is zeroized after the send and
 /// never stored — the A2 rule (auth secrets ride the request JSON only).
 ///
-/// Recovery removes 2FA (empty new password/hint); the status note points
-/// at Settings → Two-Step Verification to re-enable it (slice A2).
-/// `checkAuthenticationPasswordRecoveryCode` is deliberately not called:
-/// `recoverAuthenticationPassword` validates the code itself, so the extra
-/// round-trip adds nothing.
-/// Slice A10: wire Enter in the recovery-code field to submit. Called
-/// from `QuillApp::new_with_demo` next to the other auth-input
-/// subscriptions.
+/// Recovery checks the emailed code first via `checkAuthenticationPasswordRecoveryCode`,
+/// then completes recovery with `recoverAuthenticationPassword` (removing 2FA so the
+/// user can re-enable it in Settings → Two-Step Verification).
 pub(crate) fn subscribe_recovery_input(
     input: &Entity<TextareaState>,
     window: &mut Window,
@@ -43,7 +38,11 @@ pub(crate) fn subscribe_recovery_input(
                     // composer — the send-key setting does not apply).
                     quill::composer::SendKeyMode::Enter,
                 ) {
-                    this.submit_recovery_code(window, cx);
+                    if this.recovery_code_verified() {
+                        this.submit_recovery_code(window, cx);
+                    } else {
+                        this.verify_recovery_code(window, cx);
+                    }
                 }
             }
         },
@@ -52,12 +51,25 @@ pub(crate) fn subscribe_recovery_input(
 }
 
 impl QuillApp {
-    /// The password screen asks for the emailed code: the server accepted
-    /// the recovery request.
+    fn password_recovery_stage(&self) -> PasswordRecovery {
+        self.session()
+            .map(|session| session.auth_state.password_recovery)
+            .unwrap_or_default()
+    }
+
+    /// The password screen asks for or has verified the emailed recovery code.
     pub(crate) fn recovery_code_step(&self) -> bool {
-        self.live.as_ref().is_some_and(|live| {
-            live.driver.session.auth_state.password_recovery == PasswordRecovery::CodeSent
-        })
+        matches!(
+            self.password_recovery_stage(),
+            PasswordRecovery::CodeSent
+                | PasswordRecovery::CheckingCode(_)
+                | PasswordRecovery::CodeVerified
+        )
+    }
+
+    /// Whether `checkAuthenticationPasswordRecoveryCode` already verified the code.
+    pub(crate) fn recovery_code_verified(&self) -> bool {
+        self.password_recovery_stage() == PasswordRecovery::CodeVerified
     }
 
     /// Slice A10: start 2FA password recovery. No local cooldown: a
@@ -100,7 +112,41 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// Slice A10: submit the emailed recovery code.
+    /// Step 1 of login 2FA recovery: verify the emailed code with TDLib's
+    /// `checkAuthenticationPasswordRecoveryCode` before final recovery.
+    pub(crate) fn verify_recovery_code(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
+        if !matches!(
+            live.driver.session.auth,
+            AuthorizationState::WaitPassword { .. }
+        ) {
+            return;
+        }
+        let mut code = self
+            .screen
+            .auth_ui
+            .recovery_code_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let result =
+            self.send_auth(|driver| driver.check_authentication_password_recovery_code(&code));
+        code.zeroize();
+        let Some(result) = result else {
+            return;
+        };
+        if result.is_err() {
+            self.set_note(StatusNote::error(tr(
+                keys::Q_MISC_COULD_NOT_SUBMIT_RECOVERY_CODE,
+            )));
+        }
+        cx.notify();
+    }
+
+    /// Slice A10 / Step 2: submit the verified recovery code to `recoverAuthenticationPassword`.
     pub(crate) fn submit_recovery_code(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(live) = self.live.as_mut() else {
             return;
@@ -152,8 +198,16 @@ impl QuillApp {
     /// recovery-code entry when `recovery_mode` is set. "Forgot password?"
     /// only appears when the server advertised a recovery email.
     pub(crate) fn auth_password_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let recovery_mode = self.recovery_code_step();
-        let busy = self.auth_submit_busy();
+        let stage = self.password_recovery_stage();
+        let recovery_mode = matches!(
+            stage,
+            PasswordRecovery::CodeSent
+                | PasswordRecovery::CheckingCode(_)
+                | PasswordRecovery::CodeVerified
+        );
+        let checking = matches!(stage, PasswordRecovery::CheckingCode(_));
+        let verified = stage == PasswordRecovery::CodeVerified;
+        let busy = self.auth_submit_busy() || checking;
         let has_recovery_email = matches!(
             self.current_auth(),
             AuthorizationState::WaitPassword {
@@ -161,7 +215,17 @@ impl QuillApp {
             }
         );
         if recovery_mode {
+            let subtitle = if checking {
+                tr(keys::Q_MISC_VERIFYING_RECOVERY_CODE)
+            } else if verified {
+                tr(keys::Q_MISC_RECOVERY_CODE_VERIFIED_ABOUT)
+            } else {
+                tr(keys::Q_MISC_RECOVERY_CODE_SENT_CHECK_YOUR)
+            };
             div()
+                .flex()
+                .flex_col()
+                .gap_2()
                 .child(
                     div()
                         .mt_2()
@@ -172,48 +236,66 @@ impl QuillApp {
                 .child(
                     Textarea::new(&self.auth_ui.recovery_code_input)
                         .aria_label(tr(keys::Q_MISC_PASSWORD_RECOVERY_CODE))
+                        .disabled(verified || checking)
                         .h(px(40.)),
                 )
                 .child(
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(tr(keys::Q_MISC_RECOVERY_CODE_SENT_CHECK_YOUR)),
+                        .child(subtitle),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(tr(keys::Q_MISC_SENT_SECURELY_TO_TELEGRAM)),
-                )
+                .when(!verified, |col| {
+                    col.child(
+                        div()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(tr(keys::Q_MISC_SENT_SECURELY_TO_TELEGRAM)),
+                    )
+                })
                 .child(
                     div()
                         .flex()
                         .flex_wrap()
                         .items_center()
                         .gap_2()
-                        .child(
-                            Button::new("submit-recovery-code")
-                                .label(tr(keys::CONTINUE))
-                                .primary()
-                                .disabled(busy)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.submit_recovery_code(window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("resend-recovery-code")
-                                .label(tr(keys::Q_MISC_RESEND_CODE))
-                                .ghost()
-                                .disabled(busy)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.request_password_recovery(window, cx);
-                                })),
-                        )
+                        .when(!verified, |row| {
+                            row.child(
+                                Button::new("verify-recovery-code")
+                                    .label(tr(keys::Q_PREFS_VERIFY_CODE))
+                                    .primary()
+                                    .disabled(busy)
+                                    .loading(checking)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.verify_recovery_code(window, cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("resend-recovery-code")
+                                    .label(tr(keys::Q_MISC_RESEND_CODE))
+                                    .ghost()
+                                    .disabled(busy)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.request_password_recovery(window, cx);
+                                    })),
+                            )
+                        })
+                        .when(verified, |row| {
+                            row.child(
+                                Button::new("submit-recovery-code")
+                                    .label(tr(keys::Q_MISC_COMPLETE_RECOVERY))
+                                    .primary()
+                                    .disabled(busy)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.submit_recovery_code(window, cx);
+                                    })),
+                            )
+                        })
                         .child(
                             Button::new("cancel-recovery")
                                 .label(tr(keys::Q_MISC_BACK))
                                 .ghost()
+                                .disabled(checking)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.cancel_password_recovery(cx);
                                 })),
@@ -254,3 +336,8 @@ impl QuillApp {
         }
     }
 }
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "auth_recovery_tests.rs"]
+mod tests;

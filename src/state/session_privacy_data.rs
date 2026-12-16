@@ -211,7 +211,14 @@ impl Session {
                 }
                 true
             }
-            SettingsPayload::UpdateSuggestedActions { added, removed } => {
+            SettingsPayload::UpdateSuggestedActions {
+                added,
+                removed,
+                login_email_can_be_hidden,
+            } => {
+                if let Some(can_hide) = login_email_can_be_hidden {
+                    self.chat_list.suggestions.login_email_can_be_hidden = *can_hide;
+                }
                 for name in added {
                     self.chat_list.suggestions.add_action(name);
                 }

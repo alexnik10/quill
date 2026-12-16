@@ -18,6 +18,7 @@ pub const ACTION_PHOTO: &str = "suggestedActionSetProfilePhoto";
 pub const ACTION_PHONE: &str = "suggestedActionCheckPhoneNumber";
 pub const ACTION_PASSWORD: &str = "suggestedActionCheckPassword";
 pub const ACTION_PREMIUM: &str = "suggestedActionUpgradePremium";
+pub const ACTION_SET_LOGIN_EMAIL: &str = "suggestedActionSetLoginEmailAddress";
 
 /// One entry of `updateContactCloseBirthdays`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +33,9 @@ pub struct CloseBirthday {
 pub enum Suggestion {
     /// Contacts whose birthday is today (user ids).
     Birthdays(Vec<i64>),
+    SetLoginEmail {
+        can_be_hidden: bool,
+    },
     SetBirthdate,
     SetProfilePhoto,
     CheckPhone,
@@ -66,14 +70,28 @@ pub enum BirthdayCard {
 }
 
 /// What the account knows right now.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct SuggestionFacts {
     /// The offered actions, except the phone check (see `phone`).
     pub actions: BTreeSet<String>,
+    /// Whether `suggestedActionSetLoginEmailAddress` may be dismissed.
+    pub login_email_can_be_hidden: bool,
     pub phone: PhoneSuggestion,
     pub close_birthdays: Vec<CloseBirthday>,
     /// The user dismissed the birthday suggestion (`hideContactCloseBirthdays`).
     pub birthday_card: BirthdayCard,
+}
+
+impl Default for SuggestionFacts {
+    fn default() -> Self {
+        Self {
+            actions: BTreeSet::new(),
+            login_email_can_be_hidden: true,
+            phone: PhoneSuggestion::default(),
+            close_birthdays: Vec::new(),
+            birthday_card: BirthdayCard::default(),
+        }
+    }
 }
 
 impl SuggestionFacts {
@@ -171,6 +189,11 @@ pub fn pick(
     birthdate_hidden: bool,
 ) -> Option<Suggestion> {
     let has = |name: &str| facts.has_action(name);
+    if has(ACTION_SET_LOGIN_EMAIL) {
+        return Some(Suggestion::SetLoginEmail {
+            can_be_hidden: facts.login_email_can_be_hidden,
+        });
+    }
     if has(ACTION_PHONE) {
         return Some(Suggestion::CheckPhone);
     }
@@ -208,6 +231,10 @@ pub fn copy(suggestion: &Suggestion, names: &[String], phone: &str) -> (String, 
             trn(keys::Q_CHATLIST_BIRTHDAY_MANY, ids.len()),
             tr(keys::Q_CHATLIST_SEND_GIFT).into(),
         ),
+        Suggestion::SetLoginEmail { .. } => (
+            tr(keys::Q_CHATLIST_SUGGESTION_LOGIN_EMAIL_TITLE).into(),
+            tr(keys::Q_CHATLIST_SUGGESTION_LOGIN_EMAIL_ABOUT).into(),
+        ),
         Suggestion::SetBirthdate => (
             tr(keys::Q_CHATLIST_SUGGESTION_BIRTHDAY_TITLE).into(),
             tr(keys::Q_CHATLIST_SUGGESTION_BIRTHDAY_ABOUT).into(),
@@ -235,10 +262,16 @@ pub fn copy(suggestion: &Suggestion, names: &[String], phone: &str) -> (String, 
 }
 
 /// The `SuggestedAction` constructor that dismisses the suggestion; `None`
-/// for birthdays, which have their own request.
+/// for birthdays and mandatory login email prompts.
 pub fn dismiss_action(suggestion: &Suggestion) -> Option<&'static str> {
     match suggestion {
         Suggestion::Birthdays(_) => None,
+        Suggestion::SetLoginEmail {
+            can_be_hidden: true,
+        } => Some(ACTION_SET_LOGIN_EMAIL),
+        Suggestion::SetLoginEmail {
+            can_be_hidden: false,
+        } => None,
         Suggestion::SetBirthdate => Some(ACTION_BIRTHDATE),
         Suggestion::SetProfilePhoto => Some(ACTION_PHOTO),
         Suggestion::CheckPhone => Some(ACTION_PHONE),
@@ -512,5 +545,34 @@ mod tests {
         assert_eq!(birthday_label(&b(12, 31), 1, 1), "Yesterday");
         assert_eq!(birthday_label(&b(3, 1), 2, 29), "Tomorrow");
         assert_eq!(birthday_label(&b(7, 4), 3, 14), "July 4");
+    }
+
+    #[test]
+    fn login_email_suggestion_respects_can_be_hidden_and_priority() {
+        let mut f = facts(
+            &[ACTION_SET_LOGIN_EMAIL, ACTION_PHONE, ACTION_PASSWORD],
+            &[],
+            false,
+        );
+        f.login_email_can_be_hidden = false;
+        let picked = pick(&f, 3, 14, true, false);
+        assert_eq!(
+            picked,
+            Some(Suggestion::SetLoginEmail {
+                can_be_hidden: false
+            })
+        );
+        assert_eq!(
+            dismiss_action(&Suggestion::SetLoginEmail {
+                can_be_hidden: false
+            }),
+            None
+        );
+        assert_eq!(
+            dismiss_action(&Suggestion::SetLoginEmail {
+                can_be_hidden: true
+            }),
+            Some(ACTION_SET_LOGIN_EMAIL)
+        );
     }
 }

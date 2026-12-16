@@ -172,6 +172,7 @@ pub mod notify_call;
 pub mod notify_focus;
 pub mod notify_prefs;
 pub mod notify_volume;
+pub mod oauth;
 pub mod owned_bots;
 pub mod paid_messages;
 pub mod paid_messages_guard;

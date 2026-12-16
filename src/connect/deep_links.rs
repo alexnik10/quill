@@ -81,6 +81,9 @@ pub fn parse_tg_url(url: &str) -> Option<DeepLinkAction> {
     match host {
         "resolve" => {
             let domain = param("domain").filter(|d| !d.is_empty())?;
+            if domain.eq_ignore_ascii_case("oauth") {
+                return None;
+            }
             Some(DeepLinkAction::OpenUsername {
                 domain,
                 start_param: param("start").filter(|s| !s.is_empty()),
@@ -110,7 +113,7 @@ pub fn parse_tg_url(url: &str) -> Option<DeepLinkAction> {
 /// First path segments of `t.me` links that are not usernames (stickers,
 /// proxies, languages, share sheets, ...). They fall through to TDLib's
 /// own `getDeepLinkInfo` text instead of a bogus `searchPublicChat`.
-const WEB_RESERVED_PATHS: [&str; 28] = [
+const WEB_RESERVED_PATHS: [&str; 29] = [
     "premium_offer",
     "premium_multigift",
     "addstickers",
@@ -124,6 +127,7 @@ const WEB_RESERVED_PATHS: [&str; 28] = [
     "share",
     "msg",
     "login",
+    "oauth",
     "confirmphone",
     "bg",
     "invoice",
@@ -613,6 +617,8 @@ mod tests {
             })
         );
         assert_eq!(parse_deep_link_url("https://t.me/addstickers/Pack"), None);
+        assert_eq!(parse_deep_link_url("https://t.me/oauth?client=1"), None);
+        assert_eq!(parse_tg_url("tg://resolve?domain=oauth&hash=xyz"), None);
         // Phone links are TDLib's to resolve, not invite hashes.
         assert_eq!(parse_deep_link_url("https://t.me/+15550001"), None);
         assert_eq!(parse_deep_link_url("https://t.me/"), None);

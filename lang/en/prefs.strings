@@ -935,3 +935,14 @@
 "qll_prefs_call_notification_open" = "Open";
 "qll_prefs_notifications_ellipsis" = "Notifications…";
 "qll_prefs_use_chat_defaults" = "Use chat defaults";
+"lng_settings_passkeys_created" = "Created {date}";
+"lng_settings_passkeys_last_used" = "Last used {date}";
+"qll_prefs_verify_code" = "Verify code";
+"qll_prefs_checking_code" = "Checking code…";
+"qll_prefs_recovery_code_verified" = "Code verified. Set a new password below or leave it empty to turn off two-step verification.";
+"qll_prefs_login_email_required_title" = "Set up login email";
+"qll_prefs_login_email_required_about" = "Telegram requires a verified email address to keep receiving login codes on this account.";
+"qll_prefs_login_email_required_badge" = "Required";
+"qll_prefs_passkeys_loading" = "Loading passkeys…";
+"qll_prefs_passkeys_empty" = "No passkeys registered on this account yet.";
+"qll_prefs_passkeys_unsupported_note" = "Passkey creation requires WebAuthn support on this system. Register new passkeys from Telegram mobile or another official client; existing passkeys can still be reviewed and removed here.";

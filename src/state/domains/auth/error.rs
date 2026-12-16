@@ -90,7 +90,67 @@ impl Session {
                     }
                 }));
             }
+            Some(RequestPurpose::CheckAuthenticationPasswordRecoveryCode)
+                if extra.is_some_and(|id| {
+                    self.auth_state.password_recovery == PasswordRecovery::CheckingCode(id)
+                }) =>
+            {
+                self.auth_state.password_recovery = PasswordRecovery::CodeSent;
+            }
+            Some(RequestPurpose::IsLoginEmailAddressRequired)
+                if extra.is_some_and(|id| {
+                    self.auth_state.login_email_requirement == LoginEmailRequirement::Checking(id)
+                }) =>
+            {
+                self.auth_state.login_email_requirement = LoginEmailRequirement::NotRequired;
+            }
+            Some(
+                purpose @ (RequestPurpose::GetOauthLinkInfo
+                | RequestPurpose::CheckOauthRequestMatchCode
+                | RequestPurpose::AcceptOauthRequest
+                | RequestPurpose::DeclineOauthRequest),
+            ) => {
+                if let Some(id) = extra {
+                    let (line, expired) = oauth_error_line(purpose, err);
+                    self.auth_state.oauth.request_failed(id, line, expired);
+                }
+            }
             _ => {}
         }
     }
+}
+
+fn oauth_error_line(purpose: RequestPurpose, err: &TdError) -> (String, bool) {
+    let expired = err
+        .server_type
+        .as_deref()
+        .is_some_and(|kind| kind.contains("URL_EXPIRED"));
+    if expired {
+        return (
+            crate::lang::tr(crate::lang::keys::URL_AUTH_PHONE_TOAST_BAD_EXPIRED).to_string(),
+            true,
+        );
+    }
+    if purpose == RequestPurpose::CheckOauthRequestMatchCode && err.class == ErrorClass::Invalid {
+        return (
+            crate::lang::tr(crate::lang::keys::Q_OAUTH_WRONG_MATCH_CODE).to_string(),
+            false,
+        );
+    }
+    let action = match purpose {
+        RequestPurpose::GetOauthLinkInfo => {
+            crate::lang::tr(crate::lang::keys::Q_OPS_ERR_ACTION_OAUTH_INFO)
+        }
+        RequestPurpose::CheckOauthRequestMatchCode => {
+            crate::lang::tr(crate::lang::keys::Q_OPS_ERR_ACTION_OAUTH_MATCH)
+        }
+        RequestPurpose::AcceptOauthRequest => {
+            crate::lang::tr(crate::lang::keys::Q_OPS_ERR_ACTION_OAUTH_ACCEPT)
+        }
+        RequestPurpose::DeclineOauthRequest => {
+            crate::lang::tr(crate::lang::keys::Q_OPS_ERR_ACTION_OAUTH_DECLINE)
+        }
+        _ => crate::lang::tr(crate::lang::keys::Q_OPS_ERR_ACTION_OAUTH_INFO),
+    };
+    (sessions_error_line(action, err), false)
 }

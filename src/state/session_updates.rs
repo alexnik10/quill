@@ -55,6 +55,9 @@ impl Session {
             self.messages.draft_saves.clear();
             self.messages.own_draft_dates.clear();
             self.newsfeed.reset();
+            self.auth_state.login_email_requirement = LoginEmailRequirement::Unknown;
+            self.auth_state.incoming_oauth = None;
+            self.auth_state.oauth.clear();
         }
         if matches!(state, AuthorizationState::LoggingOut) {
             self.settle_account_requests();
@@ -65,6 +68,9 @@ impl Session {
             self.search.search.close();
             self.search.chat_search.close();
             self.messages.forwards.forget_flights();
+            self.auth_state.login_email_requirement = LoginEmailRequirement::Unknown;
+            self.auth_state.incoming_oauth = None;
+            self.auth_state.oauth.clear();
         }
         if matches!(state, AuthorizationState::Closing) {
             self.shutdown = ShutdownPhase::WaitingClosed;

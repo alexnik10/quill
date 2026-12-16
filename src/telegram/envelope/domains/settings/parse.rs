@@ -390,10 +390,25 @@ pub(crate) fn parse_settings_payload(
                     })
                     .unwrap_or_default()
             };
+            let login_email_can_be_hidden = value
+                .get("added_actions")
+                .and_then(Value::as_array)
+                .and_then(|list| {
+                    list.iter().find_map(|a| {
+                        (a.get("@type").and_then(Value::as_str)
+                            == Some("suggestedActionSetLoginEmailAddress"))
+                        .then(|| {
+                            a.get("can_be_hidden")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(true)
+                        })
+                    })
+                });
             Ok(EnvelopePayload::Settings(
                 SettingsPayload::UpdateSuggestedActions {
                     added: names("added_actions"),
                     removed: names("removed_actions"),
+                    login_email_can_be_hidden,
                 },
             ))
         }

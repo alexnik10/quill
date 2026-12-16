@@ -61,6 +61,11 @@ impl QueuedLink {
         }
     }
 
+    /// True iff queued from outside Quill (`account: None`).
+    pub(super) fn is_outside(&self) -> bool {
+        self.account.is_none()
+    }
+
     /// Whether the account on screen (`None`: none yet) may follow it.
     pub(super) fn for_screen(&self, on_screen: Option<&quill::ids::AccountKey>) -> bool {
         match (&self.account, on_screen) {

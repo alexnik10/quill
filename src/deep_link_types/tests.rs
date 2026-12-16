@@ -621,3 +621,43 @@ fn a_link_quill_has_no_screen_for_opens_its_web_page() {
         LinkRoute::Message("This link isn't supported by Quill yet.".into())
     );
 }
+
+#[test]
+fn oauth_and_privacy_subsections_route_to_expected_targets() {
+    assert_eq!(
+        route_of(json!({
+            "@type": "internalLinkTypeOauth",
+            "url": "https://t.me/oauth?client=123"
+        })),
+        LinkRoute::Ui(DeepLinkUi::Oauth {
+            url: "https://t.me/oauth?client=123".into(),
+        })
+    );
+    assert!(matches!(
+        route_of(json!({"@type": "internalLinkTypeOauth", "url": ""})),
+        LinkRoute::Message(_)
+    ));
+
+    for (subsection, expected) in [
+        ("passkey", SettingsTarget::Passkeys),
+        ("passkey/create", SettingsTarget::Passkeys),
+        ("2sv", SettingsTarget::TwoStepVerification),
+        ("2sv/change", SettingsTarget::TwoStepVerification),
+        ("2sv/disable", SettingsTarget::TwoStepVerification),
+        ("2sv/change-email", SettingsTarget::TwoStepVerification),
+        ("login-email", SettingsTarget::LoginEmail),
+        ("blocked-users", SettingsTarget::PrivacyAndSecurity),
+    ] {
+        assert_eq!(
+            route_of(json!({
+                "@type": "internalLinkTypeSettings",
+                "section": {
+                    "@type": "settingsSectionPrivacyAndSecurity",
+                    "subsection": subsection
+                }
+            })),
+            LinkRoute::Ui(DeepLinkUi::Settings(expected)),
+            "{subsection}"
+        );
+    }
+}

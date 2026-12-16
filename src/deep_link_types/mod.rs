@@ -145,6 +145,10 @@ pub enum InternalLink {
         url: String,
         fallback_url: String,
     },
+    /// `internalLinkTypeOauth`: `t.me/oauth?...` opened from outside the app.
+    Oauth {
+        url: String,
+    },
     UnknownDeepLink {
         link: String,
     },
@@ -167,6 +171,12 @@ pub enum SettingsTarget {
     ChangePhone,
     Notifications,
     PrivacyAndSecurity,
+    /// `privacy/passkey` & `privacy/passkey/create`: the Passkeys management sheet.
+    Passkeys,
+    /// `privacy/2sv*`: the Two-Step Verification box.
+    TwoStepVerification,
+    /// `privacy/login-email`: the Login Email editor inside 2FA settings.
+    LoginEmail,
     Contacts,
     Calls,
     NewGroup,
@@ -242,6 +252,10 @@ pub enum DeepLinkUi {
         url: String,
         fallback: String,
     },
+    /// `oauth`: Telegram Login OAuth prompt (external links only).
+    Oauth {
+        url: String,
+    },
     /// A web link Quill has no screen for: its page in the browser, as
     /// Telegram Desktop leaves a `t.me` link it cannot convert.
     Browser {
@@ -301,6 +315,16 @@ fn settings_target(section: Option<&str>, subsection: &str) -> SettingsTarget {
         && matches!(subsection, "change-number" | "change_number")
     {
         return SettingsTarget::ChangePhone;
+    }
+    if section == Some("settingsSectionPrivacyAndSecurity") {
+        return match subsection {
+            "passkey" | "passkey/create" => SettingsTarget::Passkeys,
+            "2sv" | "2sv/change" | "2sv/disable" | "2sv/change-email" => {
+                SettingsTarget::TwoStepVerification
+            }
+            "login-email" => SettingsTarget::LoginEmail,
+            _ => SettingsTarget::PrivacyAndSecurity,
+        };
     }
     match section.unwrap_or("settingsSectionFeatures") {
         "settingsSectionAppearance" => SettingsTarget::Appearance,
@@ -459,6 +483,9 @@ pub fn parse_internal_link(value: &Value) -> Option<InternalLink> {
         "InstantView" => InternalLink::InstantView {
             url: text(value, "url"),
             fallback_url: text(value, "fallback_url"),
+        },
+        "Oauth" => InternalLink::Oauth {
+            url: text(value, "url"),
         },
         "UnknownDeepLink" => InternalLink::UnknownDeepLink {
             link: text(value, "link"),
@@ -793,6 +820,13 @@ pub fn route(link: &InternalLink, original: &str) -> LinkRoute {
                 url: url.clone(),
                 fallback,
             })
+        }
+        InternalLink::Oauth { url } => {
+            if url.is_empty() {
+                LinkRoute::Message(tr(keys::Q_CHAT_LINK_NOT_SUPPORTED).into())
+            } else {
+                LinkRoute::Ui(DeepLinkUi::Oauth { url: url.clone() })
+            }
         }
         // A sign-in token for another device: its web page is no use.
         InternalLink::Other(kind) if kind == "QrCodeAuthentication" => {

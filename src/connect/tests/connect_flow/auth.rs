@@ -934,3 +934,105 @@ fn a_logout_refused_outside_ready_becomes_a_close() {
     drop(recorder);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn auth_password_recovery_checks_code_before_recovery() {
+    use crate::state::PasswordRecovery;
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink: Arc<dyn DiagnosticSink> = Arc::new(MemorySink::new());
+    let recorder = Arc::new(RecordingSender::new());
+    let session = Session::new(AccountKey::primary(), sink.clone());
+    let mut driver = ConnectDriver::new(session, recorder.clone(), test_credentials(), prepared);
+    let seq = AtomicU64::new(0);
+    driver
+        .ingest(
+            copy_and_parse(
+                r#"{"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateWaitPassword","password_hint":"hint","has_recovery_email_address":true,"has_passport_data":false,"recovery_email_address_pattern":"u***@example.com"}}"#,
+                &seq,
+                &sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+    let req_id = driver.request_password_recovery().unwrap();
+    assert_eq!(
+        driver.session.auth_state.password_recovery,
+        PasswordRecovery::Requested(req_id)
+    );
+    driver
+        .ingest(
+            copy_and_parse(
+                &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, req_id.as_extra()),
+                &seq,
+                &sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        driver.session.auth_state.password_recovery,
+        PasswordRecovery::CodeSent
+    );
+
+    // First code check fails -> reverts to CodeSent so user can correct it.
+    let bad_id = driver
+        .check_authentication_password_recovery_code("000000")
+        .unwrap();
+    assert_eq!(
+        driver.session.auth_state.password_recovery,
+        PasswordRecovery::CheckingCode(bad_id)
+    );
+    driver
+        .ingest(
+            copy_and_parse(
+                &format!(
+                    r#"{{"@type":"error","@extra":"{}","code":400,"message":"CODE_INVALID"}}"#,
+                    bad_id.as_extra()
+                ),
+                &seq,
+                &sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        driver.session.auth_state.password_recovery,
+        PasswordRecovery::CodeSent
+    );
+    assert!(driver.session.auth_state.last_auth_error.is_some());
+
+    // Valid code verifies and reaches CodeVerified, ready for recoverAuthenticationPassword.
+    let ok_id = driver
+        .check_authentication_password_recovery_code("482910")
+        .unwrap();
+    driver
+        .ingest(
+            copy_and_parse(
+                &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, ok_id.as_extra()),
+                &seq,
+                &sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert_eq!(
+        driver.session.auth_state.password_recovery,
+        PasswordRecovery::CodeVerified
+    );
+
+    let submit_id = driver.submit_recovery_code("482910").unwrap();
+    let req: Value = serde_json::from_str(
+        recorder
+            .snapshot()
+            .last()
+            .expect("recoverAuthenticationPassword sent"),
+    )
+    .unwrap();
+    assert_eq!(req["@type"], "recoverAuthenticationPassword");
+    assert_eq!(req["@extra"], submit_id.as_extra());
+    drop(driver);
+    drop(recorder);
+    let _ = std::fs::remove_dir_all(&dir);
+}

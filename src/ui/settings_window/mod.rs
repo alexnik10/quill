@@ -150,6 +150,7 @@ impl QuillApp {
             // tdesktop asks for the passkeys whenever the screen opens.
             Page::Privacy => {
                 self.request_passkeys();
+                self.check_login_email_required();
                 self.fetch_privacy();
             }
             Page::Devices => self.fetch_sessions(),

@@ -159,27 +159,38 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// Status-screen row for the login email, when the account has one.
+    /// Status-screen row for the login email, when the account has one or is
+    /// required by TDLib to configure one.
     pub(super) fn twofa_login_email_row(
         &self,
         cx: &mut Context<Self>,
         state: &PasswordState,
     ) -> Option<Div> {
         let pattern = state.login_email_address_pattern.clone();
-        if pattern.is_empty() {
+        let required = self
+            .session()
+            .is_some_and(|session| session.login_email_required());
+        if pattern.is_empty() && !required {
             return None;
         }
-        // Telegram sends a blank-ish pattern for "off".
-        let shown = if pattern.contains(' ') {
+        let shown = if pattern.is_empty() {
+            tr(keys::Q_PREFS_LOGIN_EMAIL_REQUIRED_BADGE).to_string()
+        } else if pattern.contains(' ') {
             tr(keys::SETTINGS_CLOUD_PASSWORD_OFF).to_string()
         } else {
             pattern
+        };
+        let action_label = if required {
+            tr(keys::Q_CHATLIST_SUGGESTION_LOGIN_EMAIL_CTA)
+        } else {
+            tr(keys::SETTINGS_CLOUD_LOGIN_EMAIL_BOX_OK)
         };
         Some(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
+                .gap_2()
                 .child(
                     div()
                         .font_semibold()
@@ -194,7 +205,7 @@ impl QuillApp {
                         .child(div().text_sm().child(shown))
                         .child(
                             Button::new("twofa-goto-login-email")
-                                .label(tr(keys::SETTINGS_CLOUD_LOGIN_EMAIL_BOX_OK))
+                                .label(action_label)
                                 .ghost()
                                 .small()
                                 .on_click(cx.listener(|this, _, window, cx| {
@@ -230,6 +241,9 @@ impl QuillApp {
         let code_sent_to = session
             .as_ref()
             .and_then(|s| s.auth_state.twofa_flow.recovery().map(str::to_string));
+        let code_verified = session
+            .as_ref()
+            .is_some_and(|s| s.auth_state.twofa_flow.recovery_verified().is_some());
         let loading = session
             .as_ref()
             .is_some_and(|s| s.auth_state.password_state_loading());
@@ -281,37 +295,47 @@ impl QuillApp {
         }
         if let Some(pattern) = code_sent_to {
             body = body
-                .child(div().text_sm().child(tr_with(
-                    keys::SIGNIN_RECOVER_DESC,
-                    &[("email", &pattern.to_string())],
-                )))
+                .child(div().text_sm().child(if code_verified {
+                    tr(keys::Q_PREFS_RECOVERY_CODE_VERIFIED).to_string()
+                } else {
+                    tr_with(
+                        keys::SIGNIN_RECOVER_DESC,
+                        &[("email", &pattern.to_string())],
+                    )
+                }))
                 .child(
                     Input::new(&self.twofa.code)
                         .aria_label(tr(keys::Q_PREFS_PASSWORD_RECOVERY_CODE))
+                        .disabled(code_verified || loading)
                         .h(px(40.)),
                 )
-                .child(
-                    div()
-                        .mt_1()
-                        .font_semibold()
-                        .text_sm()
-                        .child(tr(keys::Q_PREFS_NEW_PASSWORD)),
-                )
-                .child(
-                    Input::new(&self.twofa.new_password)
-                        .aria_label(tr(keys::Q_PREFS_NEW_TWO_STEP_VERIFICATION_PASSWORD))
-                        .content_type(InputContentType::Password)
-                        .h(px(40.)),
-                )
-                .child(
-                    Textarea::new(&self.twofa.hint)
-                        .aria_label(tr(keys::SETTINGS_CLOUD_PASSWORD_HINT_TITLE))
-                        .h(px(40.)),
-                )
-                .child(muted_line(
-                    cx,
-                    tr(keys::Q_PREFS_LEAVE_THE_PASSWORD_EMPTY_TO),
-                ))
+                .when(!code_verified && loading, |col| {
+                    col.child(muted_line(cx, tr(keys::Q_PREFS_CHECKING_CODE)))
+                })
+                .when(code_verified, |col| {
+                    col.child(
+                        div()
+                            .mt_1()
+                            .font_semibold()
+                            .text_sm()
+                            .child(tr(keys::Q_PREFS_NEW_PASSWORD)),
+                    )
+                    .child(
+                        Input::new(&self.twofa.new_password)
+                            .aria_label(tr(keys::Q_PREFS_NEW_TWO_STEP_VERIFICATION_PASSWORD))
+                            .content_type(InputContentType::Password)
+                            .h(px(40.)),
+                    )
+                    .child(
+                        Textarea::new(&self.twofa.hint)
+                            .aria_label(tr(keys::SETTINGS_CLOUD_PASSWORD_HINT_TITLE))
+                            .h(px(40.)),
+                    )
+                    .child(muted_line(
+                        cx,
+                        tr(keys::Q_PREFS_LEAVE_THE_PASSWORD_EMPTY_TO),
+                    ))
+                })
                 .when_some(self.twofa.notice().cloned(), |this, note| {
                     this.child(div().text_xs().text_color(danger()).child(note))
                 })
@@ -320,28 +344,42 @@ impl QuillApp {
                         .flex()
                         .flex_wrap()
                         .gap_2()
-                        .child(
-                            Button::new("twofa-recover-submit")
-                                .label(tr(keys::SETTINGS_SAVE))
-                                .primary()
-                                .disabled(loading)
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.submit_twofa_recovery(window, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("twofa-recover-resend")
-                                .label(tr(keys::CLOUD_PASSWORD_RESEND))
-                                .ghost()
-                                .disabled(loading)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let sent = this.live.as_mut().is_none_or(|live| {
-                                        live.driver.request_twofa_recovery_code().is_ok()
-                                    });
-                                    this.twofa_sent(sent);
-                                    cx.notify();
-                                })),
-                        ),
+                        .when(!code_verified, |row| {
+                            row.child(
+                                Button::new("twofa-recover-verify")
+                                    .label(tr(keys::Q_PREFS_VERIFY_CODE))
+                                    .primary()
+                                    .disabled(loading)
+                                    .loading(loading)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.verify_twofa_recovery_code(cx);
+                                    })),
+                            )
+                            .child(
+                                Button::new("twofa-recover-resend")
+                                    .label(tr(keys::CLOUD_PASSWORD_RESEND))
+                                    .ghost()
+                                    .disabled(loading)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let sent = this.live.as_mut().is_none_or(|live| {
+                                            live.driver.request_twofa_recovery_code().is_ok()
+                                        });
+                                        this.twofa_sent(sent);
+                                        cx.notify();
+                                    })),
+                            )
+                        })
+                        .when(code_verified, |row| {
+                            row.child(
+                                Button::new("twofa-recover-submit")
+                                    .label(tr(keys::SETTINGS_SAVE))
+                                    .primary()
+                                    .disabled(loading)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.submit_twofa_recovery(window, cx);
+                                    })),
+                            )
+                        }),
                 )
                 .child(self.twofa_confirm_or(
                     cx,
@@ -491,6 +529,32 @@ impl QuillApp {
                         }),
                     )),
             )
+    }
+
+    /// Step 1 of Settings 2FA recovery: check the emailed code via
+    /// `checkPasswordRecoveryCode` before showing the new password form.
+    pub(super) fn verify_twofa_recovery_code(&mut self, cx: &mut Context<Self>) {
+        let mut code = self.twofa.code.read(cx).value().trim().to_string();
+        if code.is_empty() {
+            self.twofa
+                .set_notice(Some(tr(keys::Q_PREFS_ENTER_THE_CODE_FROM_THE).into()));
+            code.zeroize();
+            cx.notify();
+            return;
+        }
+        let sent = match self.live.as_mut() {
+            Some(live) => live.driver.check_twofa_recovery_code(&code).is_ok(),
+            None => {
+                if let Some(demo) = self.demo_session.as_mut() {
+                    demo.auth_state.twofa_flow.mark_recovery_verified();
+                }
+                true
+            }
+        };
+        code.zeroize();
+        self.twofa
+            .set_notice((!sent).then(|| tr(keys::Q_OPS_REQUEST_NOT_SENT).to_string()));
+        cx.notify();
     }
 
     /// Save the recovered password (or turn it off when empty).

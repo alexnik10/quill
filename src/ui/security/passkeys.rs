@@ -233,30 +233,22 @@ impl QuillApp {
             return None;
         }
         let label = state.row_label().text();
-        Some(
-            Button::new("setting-Passkeys")
-                .label(tr(TITLE))
-                .ghost()
-                .child(
-                    div()
-                        .ml_2()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(label),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    // Nothing opens while the list is loading (tdesktop).
-                    let Some(target) = this.passkeys_state().and_then(PasskeysState::row_target)
-                    else {
-                        return;
-                    };
-                    match target {
-                        RowTarget::About => this.open_passkeys_about(cx),
-                        RowTarget::List => this.open_passkeys(cx),
-                    }
-                }))
-                .into_any_element(),
-        )
+        Some(crate::ui::settings_window::rows::link_row(
+            "setting-Passkeys",
+            tr(TITLE),
+            Some(label.into()),
+            cx.listener(|this, _, _, cx| {
+                // Nothing opens while the list is loading (tdesktop).
+                let Some(target) = this.passkeys_state().and_then(PasskeysState::row_target) else {
+                    return;
+                };
+                match target {
+                    RowTarget::About => this.open_passkeys_about(cx),
+                    RowTarget::List => this.open_passkeys(cx),
+                }
+            }),
+            cx,
+        ))
     }
 
     pub(in crate::ui) fn open_passkeys(&mut self, cx: &mut Context<Self>) {
@@ -501,6 +493,23 @@ impl QuillApp {
             for passkey in state.passkeys() {
                 list = list.child(this.passkey_row(passkey, busy, cx));
             }
+            if state.passkeys().is_empty() {
+                let empty_msg = if state.is_known() {
+                    tr(keys::Q_PREFS_PASSKEYS_EMPTY)
+                } else {
+                    tr(keys::Q_PREFS_PASSKEYS_LOADING)
+                };
+                list = list.child(
+                    div()
+                        .id("passkeys-empty-state")
+                        .test_support()
+                        .py_3()
+                        .text_sm()
+                        .text_center()
+                        .text_color(muted)
+                        .child(empty_msg),
+                );
+            }
             body = body.child(list).when(state.can_register(), |body| {
                 body.child(
                     Button::new("passkeys-add")
@@ -510,6 +519,20 @@ impl QuillApp {
                         .on_click(cx.listener(|this, _, _, cx| this.open_passkeys_about(cx))),
                 )
             });
+            if !state.can_register() {
+                body = body.child(
+                    div()
+                        .id("passkeys-unsupported-note")
+                        .test_support()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(cx.theme().border)
+                        .p_2p5()
+                        .text_xs()
+                        .text_color(muted)
+                        .child(tr(keys::Q_PREFS_PASSKEYS_UNSUPPORTED_NOTE)),
+                );
+            }
             body = body.child(
                 div()
                     .flex()
@@ -680,6 +703,20 @@ impl QuillApp {
                     tr(keys::SETTINGS_PASSKEYS_NONE_INFO3_TITLE),
                     tr(keys::SETTINGS_PASSKEYS_NONE_INFO3_ABOUT),
                 ))
+                .when(!can_register, |body| {
+                    body.child(
+                        div()
+                            .id("passkeys-about-unsupported-note")
+                            .test_support()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(cx.theme().border)
+                            .p_2p5()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(tr(keys::Q_PREFS_PASSKEYS_UNSUPPORTED_NOTE)),
+                    )
+                })
                 .when_some(error, |body, error| {
                     body.child(
                         div()
@@ -861,6 +898,7 @@ impl QuillApp {
     /// `privacy`, `about` or `delete`, the Privacy and Security screen,
     /// the "Protect your account" box or the delete confirmation.
     fn demo_passkeys(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.apply_demo_matrix_env(cx);
         self.seed_demo_passkeys();
         match std::env::var("QUILL_DEMO_PASSKEYS")
             .unwrap_or_default()
