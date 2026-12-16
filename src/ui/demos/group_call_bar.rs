@@ -18,14 +18,20 @@ register_demos![
 
 impl QuillApp {
     fn demo_group_call_bar(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let manager = std::env::var_os("QUILL_DEMO_MANAGER").is_some();
+        let leave_box = std::env::var_os("QUILL_DEMO_GROUP_CALL_LEAVE").is_some();
         if let Some(session) = self.demo_session.as_mut() {
             session.calls.active_group_call = Some(ActiveGroupCall {
                 is_joined: true,
                 is_video_chat: true,
+                can_be_managed: manager || leave_box,
                 participant_count: 12,
                 title: "Weekly sync".into(),
                 ..ActiveGroupCall::fresh(4401)
             });
+        }
+        if leave_box {
+            self.open_group_call_end_dialog(cx);
         }
         cx.notify();
     }

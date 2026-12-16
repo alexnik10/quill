@@ -499,6 +499,7 @@ impl QuillApp {
             .child(self.group_call_controls(&call, state, level_reach, breath, cx))
             .children(invite)
             .children(self.group_call_share_overlay(&call, cx))
+            .children(self.group_call_leave_overlay(&call, cx))
             .children(rename)
             .children(self.group_call_settings_overlay(cx))
             .children(self.screen_privacy_overlay(true, cx))
@@ -629,12 +630,9 @@ impl QuillApp {
             },
             call_chrome::danger_fill(),
         )
+        .debug_selector(|| "group-call-leave".into())
         .on_click(cx.listener(move |this, _, _, cx| {
-            if joined {
-                this.leave_active_group_call(cx);
-            } else {
-                this.close_group_call_window(cx);
-            }
+            this.group_call_leave_clicked(cx);
         }));
         let scheduled_admin = state == MuteButtonView::Scheduled && call.can_be_managed;
         let muted_hint = (state == MuteButtonView::Muted && self.group_call_muted_hint_shown())
@@ -947,6 +945,8 @@ mod tests {
         call.is_joined = true;
         assert!(mute_state(&call, false) == MuteButtonView::Connecting);
         call.participants = vec![me(false, true, false)].into();
+        assert!(mute_state(&call, false) == MuteButtonView::Muted);
+        call.is_muted_self = false;
         assert!(mute_state(&call, false) == MuteButtonView::Live);
         call.is_muted_self = true;
         assert!(mute_state(&call, false) == MuteButtonView::Muted);

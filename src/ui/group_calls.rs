@@ -86,15 +86,13 @@ impl QuillApp {
             self.set_note(StatusNote::silent(tr(keys::Q_AV_NO_VOICE_CHAT_TO_JOIN)));
             return None;
         };
-        // Push-to-talk joins with the microphone closed.
-        let ptt_on = self
-            .session()
-            .is_some_and(|s| s.calls.prefs.push_to_talk.enabled);
+        // Group video chats join with the microphone muted by default
+        // (matching tdesktop's `MuteState::Muted`).
         if let Some(live) = self.live.as_mut() {
             // The join carries the mute: the tracked mark follows it once the
             // join goes out, and a join that never leaves (refused, or its
             // offer failing) leaves the call as it was.
-            let result = live.driver.join_video_chat_with(id, ptt_on);
+            let result = live.driver.join_video_chat_with(id, true);
             let sent = result
                 .as_ref()
                 .ok()
@@ -107,10 +105,8 @@ impl QuillApp {
             });
             sent
         } else if let Some(session) = self.demo_session.as_mut() {
-            // As the driver's join: it starts without the last error.
-            if ptt_on {
-                session.set_group_call_self_muted(true);
-            }
+            // As the driver's join: it starts muted and without the last error.
+            session.set_group_call_self_muted(true);
             if let Some(call) = session.calls.active_group_call.as_mut() {
                 call.transport.clear_error();
                 call.is_joined = true;
@@ -603,11 +599,53 @@ impl QuillApp {
                     Err(_) => StatusNote::error(tr(keys::Q_AV_COULDNT_END_THE_VOICE_CHAT)),
                 },
             );
+        } else if let Some(session) = self.demo_session.as_mut() {
+            session.leave_group_call_local();
+            self.set_note(StatusNote::silent(tr(keys::Q_AV_ENDING_VOICE_CHAT)));
         } else {
             self.set_note(StatusNote::info(tr(
                 keys::Q_AV_ENDING_NEEDS_A_LIVE_CONNECTION,
             )));
         }
+        cx.notify();
+    }
+
+    /// Leave button in the group call window: managers get the leave/end
+    /// confirmation box (`LeaveBox` with `discardChecked = false`); other
+    /// participants leave directly.
+    pub(super) fn group_call_leave_clicked(&mut self, cx: &mut Context<Self>) {
+        let Some((joined, can_end)) = self
+            .session()
+            .and_then(|s| s.calls.active_group_call.as_ref())
+            .map(|c| {
+                (
+                    c.is_joined,
+                    c.can_be_managed || (c.is_conference() && c.is_owned),
+                )
+            })
+        else {
+            return;
+        };
+        if !joined {
+            self.close_group_call_window(cx);
+        } else if can_end {
+            self.open_call_box(super::group_call_state::CallBox::Leave { end: false });
+            cx.notify();
+        } else {
+            self.leave_active_group_call(cx);
+        }
+    }
+
+    /// Open the leave/end confirmation box with "End video chat" pre-checked.
+    pub(super) fn open_group_call_end_dialog(&mut self, cx: &mut Context<Self>) {
+        let can_end = self
+            .session()
+            .and_then(|s| s.calls.active_group_call.as_ref())
+            .is_some_and(|c| c.can_be_managed || (c.is_conference() && c.is_owned));
+        if !can_end {
+            return;
+        }
+        self.open_call_box(super::group_call_state::CallBox::Leave { end: true });
         cx.notify();
     }
 

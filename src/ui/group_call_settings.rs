@@ -61,6 +61,11 @@ impl QuillApp {
             cx.notify();
             return true;
         }
+        if self.leave_box_end().is_some() {
+            self.close_call_box();
+            cx.notify();
+            return true;
+        }
         false
     }
 

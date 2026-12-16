@@ -585,6 +585,7 @@ fn group_screen_share_rejected_without_screen_source() {
 #[test]
 fn group_call_self_mute_reaches_the_microphone_and_telegram() {
     let (dir, mut driver, recorder, handle, sink, seq) = ready_group_call_driver();
+    driver.session.set_group_call_self_muted(false);
     ingest_call_json(
         &mut driver,
         &seq,
@@ -607,6 +608,7 @@ fn group_call_self_mute_reaches_the_microphone_and_telegram() {
 fn a_mute_before_your_row_arrives_is_still_sent() {
     let (dir, mut driver, recorder, _handle, sink, seq) = ready_group_call_driver();
     ingest_call_json(&mut driver, &seq, &sink, JOINED_GROUP_CALL);
+    driver.session.set_group_call_self_muted(false);
     driver.session.my_user_id = Some(7);
     driver.set_group_call_self_mute(true).expect("mute");
     let sent = sent_request(&recorder, "toggleGroupCallParticipantIsMuted");

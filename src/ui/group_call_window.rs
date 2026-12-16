@@ -103,7 +103,10 @@ impl QuillApp {
             (Some((_, stream)), None) => self.open_group_call_window(stream, cx),
             (None, Some(handle)) => {
                 self.group_call.window = CallWindow::Closed;
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
+                // window-scope: closes the call window after the current draw pass finishes
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                });
                 self.sync_group_call_large_tile();
             }
             // Sized for the other layout: reopen.
@@ -111,7 +114,10 @@ impl QuillApp {
                 if self.group_call.window.layout() != Some(CallLayout::of(stream)) =>
             {
                 self.group_call.window = CallWindow::Closed;
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
+                // window-scope: closes the call window after the current draw pass finishes
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, _| window.remove_window());
+                });
                 self.sync_group_call_large_tile();
                 self.open_group_call_window(stream, cx);
             }
@@ -507,6 +513,11 @@ impl Render for GroupCallPanel {
             // tdesktop's pin-on-top control; full screen there is no
             // window chrome to pin.
             .when(!full, |this| {
+                // In the voice/video chat panel, the top-right corner holds
+                // the "⋯" menu; place pin-on-top to its left (matching
+                // tdesktop's `right = menux + toggleWidth`) so it never
+                // overlaps or intercepts clicks on the menu button.
+                let pin_right = if stream { px(8.) } else { px(46.) };
                 this.relative().child(
                     super::window_control::pin_on_top_button(
                         "group-call-pin-on-top",
@@ -530,6 +541,7 @@ impl Render for GroupCallPanel {
                             cx.notify();
                         },
                     )
+                    .right(pin_right)
                     .text_color(white()),
                 )
             })

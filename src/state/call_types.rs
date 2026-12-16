@@ -591,7 +591,7 @@ impl ActiveGroupCall {
             paging: crate::state::ParticipantPaging::Idle,
             participants: ParticipantList::default(),
             recent_speaker_order: Vec::new(),
-            is_muted_self: false,
+            is_muted_self: true,
             my_video: MyVideo::Off,
             can_enable_video: false,
             mute_new_participants: false,

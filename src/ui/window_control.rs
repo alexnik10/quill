@@ -631,6 +631,7 @@ pub(crate) fn pin_on_top_button<V: 'static>(
     use gpui_kit::component::{Icon, Sizable};
     div()
         .id(id)
+        .debug_selector(move || id.into())
         .absolute()
         .top(px(8.))
         .right(px(8.))

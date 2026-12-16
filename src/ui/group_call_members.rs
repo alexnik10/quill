@@ -3,12 +3,17 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
+use super::app_theme::call_chrome;
+use super::dismiss_layer::DismissLayer;
 use super::frame_clock::trace_slice_render;
 use super::group_call_members_view::ROW_HEIGHT;
 use super::group_call_panel::*;
 use super::group_call_speaker::speaker_userpic;
+use super::group_call_state::CallBox;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{Icon, Sizable};
 use gpui_kit::prelude::FluentBuilder;
@@ -126,13 +131,19 @@ impl QuillApp {
             .is_some_and(|live| live.driver.group_call_screen_source_available())
             || self.uses_screen_chooser();
         Button::new("group-call-menu")
+            .custom(
+                ButtonCustomVariant::new(cx)
+                    .color(transparent_black())
+                    .hover(call_chrome::wash())
+                    .active(call_chrome::wash())
+                    .foreground(white()),
+            )
+            .debug_selector(|| "group-call-menu".into())
             .icon(IconName::EllipsisVertical)
             .tooltip(tr(keys::PROFILE_ACTION_SHORT_MORE))
             .accessibility_label(tr(keys::PROFILE_ACTION_SHORT_MORE))
-            .ghost()
             .small()
-            .text_color(white())
-            .dropdown_menu(move |mut menu, _, _| {
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
                 let item = |label: &str, action: fn(&mut QuillApp, &mut Window, &mut Context<QuillApp>)| {
                     let owner = owner.clone();
                     PopupMenuItem::new(label.to_string()).on_click(move |_, window, cx| {
@@ -156,6 +167,7 @@ impl QuillApp {
                 }
                 // tdesktop's menu: "Settings" opens the call settings box.
                 menu = menu.item(item(tr(keys::GROUP_CALL_SETTINGS), |this, _, cx| this.open_group_call_settings(cx)));
+                let can_end = call.can_be_managed || (call.is_conference() && call.is_owned);
                 if call.can_be_managed {
                     if call.share_links.listener_link().is_some() {
                         menu = menu.item(item(tr(keys::Q_AV_REVOKE_INVITE_LINK), |this, _, cx| this.revoke_group_call_invite_link(cx)));
@@ -180,12 +192,106 @@ impl QuillApp {
                                 .checked(call.are_messages_allowed),
                         );
                     }
+                }
+                if can_end {
                     menu = menu
                         .separator()
-                        .item(item(tr(keys::GROUP_CALL_END), |this, _, cx| this.end_active_group_call(cx)));
+                        .item(item(tr(keys::GROUP_CALL_END), |this, _, cx| this.open_group_call_end_dialog(cx)));
+                } else if call.is_joined {
+                    menu = menu
+                        .separator()
+                        .item(item(tr(keys::GROUP_CALL_LEAVE), |this, _, cx| this.leave_active_group_call(cx)));
                 }
                 menu
             })
+    }
+
+    /// Leave / End confirmation box over the video chat window (tdesktop
+    /// `LeaveBox`), with the "End video chat" checkbox for managers.
+    pub(super) fn group_call_leave_overlay(
+        &self,
+        call: &ActiveGroupCall,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let end = self.leave_box_end()?;
+        let can_end = call.can_be_managed || (call.is_conference() && call.is_owned);
+        Some(
+            DismissLayer::new(
+                "group-call-leave-overlay",
+                cx.listener(|this, _, _, cx| {
+                    this.close_call_box();
+                    cx.notify();
+                }),
+            )
+            .layer(|layer| {
+                layer
+                    .bg(call_chrome::scrim())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+            })
+            .content(
+                div()
+                    .id("group-call-leave-box")
+                    .debug_selector(|| "group-call-leave-box".into())
+                    .w(px(320.))
+                    .rounded(px(12.))
+                    .bg(cx.theme().background)
+                    .text_color(cx.theme().foreground)
+                    .p(px(16.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(tr(keys::GROUP_CALL_LEAVE_TITLE)),
+                    )
+                    .child(div().text_sm().child(tr(keys::GROUP_CALL_LEAVE_SURE)))
+                    .when(can_end, |this| {
+                        this.child(
+                            Checkbox::new("group-call-also-end")
+                                .debug_selector(|| "group-call-also-end".into())
+                                .label(tr(keys::GROUP_CALL_ALSO_END))
+                                .checked(end)
+                                .on_click(cx.listener(|this, &on: &bool, _, cx| {
+                                    this.open_call_box(CallBox::Leave { end: on });
+                                    cx.notify();
+                                })),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                Button::new("group-call-leave-cancel")
+                                    .label(tr(keys::CALL_CANCEL))
+                                    .ghost()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.close_call_box();
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new("group-call-leave-confirm")
+                                    .debug_selector(|| "group-call-leave-confirm".into())
+                                    .label(tr(keys::GROUP_CALL_LEAVE))
+                                    .danger()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.close_call_box();
+                                        if end {
+                                            this.end_active_group_call(cx);
+                                        } else {
+                                            this.leave_active_group_call(cx);
+                                        }
+                                    })),
+                            ),
+                    ),
+            )
+            .into_any_element(),
+        )
     }
 
     /// One member row: avatar, name, status, mic; a click opens what you
@@ -371,6 +477,9 @@ impl QuillApp {
             }
             menu
         };
+        if me && !p.is_hand_raised && !force_muted {
+            return row.into_any_element();
+        }
         row.context_menu(build.clone())
             .occlude(true)
             .child(
@@ -386,3 +495,8 @@ impl QuillApp {
             .into_any_element()
     }
 }
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "group_call_menu_tests.rs"]
+mod tests;
