@@ -62,9 +62,11 @@
           "Messages with formatting, replies, forwarding, scheduled and silent sending, cloud drafts, reactions and polls",
           "Photos, videos, albums, GIFs, stickers, voice and video messages with transcription",
           "HDR photos sent as files shown in high dynamic range on macOS and Windows",
-          "One-to-one audio and video calls with screen sharing, and group voice chats",
-          "Group and channel admin tools, invite links, join requests and statistics",
+          "One-to-one audio and video calls with screen sharing, and group voice and video chats",
+          "Newsfeed, Telegram's channel feed, with For You and Channels tabs",
+          "Group, channel and community admin tools, invite links, join requests and statistics",
           "Secret chats, local passcode lock, active sessions and two-step verification",
+          "Classic or Floating layout, Compact mode and experimental Glass effects",
           "Light and dark themes, accent colors, wallpapers and multiple accounts"
         ],
         "codeRepository": "https://github.com/shinycake/quill",
@@ -112,7 +114,9 @@
       </a>
       <nav aria-label="Sections">
         <a href="#features">Features</a>
+        <a href="#looks">Looks</a>
         <a href="#screens">Screenshots</a>
+        <a href="#compatibility">Compatibility</a>
         <a href="#agents">Agents</a>
         <a href="#download">Install</a>
         <a href="#faq">Questions</a>
@@ -127,6 +131,7 @@
     <section class="hero">
       <div class="glow" aria-hidden="true"></div>
       <div class="wrap hero-inner">
+        <a class="pill" id="tdlib-pill" href="#compatibility"><span class="pill-dot" aria-hidden="true"></span><span id="tdlib-pill-text">TDLib 1.8.72 · Layer 236</span><span class="visually-hidden">: what Quill supports</span></a>
         <h1 id="hero-title">A native Telegram client for your desktop, <span class="accent">lighter and faster than the official app.</span></h1>
         <svg class="quill-pen" id="quill-pen" viewBox="-32 -132 64 136" width="56" height="119" aria-hidden="true" focusable="false">
           <defs>
@@ -180,7 +185,7 @@
         <article class="card">
           <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
           <h3>Messaging</h3>
-          <p>Bold, italic, code, spoilers, quotes and links. Replies and quote-replies, forwarding, scheduled and silent messages, cloud drafts, search inside a chat, reactions and polls.</p>
+          <p>Bold, italic, code, spoilers, quotes and links. Replies and quote-replies, forwarding, scheduled and silent messages, cloud drafts, search inside a chat, a full-pane pinned messages view, reactions and polls.</p>
         </article>
         <article class="card">
           <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></div>
@@ -190,22 +195,22 @@
         <article class="card">
           <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg></div>
           <h3>Calls</h3>
-          <p>One-to-one audio and video calls with screen sharing, and group voice chats.</p>
+          <p>One-to-one audio and video calls with screen sharing, and group voice and video chats. Group calls use Opus 1.6.1 with DRED, which fills short gaps left by lost packets.</p>
         </article>
         <article class="card">
           <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg></div>
           <h3>Groups &amp; channels</h3>
-          <p>Admin tools, invite links, join requests, forum topics, comments, and channel statistics. Bots with keyboards, inline results and games.</p>
+          <p>Admin tools, invite links, join requests, forum topics, comments, and channel statistics. Communities, with their administrators and banned members. The Newsfeed collects posts from channels, with For You and Channels tabs, a Navigator sidebar with post search and your folders as feeds, and Collapsed or Expanded posts.</p>
         </article>
         <article class="card">
           <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
           <h3>Privacy</h3>
-          <p>Secret chats, a local passcode lock, active-session management and two-step verification. The app has no analytics. Besides Telegram, it only contacts GitHub to check for updates, and you can turn that off.</p>
+          <p>Secret chats, a local passcode lock, active-session management and two-step verification. Bot widgets stay off until you turn them on, because a widget is a program the bot sends. The app has no analytics. Besides Telegram, it only contacts GitHub to check for updates, and you can turn that off.</p>
         </article>
         <article class="card">
           <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.7 1.7-1.7h2a5.6 5.6 0 0 0 5.4-5.6C22 6 17.5 2 12 2z"/></svg></div>
           <h3>Appearance and accounts</h3>
-          <p>Light and dark themes with automatic night mode, accent colors, chat wallpapers, text size, and bubble or plain message layouts. Several accounts, all signed in at once.</p>
+          <p>The Classic or Floating layout, Compact mode and experimental Glass effects. Light and dark themes with automatic night mode, accent colors, chat wallpapers, text size, and bubble or plain message layouts. Several accounts, all signed in at once.</p>
         </article>
       </div>
     </section>
@@ -245,6 +250,37 @@
         </table>
       </div>
       <p class="method">Apple M1 Pro, 16 GB, macOS 27.0.1. Memory is the physical footprint from <code>footprint</code>, which includes GPU memory, compared as the median of three runs per app, measured on 8 October 2026 against Telegram Desktop 7.2.9. Launch is the time until the window is on screen, measured on 18 October 2026 against Telegram Desktop 7.3.1; a cold launch empties the file cache first. We haven't measured Windows or Linux yet.</p>
+    </section>
+
+    <section class="looks wrap" id="looks" aria-labelledby="looks-title">
+      <h2 class="section-title" id="looks-title">Pick a look</h2>
+      <p class="section-lede">Three switches in Settings → Appearance change the whole window: the layout, Compact mode and Glass effects. Each works on its own, and they combine.</p>
+      <div class="looks-bar" id="looks-bar" hidden>
+        <div class="tabs looks-tabs" role="tablist" aria-label="Window looks">
+          <button type="button" role="tab" id="look-tab-classic" aria-controls="look-panel" data-look="classic">Classic</button>
+          <button type="button" role="tab" id="look-tab-floating" aria-controls="look-panel" data-look="floating">Floating</button>
+          <button type="button" role="tab" id="look-tab-glass" aria-controls="look-panel" data-look="glass">Liquid Glass</button>
+          <button type="button" role="tab" id="look-tab-compact" aria-controls="look-panel" data-look="compact">Compact</button>
+          <button type="button" role="tab" id="look-tab-floating-glass" aria-controls="look-panel" data-look="floating-glass">Floating + Glass</button>
+          <button type="button" role="tab" id="look-tab-floating-glass-compact" aria-controls="look-panel" data-look="floating-glass-compact">Floating + Glass + Compact</button>
+        </div>
+        <div class="theme-pick" role="group" aria-label="Theme of the screenshot">
+          <button type="button" data-theme-pick="light" aria-pressed="false">Light</button>
+          <button type="button" data-theme-pick="dark" aria-pressed="true">Dark</button>
+        </div>
+      </div>
+      <div class="look-panel" id="look-panel" aria-labelledby="look-tab-classic">
+        <figure class="shot look-shot">
+          <img id="look-img" src="img/shot-chat-dark.webp" width="2000" height="1286" loading="lazy" alt="Quill's Classic layout in the dark theme: the chat list, a group chat and the composer, divided by thin lines">
+        </figure>
+        <div class="look-info">
+          <h3 id="look-name">Classic</h3>
+          <p id="look-desc">Panels divided by thin lines. This is the default.</p>
+          <p class="look-setting" id="look-setting">Settings → Appearance → Layout → Classic</p>
+          <p class="look-note" id="look-note" hidden></p>
+          <noscript><p class="look-setting">The other looks: Floating (Layout → Floating) turns the chat list, header and composer into rounded cards over the chat wallpaper. Glass effects (experimental) draws floating surfaces as clear glass. Compact mode uses smaller controls and tighter rows.</p></noscript>
+        </div>
+      </div>
     </section>
 
     <section class="screens" id="screens" aria-labelledby="screens-title">
@@ -369,7 +405,7 @@
           <h4 class="os-name">On Linux (experimental)</h4>
           <div class="agent-step agent-first">
             <h5>First: check the <code>quill</code> command</h5>
-            <p>The one-line installer and the AUR package already put <code>quill</code> on your PATH (<code>~/.local/bin/quill</code> or <code>/usr/bin/quill</code>). From an unpacked tarball or an AppImage, click Install in Quill under Settings → Agent access → Terminal command, or run <code>./quill agent install-command</code> in its folder; it links <code>~/.local/bin/quill</code>. Flatpak's command is <code>io.github.shinycake.Quill</code>. Then type <code>quill agent --help</code>. Linux support for agents is experimental: it hasn't been tested on a real Linux desktop yet.</p>
+            <p>The one-line installer already puts <code>quill</code> on your PATH, at <code>~/.local/bin/quill</code>. From an unpacked tarball or an AppImage, click Install in Quill under Settings → Agent access → Terminal command, or run <code>./quill agent install-command</code> in its folder; it links <code>~/.local/bin/quill</code>. Flatpak's command is <code>io.github.shinycake.Quill</code>. Then type <code>quill agent --help</code>. Linux support for agents is experimental: it hasn't been tested on a real Linux desktop yet.</p>
             <div class="cmd">
               <code id="agent-linux-command">quill agent --help</code>
               <button type="button" class="copy" aria-describedby="agent-linux-command">Copy</button>
@@ -443,6 +479,26 @@
           <p>The source is on GitHub under the MIT license. The repository lists every third-party component and its license, and so does the app, under Settings → Appearance → About Quill.</p>
         </div>
       </div>
+    </section>
+
+    <section class="compat wrap" id="compatibility" aria-labelledby="compat-title">
+      <h2 class="section-title" id="compat-title">TDLib compatibility</h2>
+      <p class="section-lede">How much of TDLib's API Quill uses, area by area. The numbers are measured from Quill's code each time the site is published: a method counts once Quill sends it, and an update counts once Quill reads it. API that a person's app can't or shouldn't use is listed apart, under Excluded by design, and left out of the totals.</p>
+      <dl class="compat-stats" id="compat-stats">
+        <div><dt>TDLib</dt><dd id="compat-version">1.8.72</dd></div>
+        <div><dt>MTProto layer</dt><dd id="compat-layer">236</dd></div>
+      </dl>
+      <div class="compat-explorer" id="compat-explorer" hidden>
+        <div class="compat-tabs" id="compat-tabs" role="tablist" aria-label="Areas of the TDLib API" aria-orientation="vertical"></div>
+        <div class="compat-panel" id="compat-panel" role="tabpanel" tabindex="0"></div>
+      </div>
+      <figure class="compat-card" id="compat-card">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="data/tdlib-compat-dark.svg">
+          <img src="data/tdlib-compat-light.svg" width="820" height="266" loading="lazy" alt="Quill's TDLib compatibility card: the TDLib version and MTProto layer, and how many client methods Quill uses in each area">
+        </picture>
+      </figure>
+      <p class="method" id="compat-method">Measured by <a href="https://github.com/shinycake/quill/blob/main/scripts/tdlib_compat.py">scripts/tdlib_compat.py</a> from <code>src/pins.rs</code>, the vendored <code>schema/td_api.tl</code> and the Rust code under <code>src/</code>, leaving out tests and demos. Which area a method belongs to is set in <a href="https://github.com/shinycake/quill/blob/main/scripts/tdlib-compat-domains.json">one checked-in map</a>. The <a href="data/tdlib-compat.json">raw data</a> lists every method that isn't used yet.</p>
     </section>
 
     <section class="download wrap" id="download" aria-labelledby="download-title">
@@ -553,6 +609,15 @@
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
               Download the Windows installer
             </a>
+          </div>
+
+          <div class="inst-card">
+            <h4>Or install it with Chocolatey</h4>
+            <p class="inst-lede">The Chocolatey package wraps the same installer. Chocolatey's moderators review each version before it's listed, so a new release can take a few days to arrive there.</p>
+            <div class="cmd">
+              <code id="win-choco-cmd">choco install quill</code>
+              <button type="button" class="copy" aria-describedby="win-choco-cmd">Copy</button>
+            </div>
           </div>
 
           <div class="inst-card">
@@ -679,6 +744,10 @@
       <details>
         <summary>Does Quill see my messages?</summary>
         <p>No. Quill runs on your computer and keeps its data there, encrypted with a key held in the macOS keychain, sealed with Windows DPAPI, or in a file only your user can read on Linux. Quill has no server and the app collects no analytics. Besides Telegram, it only contacts GitHub to check for updates, and you can turn that off. This website counts visits with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and records no personal data.</p>
+      </details>
+      <details>
+        <summary>Does Quill do everything Telegram Desktop does?</summary>
+        <p>Not yet. Most everyday features work, and <a href="#compatibility">the compatibility section</a> shows which parts of TDLib's API Quill uses and which it doesn't yet, measured from the code. Some things are left out on purpose: the TON wallet and TON Connect, and the API only bots can call. <a href="https://github.com/shinycake/quill/blob/main/STATUS.md">STATUS.md</a> lists every feature one by one.</p>
       </details>
       <details>
         <summary>Is Quill free?</summary>

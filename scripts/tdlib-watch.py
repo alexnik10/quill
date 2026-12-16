@@ -122,7 +122,7 @@ def check(ours_commit: str, ours_version: str):
             "Bump checklist: see the TDLib section of `docs/dependency-updates.md` "
             "(`src/pins.rs`, `scripts/vendor-td-schema.sh`, "
             "`native/patches/tdlib-quill-takeout-contacts.patch`, `scripts/build-tdlib.sh`, "
-            "`docs/build.md`, README badge).",
+            "`docs/build.md`, `schema/td_api.previous-names.txt`).",
             "_Opened by `.github/workflows/deps-watch.yml`; it updates this issue instead of opening another._",
         ]
     )

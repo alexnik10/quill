@@ -2,8 +2,12 @@
 
 [![CI](https://github.com/shinycake/quill/actions/workflows/ci.yml/badge.svg)](https://github.com/shinycake/quill/actions/workflows/ci.yml)
 ![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange)
-![TDLib 1.8.69](https://img.shields.io/badge/TDLib-1.8.69-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
+
+<a href="https://shinycake.github.io/quill/#compatibility"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://shinycake.github.io/quill/data/tdlib-compat-dark.svg">
+  <img src="https://shinycake.github.io/quill/data/tdlib-compat-light.svg" width="820" alt="Quill's TDLib compatibility, measured from its code: the pinned TDLib version and MTProto layer, and how many of TDLib's client methods Quill uses in each area">
+</picture></a>
 
 Quill is a free, open-source Telegram desktop client written from scratch in Rust. You sign in with your normal Telegram account and get your real chats, groups, channels and calls. It talks to Telegram through [TDLib](https://core.telegram.org/tdlib), Telegram's own client library, and draws its whole interface on the GPU with [GPUI](https://www.gpui.rs), the UI framework from the Zed editor. There's no browser engine or web view inside.
 
@@ -57,19 +61,21 @@ Each script downloads the latest release from [GitHub Releases](https://github.c
 
 Quill for Mac is signed with a Developer ID and notarized by Apple, so it opens without a warning however you download it. A Mac copy installed before 3 November 2026 can't update to the notarized version by itself: install it once with the command above, and updates work as usual after that. The Windows build isn't signed with a paid certificate yet, so a zip downloaded in a browser asks once on first launch: click More info, then Run anyway. Files the script downloads aren't marked for that check, so they open without a warning. The [website](https://shinycake.github.io/quill/#install) walks through it step by step.
 
-Prefer a package manager? On a Mac, `brew install --cask shinycake/tap/quill-app`. On Linux, `flatpak install --user https://shinycake.github.io/quill/flatpak/quill.flatpakref` installs from Quill's own Flatpak repository.
+Prefer a package manager? On a Mac, `brew install --cask shinycake/tap/quill-app`. On Windows, `choco install quill` from Chocolatey. On Linux, `flatpak install --user https://shinycake.github.io/quill/flatpak/quill.flatpakref` installs from Quill's own Flatpak repository.
 
 ## Features
 
-- **Messages:** bold, italic, code, spoilers, quotes and links. Replies and quote-replies, forwarding, scheduled and silent messages, cloud drafts, search inside a chat, reactions and polls.
+- **Messages:** bold, italic, code, spoilers, quotes and links. Replies and quote-replies, forwarding, scheduled and silent messages, cloud drafts, search inside a chat, a full-pane pinned messages view, reactions and polls.
 - **Media:** photos, videos, albums, GIFs and stickers. Voice and video messages recorded in the app, with transcription. A fullscreen media viewer, an audio player bar, link previews and a downloads list.
 - **HDR photos:** a photo sent as a file is shown in high dynamic range, with an HDR tag in the chat and the viewer. On a Mac with an XDR or HDR screen this covers iPhone HEIC with a gain map, and AVIF or HEIC in PQ or HLG. On Windows with HDR turned on, it covers Ultra HDR and gain-map JPEG from Android phones, and HDR JPEG XL.
-- **Calls:** one-to-one audio and video calls with screen sharing, and group voice chats.
-- **Groups and channels:** admin tools, invite links, join requests, forum topics, comments, and statistics with growth charts. Bots with keyboards, inline results and games.
-- **Privacy and accounts:** secret chats, a local passcode lock, active-session management and two-step verification. Sign in with a phone code, a QR code or a password, and switch between several accounts.
-- **Your setup:** light and dark themes with automatic night mode, accent colors, chat wallpapers, text size, and bubble or plain message layouts. `tg://` and `t.me` links, a tray menu and unread badges.
+- **Calls:** one-to-one audio and video calls with screen sharing, and group voice and video chats. Group calls use Opus 1.6.1 with DRED, which rebuilds short gaps left by lost packets from redundancy that later packets carry.
+- **Newsfeed:** Telegram's channel feed, with For You and Channels tabs and interest categories. A Navigator sidebar takes the chat list's place, with post search, your folders as feeds and the channels in the feed. Posts show Collapsed or Expanded, and Quill remembers which.
+- **Groups, channels and communities:** admin tools, invite links, join requests, forum topics, comments, and statistics with growth charts. Communities, with their administrators and banned members.
+- **Bots:** keyboards, inline results, games and mini apps. Message widgets and bot profile widgets stay off until you turn them on in Privacy and Security, because a widget is a program the bot sends.
+- **Privacy and accounts:** secret chats, a local passcode lock, active-session management, two-step verification and a spam bar for chats from strangers. Sign in with a phone code, a QR code or a password, and switch between several accounts.
+- **Your setup:** the Classic layout or the Floating one, with rounded cards over the chat wallpaper; Compact mode; and Glass effects (experimental, so far tried on real hardware only on a Mac). Light and dark themes with automatic night mode, accent colors, chat wallpapers, text size, and bubble or plain message layouts. `tg://` and `t.me` links, a tray menu and unread badges.
 
-[STATUS.md](STATUS.md) lists every feature one by one, and the [progress dashboard](https://shinycake.github.io/quill-dashboard) charts it over time.
+[STATUS.md](STATUS.md) lists every feature one by one, and the [progress dashboard](https://shinycake.github.io/quill-dashboard) charts it over time. The [compatibility page](https://shinycake.github.io/quill/#compatibility) shows, area by area, which TDLib methods Quill uses, which it doesn't yet, and what it leaves out on purpose: the TON wallet and TON Connect, and the API that only bots can call.
 
 ## How it compares with Telegram Desktop
 
@@ -97,7 +103,7 @@ Quill runs on your computer and keeps its data there. The local database is encr
 
 Agent access lets an AI agent on your computer, such as Claude Code, Codex, Claude Desktop or Cursor, use your Telegram account through the Quill that is already running. It's off by default, and while it's off the only trace is one switch in Settings > Advanced. Turn it on in Settings > Advanced > Agent access. That page shows setup commands with the path of your installed Quill, a setup prompt you can paste into any agent, and a Terminal command row that installs the `quill` command. The lines below assume Quill is where the one-line installer puts it. On a Mac where /Applications isn't writable, the installer uses ~/Applications instead.
 
-**First, install the `quill` command** so a terminal can find it. Without it, `quill agent --help` says "command not found", because Quill's executable lives inside its app folder. Click Install under Settings > Agent access > Terminal command, or run the first line for your system below. On macOS it adds a link at `/usr/local/bin/quill` and asks for your password (Homebrew installs already have it). On Windows (experimental) it adds Quill's folder to your PATH for `quill-cli`, and the setup installer does that too. On Linux (experimental) the one-line installer and the AUR package already put `quill` on your PATH. Then open a new terminal and run `quill agent --help` (`quill-cli agent --help` on Windows).
+**First, install the `quill` command** so a terminal can find it. Without it, `quill agent --help` says "command not found", because Quill's executable lives inside its app folder. Click Install under Settings > Agent access > Terminal command, or run the first line for your system below. On macOS it adds a link at `/usr/local/bin/quill` and asks for your password (Homebrew installs already have it). On Windows (experimental) it adds Quill's folder to your PATH for `quill-cli`, and the setup installer does that too. On Linux (experimental) the one-line installer already puts `quill` on your PATH. Then open a new terminal and run `quill agent --help` (`quill-cli agent --help` on Windows).
 
 macOS (Terminal):
 
@@ -148,7 +154,7 @@ Without credentials, `cargo run --features ui` opens a synthetic demo chat. To s
 
 On Linux, building the UI also needs the GTK 3 and ALSA development packages (`libgtk-3-dev` and `libasound2-dev` on Debian and Ubuntu).
 
-Toolchain: Rust 1.100.1, pinned in `rust-toolchain.toml` (also the minimum supported version). UI: gpui-kit 0.12.0. TDLib: 1.8.71 (master `d18edaa2`).
+Toolchain: Rust 1.100.1, pinned in `rust-toolchain.toml` (also the minimum supported version). UI: gpui-kit 1.0.0 on the standalone gpui 0.3.0 crates. TDLib: 1.8.72 (commit `ba53e6ae`, MTProto layer 236), pinned in `src/pins.rs`.
 
 ## Questions
 

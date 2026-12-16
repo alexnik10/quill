@@ -1,0 +1,165 @@
+{
+  "_comment": [
+    "Domain map for scripts/tdlib_compat.py, which writes site/data/tdlib-compat.json and the README card.",
+    "Every td_api.tl method and update lands in exactly one bucket: the first excluded rule that matches, else the first domain whose pattern matches the name, else the fallback domain.",
+    "Domains are matched in the order listed and shown in the order of `display`. Patterns are Python regular expressions searched in the name. Counts are never written here: they come from the schema and from scanning src/.",
+    "A highlight is shown only while its evidence holds: every method in `methods` is sent somewhere in src/, and `file` contains `pattern`."
+  ],
+  "excluded": [
+    {
+      "id": "ton-wallet",
+      "label": "TON Wallet and TON Connect",
+      "rule": "policy-words",
+      "reason": "Quill never holds wallet keys, signs anything or moves value. A TON transfer that arrives in a chat is shown read-only, and anything that would act on the wallet points to Telegram's official apps. The word list is the one the agent policy blocks (src/agent/tools/td_policy.rs, TON_WALLET)."
+    },
+    {
+      "id": "bot-only",
+      "label": "Bot-only API",
+      "rule": "description:; for bots only",
+      "reason": "Quill signs in as a person. Methods and updates whose schema description says they are for bots only can't be called from a user account."
+    },
+    {
+      "id": "tdlib-testing",
+      "label": "TDLib self-tests",
+      "rule": "description:for testing only",
+      "reason": "TDLib's own test objects and calls. They have no use in an app."
+    }
+  ],
+  "fallback": "system",
+  "display": ["messaging", "media-stickers", "calls", "communities-folders", "groups-channels", "newsfeed", "stories", "gifts-stars", "bots-widgets", "privacy-accounts", "contacts-profiles", "business", "system"],
+  "domains": [
+    {
+      "id": "stories",
+      "label": "Stories",
+      "blurb": "Watching, posting and managing stories, albums, live stories and story reactions.",
+      "match": ["Stor(y|ies)"],
+      "highlights": [
+        {"text": "Story viewer, posting and story albums", "methods": ["getStory", "postStory"]},
+        {"text": "Live stories", "file": "src/live_story.rs", "pattern": "live"}
+      ]
+    },
+    {
+      "id": "newsfeed",
+      "label": "Newsfeed",
+      "blurb": "Telegram's channel feed from TDLib 1.8.72: For You and Channels, interests and sponsored posts.",
+      "match": ["Newsfeed"],
+      "highlights": [
+        {"text": "For You and Channels feeds with interest categories", "methods": ["getNewsfeed", "setNewsfeedInterestCategories"]},
+        {"text": "Navigator sidebar with feeds, folders and post search", "file": "src/ui/newsfeed/sidebar.rs", "pattern": "Newsfeed Navigator"},
+        {"text": "Collapsed and Expanded post views", "file": "src/settings/chat_prefs.rs", "pattern": "enum NewsfeedViewMode"}
+      ]
+    },
+    {
+      "id": "calls",
+      "label": "Calls and group calls",
+      "blurb": "One-to-one calls, group calls and video chats through Telegram's tgcalls engine.",
+      "match": ["Call(?!back)", "VideoChat"],
+      "highlights": [
+        {"text": "Audio and video calls with screen sharing", "methods": ["createCall", "acceptCall"]},
+        {"text": "Opus 1.6.1 with DRED packet recovery in group calls, using TDLib's recovery model", "methods": ["getCallPacketRecoveryModel"], "file": "scripts/build-tgcalls.sh", "pattern": "OPUS_TAG=v1\\.6\\.1"},
+        {"text": "Group voice and video chats", "methods": ["joinGroupCall"]}
+      ]
+    },
+    {
+      "id": "gifts-stars",
+      "label": "Gifts, Stars and Premium",
+      "blurb": "Gifts and their market, Telegram Stars, paid messages and media, Premium and payments.",
+      "match": ["Gift", "Star(?!t)", "Premium", "Payment", "Invoice", "Giveaway", "Affiliate", "Paid", "Revenue", "Auction", "Collectible", "Ton[A-Z]", "(?<!Tele)Gram", "Fragment"],
+      "highlights": [
+        {"text": "Gift market with resale search across several gifts", "methods": ["searchGiftsForResale"], "file": "src/telegram/requests/gift_market.rs", "pattern": "gift_ids"},
+        {"text": "Star balance, transactions and paid messages", "methods": ["getStarTransactions"]}
+      ]
+    },
+    {
+      "id": "business",
+      "label": "Business",
+      "blurb": "Telegram Business: opening hours, location, chat links, quick replies and business bots.",
+      "match": ["Business", "QuickReply"],
+      "highlights": [
+        {"text": "Opening hours, greeting and away messages, quick replies", "methods": ["setBusinessOpeningHours"]}
+      ]
+    },
+    {
+      "id": "bots-widgets",
+      "label": "Bots, mini apps and widgets",
+      "blurb": "Bot keyboards, inline results, games, mini apps, message widgets and bot profile widgets.",
+      "match": ["Bot", "WebApp", "Inline", "Callback", "Widget", "Game", "Command", "MenuButton", "AttachmentMenu"],
+      "highlights": [
+        {"text": "Bot profile widgets, off until you turn widgets on in Privacy and Security", "methods": ["getBotProfileWidgetPublicData"], "file": "src/ui/widget_consent.rs", "pattern": "Message widgets are off until the user turns them on"},
+        {"text": "Message widgets in the chat history", "methods": ["getWidgetPublicData"]},
+        {"text": "Inline results, keyboards and games", "methods": ["getInlineQueryResults", "getCallbackQueryAnswer"]}
+      ]
+    },
+    {
+      "id": "communities-folders",
+      "label": "Communities, forums and folders",
+      "blurb": "Communities, forum topics, chat folders, the archive and direct-message topics.",
+      "match": ["Communit", "Folder", "Forum", "Topic", "ChatList", "Archive"],
+      "highlights": [
+        {"text": "Communities with administrators and banned members", "methods": ["getCommunityAdministrators", "getCommunityBannedMembers"]},
+        {"text": "Chat folders and forum topics", "methods": ["createChatFolder", "getForumTopics"]}
+      ]
+    },
+    {
+      "id": "groups-channels",
+      "label": "Groups, channels and admin",
+      "blurb": "Members, admin rights, invite links, join requests, boosts, statistics and the event log.",
+      "match": ["Supergroup", "BasicGroup", "ChatMember", "Administrator", "InviteLink", "JoinRequest", "Permissions", "Boost", "Statistic", "EventLog", "SlowMode", "Channel"],
+      "highlights": [
+        {"text": "Admin rights, invite links, join requests and the event log", "methods": ["setChatMemberStatus", "createChatInviteLink", "getChatEventLog"]},
+        {"text": "Channel statistics with growth charts", "methods": ["getChatStatistics"]}
+      ]
+    },
+    {
+      "id": "privacy-accounts",
+      "label": "Accounts, privacy and security",
+      "blurb": "Sign-in, sessions, two-step verification, privacy rules, blocking, reports and secret chats.",
+      "match": ["Authentication", "Authorization", "Session", "Password", "Passport", "Passkey", "Email", "PhoneNumber", "Account", "QrCode", "Login", "Recovery", "registerUser", "logOut", "Privacy", "Block", "SecretChat", "[Rr]eport", "Spam"],
+      "highlights": [
+        {"text": "Sign-in by code, QR code or password, and several accounts", "methods": ["setAuthenticationPhoneNumber", "requestQrCodeAuthentication", "checkAuthenticationPassword"]},
+        {"text": "Secret chats and active sessions", "methods": ["createNewSecretChat", "getActiveSessions"]},
+        {"text": "Spam bar for chats from strangers", "methods": ["markChatAsNotSpam"]}
+      ]
+    },
+    {
+      "id": "media-stickers",
+      "label": "Media, stickers and emoji",
+      "blurb": "Files, photos, video, voice notes, stickers, custom emoji, GIFs and wallpapers.",
+      "match": ["Sticker", "Emoji", "Animation", "File", "Download", "Upload", "Photo", "Video", "Audio", "Voice", "Wallpaper", "Background", "Transcri", "Speech", "Thumbnail"],
+      "highlights": [
+        {"text": "Voice and video messages with transcription", "methods": ["recognizeSpeech"]},
+        {"text": "Sticker sets, custom emoji and GIFs", "methods": ["getStickerSet", "getCustomEmojiStickers"]}
+      ]
+    },
+    {
+      "id": "contacts-profiles",
+      "label": "Contacts and profiles",
+      "blurb": "Contacts, user profiles, usernames, birthdays and profile settings.",
+      "match": ["Contact", "User", "Profile", "Username", "Name", "Birthdate", "Location"],
+      "highlights": [
+        {"text": "Contacts, profiles and usernames", "methods": ["getContacts", "getUserFullInfo"]}
+      ]
+    },
+    {
+      "id": "messaging",
+      "label": "Messages and chats",
+      "blurb": "Sending, editing, replies, forwarding, drafts, reactions, polls, checklists, search and the chat list.",
+      "match": ["Message", "Chat", "Reaction", "Poll", "Draft", "Reply", "Forward", "Checklist", "Translat", "Search", "Text", "Read", "View", "Pin"],
+      "highlights": [
+        {"text": "Replies, forwarding, scheduled and silent messages, cloud drafts", "methods": ["sendMessage", "forwardMessages", "setChatDraftMessage"]},
+        {"text": "Reactions, polls and checklists", "methods": ["addMessageReaction", "setPollAnswer"]},
+        {"text": "Full-pane Pinned Messages view", "file": "src/ui/pinned_messages/mod.rs", "pattern": "Full-pane Pinned Messages"}
+      ]
+    },
+    {
+      "id": "system",
+      "label": "Settings, network and system",
+      "blurb": "Options, proxies, notifications, language packs, storage, links and everything else TDLib offers.",
+      "match": [],
+      "highlights": [
+        {"text": "Proxies, including MTProto proxies", "methods": ["addProxy", "pingProxy"]},
+        {"text": "Notification settings and storage management", "methods": ["setScopeNotificationSettings", "optimizeStorage"]}
+      ]
+    }
+  ]
+}
