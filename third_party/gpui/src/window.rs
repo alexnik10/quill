@@ -7685,7 +7685,22 @@ impl Window {
                 );
                 self.dispatch_mouse_event(&long_press, cx);
                 if started {
-                    let claimed = self.default_prevented;
+                    #[cfg_attr(
+                        not(any(target_os = "linux", target_os = "freebsd")),
+                        allow(unused_mut)
+                    )]
+                    let mut claimed = self.default_prevented;
+                    // QUILL: on a Linux or FreeBSD touchscreen a long press nobody
+                    // claimed is a right click where it started, as touch
+                    // platforms open context menus: Quill's chat and message
+                    // menus (forward, select) open on a right mouse down.
+                    // The press then counts as claimed, so lifting the finger
+                    // is not also a tap.
+                    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                    if !claimed {
+                        self.dispatch_long_press_right_click(long_press.start_position, cx);
+                        claimed = true;
+                    }
                     self.touch_gestures.resolve_long_press(claimed);
                     if !claimed {
                         self.long_press_capture = None;
@@ -7696,6 +7711,34 @@ impl Window {
                 }
             }
         }
+    }
+
+    /// QUILL: a right click synthesized from an unclaimed touch long press,
+    /// see `dispatch_recognized_touch_gesture`.
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    fn dispatch_long_press_right_click(&mut self, position: Point<Pixels>, cx: &mut App) {
+        self.mouse_position = position;
+        cx.propagate_event = true;
+        self.dispatch_mouse_event(
+            &crate::MouseDownEvent {
+                button: MouseButton::Right,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            },
+            cx,
+        );
+        cx.propagate_event = true;
+        self.dispatch_mouse_event(
+            &MouseUpEvent {
+                button: MouseButton::Right,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            },
+            cx,
+        );
     }
 
     fn schedule_long_press_timer(&mut self, cx: &mut App) {
@@ -11804,7 +11847,9 @@ mod tests {
                 .unwrap();
 
             let phases = phases.borrow();
-            if response == LongPressResponse::PreventDefault {
+            // QUILL: on Linux and FreeBSD nothing is left unclaimed: the
+            // window claims it for its right click.
+            if response == LongPressResponse::PreventDefault || UNCLAIMED_LONG_PRESS_RIGHT_CLICKS {
                 assert_eq!(
                     phases.as_slice(),
                     [TouchPhase::Started, TouchPhase::Moved, TouchPhase::Ended]
@@ -11836,8 +11881,21 @@ mod tests {
         cx.executor().run_until_parked();
         dispatch_touch(window, cx, TouchId(1), TouchPhase::Moved, 2.);
 
-        assert_eq!(phases.borrow().as_slice(), [TouchPhase::Started]);
+        // QUILL: on Linux and FreeBSD the window claims it for its right
+        // click either way; `stale_default_prevention_still_right_clicks`
+        // covers the stale flag there.
+        if UNCLAIMED_LONG_PRESS_RIGHT_CLICKS {
+            assert_eq!(
+                phases.borrow().as_slice(),
+                [TouchPhase::Started, TouchPhase::Moved]
+            );
+        } else {
+            assert_eq!(phases.borrow().as_slice(), [TouchPhase::Started]);
+        }
     }
+
+    const UNCLAIMED_LONG_PRESS_RIGHT_CLICKS: bool =
+        cfg!(any(target_os = "linux", target_os = "freebsd"));
 
     #[gpui::test]
     fn resolved_touch_cancels_scheduled_long_press(cx: &mut TestAppContext) {
@@ -11886,6 +11944,116 @@ mod tests {
         cx.executor().advance_clock(Duration::from_millis(250));
         cx.executor().run_until_parked();
         assert_eq!(phases.borrow().as_slice(), [TouchPhase::Started]);
+    }
+
+    // QUILL: the mouse buttons a long press turns into, and whether the
+    // view claims the long press itself.
+    struct LongPressMenuTarget {
+        buttons: Rc<RefCell<Buttons>>,
+        claim: bool,
+    }
+
+    impl Render for LongPressMenuTarget {
+        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let entity = cx.entity();
+            let buttons = self.buttons.clone();
+            let claim = self.claim;
+            canvas(
+                |_, _, _| {},
+                move |_, _, window, _| {
+                    let downs = buttons.clone();
+                    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, _| {
+                        if phase == DispatchPhase::Bubble {
+                            downs
+                                .borrow_mut()
+                                .push(("down", event.button, event.position));
+                        }
+                    });
+                    let ups = buttons.clone();
+                    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, _| {
+                        if phase == DispatchPhase::Bubble {
+                            ups.borrow_mut().push(("up", event.button, event.position));
+                        }
+                    });
+                    let entity = entity.clone();
+                    window.on_mouse_event(move |event: &LongPressEvent, phase, window, _| {
+                        if claim
+                            && phase == DispatchPhase::Bubble
+                            && event.phase == TouchPhase::Started
+                        {
+                            window.capture_long_press(&entity);
+                            window.prevent_default();
+                        }
+                    });
+                },
+            )
+            .size_full()
+        }
+    }
+
+    type Buttons = Vec<(&'static str, MouseButton, Point<Pixels>)>;
+
+    // The buttons seen once the long press fires, and after the finger
+    // lifts. `stale_prevent_default` leaves the window's default prevented
+    // from before the touch.
+    fn long_press_then_lift(
+        claim: bool,
+        stale_prevent_default: bool,
+        cx: &mut TestAppContext,
+    ) -> (Buttons, Buttons) {
+        let buttons = Rc::new(RefCell::new(Vec::new()));
+        let window = cx.add_window({
+            let buttons = buttons.clone();
+            move |_, _| LongPressMenuTarget { buttons, claim }
+        });
+        if stale_prevent_default {
+            window
+                .update(cx, |_, window, _| window.prevent_default())
+                .unwrap();
+        }
+        dispatch_touch(window, cx, TouchId(1), TouchPhase::Started, 10.);
+        cx.executor().advance_clock(Duration::from_millis(501));
+        cx.executor().run_until_parked();
+        let pressed = buttons.borrow().clone();
+        dispatch_touch(window, cx, TouchId(1), TouchPhase::Ended, 10.);
+        let lifted = buttons.borrow().clone();
+        (pressed, lifted)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[gpui::test]
+    fn unclaimed_long_press_is_a_right_click_where_it_started(cx: &mut TestAppContext) {
+        let (pressed, lifted) = long_press_then_lift(false, false, cx);
+        let start = point(px(10.), px(0.));
+        assert_eq!(
+            pressed,
+            [
+                ("down", MouseButton::Right, start),
+                ("up", MouseButton::Right, start),
+            ]
+        );
+        // Lifting the finger is not also a tap.
+        assert_eq!(lifted, pressed);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[gpui::test]
+    fn stale_default_prevention_still_right_clicks(cx: &mut TestAppContext) {
+        let (pressed, _) = long_press_then_lift(false, true, cx);
+        assert_eq!(
+            pressed
+                .iter()
+                .map(|(kind, button, _)| (*kind, *button))
+                .collect::<Vec<_>>(),
+            [("down", MouseButton::Right), ("up", MouseButton::Right)]
+        );
+    }
+
+    #[gpui::test]
+    fn claimed_long_press_is_no_right_click(cx: &mut TestAppContext) {
+        let (pressed, lifted) = long_press_then_lift(true, false, cx);
+        assert!(pressed.is_empty(), "{pressed:?}");
+        assert!(lifted.is_empty(), "{lifted:?}");
     }
 
     #[gpui::test]
@@ -12552,6 +12720,7 @@ mod tests {
                         position: point(px(x), px(0.)),
                         predicted_position: None,
                         force: None,
+                        timestamp: None,
                     }
                     .to_platform_input(),
                     cx,

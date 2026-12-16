@@ -38,7 +38,7 @@ use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     protocol::{
         wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm,
-        wl_shm_pool, wl_surface,
+        wl_shm_pool, wl_surface, wl_touch,
     },
 };
 use wayland_protocols::ext::background_effect::v1::client::{
@@ -98,6 +98,7 @@ use crate::linux::{
         cursor::Cursor,
         serial::{ActivationContext, Serial, SerialKind, SerialTracker},
         to_shape,
+        touch::{TouchInputs, TouchTracker},
         window::WaylandWindow,
     },
     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
@@ -430,6 +431,9 @@ pub(crate) struct WaylandClientState {
     pinch_gesture: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
     pinch_scale: f32,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
+    // QUILL: the touchscreen and its contacts in progress, see `touch.rs`.
+    wl_touch: Option<wl_touch::WlTouch>,
+    touches: TouchTracker<WaylandWindowStatePtr>,
     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
     data_device: Option<wl_data_device::WlDataDevice>,
     primary_selection: Option<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1>,
@@ -1165,6 +1169,8 @@ impl WaylandConnection {
             compositor_gpu,
             wl_seat: seat,
             wl_pointer: None,
+            wl_touch: None,
+            touches: TouchTracker::default(),
             wl_keyboard: None,
             pinch_gesture: None,
             pinch_scale: 1.0,
@@ -2127,7 +2133,83 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
 
                 state.wl_pointer = Some(pointer);
             }
+            // QUILL: bind the touchscreen so contacts reach gpui's touch
+            // gesture recognizer instead of arriving as emulated pointer drags.
+            // Losing it cancels the contacts in progress: the compositor
+            // sends no more events for them.
+            if capabilities.contains(wl_seat::Capability::Touch) {
+                if state.wl_touch.is_none() {
+                    state.wl_touch = Some(seat.get_touch(qh, ()));
+                }
+            } else if let Some(wl_touch) = state.wl_touch.take() {
+                wl_touch.release();
+                let inputs = state.touches.cancel_all();
+                drop(state);
+                send_touch_inputs(inputs);
+            }
         }
+    }
+}
+
+// QUILL: sends touch events to their windows. Called with no client borrow
+// held, since a window's input handler may reach the client.
+fn send_touch_inputs(inputs: TouchInputs<WaylandWindowStatePtr>) {
+    for (window, event) in inputs {
+        window.handle_input(PlatformInput::Touch(event));
+    }
+}
+
+// QUILL: forwards wl_touch contacts to the window as `PlatformInput::Touch`;
+// gpui turns them into scrolls with momentum, taps and long presses. The
+// bookkeeping is `TouchTracker` (`touch.rs`).
+impl Dispatch<wl_touch::WlTouch, ()> for WaylandClientStatePtr {
+    fn event(
+        this: &mut Self,
+        _: &wl_touch::WlTouch,
+        event: wl_touch::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let client = this.get_client();
+        let mut state = client.borrow_mut();
+        let inputs = match event {
+            wl_touch::Event::Down {
+                serial,
+                time,
+                surface,
+                id,
+                x,
+                y,
+            } => {
+                let window = get_window(&mut state, &surface.id());
+                if let Some(window) = &window {
+                    // A touch down is a press: popups and interactive moves
+                    // may use its serial like a button press.
+                    state.serial_tracker.update_with_focused_surface(
+                        SerialKind::MousePress,
+                        serial,
+                        Some(window.surface()),
+                    );
+                }
+                let position = point(px(x as f32), px(y as f32));
+                state
+                    .touches
+                    .down(id, window, position, time, Instant::now())
+            }
+            wl_touch::Event::Motion { time, id, x, y } => {
+                state
+                    .touches
+                    .motion(id, point(px(x as f32), px(y as f32)), time);
+                return;
+            }
+            wl_touch::Event::Frame => state.touches.frame(Instant::now()),
+            wl_touch::Event::Up { time, id, .. } => state.touches.up(id, time, Instant::now()),
+            wl_touch::Event::Cancel => state.touches.cancel_all(),
+            _ => return,
+        };
+        drop(state);
+        send_touch_inputs(inputs);
     }
 }
 

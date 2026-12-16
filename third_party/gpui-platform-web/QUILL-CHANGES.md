@@ -21,3 +21,7 @@ crate, so Cargo resolves its dependencies for every target into one lockfile.
   `gpui_renderer_wgpu`'s on 0.1.3's Unicode 16 tables instead of 0.1.5's
   Unicode 18. The requirement is `0.1.3` (any 0.1.x from 0.1.3), which
   resolves to 0.1.5 like before the GPUI 0.3.0 bump.
+- `src/events.rs`: every `TouchEvent` it builds sets the new
+  `timestamp` field (Quill's gpui, see `third_party/gpui/QUILL-CHANGES.md`,
+  "Touch events carry the platform's time") to `None`, so the gesture
+  recognizer times browser touches when it handles them, as before.

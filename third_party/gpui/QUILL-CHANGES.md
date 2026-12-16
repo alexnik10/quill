@@ -1045,3 +1045,33 @@ press of another button without a click (tested in Quill's
 `src/platform/test/window.rs` adds `TestWindow::hit_test_window_control`,
 which runs the window's control-area hit test as Windows' `WM_NCHITTEST`
 does, so a test can tell the caption from the client area.
+
+## Touch events carry the platform's time
+
+Added for Wayland touchscreens on slow devices. The touch gesture
+recognizer timed velocity samples with `Instant::now()` when it handled an
+event, so touch events that queued behind a long frame were handled in a
+burst a few microseconds apart and a gentle swipe flung far.
+`src/interactive.rs`: `TouchEvent::timestamp: Option<Instant>`, when the
+platform recorded the touch (`None` when it does not say: then the time it
+is handled, as before). `src/gestures.rs`: `TouchGestureRecognizer::handle_event`
+uses it for every time it keeps. The Wayland backend (`gpui-platform-linux`) fills
+it from `wl_touch` event times. Test:
+`gestures::tests::platform_timestamps_set_velocity_over_handling_time`.
+
+## A touch long press nobody claims is a right click on Linux and FreeBSD
+
+Added for Wayland touchscreens. Quill's chat and message menus (forward,
+select) open on a right mouse down, and nothing in Quill claims a
+`LongPressEvent`, so a long press did nothing. `src/window.rs`:
+on Linux and FreeBSD (both use `gpui-platform-linux`), an unclaimed long
+press dispatches a right `MouseDownEvent` and `MouseUpEvent` where it
+started (`Window::dispatch_long_press_right_click`) and is then resolved as
+claimed, so lifting the finger is not also a tap, and its later moves and
+release reach `LongPressEvent` listeners. macOS, Windows and the web are
+unchanged. Tests in `window::tests`:
+`unclaimed_long_press_is_a_right_click_where_it_started`,
+`stale_default_prevention_still_right_clicks`,
+`claimed_long_press_is_no_right_click`; `long_press_is_claimed_only_when_started_prevents_default`
+and `stale_default_prevention_does_not_claim_long_press` expect the claim on
+these platforms.

@@ -627,7 +627,9 @@ impl TouchGestureRecognizer {
         &mut self,
         event: &TouchEvent,
     ) -> SmallVec<[RecognizedTouchGesture; 2]> {
-        self.handle_event_at(event, Instant::now())
+        // QUILL: the platform's event time when it has one, see
+        // `TouchEvent::timestamp`.
+        self.handle_event_at(event, event.timestamp.unwrap_or_else(Instant::now))
     }
 
     fn handle_event_at(
@@ -1731,6 +1733,46 @@ mod tests {
         assert!(!recognizer.has_momentum());
     }
 
+    // QUILL: a slow swipe whose events queued behind a long frame reaches
+    // the recognizer in one burst. Its platform timestamps, not when it is
+    // handled, set the release velocity, so it does not fling.
+    #[test]
+    fn platform_timestamps_set_velocity_over_handling_time() {
+        fn swipe(start: Instant, spacing: Duration) -> Vec<TouchEvent> {
+            let touch = TouchId(1);
+            let mut events = vec![touch_event(touch, TouchPhase::Started, 100., 300.)];
+            for step in 1..=5 {
+                events.push(touch_event(
+                    touch,
+                    TouchPhase::Moved,
+                    100.,
+                    300. - step as f32 * 20.,
+                ));
+            }
+            events.push(touch_event(touch, TouchPhase::Ended, 100., 200.));
+            for (event, n) in events.iter_mut().zip(0u32..) {
+                event.timestamp = Some(start + spacing * n);
+            }
+            events
+        }
+        let start = Instant::now();
+
+        // 100px over 600ms: a slow drag, even though every event is
+        // handled within microseconds of the last.
+        let mut recognizer = TouchGestureRecognizer::new(GestureTuning::default());
+        for event in swipe(start, Duration::from_millis(100)) {
+            recognizer.handle_event(&event);
+        }
+        assert!(!recognizer.has_momentum());
+
+        // The same burst stamped 16ms apart is a flick.
+        let mut recognizer = TouchGestureRecognizer::new(GestureTuning::default());
+        for event in swipe(start, Duration::from_millis(16)) {
+            recognizer.handle_event(&event);
+        }
+        assert!(recognizer.has_momentum());
+    }
+
     #[test]
     fn new_touch_interrupts_momentum() {
         let mut recognizer = TouchGestureRecognizer::new(GestureTuning::default());
@@ -2326,6 +2368,7 @@ mod tests {
             position: point(px(x), px(y)),
             predicted_position: None,
             force: None,
+            timestamp: None,
         }
     }
 }
