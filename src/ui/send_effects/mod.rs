@@ -431,6 +431,7 @@ impl QuillApp {
         let once = super::composer_sends::SendOnce {
             silent,
             effect: effect_id,
+            ..Default::default()
         };
         self.submit_from_send_button(once, window, cx);
     }

@@ -126,6 +126,24 @@ impl QuillApp {
                         this.open_ai_style_editor(None, window, cx);
                     })),
             );
+        let find = div()
+            .debug_selector(|| "ai-style-find".into())
+            .flex_none()
+            .child(
+                Button::new("ai-style-find")
+                    .small()
+                    .outline()
+                    .rounded(pill_radius())
+                    .icon(IconName::Search)
+                    .tooltip(tr(keys::Q_AI_COMPOSE_FIND_STYLE))
+                    .accessibility_label(tr(keys::Q_AI_COMPOSE_FIND_STYLE))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.ai_compose
+                            .style_search
+                            .update(cx, |search, cx| search.set_value("", window, cx));
+                        this.set_ai_compose_view(AiComposeView::FindStyle, cx);
+                    })),
+            );
         h_flex()
             .id("ai-compose-styles")
             .gap_1p5()
@@ -133,6 +151,7 @@ impl QuillApp {
             .overflow_x_scroll()
             .children(pills)
             .child(create)
+            .child(find)
             .into_any_element()
     }
 

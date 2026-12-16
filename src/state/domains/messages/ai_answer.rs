@@ -9,6 +9,8 @@ pub enum AiResult {
     Text(String),
     /// A rich message, and the note naming the method that answered.
     Blocks(RichMessageContent, &'static str),
+    /// `AICOMPOSE_FLOOD_PREMIUM`: leave the draft untouched and show Premium notice.
+    FloodPremium,
     /// The request failed (the reason is in `MessagesState::ai_error`).
     Failed,
 }

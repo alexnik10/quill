@@ -71,6 +71,9 @@ impl QuillApp {
             self.fetch_ai_style_icons();
         }
         self.ai_apply_in_place_upkeep(window, cx);
+        self.ai_chat_params_upkeep(window, cx);
+        self.settle_ai_auto_rewrite(window, cx);
+        self.ai_transcript_notices_upkeep(window, cx);
     }
 
     /// Whether the style notice waiting in the session is this window's:
@@ -259,7 +262,7 @@ impl QuillApp {
 
     /// tdesktop `ShowPremiumPromoToast`: no title, a star, the text with
     /// its "Telegram Premium" link opening Premium.
-    fn ai_compose_flood_toast(&self, cx: &mut Context<Self>) -> Notification {
+    pub(super) fn ai_compose_flood_toast(&self, cx: &mut Context<Self>) -> Notification {
         let marked = marked_link(
             tr(keys::AI_COMPOSE_FLOOD_TEXT),
             "link",

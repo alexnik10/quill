@@ -8,11 +8,14 @@ use quill::lang::{keys, tr};
 pub(in crate::ui) const VIDEO_NOTE_DIAMETER: f32 =
     quill::bubble_layout::MAX_VIDEO_MESSAGE_SIZE as f32;
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::ui) fn video_note_attachment(
     chat_id: ChatId,
     message_id: MessageId,
     outgoing: bool,
+    is_secret: bool,
     note: &quill::telegram::envelope::VideoNoteContent,
+    transcript_fix: Option<&quill::state::TranscriptFixStage>,
     files: &quill::state::FileMap,
     downloading: &quill::state::DownloadIntents,
     media_roots: &[PathBuf],
@@ -200,6 +203,8 @@ pub(in crate::ui) fn video_note_attachment(
             chat_id,
             message_id,
             &note.transcription,
+            transcript_fix,
+            is_secret,
             cx.theme().primary,
             false,
             cx,

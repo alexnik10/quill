@@ -358,3 +358,116 @@ fn a_translation_in_flight_across_an_edit_is_dropped() {
         None
     );
 }
+
+#[test]
+fn translate_message_rich_message_handles_tones_cache_and_secret_chat() {
+    use crate::translate::TranslationTone;
+
+    let mut h = Harness::new();
+    h.ingest(
+        r#"{"@type":"updateNewChat","chat":{"id":7,"title":"Rich","type":{"@type":"chatTypeBasicGroup","basic_group_id":7},"unread_count":0}}"#,
+    );
+
+    // Neutral caches into session message translation and deduplicates in-flight asks.
+    let first = h
+        .driver
+        .translate_message_rich_message(ChatId(7), MessageId(42), "en", TranslationTone::Neutral)
+        .expect("neutral rich ask")
+        .expect("request id");
+    assert_eq!(
+        h.driver
+            .translate_message_rich_message(
+                ChatId(7),
+                MessageId(42),
+                "en",
+                TranslationTone::Neutral
+            )
+            .expect("duplicate"),
+        None
+    );
+    let wire = sent_request(&h.recorder, "translateMessageRichMessage");
+    assert_eq!(wire["to_language_code"], "en");
+    assert_eq!(wire["tone"], "neutral");
+
+    h.ingest(&format!(
+        r#"{{"@type":"richMessage","blocks":[{{"@type":"pageBlockParagraph","text":{{"@type":"richTextPlain","text":"Neutral translation"}}}}],"is_full":true,"@extra":"{}"}}"#,
+        first.as_extra()
+    ));
+    match h
+        .driver
+        .session
+        .message_translation(ChatId(7), MessageId(42), "en")
+    {
+        Some(Translation::DoneRich(rich)) => assert_eq!(rich.copy_text(), "Neutral translation"),
+        other => panic!("expected DoneRich, got {other:?}"),
+    }
+
+    // Formal settles into text_translations keyed by RequestId without clobbering Neutral cache.
+    let formal = h
+        .driver
+        .translate_message_rich_message(ChatId(7), MessageId(42), "en", TranslationTone::Formal)
+        .expect("formal rich ask")
+        .expect("formal id");
+    let formal_wire = sent_request(&h.recorder, "translateMessageRichMessage");
+    assert_eq!(formal_wire["tone"], "formal");
+    h.ingest(&format!(
+        r#"{{"@type":"richMessage","blocks":[{{"@type":"pageBlockParagraph","text":{{"@type":"richTextPlain","text":"Formal translation"}}}}],"is_full":true,"@extra":"{}"}}"#,
+        formal.as_extra()
+    ));
+    assert!(matches!(
+        h.driver.session.text_translation(formal),
+        Some(Translation::DoneRich(rich)) if rich.copy_text() == "Formal translation"
+    ));
+    assert!(matches!(
+        h.driver.session.message_translation(ChatId(7), MessageId(42), "en"),
+        Some(Translation::DoneRich(rich)) if rich.copy_text() == "Neutral translation"
+    ));
+
+    // Secret chat is strictly refused.
+    h.ingest(
+        r#"{"@type":"updateNewChat","chat":{"id":31,"title":"Secret","type":{"@type":"chatTypeSecret","secret_chat_id":31,"user_id":7},"unread_count":0}}"#,
+    );
+    assert!(
+        h.driver
+            .translate_message_rich_message(ChatId(31), MessageId(1), "en", TranslationTone::Casual)
+            .is_err()
+    );
+}
+
+#[test]
+fn translate_rich_message_draft_round_trips_and_guards_secret_chat() {
+    use crate::rich::RichBlock;
+    use crate::translate::TranslationTone;
+
+    let mut h = Harness::new();
+    let blocks = vec![RichBlock::Paragraph {
+        text: "Hola mundo".into(),
+        entities: Vec::new(),
+        buttons: Vec::new(),
+    }];
+    let job = h
+        .driver
+        .translate_rich_message(ChatId(7), &blocks, "en", TranslationTone::Casual)
+        .expect("translateRichMessage");
+    let wire = sent_request(&h.recorder, "translateRichMessage");
+    assert_eq!(wire["to_language_code"], "en");
+    assert_eq!(wire["tone"], "casual");
+
+    h.ingest(&format!(
+        r#"{{"@type":"richMessage","blocks":[{{"@type":"pageBlockParagraph","text":{{"@type":"richTextPlain","text":"Hey world"}}}}],"is_full":true,"@extra":"{}"}}"#,
+        job.as_extra()
+    ));
+    assert!(matches!(
+        h.driver.session.text_translation(job),
+        Some(Translation::DoneRich(rich)) if rich.copy_text() == "Hey world"
+    ));
+
+    h.ingest(
+        r#"{"@type":"updateNewChat","chat":{"id":31,"title":"Secret","type":{"@type":"chatTypeSecret","secret_chat_id":31,"user_id":7},"unread_count":0}}"#,
+    );
+    assert!(
+        h.driver
+            .translate_rich_message(ChatId(31), &blocks, "en", TranslationTone::Neutral)
+            .is_err()
+    );
+}

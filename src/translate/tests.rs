@@ -208,6 +208,52 @@ fn translation_replaces_text_and_captions() {
 }
 
 #[test]
+fn translation_tone_and_rich_message_helpers() {
+    use super::TranslationTone;
+    use crate::rich::RichBlock;
+    use crate::telegram::envelope::{MessageContent, RichMessageContent};
+
+    assert_eq!(TranslationTone::parse(""), TranslationTone::Neutral);
+    assert_eq!(TranslationTone::parse("FORMAL"), TranslationTone::Formal);
+    assert_eq!(TranslationTone::parse("casual"), TranslationTone::Casual);
+    assert_eq!(TranslationTone::Formal.as_tdlib(), "formal");
+    assert_eq!(TranslationTone::Neutral.as_tdlib(), "neutral");
+    assert_eq!(TranslationTone::Casual.as_tdlib(), "casual");
+
+    let empty_rich = MessageContent::RichMessage(RichMessageContent {
+        blocks: vec![RichBlock::Divider],
+        is_full: true,
+        quote_texts: Default::default(),
+    });
+    assert!(super::translatable_message_text(&empty_rich).is_none());
+
+    let mut rich = MessageContent::RichMessage(RichMessageContent {
+        blocks: vec![RichBlock::Heading {
+            level: 1,
+            text: "Доброе утро".into(),
+            entities: Vec::new(),
+        }],
+        is_full: true,
+        quote_texts: Default::default(),
+    });
+    assert_eq!(
+        super::translatable_message_text(&rich).as_deref(),
+        Some("Доброе утро")
+    );
+    let translated = RichMessageContent {
+        blocks: vec![RichBlock::Heading {
+            level: 1,
+            text: "Good morning".into(),
+            entities: Vec::new(),
+        }],
+        is_full: true,
+        quote_texts: Default::default(),
+    };
+    assert!(super::replace_content_rich(&mut rich, translated.clone()));
+    assert_eq!(rich, MessageContent::RichMessage(translated));
+}
+
+#[test]
 fn auto_translate_tracks_without_premium() {
     assert!(!tracking_enabled(true, false, false));
     assert!(tracking_enabled(true, true, false));

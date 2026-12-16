@@ -157,6 +157,10 @@ pub(crate) fn parse_new_chat(chat: &Value) -> Result<EnvelopePayload, ParseError
             .get("is_translatable")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        // `chat.text_composition_parameters` (TDLib 1.8.71/72).
+        text_composition_parameters: chat
+            .get("text_composition_parameters")
+            .and_then(parse_text_composition_parameters),
         // `chat.view_as_topics` (schema 1.8.67, line 3627): a forum shown
         // as topics, or Saved Messages shown as chats. Absent means unset.
         view_as_topics: chat.get("view_as_topics").and_then(Value::as_bool),

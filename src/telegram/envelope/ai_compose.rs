@@ -3,7 +3,9 @@
 //! [`MessagesPayload::AiCompose`]; the bare `formattedText` answer of
 //! `composeTextWithAi` stays [`CommonPayload::FormattedText`], which many
 //! requests share.
-use crate::ai_compose::{DiffEntity, DiffKind, DiffText, StyleExample, TextCompositionStyle};
+use crate::ai_compose::{
+    DiffEntity, DiffKind, DiffText, StyleExample, TextCompositionParameters, TextCompositionStyle,
+};
 use crate::telegram::envelope::*;
 use crate::text::TextEntity;
 use serde_json::Value;
@@ -25,6 +27,12 @@ pub enum AiComposePayload {
         text: String,
         entities: Vec<TextEntity>,
         diff: DiffText,
+    },
+    /// `updateChatTextCompositionParameters` (`schema/td_api.tl:11980`):
+    /// per-chat default AI text composition parameters (`None` when reset).
+    UpdateChatParameters {
+        chat_id: i64,
+        parameters: Option<TextCompositionParameters>,
     },
 }
 
@@ -53,11 +61,36 @@ pub(crate) fn parse_ai_compose_payload(
                 diff: parse_diff_text(value.get("diff_text")),
             }
         }
+        "updateChatTextCompositionParameters" => AiComposePayload::UpdateChatParameters {
+            chat_id: int53(value.get("chat_id"))?,
+            parameters: value
+                .get("text_composition_parameters")
+                .and_then(parse_text_composition_parameters),
+        },
         _ => return Ok(None),
     };
     Ok(Some(EnvelopePayload::Messages(MessagesPayload::AiCompose(
         payload,
     ))))
+}
+
+pub(crate) fn parse_text_composition_parameters(
+    value: &Value,
+) -> Option<TextCompositionParameters> {
+    if value.is_null() {
+        return None;
+    }
+    let ty = value.get("@type").and_then(Value::as_str);
+    if ty.is_some_and(|t| t != "textCompositionParameters") {
+        return None;
+    }
+    TextCompositionParameters {
+        translate_to_language_code: json_field_str(value, "translate_to_language_code"),
+        style_name: json_field_str(value, "style_name"),
+        add_emojis: json_bool(value.get("add_emojis"), false),
+        fix_text: json_bool(value.get("fix_text"), false),
+    }
+    .normalized()
 }
 
 fn formatted(value: Option<&Value>) -> (String, Vec<TextEntity>) {
@@ -266,5 +299,50 @@ mod tests {
             parse_ai_compose_payload("formattedText", &json!({})),
             Ok(None)
         ));
+    }
+
+    #[test]
+    fn chat_text_composition_parameters_parses_set_and_reset() {
+        let Some(AiComposePayload::UpdateChatParameters {
+            chat_id,
+            parameters,
+        }) = parse(json!({
+            "@type": "updateChatTextCompositionParameters",
+            "chat_id": 77,
+            "text_composition_parameters": {
+                "@type": "textCompositionParameters",
+                "translate_to_language_code": "fr",
+                "style_name": "pirate",
+                "add_emojis": true,
+                "fix_text": false
+            }
+        }))
+        else {
+            panic!("UpdateChatParameters");
+        };
+        assert_eq!(chat_id, 77);
+        assert_eq!(
+            parameters,
+            Some(TextCompositionParameters {
+                translate_to_language_code: "fr".into(),
+                style_name: "pirate".into(),
+                add_emojis: true,
+                fix_text: false,
+            })
+        );
+
+        let Some(AiComposePayload::UpdateChatParameters {
+            chat_id,
+            parameters,
+        }) = parse(json!({
+            "@type": "updateChatTextCompositionParameters",
+            "chat_id": 77,
+            "text_composition_parameters": null
+        }))
+        else {
+            panic!("UpdateChatParameters null");
+        };
+        assert_eq!(chat_id, 77);
+        assert_eq!(parameters, None);
     }
 }

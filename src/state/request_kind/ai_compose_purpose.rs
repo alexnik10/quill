@@ -27,7 +27,11 @@ impl AiComposePurpose {
             | Self::EditStyle
             | Self::DeleteStyle
             | Self::RemoveStyle
-            | Self::AddStyle => RequestKind::UserAction,
+            | Self::AddStyle
+            | Self::SetChatParameters { .. }
+            | Self::AutoRewrite { .. }
+            | Self::FixRecognizedText { .. }
+            | Self::FixRecognizedRichMessage => RequestKind::UserAction,
         }
     }
 }

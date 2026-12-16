@@ -67,6 +67,13 @@ impl QuillApp {
                     this.ai_style_icons_view(cx),
                     this.ai_style_icons_footer(cx),
                 ),
+                AiComposeView::FindStyle => (
+                    Some(
+                        dialog_heading(tr(keys::Q_AI_COMPOSE_FIND_STYLE_TITLE)).into_any_element(),
+                    ),
+                    this.ai_compose_find_style_view(cx),
+                    this.ai_compose_find_style_footer(cx),
+                ),
             };
             let dialog = match title {
                 Some(title) => dialog.title(title),
@@ -92,7 +99,10 @@ impl QuillApp {
     fn ai_compose_dismissed(&mut self, cx: &mut Context<Self>) {
         match self.ai_compose.open.as_ref().map(|open| &open.view) {
             Some(
-                AiComposeView::Languages | AiComposeView::About | AiComposeView::StyleEditor(_),
+                AiComposeView::Languages
+                | AiComposeView::About
+                | AiComposeView::StyleEditor(_)
+                | AiComposeView::FindStyle,
             ) => {
                 self.set_ai_compose_view(AiComposeView::card(), cx);
             }

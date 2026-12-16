@@ -1,15 +1,33 @@
-//! Connect driver: translation (`translateMessageText` / `translateText`).
+//! Connect driver: translation (`translateMessageText`, `translateText`,
+//! `translateMessageRichMessage`, `translateRichMessage`).
 use super::*;
 use crate::ids::{ChatId, MessageId, RequestId};
+use crate::rich::RichBlock;
 use crate::state::{RequestPurpose, RequestRollback};
 use crate::state::{TranslateTarget, Translation};
 use crate::telegram::envelope::ChatKind;
 use crate::telegram::requests::{
     toggle_chat_is_translatable, toggle_supergroup_has_automatic_translation,
-    translate_message_text, translate_text,
+    translate_message_rich_message, translate_message_text, translate_rich_message, translate_text,
 };
+use crate::translate::TranslationTone;
 
 impl<S: JsonSender> ConnectDriver<S> {
+    fn translate_guard(&self, chat_id: ChatId, to_language: &str) -> Result<(), ConnectSendError> {
+        if !self.chats_path_active() || to_language.trim().is_empty() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let is_secret = self
+            .session
+            .chats
+            .get(&chat_id.0)
+            .is_some_and(|chat| matches!(chat.kind, ChatKind::Secret { .. }));
+        if is_secret {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        Ok(())
+    }
+
     /// Translate a whole message into `to_language` (the message menu's
     /// Translate and the translated chat view). Does nothing when the
     /// message already has a pending or finished translation into that
@@ -21,22 +39,17 @@ impl<S: JsonSender> ConnectDriver<S> {
         message_id: MessageId,
         to_language: &str,
     ) -> Result<(), ConnectSendError> {
-        if !self.chats_path_active() || message_id.0 <= 0 {
+        if message_id.0 <= 0 {
             return Err(ConnectSendError::InvalidRequest);
         }
-        if self
-            .session
-            .chats
-            .get(&chat_id.0)
-            .is_some_and(|chat| matches!(chat.kind, ChatKind::Secret { .. }))
-        {
-            return Err(ConnectSendError::InvalidRequest);
-        }
+        self.translate_guard(chat_id, to_language)?;
         match self
             .session
             .message_translation(chat_id, message_id, to_language)
         {
-            Some(Translation::Pending { .. } | Translation::Done { .. }) => return Ok(()),
+            Some(
+                Translation::Pending { .. } | Translation::Done { .. } | Translation::DoneRich(_),
+            ) => return Ok(()),
             Some(Translation::Failed { .. }) | None => {}
         }
         let extra = self.session.begin_translation(
@@ -53,6 +66,75 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(err);
         }
         Ok(())
+    }
+
+    /// Translate a rich message in history (`translateMessageRichMessage`).
+    /// `Neutral` uses the shared `(chat_id, message_id, to_language)` cache
+    /// (returns `Ok(None)` when already pending or done); non-neutral tones
+    /// return `Ok(Some(request))` and land in `Session::text_translation`.
+    pub fn translate_message_rich_message(
+        &mut self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        to_language: &str,
+        tone: TranslationTone,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if message_id.0 <= 0 {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        self.translate_guard(chat_id, to_language)?;
+        if tone == TranslationTone::Neutral {
+            match self
+                .session
+                .message_translation(chat_id, message_id, to_language)
+            {
+                Some(
+                    Translation::Pending { .. }
+                    | Translation::Done { .. }
+                    | Translation::DoneRich(_),
+                ) => return Ok(None),
+                Some(Translation::Failed { .. }) | None => {}
+            }
+        }
+        let extra = self.session.begin_translation(
+            TranslateTarget::RichMessage {
+                chat_id: chat_id.0,
+                message_id: message_id.0,
+                tone,
+            },
+            to_language,
+            Some(chat_id),
+        );
+        let json = translate_message_rich_message(extra, chat_id, message_id, to_language, tone);
+        if let Err(err) = self.sender.send_json(&json) {
+            self.session.abandon_translation(extra);
+            return Err(err);
+        }
+        Ok(Some(extra))
+    }
+
+    /// Translate rich message blocks (`translateRichMessage`) into
+    /// `to_language` with `tone`. The returned `RequestId` reads the
+    /// `Translation::DoneRich` answer from `Session::text_translation`.
+    pub fn translate_rich_message(
+        &mut self,
+        chat_id: ChatId,
+        blocks: &[RichBlock],
+        to_language: &str,
+        tone: TranslationTone,
+    ) -> Result<RequestId, ConnectSendError> {
+        self.translate_guard(chat_id, to_language)?;
+        let message =
+            crate::rich::input_rich_message(blocks).ok_or(ConnectSendError::InvalidRequest)?;
+        let extra =
+            self.session
+                .begin_translation(TranslateTarget::RichDraft, to_language, Some(chat_id));
+        let json = translate_rich_message(extra, &message, to_language, tone);
+        if let Err(err) = self.sender.send_json(&json) {
+            self.session.abandon_translation(extra);
+            return Err(err);
+        }
+        Ok(extra)
     }
 
     /// Translate a piece of text (a selection) into `to_language`. The

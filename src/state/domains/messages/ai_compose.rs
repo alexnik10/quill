@@ -6,6 +6,7 @@ use crate::ai_compose::{
     AiBoxError, AiResult, CUSTOM_STYLES_FALLBACK, CUSTOM_STYLES_LIMIT_TYPE, StyleExample,
     StyleLimitNotice, StyleList, TextCompositionStyle, style_limit_message,
 };
+use crate::ids::ChatMessage;
 use crate::premium_limits::{LimitPair, shown_limit};
 use crate::state::*;
 use crate::telegram::envelope::{AiComposePayload, ErrorClass, OptionValue, TdError};
@@ -35,6 +36,21 @@ pub enum AiComposePurpose {
     /// `getTextCompositionStyleExample`; its answer is taken by the request
     /// the example stage holds.
     GetExample,
+    /// `setChatTextCompositionParameters`; settled strictly by `RequestId`.
+    SetChatParameters {
+        chat_id: ChatId,
+    },
+    /// Per-chat auto-rewrite before send (`composeTextWithAi` / `fixTextWithAi`).
+    AutoRewrite {
+        chat_id: ChatId,
+    },
+    /// `fixRecognizedTextWithAi`; settled into `transcript_fixes` by `RequestId`.
+    FixRecognizedText {
+        chat_id: ChatId,
+        message_id: MessageId,
+    },
+    /// `fixRecognizedRichMessageWithAi`; settled into `ai_answers` by `RequestId`.
+    FixRecognizedRichMessage,
 }
 
 /// Limits from `updateOption` (named in the method docs at
@@ -251,6 +267,21 @@ pub struct AiComposeState {
     style_op_failures: Vec<RequestId>,
     /// The style named by an in-flight delete, remove or add.
     pub(crate) op_names: HashMap<RequestId, String>,
+    /// Per-chat default AI composition parameters (`chat.text_composition_parameters`,
+    /// `updateChatTextCompositionParameters`, `setChatTextCompositionParameters`).
+    pub chat_params: HashMap<i64, ChatParamsEntry>,
+    /// Answers to `setChatTextCompositionParameters` keyed by `RequestId`.
+    pub chat_params_answers: Replies<ChatParamsOutcome>,
+    /// Answers to composer send-time auto-rewrite keyed by `RequestId`.
+    pub auto_rewrite_answers: Replies<AiBoxOutcome>,
+    /// AI speech-recognition cleanup per voice/video note message.
+    pub transcript_fixes: HashMap<ChatMessage, TranscriptFixStage>,
+    /// Notices queued when `fixRecognizedTextWithAi` fails (e.g. `FloodPremium`).
+    pub(crate) transcript_notices: Vec<TranscriptFixNotice>,
+    /// Bumped when `chat_params` changes so composers/dialogs refresh.
+    pub chat_params_revision: u64,
+    /// Bumped when `transcript_fixes` changes so voice/video rows refresh.
+    pub transcript_revision: u64,
 }
 
 impl AiComposeState {
@@ -384,8 +415,8 @@ impl Session {
                 text,
                 entities,
                 diff,
-            } => {
-                if let (Some(AiComposePurpose::BoxFix), Some(request)) = (asked, request) {
+            } => match (asked, request) {
+                (Some(AiComposePurpose::BoxFix), Some(request)) => {
                     state.box_answers.push(
                         request,
                         Ok(AiResult {
@@ -395,6 +426,23 @@ impl Session {
                         }),
                     );
                 }
+                (Some(AiComposePurpose::AutoRewrite { .. }), Some(request)) => {
+                    state.auto_rewrite_answers.push(
+                        request,
+                        Ok(AiResult {
+                            text,
+                            entities,
+                            diff: Some(diff),
+                        }),
+                    );
+                }
+                _ => {}
+            },
+            AiComposePayload::UpdateChatParameters {
+                chat_id,
+                parameters,
+            } => {
+                state.apply_chat_params_update(chat_id, parameters);
             }
         }
     }
@@ -425,13 +473,28 @@ impl Session {
             Some(AiComposePurpose::ApplyInPlace) => {
                 state.apply_answers.push(request, Ok((text, entities)));
             }
+            Some(AiComposePurpose::AutoRewrite { .. }) => {
+                state.auto_rewrite_answers.push(
+                    request,
+                    Ok(AiResult {
+                        text,
+                        entities,
+                        diff: None,
+                    }),
+                );
+            }
+            Some(AiComposePurpose::FixRecognizedText {
+                chat_id,
+                message_id,
+            }) => {
+                state.finish_transcript_fix(chat_id, message_id, request, text, entities);
+            }
             _ => {}
         }
     }
 
     /// `ok` for an add, remove or delete (tdesktop `AiComposeTones::save`
-    /// and `remove`): the list changes at once; TDLib's next
-    /// `updateTextCompositionStyles` confirms it.
+    /// and `remove`), or `setChatTextCompositionParameters`.
     pub(crate) fn apply_ai_compose_ok(&mut self, pending: Option<&PendingRequest>) {
         let Some(purpose) = ai_purpose(pending) else {
             return;
@@ -442,6 +505,10 @@ impl Session {
         let state = &mut self.messages.ai_compose;
         let name = state.op_names.remove(&request).unwrap_or_default();
         let notice = match purpose {
+            AiComposePurpose::SetChatParameters { chat_id } => {
+                state.finish_chat_params_ok(chat_id, request);
+                return;
+            }
             AiComposePurpose::AddStyle => {
                 state.styles.promote_name(&name);
                 StyleNotice::Added { name, request }
@@ -473,8 +540,31 @@ impl Session {
         if let Some(request) = request {
             self.messages.ai_compose.op_names.remove(&request);
         }
-        let error = style_error(err);
-        let notice = match &error {
+        if matches!(purpose, AiComposePurpose::FixRecognizedRichMessage) {
+            if let Some(pending) = pending
+                && let Some(chat) = pending.chat_id
+            {
+                self.messages.ai_answers.push(AiAnswer {
+                    request: pending.id,
+                    window: pending.asked_in.chat(),
+                    chat,
+                    result: match err.class {
+                        ErrorClass::AiComposeFloodPremium => super::AiResult::FloodPremium,
+                        _ => super::AiResult::Failed,
+                    },
+                });
+            }
+            self.messages.ai_error.push(match err.class {
+                ErrorClass::AiComposeFloodPremium => {
+                    "AI limit reached — Telegram Premium is required for more requests".to_string()
+                }
+                _ => format!("AI tools failed: {}", error_reason(err)),
+            });
+            return;
+        }
+        let style_err = style_error(err);
+        let box_err = box_error(err);
+        let notice = match &style_err {
             StyleError::SavedTooMany => StyleNotice::Limit(self.style_limit_notice()),
             StyleError::Invalid => StyleNotice::Invalid,
             StyleError::Other(kind) => StyleNotice::Error(kind.clone()),
@@ -483,20 +573,20 @@ impl Session {
         match purpose {
             AiComposePurpose::BoxCompose | AiComposePurpose::BoxFix => {
                 if let Some(request) = request {
-                    state.box_answers.push(request, Err(box_error(err)));
+                    state.box_answers.push(request, Err(box_err));
                 }
             }
             AiComposePurpose::ApplyInPlace => {
                 if let Some(request) = request {
-                    state.apply_answers.push(request, Err(box_error(err)));
+                    state.apply_answers.push(request, Err(box_err));
                 }
             }
             AiComposePurpose::CreateStyle | AiComposePurpose::EditStyle => {
-                if error == StyleError::SavedTooMany {
+                if style_err == StyleError::SavedTooMany {
                     state.push_notice(notice);
                 }
                 if let Some(request) = request {
-                    state.style_edits.push(request, Err(error));
+                    state.style_edits.push(request, Err(style_err));
                 }
             }
             AiComposePurpose::AddStyle | AiComposePurpose::RemoveStyle => {
@@ -512,14 +602,33 @@ impl Session {
             }
             AiComposePurpose::SearchStyle => {
                 if let (Some(request), Some(lookup)) = (request, state.style_lookup.as_mut()) {
-                    lookup.outcome.settle(request, Err(error));
+                    lookup.outcome.settle(request, Err(style_err));
                 }
             }
             AiComposePurpose::GetExample => {
                 if let (Some(request), Some(answer)) = (request, state.example.as_mut()) {
-                    answer.outcome.settle(request, Err(error));
+                    answer.outcome.settle(request, Err(style_err));
                 }
             }
+            AiComposePurpose::SetChatParameters { chat_id } => {
+                if let Some(request) = request {
+                    state.fail_chat_params(chat_id, request, box_err);
+                }
+            }
+            AiComposePurpose::AutoRewrite { .. } => {
+                if let Some(request) = request {
+                    state.auto_rewrite_answers.push(request, Err(box_err));
+                }
+            }
+            AiComposePurpose::FixRecognizedText {
+                chat_id,
+                message_id,
+            } => {
+                if let Some(request) = request {
+                    state.fail_transcript_fix(chat_id, message_id, request, box_err);
+                }
+            }
+            AiComposePurpose::FixRecognizedRichMessage => {}
         }
     }
 }

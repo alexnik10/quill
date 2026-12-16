@@ -3,7 +3,9 @@
 //! `translateMessageText`, a selection through `translateText`), and the
 //! language each chat is currently shown in.
 use super::*;
+use crate::telegram::envelope::RichMessageContent;
 use crate::text::TextEntity;
+use crate::translate::TranslationTone;
 
 /// What a translation request is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,6 +14,14 @@ pub enum TranslateTarget {
     Message { chat_id: i64, message_id: i64 },
     /// A piece of text, e.g. a selection (`translateText`).
     Text,
+    /// A rich message (`translateMessageRichMessage`).
+    RichMessage {
+        chat_id: i64,
+        message_id: i64,
+        tone: TranslationTone,
+    },
+    /// A rich draft (`translateRichMessage`).
+    RichDraft,
 }
 
 /// How many times the translated chat's pump asks for a message again
@@ -29,6 +39,9 @@ pub enum Translation {
         text: String,
         entities: Vec<TextEntity>,
     },
+    /// Translated rich message blocks (`translateRichMessage` /
+    /// `translateMessageRichMessage`).
+    DoneRich(RichMessageContent),
     /// The request failed; `attempts` counts failures so far.
     Failed { reason: String, attempts: u8 },
 }
@@ -136,10 +149,15 @@ impl Session {
         to_language: &str,
         chat_id: Option<ChatId>,
     ) -> RequestId {
-        let request = self.request(
-            RequestPurpose::Messages(MessagesPurpose::TranslateJob),
-            chat_id,
-        );
+        let purpose = match &target {
+            TranslateTarget::Message { .. } | TranslateTarget::Text => {
+                MessagesPurpose::TranslateJob
+            }
+            TranslateTarget::RichMessage { .. } | TranslateTarget::RichDraft => {
+                MessagesPurpose::TranslateRichJob
+            }
+        };
+        let request = self.request(RequestPurpose::Messages(purpose), chat_id);
         match &target {
             TranslateTarget::Message {
                 chat_id,
@@ -155,7 +173,7 @@ impl Session {
                     .messages
                     .insert(key, Translation::Pending { request, attempts });
             }
-            TranslateTarget::Text => {
+            TranslateTarget::Text | TranslateTarget::RichDraft => {
                 self.messages.translate.texts.insert(
                     request,
                     Translation::Pending {
@@ -163,6 +181,31 @@ impl Session {
                         attempts: 0,
                     },
                 );
+            }
+            TranslateTarget::RichMessage {
+                chat_id,
+                message_id,
+                tone,
+            } => {
+                if *tone == TranslationTone::Neutral {
+                    let key = (*chat_id, *message_id, to_language.to_string());
+                    let attempts = match self.messages.translate.messages.get(&key) {
+                        Some(Translation::Failed { attempts, .. }) => *attempts,
+                        _ => 0,
+                    };
+                    self.messages
+                        .translate
+                        .messages
+                        .insert(key, Translation::Pending { request, attempts });
+                } else {
+                    self.messages.translate.texts.insert(
+                        request,
+                        Translation::Pending {
+                            request,
+                            attempts: 0,
+                        },
+                    );
+                }
             }
         }
         self.messages.translate.revision += 1;
@@ -358,7 +401,7 @@ impl Session {
     pub fn translation_unsettled(&self, chat_id: ChatId, message_id: MessageId, to: &str) -> bool {
         !matches!(
             self.message_translation(chat_id, message_id, to),
-            Some(Translation::Done { .. })
+            Some(Translation::Done { .. } | Translation::DoneRich(_))
         )
     }
 
@@ -389,7 +432,9 @@ impl Session {
         match self.message_translation(chat_id, message_id, to) {
             None => true,
             Some(Translation::Failed { attempts, .. }) => *attempts < TRANSLATE_PUMP_ATTEMPTS,
-            Some(Translation::Pending { .. } | Translation::Done { .. }) => false,
+            Some(
+                Translation::Pending { .. } | Translation::Done { .. } | Translation::DoneRich(_),
+            ) => false,
         }
     }
 }

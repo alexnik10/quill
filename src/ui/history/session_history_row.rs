@@ -242,6 +242,19 @@ pub(in crate::ui) fn session_history_row(
         .flatten();
     let content = unveiled.as_ref().unwrap_or(covered_content);
     let (frame_w, frame_h) = single_media_frame(content, caption_w, media_max).unwrap_or_default();
+    let is_secret = session.is_some_and(|s| {
+        s.chats.get(&message.chat_id.0).is_some_and(|chat| {
+            matches!(
+                chat.kind,
+                quill::telegram::envelope::ChatKind::Secret { .. }
+            )
+        })
+    });
+    let transcript_fix = session.and_then(|s| {
+        s.messages
+            .ai_compose
+            .transcript_fix(message.chat_id, message.id)
+    });
     let extra_media = match content {
         content if quill::media_spoiler::has_media_spoiler(content) => Some(spoiler_cover(
             message.id.0 as u64,
@@ -319,7 +332,9 @@ pub(in crate::ui) fn session_history_row(
                 message.chat_id,
                 message.id,
                 message.is_outgoing,
+                is_secret,
                 note,
+                transcript_fix,
                 files,
                 downloading,
                 seek_bar,
@@ -374,7 +389,9 @@ pub(in crate::ui) fn session_history_row(
             message.chat_id,
             message.id,
             message.is_outgoing,
+            is_secret,
             note,
+            transcript_fix,
             files,
             downloading,
             media_roots,

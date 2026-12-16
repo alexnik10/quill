@@ -514,6 +514,9 @@ impl Session {
                 if !message_ids.is_empty() {
                     self.history_entry(chat_id)
                         .forget_deleted_latest(&message_ids);
+                    self.messages
+                        .ai_compose
+                        .forget_transcript_fixes(chat_id, &message_ids);
                 }
                 for id in message_ids.iter().copied() {
                     if is_permanent {
@@ -688,9 +691,36 @@ impl Session {
             // stashes the link in `Session::message_link_result` before
             // `apply` takes the pending request; nothing to reduce here.
             MessagesPayload::MessageLink { .. } => {}
-            // M2: handled by the driver before `apply` (blocks land in
-            // history there); nothing to reduce here.
-            MessagesPayload::RichMessage { .. } => {}
+            // M2: handled by the driver before `apply` for `getFullRichMessage`
+            // and draft rich AI methods; `translateRichMessage`,
+            // `translateMessageRichMessage`, and `fixRecognizedRichMessageWithAi`
+            // settle strictly by `RequestId` here.
+            MessagesPayload::RichMessage { rich } => match pending {
+                Some(p)
+                    if p.purpose == RequestPurpose::Messages(MessagesPurpose::TranslateRichJob) =>
+                {
+                    self.finish_translation(p.id, Translation::DoneRich(rich));
+                }
+                Some(p)
+                    if p.purpose
+                        == RequestPurpose::Messages(MessagesPurpose::AiCompose(
+                            AiComposePurpose::FixRecognizedRichMessage,
+                        )) =>
+                {
+                    if let Some(chat) = p.chat_id {
+                        self.messages.ai_answers.push(AiAnswer {
+                            request: p.id,
+                            window: p.asked_in.chat(),
+                            chat,
+                            result: super::AiResult::Blocks(
+                                rich,
+                                "AI cleaned up recognized speech",
+                            ),
+                        });
+                    }
+                }
+                _ => {}
+            },
             // MED4: `webPageInstantView` — captured by the driver before
             // `apply` into `Session::instant_view` (success) or
             // `MessagesState::instant_view_fallbacks` (error); nothing to

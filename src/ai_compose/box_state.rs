@@ -26,7 +26,7 @@ pub enum StyleChoice {
 }
 
 impl StyleChoice {
-    fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         match self {
             Self::None => "",
             Self::Style(name) => name,
@@ -218,6 +218,46 @@ impl AiComposeBox {
             return self.request_in(AiComposeMode::Style);
         }
         None
+    }
+
+    /// Pre-fills the box from a chat's saved `TextCompositionParameters`
+    /// and starts the matching preview request (`Idle` only when parameters
+    /// are inactive).
+    pub fn apply_chat_params(
+        &mut self,
+        params: &super::TextCompositionParameters,
+    ) -> Option<AiSend> {
+        let params = params.normalized()?;
+        self.mode = params.mode();
+        match self.mode {
+            AiComposeMode::Fix => {
+                self.style = StyleChoice::None;
+                self.add_emojis = params.add_emojis;
+            }
+            AiComposeMode::Translate => {
+                self.translate_to = super::chat_params::canonical_translate_target(
+                    &params.translate_to_language_code,
+                    &self.translate_to,
+                );
+                self.translate_style = if params.style_name.is_empty() {
+                    StyleChoice::None
+                } else {
+                    StyleChoice::Style(params.style_name)
+                };
+                self.style = StyleChoice::None;
+                self.add_emojis = params.add_emojis;
+            }
+            AiComposeMode::Style => {
+                self.style = if params.style_name.is_empty() {
+                    StyleChoice::None
+                } else {
+                    StyleChoice::Style(params.style_name)
+                };
+                self.add_emojis = params.add_emojis;
+            }
+        }
+        self.card = CardState::Idle;
+        self.request()
     }
 
     pub fn toggle_original_expanded(&mut self) {

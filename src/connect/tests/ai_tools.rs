@@ -281,7 +281,7 @@ fn ai_flood_premium_error_surfaces_premium_line() {
             request: extra,
             window: None,
             chat: ChatId(7),
-            result: crate::state::AiResult::Failed,
+            result: crate::state::AiResult::FloodPremium,
         }]
     );
     let _ = std::fs::remove_dir_all(&dir);

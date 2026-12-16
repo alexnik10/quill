@@ -461,6 +461,9 @@ impl Session {
             self.forget_message_translations(chat_id, message_id);
             self.forget_message_summary(chat_id, message_id);
         }
+        self.messages
+            .ai_compose
+            .forget_transcript_fix_if_text_changed(chat_id, message_id, &content);
         let loaded = self.edit_loaded_message(chat_id, message_id, |message| {
             message.content = content.clone();
         });

@@ -363,6 +363,11 @@ impl QuillApp {
         self.chat_ui.ai_ask = AiAsk::Idle;
         let (text, note) = match answer.result {
             AiResult::Failed => return,
+            AiResult::FloodPremium => {
+                self.push_ai_compose_flood_toast(window, cx);
+                self.set_note(StatusNote::info(tr(keys::Q_OPS_ERR_AI_LIMIT)));
+                return;
+            }
             _ if !still_asked => {
                 self.set_note(StatusNote::info(tr(
                     keys::Q_CHAT_THE_DRAFT_CHANGED_THE_AI_ANSWER,

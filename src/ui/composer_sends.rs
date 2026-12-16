@@ -87,10 +87,20 @@ pub(super) struct Landed {
 /// (`submit_composer`), never a field. A send that waits (a paid-message
 /// confirm, a photo edit still rendering) keeps its own copy, so it goes
 /// out with them.
+/// Whether per-chat AI auto-rewrite applies to a send (`Bypass` after an
+/// auto-rewrite or an AI Editor direct send so it never rewrites twice).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(in crate::ui) enum RewritePolicy {
+    #[default]
+    Apply,
+    Bypass,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct SendOnce {
     pub(super) silent: bool,
     pub(super) effect: i64,
+    pub(in crate::ui) rewrite: RewritePolicy,
 }
 
 impl PendingSend {

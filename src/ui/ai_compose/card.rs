@@ -131,6 +131,7 @@ impl QuillApp {
                 )
             })
             .child(self.ai_compose_preview(ai, cx))
+            .children(self.ai_compose_chat_style_row(ai, cx))
             .children(self.ai_compose_author(ai, cx))
             .into_any_element()
     }
