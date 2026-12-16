@@ -287,6 +287,75 @@ impl Session {
         }
     }
 
+    /// Clears local draft state after `clearAllDraftMessages` confirms (or in
+    /// offline demo mode). When `exclude_secret_chats` is true, secret chat
+    /// drafts are preserved; all other chats, forum topics, threads, and
+    /// direct-message topics drop their drafts and dirty markers.
+    pub fn clear_all_local_drafts(&mut self, exclude_secret_chats: bool) {
+        let secret_chats: std::collections::HashSet<i64> = self
+            .chats
+            .iter()
+            .filter_map(|(&id, chat)| {
+                matches!(
+                    chat.kind,
+                    crate::telegram::envelope::ChatKind::Secret { .. }
+                )
+                .then_some(id)
+            })
+            .collect();
+        let mut cleared_chats = Vec::new();
+        for (&id, chat) in &mut self.chats {
+            if exclude_secret_chats && secret_chats.contains(&id) {
+                continue;
+            }
+            if chat.draft.take().is_some() {
+                cleared_chats.push(ChatId(id));
+            }
+        }
+        for chat_id in cleared_chats {
+            self.payments.suggested_posts.sync_draft(chat_id, None);
+        }
+        let forum_ids: Vec<i64> = self
+            .threads
+            .forum_topics
+            .keys()
+            .copied()
+            .filter(|id| !(exclude_secret_chats && secret_chats.contains(id)))
+            .collect();
+        for chat_id in forum_ids {
+            self.threads.forum_topics.update(chat_id, |topics| {
+                for topic in topics {
+                    topic.draft = None;
+                }
+            });
+        }
+        if let Some(thread) = self.threads.thread.as_mut()
+            && !(exclude_secret_chats && secret_chats.contains(&thread.chat_id.0))
+        {
+            thread.draft = None;
+        }
+        for (&chat_id, topics) in &mut self.threads.direct.topics {
+            if exclude_secret_chats && secret_chats.contains(&chat_id) {
+                continue;
+            }
+            for topic in topics.values_mut() {
+                topic.draft = None;
+            }
+        }
+        if exclude_secret_chats {
+            self.messages
+                .draft_dirty
+                .retain(|key| secret_chats.contains(&key.chat_id));
+            self.messages
+                .own_draft_dates
+                .retain(|key, _| secret_chats.contains(&key.chat_id));
+        } else {
+            self.messages.draft_dirty.clear();
+            self.messages.own_draft_dates.clear();
+        }
+        self.messages.remote_draft_revision = self.messages.remote_draft_revision.wrapping_add(1);
+    }
+
     /// A fresh topic list from TDLib replaces the cached one; topics whose
     /// slot keeps its draft ([`Self::keeps_local_draft`]) keep the one
     /// stored (the save in flight overwrites it).

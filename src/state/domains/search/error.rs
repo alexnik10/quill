@@ -75,7 +75,13 @@ impl Session {
             }
         }
         if self.search.chat_search.waits_for_more(pending)
-            && pending.map(|p| p.purpose) == Some(RequestPurpose::SearchChatMessagesMore)
+            && matches!(
+                pending.map(|p| p.purpose),
+                Some(
+                    RequestPurpose::SearchChatMessagesMore
+                        | RequestPurpose::SearchSecretMessagesMore
+                )
+            )
         {
             // The page stays askable: the Retry strip asks it again.
             self.search.chat_search.fail_more(pending.map(|p| p.id));
@@ -106,7 +112,10 @@ impl Session {
             _ => {}
         }
         if self.search.chat_search.waits_for_search(pending)
-            && pending.map(|p| p.purpose) == Some(RequestPurpose::SearchChatMessages)
+            && matches!(
+                pending.map(|p| p.purpose),
+                Some(RequestPurpose::SearchChatMessages | RequestPurpose::SearchSecretMessages)
+            )
         {
             self.search
                 .chat_search

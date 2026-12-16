@@ -758,3 +758,69 @@ fn a_set_added_after_an_empty_answer_is_asked_for() {
     h.ingest(r#"{"@type":"updateInstalledStickerSets","sticker_type":{"@type":"stickerTypeCustomEmoji"},"sticker_set_ids":["7"]}"#);
     assert_eq!(custom_emoji_asks(&h).len(), 2);
 }
+
+#[test]
+fn clear_recent_reactions_clears_and_rolls_back_on_error() {
+    use crate::state::{MessageReactionOptions, MessageReactionsState, ReactionChoice};
+    let mut h = Harness::ready();
+    h.driver.session.stickers.message_reaction_options.set(
+        ChatId(7),
+        MessageId(10),
+        MessageReactionsState::Ready(MessageReactionOptions {
+            chat_id: ChatId(7),
+            message_id: MessageId(10),
+            top: vec![ReactionChoice::Emoji("❤".into())],
+            recent: vec![ReactionChoice::Emoji("👏".into())],
+            popular: vec![ReactionChoice::Emoji("🔥".into())],
+            allow_custom_emoji: false,
+            premium_locked: Vec::new(),
+            paid_offered: false,
+        }),
+    );
+
+    let extra = h.driver.clear_recent_reactions().unwrap();
+    let req = h
+        .recorder
+        .snapshot()
+        .into_iter()
+        .rev()
+        .find(|j| j.contains("clearRecentReactions"))
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_str(&req).unwrap();
+    assert_eq!(v["@type"], "clearRecentReactions");
+    assert_eq!(v["@extra"], extra.0.to_string());
+    assert!(
+        h.driver
+            .session
+            .stickers
+            .message_reaction_options
+            .ready_for(ChatId(7), MessageId(10))
+            .unwrap()
+            .recent
+            .is_empty()
+    );
+
+    // Error rolls back the recent reactions and surfaces a note.
+    h.ingest(&format!(
+        r#"{{"@type":"error","@extra":"{}","code":400,"message":"FAILED"}}"#,
+        extra.0
+    ));
+    assert_eq!(
+        h.driver
+            .session
+            .stickers
+            .message_reaction_options
+            .ready_for(ChatId(7), MessageId(10))
+            .unwrap()
+            .recent,
+        vec![ReactionChoice::Emoji("👏".into())]
+    );
+    assert!(
+        h.driver
+            .session
+            .messages
+            .message_action_note
+            .last()
+            .is_some()
+    );
+}

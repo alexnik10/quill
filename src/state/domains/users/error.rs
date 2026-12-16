@@ -108,6 +108,7 @@ impl Session {
             }
             Some(
                 RequestPurpose::SetBirthdate
+                | RequestPurpose::SuggestUserBirthdate
                 | RequestPurpose::SetMainProfileTab
                 | RequestPurpose::SetPersonalChat
                 | RequestPurpose::SetUserNote

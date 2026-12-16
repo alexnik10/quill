@@ -97,6 +97,8 @@ pub enum UsersPurpose {
     /// B10: `setBirthdate` (schema 1.8.67, line 14841). Response is
     /// `ok`; the new value arrives via `updateUserFullInfo`.
     SetBirthdate,
+    /// `suggestUserBirthdate` (schema 1.8.67, line 16651). Response is `ok`.
+    SuggestUserBirthdate,
     /// `setMainProfileTab` (schema 1.8.68, line 15238). Response is `ok`;
     /// the new value arrives via `updateUserFullInfo`.
     SetMainProfileTab,
@@ -172,6 +174,7 @@ flat_purposes!(Users(UsersPurpose) {
     SharePhoneNumber,
     BlockSenderFromReplies,
     SetBirthdate,
+    SuggestUserBirthdate,
     SetMainProfileTab,
     SetPersonalChat,
     SetUserNote,

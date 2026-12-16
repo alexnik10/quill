@@ -576,4 +576,108 @@ impl DownloadIntents {
             DownloadStatusView::Downloading | DownloadStatusView::Paused
         )
     }
+
+    /// True if at least one listed user download is unfinished (`Downloading`
+    /// or `Paused`) so Pause All / Resume All applies to it.
+    pub fn has_pauseable(&self, files: &FileMap) -> bool {
+        self.user_ids().any(|id| {
+            matches!(
+                self.status(id, files),
+                DownloadStatusView::Downloading | DownloadStatusView::Paused
+            )
+        })
+    }
+
+    /// True if there is at least one unfinished user download and every one of
+    /// them is paused (`Phase::Paused`).
+    pub fn all_user_paused(&self, files: &FileMap) -> bool {
+        let mut any = false;
+        for id in self.user_ids() {
+            if matches!(
+                self.status(id, files),
+                DownloadStatusView::Downloading | DownloadStatusView::Paused
+            ) {
+                any = true;
+                if !self.is_paused(id) {
+                    return false;
+                }
+            }
+        }
+        any
+    }
+
+    /// Flips every unfinished listed user download to `paused` (`Paused` or
+    /// `Wanted`) and returns their file IDs.
+    pub fn set_all_user_paused(&mut self, files: &FileMap, paused: bool) -> Vec<i32> {
+        let ids: Vec<i32> = self
+            .user_ids()
+            .filter(|id| {
+                matches!(
+                    self.status(*id, files),
+                    DownloadStatusView::Downloading | DownloadStatusView::Paused
+                )
+            })
+            .collect();
+        for &id in &ids {
+            self.set_paused(id, paused);
+        }
+        ids
+    }
+
+    /// Clears listed downloads matching `scope` from local intent/recent/failed
+    /// tracking and returns the cleared file IDs.
+    pub fn clear_listed(&mut self, scope: DownloadClearScope) -> Vec<i32> {
+        let mut ids: Vec<i32> = match scope {
+            DownloadClearScope::All => self
+                .user
+                .iter()
+                .chain(self.failed.iter())
+                .chain(self.finished.iter())
+                .copied()
+                .collect(),
+            DownloadClearScope::OnlyActive => self
+                .user
+                .iter()
+                .chain(self.failed.iter())
+                .copied()
+                .collect(),
+            DownloadClearScope::OnlyCompleted => self.finished.iter().copied().collect(),
+        };
+        ids.sort_unstable();
+        ids.dedup();
+        for &id in &ids {
+            match scope {
+                DownloadClearScope::All => {
+                    self.forget(id);
+                    self.drop_finished(id);
+                }
+                DownloadClearScope::OnlyActive => self.forget(id),
+                DownloadClearScope::OnlyCompleted => self.drop_finished(id),
+            }
+        }
+        ids
+    }
+}
+
+/// Which entries `removeAllFilesFromDownloads` removes from the download list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DownloadClearScope {
+    /// Remove both active/paused and completed downloads (`only_active: false, only_completed: false`).
+    #[default]
+    All,
+    /// Remove only active (including paused) downloads (`only_active: true, only_completed: false`).
+    OnlyActive,
+    /// Remove only completed downloads (`only_active: false, only_completed: true`).
+    OnlyCompleted,
+}
+
+impl DownloadClearScope {
+    /// Maps the scope to TDLib's `(only_active, only_completed)` flags.
+    pub const fn flags(self) -> (bool, bool) {
+        match self {
+            Self::All => (false, false),
+            Self::OnlyActive => (true, false),
+            Self::OnlyCompleted => (false, true),
+        }
+    }
 }

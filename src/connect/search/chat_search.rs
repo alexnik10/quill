@@ -1,5 +1,7 @@
 //! Connect driver: shared media, in-chat search, the history calendar and message jumps.
 use super::*;
+use crate::state::ChatSearchCursor;
+use crate::telegram::requests::search_secret_messages;
 
 impl<S: JsonSender> ConnectDriver<S> {
     /// tdesktop `searchInChat` when history is focused (`Command::Search` / Ctrl+F).
@@ -362,7 +364,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Ok(None);
         }
-        let Some(from) = self.session.search.chat_search.page_to_ask() else {
+        let Some(cursor) = self.session.search.chat_search.page_to_ask() else {
             return Ok(None);
         };
         let Some(chat_id) = self
@@ -376,28 +378,49 @@ impl<S: JsonSender> ConnectDriver<S> {
         };
         let state = &self.session.search.chat_search;
         let (query, sender, media) = (state.query().to_owned(), state.sender(), state.media());
-        let extra = self
-            .session
-            .request_chat_search(RequestPurpose::SearchChatMessagesMore, chat_id);
-        match self.sender.send_json(&search_chat_messages_from(
-            extra,
-            chat_id,
-            &TopicId::None,
-            &query,
-            sender,
-            from,
-            0,
-            CHAT_SEARCH_LIMIT,
-            media.constructor().map(search_messages_filter_json),
-        )) {
+        let filter = media.constructor().map(search_messages_filter_json);
+        let (extra, json) = match &cursor {
+            ChatSearchCursor::MessageId(from) => {
+                let extra = self
+                    .session
+                    .request_chat_search(RequestPurpose::SearchChatMessagesMore, chat_id);
+                let json = search_chat_messages_from(
+                    extra,
+                    chat_id,
+                    &TopicId::None,
+                    &query,
+                    sender,
+                    *from,
+                    0,
+                    CHAT_SEARCH_LIMIT,
+                    filter,
+                );
+                (extra, json)
+            }
+            ChatSearchCursor::Offset(offset) => {
+                let extra = self
+                    .session
+                    .request_chat_search(RequestPurpose::SearchSecretMessagesMore, chat_id);
+                let json = search_secret_messages(
+                    extra,
+                    chat_id,
+                    &query,
+                    offset,
+                    CHAT_SEARCH_LIMIT,
+                    filter,
+                );
+                (extra, json)
+            }
+        };
+        match self.sender.send_json(&json) {
             Ok(()) => {
                 // Only a page that went out is waited for.
-                self.session.search.chat_search.begin_more(from, extra);
+                self.session.search.chat_search.begin_more(cursor, extra);
                 Ok(Some(extra))
             }
             Err(err) => {
                 self.session.requests.take(extra);
-                self.session.search.chat_search.more_unsent(from);
+                self.session.search.chat_search.more_unsent(cursor);
                 Err(err)
             }
         }
@@ -533,6 +556,13 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.session.search.chat_search.typed.cancel();
     }
 
+    fn is_secret_chat(&self, chat_id: ChatId) -> bool {
+        matches!(
+            self.session.chats.get(&chat_id.0).map(|c| &c.kind),
+            Some(crate::telegram::envelope::ChatKind::Secret { .. })
+        )
+    }
+
     fn send_chat_search(
         &mut self,
         trimmed: &str,
@@ -546,24 +576,34 @@ impl<S: JsonSender> ConnectDriver<S> {
         else {
             return Err(ConnectSendError::InvalidRequest);
         };
-        let extra = self
-            .session
-            .request_chat_search(RequestPurpose::SearchChatMessages, chat_id);
         let (sender, media) = (
             self.session.search.chat_search.sender(),
             self.session.search.chat_search.media(),
         );
-        match self.sender.send_json(&search_chat_messages_from(
-            extra,
-            chat_id,
-            &TopicId::None,
-            trimmed,
-            sender,
-            MessageId(0),
-            0,
-            CHAT_SEARCH_LIMIT,
-            media.constructor().map(search_messages_filter_json),
-        )) {
+        let filter = media.constructor().map(search_messages_filter_json);
+        let secret_non_empty = self.is_secret_chat(chat_id) && !trimmed.is_empty();
+        let purpose = if secret_non_empty {
+            RequestPurpose::SearchSecretMessages
+        } else {
+            RequestPurpose::SearchChatMessages
+        };
+        let extra = self.session.request_chat_search(purpose, chat_id);
+        let json = if secret_non_empty {
+            search_secret_messages(extra, chat_id, trimmed, "", CHAT_SEARCH_LIMIT, filter)
+        } else {
+            search_chat_messages_from(
+                extra,
+                chat_id,
+                &TopicId::None,
+                trimmed,
+                sender,
+                MessageId(0),
+                0,
+                CHAT_SEARCH_LIMIT,
+                filter,
+            )
+        };
+        match self.sender.send_json(&json) {
             Ok(()) => {
                 self.session.search.chat_search.searching(extra);
                 Ok(Some(ChatSearchFlight::Query(extra)))

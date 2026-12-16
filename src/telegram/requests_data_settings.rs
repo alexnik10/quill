@@ -38,6 +38,18 @@ pub fn get_auto_download_settings_presets(extra: RequestId) -> String {
     .to_string()
 }
 
+/// `clearAllDraftMessages` (TDLib 1.8.67, `schema/td_api.tl:15666`):
+/// clears all cloud message drafts; secret-chat drafts are kept when
+/// `exclude_secret_chats` is true.
+pub fn clear_all_draft_messages(extra: RequestId, exclude_secret_chats: bool) -> String {
+    json!({
+        "@type": "clearAllDraftMessages",
+        "@extra": extra.as_extra(),
+        "exclude_secret_chats": exclude_secret_chats,
+    })
+    .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,5 +106,14 @@ mod tests {
         // (schema:15817).
         let v = parsed(&get_auto_download_settings_presets(RequestId(43)));
         assert_eq!(v["@type"], "getAutoDownloadSettingsPresets");
+    }
+
+    #[test]
+    fn clear_all_draft_messages_shape_matches_1_8_67() {
+        let v = parsed(&clear_all_draft_messages(RequestId(44), true));
+        assert_eq!(v["@type"], "clearAllDraftMessages");
+        assert_eq!(v["@extra"], "44");
+        assert_eq!(v["exclude_secret_chats"], true);
+        assert_eq!(v.as_object().unwrap().len(), 3);
     }
 }

@@ -22,16 +22,22 @@ impl QuillApp {
         dialog: Dialog,
         cx: &mut App,
     ) -> Dialog {
-        let adding = app
+        let mode = app
             .read(cx)
             .chat_ui
             .checklist_dialog
             .as_ref()
-            .is_some_and(|dialog| dialog.add_to.is_some());
-        let title = if adding {
-            tr(keys::Q_MEDIA_ADD_TASKS)
-        } else {
-            tr(keys::Q_MEDIA_NEW_CHECKLIST)
+            .map(|dialog| dialog.mode);
+        let title = match mode {
+            Some(super::dialogs::checklist::ChecklistMode::AddTasks { .. }) => {
+                tr(keys::Q_MEDIA_ADD_TASKS)
+            }
+            Some(super::dialogs::checklist::ChecklistMode::Edit { .. }) => {
+                tr(keys::Q_MEDIA_EDIT_CHECKLIST)
+            }
+            Some(super::dialogs::checklist::ChecklistMode::Create) | None => {
+                tr(keys::Q_MEDIA_NEW_CHECKLIST)
+            }
         };
         let on_close =
             QuillShell::on_close_kind(app, shell, DialogKind::ChecklistBox, |this, _, cx| {

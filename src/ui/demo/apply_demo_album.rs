@@ -575,6 +575,27 @@ impl QuillApp {
         cx.notify();
     }
 
+    /// Apply forum-topic notification-settings edits to the demo session
+    /// (offline demos and UI tests have no TDLib).
+    pub(in crate::ui) fn apply_demo_forum_topic_notification_settings(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        edit: impl FnOnce(&mut ChatNotificationSettings),
+        cx: &mut Context<Self>,
+    ) {
+        let Some(session) = self.demo_session.as_mut() else {
+            return;
+        };
+        session
+            .threads
+            .forum_topics
+            .update_topic(chat_id.0, forum_topic_id, |topic| {
+                edit(&mut topic.notification_settings);
+            });
+        cx.notify();
+    }
+
     /// Parity slice: screenshot-demo folder create/edit (no live Telegram —
     /// apply to the demo session directly).
     pub(in crate::ui) fn apply_demo_folder_save(

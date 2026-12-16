@@ -65,6 +65,9 @@ impl QuillApp {
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let topic_id = topic.forum_topic_id;
         let pinned = topic.is_pinned;
+        let muted = self
+            .session()
+            .is_some_and(|s| s.effective_forum_topic_muted(chat_id, topic));
         let can_pin = !topic.is_general
             && self
                 .session()
@@ -98,6 +101,39 @@ impl QuillApp {
                     }),
                 );
             }
+            let mute_owner = owner.clone();
+            menu = menu.item(
+                PopupMenuItem::new(if muted {
+                    tr(keys::Q_MISC_UNMUTE)
+                } else {
+                    tr(keys::Q_MISC_MUTE)
+                })
+                .icon(if muted {
+                    IconName::Bell
+                } else {
+                    IconName::BellOff
+                })
+                .on_click(move |_, _, cx| {
+                    let _ = mute_owner.update(cx, |this, cx| {
+                        let mute_for = if muted {
+                            0
+                        } else {
+                            quill::telegram::envelope::MUTE_FOREVER
+                        };
+                        this.apply_forum_topic_mute(chat_id, topic_id, mute_for, cx);
+                    });
+                }),
+            );
+            let notif_owner = owner.clone();
+            menu = menu.item(
+                PopupMenuItem::new(tr(keys::Q_PREFS_NOTIFICATIONS_ELLIPSIS))
+                    .icon(IconName::Bell)
+                    .on_click(move |_, _, cx| {
+                        let _ = notif_owner.update(cx, |this, cx| {
+                            this.open_mute_menu_for_topic(chat_id, topic_id, cx);
+                        });
+                    }),
+            );
             super::forum_extras::add_topic_extras(menu, extras, owner.clone(), chat_id, topic_id)
         }
     }

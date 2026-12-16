@@ -780,3 +780,12 @@
 "qll_chat_not_seen_yet" = "Not seen yet";
 "qll_chat_seen_a_long_time_ago" = "Seen a long time ago";
 "qll_chat_seen_time_hidden" = "Seen time hidden";
+"qll_chat_clear_history_by_date" = "Clear History by Date…";
+"qll_chat_delete_by_date_title" = "Delete Messages by Date";
+"qll_chat_delete_by_date_hint" = "Pick a day or a start and end date to delete messages.";
+"qll_chat_delete_by_date_single" = "Selected: {date}";
+"qll_chat_delete_by_date_range" = "Selected: {start} – {end}";
+"qll_chat_delete_by_date_confirm_single" = "Delete all messages from {date} in {chat}?";
+"qll_chat_delete_by_date_confirm_range" = "Delete all messages from {start} to {end} in {chat}?";
+"qll_chat_delete_by_date_recent_note" = "Messages sent in the last 30 seconds will not be deleted.";
+"qll_chat_deleting_messages_by_date" = "Deleting messages…";

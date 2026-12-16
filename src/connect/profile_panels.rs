@@ -12,7 +12,7 @@ use crate::telegram::requests::{
     get_suitable_discussion_chats, get_suitable_personal_chats, get_user_profile_photos,
     open_chat_similar_chat, send_contact, set_birthdate, set_personal_chat,
     set_profile_photo_previous, set_user_note, set_user_personal_profile_photo,
-    suggest_user_profile_photo,
+    suggest_user_birthdate, suggest_user_profile_photo,
 };
 
 /// Groups in common load this many at a time (tdesktop pages the list as
@@ -261,6 +261,27 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
         let extra = self.session.request(RequestPurpose::SetBirthdate, None);
         self.send_json_request(extra, &set_birthdate(extra, birthdate))
+    }
+
+    /// `suggestUserBirthdate` (schema line 16651): regular users other than
+    /// yourself without a public birthday and allowing non-paid messages.
+    pub fn suggest_user_birthdate(
+        &mut self,
+        user_id: i64,
+        birthdate: (u8, u8, Option<i32>),
+    ) -> Result<RequestId, ConnectSendError> {
+        let (day, month, _) = birthdate;
+        if !self.chats_path_active()
+            || !(1..=31).contains(&day)
+            || !(1..=12).contains(&month)
+            || !crate::profile_forms::can_suggest_birthday(&self.session, user_id)
+        {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let extra = self
+            .session
+            .request_for_user(RequestPurpose::SuggestUserBirthdate, user_id);
+        self.send_json_request(extra, &suggest_user_birthdate(extra, user_id, birthdate))
     }
 
     /// `setPersonalChat` (line 14847); 0 removes the personal channel.

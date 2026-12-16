@@ -90,7 +90,8 @@ impl GroupsPurpose {
             | Self::SetCommunityPhoto
             | Self::SetCommunityPermissions
             | Self::DeleteCommunity
-            | Self::AnswerSharingRequest { .. } => RequestKind::UserAction,
+            | Self::AnswerSharingRequest { .. }
+            | Self::SetSupergroupMainProfileTab { .. } => RequestKind::UserAction,
         }
     }
 }

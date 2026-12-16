@@ -5,8 +5,9 @@ use crate::ids::{ChatId, FileId, MessageId, RequestId};
 use crate::state::{MessagesPurpose, StickersPurpose};
 use crate::state::{ReactionChoice, RequestPurpose, RequestRollback};
 use crate::telegram::requests::{
-    get_installed_sticker_sets, get_message_available_reactions, get_recent_stickers,
-    get_sticker_set, reaction_type_custom_emoji, reaction_type_emoji, set_message_reaction,
+    clear_recent_reactions as clear_recent_reactions_request, get_installed_sticker_sets,
+    get_message_available_reactions, get_recent_stickers, get_sticker_set,
+    reaction_type_custom_emoji, reaction_type_emoji, set_message_reaction,
 };
 
 /// Download priority for panel cells: below chat thumbnails, above
@@ -304,6 +305,38 @@ impl<S: JsonSender> ConnectDriver<S> {
                     &choice.reaction_type(),
                     !chosen,
                 );
+                Ok(extra)
+            }
+            Err(err) => {
+                self.session.requests.take(extra);
+                Err(err)
+            }
+        }
+    }
+
+    /// Clear recently used message reactions (`clearRecentReactions`,
+    /// schema 1.8.67, line 14702). Clears cached recent lists immediately
+    /// and rolls back on TDLib error.
+    pub fn clear_recent_reactions(&mut self) -> Result<RequestId, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let extra = self
+            .session
+            .request(RequestPurpose::ClearRecentReactions, None);
+        match self
+            .sender
+            .send_json(&clear_recent_reactions_request(extra))
+        {
+            Ok(()) => {
+                let saved = self
+                    .session
+                    .stickers
+                    .message_reaction_options
+                    .clear_recent();
+                if let Some(pending) = self.session.requests.pending_mut(extra) {
+                    pending.rollback = Some(RequestRollback::RecentReactions(saved));
+                }
                 Ok(extra)
             }
             Err(err) => {

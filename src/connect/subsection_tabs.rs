@@ -8,7 +8,7 @@ use crate::subsection_tabs::SubsectionTabsMode;
 use crate::telegram::envelope::{
     ChatListPayload, ChatsPayload, GroupsPayload, MessagesPayload, ThreadsPayload, UsersPayload,
 };
-use crate::telegram::envelope::{EnvelopePayload, MUTE_FOREVER};
+use crate::telegram::envelope::{ChatNotificationSettings, EnvelopePayload, MUTE_FOREVER};
 use crate::telegram::requests::{
     get_forum_topic, set_forum_topic_notification_settings, view_messages,
 };
@@ -189,6 +189,71 @@ impl<S: JsonSender> ConnectDriver<S> {
         forum_topic_id: i32,
         muted: bool,
     ) -> Result<Option<RequestId>, ConnectSendError> {
+        self.set_forum_topic_mute_for(
+            chat_id,
+            forum_topic_id,
+            if muted { MUTE_FOREVER } else { 0 },
+        )
+    }
+
+    /// Set a forum topic's mute duration (`setForumTopicNotificationSettings`),
+    /// preserving sound and preview settings.
+    pub fn set_forum_topic_mute_for(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        mute_for: i32,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        self.update_forum_topic_notifications(chat_id, forum_topic_id, |settings| {
+            *settings = settings.clone().with_mute_for(mute_for);
+        })
+    }
+
+    /// Set a forum topic's notification sound (`setForumTopicNotificationSettings`).
+    pub fn set_forum_topic_sound(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        use_default_sound: bool,
+        sound_id: i64,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        self.update_forum_topic_notifications(chat_id, forum_topic_id, |settings| {
+            settings.use_default_sound = use_default_sound;
+            settings.sound_id = sound_id;
+        })
+    }
+
+    /// Set a forum topic's message-preview exception (`setForumTopicNotificationSettings`).
+    pub fn set_forum_topic_show_preview(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        show_preview: bool,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        self.update_forum_topic_notifications(chat_id, forum_topic_id, |settings| {
+            settings.use_default_show_preview = false;
+            settings.show_preview = show_preview;
+        })
+    }
+
+    /// Reset a forum topic's notification settings to the chat defaults
+    /// (`setForumTopicNotificationSettings` with every `use_default_*` flag).
+    pub fn reset_forum_topic_notification_settings(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        self.update_forum_topic_notifications(chat_id, forum_topic_id, |settings| {
+            *settings = ChatNotificationSettings::default();
+        })
+    }
+
+    fn update_forum_topic_notifications(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        mutate: impl FnOnce(&mut ChatNotificationSettings),
+    ) -> Result<Option<RequestId>, ConnectSendError> {
         if !self.chats_path_active() || !self.session.chat_has_topics(chat_id) {
             return Err(ConnectSendError::InvalidRequest);
         }
@@ -197,14 +262,9 @@ impl<S: JsonSender> ConnectDriver<S> {
                 .threads
                 .forum_topics
                 .update_topic(chat_id.0, forum_topic_id, |topic| {
-                    let settings = topic.notification_settings.clone().with_mute_for(if muted {
-                        MUTE_FOREVER
-                    } else {
-                        0
-                    });
-                    let previous =
-                        std::mem::replace(&mut topic.notification_settings, settings.clone());
-                    (settings, previous)
+                    let previous = topic.notification_settings.clone();
+                    mutate(&mut topic.notification_settings);
+                    (topic.notification_settings.clone(), previous)
                 })
         else {
             return Ok(None);

@@ -252,6 +252,8 @@ impl QuillApp {
         ));
         // --- Network usage (B13) ---
         body = body.child(self.network_usage_section(cx));
+        // --- Clear all cloud drafts ---
+        body = body.child(self.clear_drafts_section(cx));
         body
     }
 }

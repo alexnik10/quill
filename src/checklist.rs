@@ -119,6 +119,40 @@ pub fn validate_added_tasks(
     Ok(tasks)
 }
 
+/// One editable row of a checklist dialog or edit payload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChecklistTaskDraft {
+    /// Original `checklistTask.id` when editing an existing task; `None` for
+    /// newly added rows. Preserving existing IDs keeps completion marks intact
+    /// on the server (`editMessageChecklist`).
+    pub existing_id: Option<i32>,
+    pub text: String,
+}
+
+/// Shared title and task validation matching tdesktop's checklist editor rules.
+fn validate_checklist_fields(title: &str, tasks: &[&str]) -> Option<&'static str> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Some("Please enter a title.");
+    }
+    if title.chars().count() > CHECKLIST_TITLE_MAX_CHARS {
+        return Some("The title is too long (32 characters max).");
+    }
+    if tasks.is_empty() {
+        return Some("Please enter at least one task.");
+    }
+    if tasks.len() > CHECKLIST_TASKS_MAX {
+        return Some("You have added the maximum number of tasks.");
+    }
+    if tasks
+        .iter()
+        .any(|task| task.chars().count() > CHECKLIST_TASK_MAX_CHARS || task.contains('\n'))
+    {
+        return Some("A task is too long (64 characters max).");
+    }
+    None
+}
+
 /// A composer checklist dialog frozen at "Create".
 #[derive(Debug, Clone, Default)]
 pub struct ChecklistDraft {
@@ -143,35 +177,101 @@ impl ChecklistDraft {
     /// `None` when the draft is valid; otherwise the short user-facing
     /// reason (tdesktop's `lng_todo_choose_title` / `lng_todo_choose_tasks`).
     pub fn validate(&self) -> Option<&'static str> {
-        let title = self.title.trim();
-        if title.is_empty() {
-            return Some("Please enter a title.");
-        }
-        if title.chars().count() > CHECKLIST_TITLE_MAX_CHARS {
-            return Some("The title is too long (32 characters max).");
-        }
         let tasks = self.usable_tasks();
-        if tasks.is_empty() {
-            return Some("Please enter at least one task.");
+        validate_checklist_fields(&self.title, &tasks)
+    }
+}
+
+/// An edited existing checklist (`editMessageChecklist`), preserving task IDs so
+/// completion state on kept or reworded tasks is retained by TDLib.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChecklistEditDraft {
+    pub title: String,
+    pub tasks: Vec<ChecklistTaskDraft>,
+    pub others_can_add_tasks: bool,
+    pub others_can_mark_tasks: bool,
+}
+
+impl ChecklistEditDraft {
+    /// Pre-populates an edit draft from an existing checklist message.
+    pub fn from_checklist(list: &Checklist) -> Self {
+        Self {
+            title: list.title.clone(),
+            tasks: list
+                .tasks
+                .iter()
+                .map(|task| ChecklistTaskDraft {
+                    existing_id: Some(task.id),
+                    text: task.text.clone(),
+                })
+                .collect(),
+            others_can_add_tasks: list.others_can_add_tasks,
+            others_can_mark_tasks: list.others_can_mark_tasks_as_done,
         }
-        if tasks.len() > CHECKLIST_TASKS_MAX {
-            return Some("You have added the maximum number of tasks.");
-        }
-        if tasks
+    }
+
+    /// Non-empty tasks `(existing_id, trimmed_text)` in edit order.
+    pub fn usable_rows(&self) -> Vec<(Option<i32>, &str)> {
+        self.tasks
             .iter()
-            .any(|task| task.chars().count() > CHECKLIST_TASK_MAX_CHARS || task.contains('\n'))
-        {
-            return Some("A task is too long (64 characters max).");
+            .filter_map(|task| {
+                let text = task.text.trim();
+                (!text.is_empty()).then_some((task.existing_id, text))
+            })
+            .collect()
+    }
+
+    /// `None` when valid; otherwise a user-facing validation message.
+    pub fn validate(&self) -> Option<&'static str> {
+        let texts: Vec<&str> = self
+            .usable_rows()
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+        validate_checklist_fields(&self.title, &texts)
+    }
+
+    /// Assigns TDLib task IDs for `editMessageChecklist`: existing valid IDs are
+    /// kept (once per ID) so server completion state stays attached, and added
+    /// rows receive sequential IDs above the highest existing ID.
+    pub fn assign_task_ids(&self, original: &Checklist) -> Vec<(i32, &str)> {
+        let mut next_id = original
+            .tasks
+            .iter()
+            .filter_map(|task| (task.id > 0).then_some(task.id))
+            .max()
+            .unwrap_or(0);
+        let mut seen = std::collections::HashSet::new();
+        for (existing_id, _) in self.usable_rows() {
+            if let Some(id) = existing_id.filter(|id| *id > 0) {
+                next_id = next_id.max(id);
+            }
         }
-        None
+        self.usable_rows()
+            .into_iter()
+            .map(|(existing_id, text)| {
+                let id = match existing_id.filter(|id| *id > 0 && seen.insert(*id)) {
+                    Some(id) => id,
+                    None => {
+                        next_id = next_id.saturating_add(1);
+                        while !seen.insert(next_id) {
+                            next_id = next_id.saturating_add(1);
+                        }
+                        next_id
+                    }
+                };
+                (id, text)
+            })
+            .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        CHECKLIST_TASKS_MAX, ChecklistDraft, can_create_checklist, checklist_kind_label,
-        completed_label, next_task_ids, tasks_left, toggle_task_request, validate_added_tasks,
+        CHECKLIST_TASKS_MAX, ChecklistDraft, ChecklistEditDraft, ChecklistTaskDraft,
+        can_create_checklist, checklist_kind_label, completed_label, next_task_ids, tasks_left,
+        toggle_task_request, validate_added_tasks,
     };
     use crate::telegram::envelope::{Checklist, ChecklistTask, MessageSender};
 
@@ -336,5 +436,69 @@ mod tests {
         permissions.can_send_polls = false;
         group.permissions = Some(permissions);
         assert!(!can_create_checklist(&group, true));
+    }
+
+    #[test]
+    fn edit_draft_preserves_existing_ids_and_assigns_fresh_ids() {
+        let original = Checklist {
+            title: "Trip".into(),
+            tasks: vec![task(1, true), task(4, false), task(7, true)],
+            others_can_add_tasks: true,
+            can_add_tasks: true,
+            others_can_mark_tasks_as_done: false,
+            can_mark_tasks_as_done: true,
+        };
+        let mut edit = ChecklistEditDraft::from_checklist(&original);
+        assert_eq!(edit.validate(), None);
+        assert!(edit.others_can_add_tasks);
+        assert!(!edit.others_can_mark_tasks);
+        // Remove middle task (id 4), edit task 7, add a blank row + a new task.
+        edit.tasks.remove(1);
+        edit.tasks[1].text = "  Passport ready  ".into();
+        edit.tasks.push(ChecklistTaskDraft {
+            existing_id: None,
+            text: "   ".into(),
+        });
+        edit.tasks.push(ChecklistTaskDraft {
+            existing_id: None,
+            text: "Charger".into(),
+        });
+        assert_eq!(edit.validate(), None);
+        assert_eq!(
+            edit.assign_task_ids(&original),
+            vec![(1, "task 1"), (7, "Passport ready"), (8, "Charger")]
+        );
+    }
+
+    #[test]
+    fn edit_draft_validation_checks_title_and_tasks() {
+        let valid = ChecklistEditDraft {
+            title: "Plan".into(),
+            tasks: vec![ChecklistTaskDraft {
+                existing_id: Some(1),
+                text: "One".into(),
+            }],
+            others_can_add_tasks: false,
+            others_can_mark_tasks: true,
+        };
+        assert_eq!(valid.validate(), None);
+
+        let empty_title = ChecklistEditDraft {
+            title: " ".into(),
+            ..valid.clone()
+        };
+        assert_eq!(empty_title.validate(), Some("Please enter a title."));
+
+        let empty_tasks = ChecklistEditDraft {
+            tasks: vec![ChecklistTaskDraft {
+                existing_id: Some(1),
+                text: "   ".into(),
+            }],
+            ..valid
+        };
+        assert_eq!(
+            empty_tasks.validate(),
+            Some("Please enter at least one task.")
+        );
     }
 }

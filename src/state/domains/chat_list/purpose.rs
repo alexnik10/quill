@@ -38,6 +38,8 @@ pub enum ChatListPurpose {
     /// Slice CL1: `deleteChatHistory` (schema 1.8.67, line 11845).
     /// Response is `ok`; history is re-fetched on next open.
     DeleteChatHistory,
+    /// `deleteChatMessagesByDate` (schema 1.8.67, line 14157). Response is `ok`.
+    DeleteChatMessagesByDate,
     /// Slice CL1: `deleteChatHistory` with `remove_from_chat_list: true`
     /// (the chat-list "Delete chat", Telegram X `Tdlib.deleteChat`).
     /// Response is `ok`; the row drops via its position update (order 0).
@@ -159,6 +161,7 @@ flat_purposes!(ChatList(ChatListPurpose) {
     ToggleChatIsPinned,
     ToggleChatIsMarkedAsUnread,
     DeleteChatHistory,
+    DeleteChatMessagesByDate,
     RemoveChatFromList,
     HidePromotion,
     LeaveBeforeDelete,

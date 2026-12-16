@@ -252,6 +252,7 @@ impl QuillApp {
             && self
                 .session()
                 .is_none_or(|s| s.direct_messages_role(chat.id).is_none());
+        let offers_delete_by_date = self.delete_by_date_plan_for(&chat).is_some();
 
         // Telegram Desktop's chat menu: left-aligned rows with an icon, in
         // its order (Archive, Pin, Mute, Mark as read/unread, Clear
@@ -562,6 +563,21 @@ impl QuillApp {
                 {
                     this.message_ui.menu.close_menu();
                     this.open_clear_history_box(chat_id, window, cx);
+                    cx.notify();
+                }
+            );
+        }
+        if offers_delete_by_date {
+            item!(
+                61,
+                Lucide::Calendar,
+                "chat-menu-clear-by-date",
+                tr(keys::Q_CHAT_CLEAR_HISTORY_BY_DATE),
+                this,
+                cx,
+                {
+                    this.message_ui.menu.close_menu();
+                    this.open_delete_by_date_calendar(chat_id, cx);
                     cx.notify();
                 }
             );

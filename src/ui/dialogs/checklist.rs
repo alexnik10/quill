@@ -1,10 +1,13 @@
 use super::super::app::QuillApp;
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::*;
-use quill::checklist::{CHECKLIST_TASKS_MAX, ChecklistDraft};
+use quill::checklist::{
+    CHECKLIST_TASKS_MAX, ChecklistDraft, ChecklistEditDraft, ChecklistTaskDraft,
+};
 use quill::ids::{ChatId, MessageId, RequestId};
 use quill::lang::{keys, tr};
 use quill::state::{Answer, RequestAcks};
+use quill::telegram::envelope::Checklist;
 
 /// Where a dialog's Create / Add stands. The dialog stays open, with what
 /// was typed, while its request is out: the matching answer closes it, a
@@ -64,21 +67,37 @@ mod tests {
     }
 }
 
-/// B15: the checklist composer ("New Checklist") or, with `add_to` set, the
-/// "Add Tasks" box for an existing list. Mirrors tdesktop's
-/// `EditTodoListBox`: a title, a task list that grows as you type, and the
-/// "Allow Others to Add Tasks" / "Allow Others to Mark As Done" switches.
-/// Text areas are created when the dialog opens (the rows are dynamic);
-/// "Create" freezes them into a validated [`ChecklistDraft`].
+/// What operation the checklist dialog is performing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChecklistMode {
+    /// Composing a new checklist message.
+    Create,
+    /// Adding new tasks to an existing checklist (`addChecklistTasks`).
+    AddTasks {
+        chat_id: ChatId,
+        message_id: MessageId,
+    },
+    /// Editing an existing checklist (`editMessageChecklist`).
+    Edit {
+        chat_id: ChatId,
+        message_id: MessageId,
+    },
+}
+
+/// B15: the checklist composer ("New Checklist"), "Add Tasks" box, or "Edit
+/// Checklist" dialog for an existing list. Mirrors tdesktop's `EditTodoListBox`:
+/// a title, a task list that grows as you type, and the "Allow Others to Add
+/// Tasks" / "Allow Others to Mark As Done" switches.
 pub struct ChecklistDialog {
-    /// `Some` = adding tasks to this message's checklist.
-    pub(crate) add_to: Option<(ChatId, MessageId)>,
+    pub(crate) mode: ChecklistMode,
     pub(crate) title_input: Entity<TextareaState>,
-    pub(crate) task_inputs: Vec<Entity<TextareaState>>,
+    /// Each task row retains its original server `id` when editing an existing
+    /// task (`Some(id)`), or `None` for newly added rows.
+    pub(crate) task_rows: Vec<(Option<i32>, Entity<TextareaState>)>,
     pub(crate) others: OthersMay,
-    /// Whether Create / Add is out (`checklists.rs`).
+    /// Whether Create / Add / Save is out (`checklists.rs`).
     pub(crate) send: DialogSend,
-    /// The last refused Create, drawn under the fields; any edit to the
+    /// The last refused submit, drawn under the fields; any edit to the
     /// title or a task clears it (see `watch`).
     pub(crate) error: Option<&'static str>,
     /// One per text area; dropping the dialog drops them.
@@ -101,19 +120,72 @@ impl ChecklistDialog {
         window: &mut Window,
         cx: &mut Context<QuillApp>,
     ) -> Self {
+        let mode = match add_to {
+            Some((chat_id, message_id)) => ChecklistMode::AddTasks {
+                chat_id,
+                message_id,
+            },
+            None => ChecklistMode::Create,
+        };
         let title_input = Self::textarea(window, cx, tr(keys::Q_MEDIA_TITLE));
-        let task_inputs = vec![Self::textarea(window, cx, tr(keys::Q_MEDIA_ADD_A_TASK))];
-        let focus_on_mount = if add_to.is_some() {
-            task_inputs.first().cloned()
+        let first_task = Self::textarea(window, cx, tr(keys::Q_MEDIA_ADD_A_TASK));
+        let focus_on_mount = if matches!(mode, ChecklistMode::AddTasks { .. }) {
+            Some(first_task.clone())
         } else {
             Some(title_input.clone())
         };
         let mut dialog = Self {
-            add_to,
+            mode,
             title_input,
-            task_inputs,
+            task_rows: vec![(None, first_task)],
             focus_on_mount,
             others: OthersMay::default(),
+            send: DialogSend::Editing,
+            error: None,
+            watchers: Vec::new(),
+        };
+        dialog.watch_all(cx);
+        dialog
+    }
+
+    /// Pre-populated checklist editor for `editMessageChecklist`.
+    pub(crate) fn edit(
+        chat_id: ChatId,
+        message_id: MessageId,
+        list: &Checklist,
+        window: &mut Window,
+        cx: &mut Context<QuillApp>,
+    ) -> Self {
+        let title_input = Self::textarea(window, cx, tr(keys::Q_MEDIA_TITLE));
+        title_input.update(cx, |input, cx| {
+            input.set_value(&list.title, window, cx);
+        });
+        let mut task_rows = Vec::with_capacity(list.tasks.len().max(1));
+        for task in &list.tasks {
+            let input = Self::textarea(window, cx, tr(keys::Q_MEDIA_ADD_A_TASK));
+            input.update(cx, |state, cx| {
+                state.set_value(&task.text, window, cx);
+            });
+            task_rows.push((Some(task.id), input));
+        }
+        if task_rows.is_empty() {
+            task_rows.push((
+                None,
+                Self::textarea(window, cx, tr(keys::Q_MEDIA_ADD_A_TASK)),
+            ));
+        }
+        let mut dialog = Self {
+            mode: ChecklistMode::Edit {
+                chat_id,
+                message_id,
+            },
+            focus_on_mount: Some(title_input.clone()),
+            title_input,
+            task_rows,
+            others: OthersMay {
+                add_tasks: list.others_can_add_tasks,
+                mark_tasks: list.others_can_mark_tasks_as_done,
+            },
             send: DialogSend::Editing,
             error: None,
             watchers: Vec::new(),
@@ -137,7 +209,8 @@ impl ChecklistDialog {
     }
 
     fn watch_all(&mut self, cx: &mut Context<QuillApp>) {
-        let inputs = std::iter::once(&self.title_input).chain(self.task_inputs.iter());
+        let inputs =
+            std::iter::once(&self.title_input).chain(self.task_rows.iter().map(|(_, input)| input));
         self.watchers = inputs.map(|input| Self::watch(input, cx)).collect();
     }
 
@@ -156,17 +229,17 @@ impl ChecklistDialog {
 
     /// One more empty task row (until the 30-task limit).
     pub(crate) fn push_task_row(&mut self, window: &mut Window, cx: &mut Context<QuillApp>) {
-        if self.task_inputs.len() < CHECKLIST_TASKS_MAX {
+        if self.task_rows.len() < CHECKLIST_TASKS_MAX {
             let row = Self::textarea(window, cx, tr(keys::Q_MEDIA_ADD_A_TASK));
             self.watchers.push(Self::watch(&row, cx));
-            self.task_inputs.push(row);
+            self.task_rows.push((None, row));
         }
     }
 
     pub(crate) fn task_texts(&self, cx: &App) -> Vec<String> {
-        self.task_inputs
+        self.task_rows
             .iter()
-            .map(|input| input.read(cx).value().to_string())
+            .map(|(_, input)| input.read(cx).value().to_string())
             .collect()
     }
 
@@ -177,6 +250,23 @@ impl ChecklistDialog {
             tasks: self.task_texts(cx),
             others_can_add_tasks: self.others.add_tasks,
             others_can_mark_tasks_as_done: self.others.mark_tasks,
+        }
+    }
+
+    /// Freeze the dialog inputs into a [`ChecklistEditDraft`] preserving row IDs.
+    pub(crate) fn edit_draft(&self, cx: &App) -> ChecklistEditDraft {
+        ChecklistEditDraft {
+            title: self.title_input.read(cx).value().to_string(),
+            tasks: self
+                .task_rows
+                .iter()
+                .map(|(existing_id, input)| ChecklistTaskDraft {
+                    existing_id: *existing_id,
+                    text: input.read(cx).value().to_string(),
+                })
+                .collect(),
+            others_can_add_tasks: self.others.add_tasks,
+            others_can_mark_tasks: self.others.mark_tasks,
         }
     }
 }

@@ -416,3 +416,108 @@ fn forums_in_a_list_load_their_topics_when_they_appear() {
     assert_eq!(sent(&recorder, "getForumTopics").len(), 3);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn forum_topic_notification_settings_updates_resets_and_rolls_back_on_error() {
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink = Arc::new(MemorySink::new());
+    let dyn_sink: Arc<dyn DiagnosticSink> = sink.clone();
+    let recorder = Arc::new(RecordingSender::new());
+    let seq = AtomicU64::new(0);
+    let mut driver = ready_driver(&recorder, prepared, &dyn_sink, &seq);
+    let ingest = |driver: &mut ConnectDriver<Arc<RecordingSender>>, json: &str| {
+        driver
+            .ingest(copy_and_parse(json, &seq, &dyn_sink).unwrap())
+            .unwrap();
+    };
+    let chat_id = -1_000_000_000_077_i64;
+    ingest(
+        &mut driver,
+        &format!(
+            r#"{{"@type":"updateNewChat","chat":{{"id":{chat_id},"title":"Forum","type":{{"@type":"chatTypeSupergroup","supergroup_id":77,"is_channel":false}},"unread_count":0,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"5","is_pinned":false}}]}}}}"#
+        ),
+    );
+    ingest(
+        &mut driver,
+        r#"{"@type":"updateSupergroup","supergroup":{"@type":"supergroup","id":77,"is_forum":true}}"#,
+    );
+    let fetch_extra = sent(&recorder, "getForumTopics")[0]["@extra"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    ingest(
+        &mut driver,
+        &format!(
+            r#"{{"@type":"forumTopics","@extra":"{fetch_extra}","total_count":1,"topics":[{{"info":{{"@type":"forumTopicInfo","chat_id":{chat_id},"forum_topic_id":9,"name":"Releases","icon":{{"@type":"forumTopicIcon","color":0,"custom_emoji_id":"0"}},"is_general":false,"is_closed":false,"is_hidden":false}},"last_message":null,"order":"5","is_pinned":false,"unread_count":0,"last_read_inbox_message_id":0,"notification_settings":{{"@type":"chatNotificationSettings","use_default_mute_for":true,"mute_for":0,"use_default_sound":true,"sound_id":"0","use_default_show_preview":true,"show_preview":true,"use_default_mute_stories":true,"mute_stories":false,"use_default_story_sound":true,"story_sound_id":"0","use_default_show_story_poster":true,"show_story_poster":true,"use_default_disable_pinned_message_notifications":true,"disable_pinned_message_notifications":false,"use_default_disable_mention_notifications":true,"disable_mention_notifications":false}}}}],"next_offset_date":0,"next_offset_message_id":0,"next_offset_forum_topic_id":0}}"#
+        ),
+    );
+
+    driver
+        .set_forum_topic_mute_for(ChatId(chat_id), 9, 3600)
+        .unwrap()
+        .unwrap();
+    driver
+        .set_forum_topic_sound(ChatId(chat_id), 9, false, 901)
+        .unwrap()
+        .unwrap();
+    let preview_req = driver
+        .set_forum_topic_show_preview(ChatId(chat_id), 9, false)
+        .unwrap()
+        .unwrap();
+
+    let sent_notifs = sent(&recorder, "setForumTopicNotificationSettings");
+    assert_eq!(sent_notifs.len(), 3);
+    let last = &sent_notifs[2];
+    assert_eq!(last["chat_id"], chat_id);
+    assert_eq!(last["forum_topic_id"], 9);
+    assert_eq!(last["notification_settings"]["use_default_mute_for"], false);
+    assert_eq!(last["notification_settings"]["mute_for"], 3600);
+    assert_eq!(last["notification_settings"]["use_default_sound"], false);
+    assert_eq!(last["notification_settings"]["sound_id"], 901);
+    assert_eq!(
+        last["notification_settings"]["use_default_show_preview"],
+        false
+    );
+    assert_eq!(last["notification_settings"]["show_preview"], false);
+
+    // An error on the preview request rolls back only preview (since shown matches).
+    ingest(
+        &mut driver,
+        &format!(
+            r#"{{"@type":"error","@extra":"{}","code":400,"message":"TOPIC_NOT_MODIFIED"}}"#,
+            preview_req.as_extra()
+        ),
+    );
+    let topic = &driver.session.threads.forum_topics.get(&chat_id).unwrap()[0];
+    assert!(topic.notification_settings.use_default_show_preview);
+    assert_eq!(topic.notification_settings.mute_for, 3600);
+    assert!(!driver.session.chats_state.chat_action_error.is_empty());
+
+    // Resetting restores every `use_default_*` flag to true.
+    driver
+        .reset_forum_topic_notification_settings(ChatId(chat_id), 9)
+        .unwrap()
+        .unwrap();
+    let reset_req = sent(&recorder, "setForumTopicNotificationSettings")
+        .pop()
+        .unwrap();
+    assert_eq!(
+        reset_req["notification_settings"]["use_default_mute_for"],
+        true
+    );
+    assert_eq!(
+        reset_req["notification_settings"]["use_default_sound"],
+        true
+    );
+    assert_eq!(
+        reset_req["notification_settings"]["use_default_show_preview"],
+        true
+    );
+    let topic = &driver.session.threads.forum_topics.get(&chat_id).unwrap()[0];
+    assert_eq!(
+        topic.notification_settings,
+        crate::telegram::envelope::ChatNotificationSettings::default()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

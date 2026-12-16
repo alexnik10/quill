@@ -10,6 +10,7 @@
 
 mod extras;
 mod history_box;
+mod main_profile_tab;
 mod manage;
 pub(in crate::ui) mod photo;
 mod title_emoji;
@@ -79,6 +80,8 @@ pub(crate) enum EditSub {
     Type(crate::ui::group_type_box::GroupTypeBox),
     /// The history box, with its current choice.
     History(bool),
+    /// Channel main profile tab picker (`setSupergroupMainProfileTab`).
+    MainProfileTab,
 }
 
 impl GroupEditBox {
@@ -517,6 +520,9 @@ impl QuillApp {
         if let Some(panel) = self.photo_sources_panel(cx) {
             return Some(panel);
         }
+        if let Some(panel) = self.supergroup_main_tab_panel(edit.chat_id, cx) {
+            return Some(panel);
+        }
         let session = self.session();
         let chat = session.and_then(|s| s.chats.get(&edit.chat_id.0))?;
         let is_channel = chat.is_channel();
@@ -636,9 +642,9 @@ impl QuillApp {
             let saving = this
                 .group_edit_box()
                 .is_some_and(|edit| edit.state(this.session()) == EditBoxView::Saving);
-            let panel_open = this
-                .group_edit_box()
-                .is_some_and(|edit| edit.sources.is_open());
+            let panel_open = this.group_edit_box().is_some_and(|edit| {
+                edit.sources.is_open() || matches!(edit.sub, EditSub::MainProfileTab)
+            });
             let footer = div()
                 .flex()
                 .justify_end()

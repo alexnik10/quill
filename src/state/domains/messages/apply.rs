@@ -606,8 +606,10 @@ impl Session {
                 // scheduled-list entry instead of inserting a phantom row
                 // into chat history (which also left the scheduled list
                 // showing the stale pre-edit text).
-                if pending.map(|p| p.purpose) == Some(RequestPurpose::EditMessage)
-                    && message.scheduling_state.is_some()
+                if matches!(
+                    pending.map(|p| p.purpose),
+                    Some(RequestPurpose::EditMessage | RequestPurpose::EditMessageChecklist)
+                ) && message.scheduling_state.is_some()
                 {
                     self.remember_files(&message.files);
                     self.messages.scheduled_messages.upsert(message);

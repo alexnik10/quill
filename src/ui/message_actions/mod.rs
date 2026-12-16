@@ -132,9 +132,36 @@ pub(in crate::ui) fn confirm_hide_pinned(
     );
 }
 
+impl QuillApp {
+    /// Context-menu row copying a game message's `t.me/<bot>?game=` link.
+    pub(super) fn game_link_menu_row(
+        &self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        cx: &mut Context<Self>,
+    ) -> super::message_menu_ui::MenuRow {
+        super::message_menu_ui::menu_row(
+            51,
+            gpui_kit::assets::IconName::Link,
+            "menu-copy-game-link",
+            tr(keys::Q_CHAT_COPY_GAME_LINK),
+            false,
+            &self.frame.menu.items,
+            cx,
+            move |this, _, cx| {
+                this.copy_game_link(chat_id, message_id, cx);
+                this.close_message_menu();
+                cx.notify();
+            },
+        )
+    }
+}
+
 mod chat_menu_submenus;
 mod clear_history_box;
 mod close_chat_preview;
+mod delete_by_date_box;
+pub(in crate::ui) use delete_by_date_box::format_day_number;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod go_to_tests;

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ui::danger_dark;
-use crate::ui::dialogs::{ChatStep, ContactNote, ContactSave};
+use crate::ui::dialogs::{BirthdayTarget, ChatStep, ContactNote, ContactSave};
 use crate::ui::status_note::StatusNote;
 use quill::lang::{keys, tr, tr_with};
 
@@ -193,13 +193,14 @@ impl QuillApp {
 
     /// `remove` clears the birthday; otherwise the form is validated first
     /// and a bad value stays in the dialog with its message.
-    pub(super) fn submit_birthday(&mut self, remove: bool, cx: &mut Context<Self>) -> bool {
+    pub(in crate::ui) fn submit_birthday(&mut self, remove: bool, cx: &mut Context<Self>) -> bool {
+        let Some(ProfileDialog::Birthday(dialog)) = &self.dialogs.profile_dialog else {
+            return false;
+        };
+        let target = dialog.target.clone();
         let parsed = if remove {
             Ok(None)
         } else {
-            let Some(ProfileDialog::Birthday(dialog)) = &self.dialogs.profile_dialog else {
-                return false;
-            };
             let field = |input: &Entity<TextareaState>| input.read(cx).value().to_string();
             let year_now =
                 quill::local_time::civil_local(quill::local_time::now_unix()).year as i32;
@@ -221,6 +222,12 @@ impl QuillApp {
                 return false;
             }
         };
+        if let BirthdayTarget::SuggestFor { user_id, .. } = target {
+            if let Some(parts) = parts {
+                return self.submit_suggested_birthday(user_id, parts, cx);
+            }
+            return false;
+        }
         let Some(live) = self.live.as_mut() else {
             self.set_note(StatusNote::info(tr(
                 keys::Q_PEOPLE_DEMO_MODE_BIRTHDAY_CHANGES_NEED,
@@ -426,7 +433,8 @@ impl QuillApp {
                         user_id,
                         super::contact_photo_rows::PhotoRowsHost::EditContact,
                         cx,
-                    ));
+                    ))
+                    .children(self.edit_contact_suggest_birthday_row(user_id, cx));
                 if show_share {
                     body = body
                         .child(
@@ -480,10 +488,22 @@ impl QuillApp {
                 ))
             }
             ProfileDialog::Birthday(dialog) => {
-                let has_birthday = self
-                    .session()
-                    .and_then(|s| s.my_user_id.and_then(|me| s.user_full_info(me)))
-                    .is_some_and(|i| i.extras.birthdate.is_some());
+                let target = dialog.target.clone();
+                let is_suggest = matches!(target, BirthdayTarget::SuggestFor { .. });
+                let has_birthday = !is_suggest
+                    && self
+                        .session()
+                        .and_then(|s| s.my_user_id.and_then(|me| s.user_full_info(me)))
+                        .is_some_and(|i| i.extras.birthdate.is_some());
+                let hint_text = match &target {
+                    BirthdayTarget::OwnProfile => {
+                        tr(keys::Q_PEOPLE_THE_YEAR_IS_OPTIONAL_YOUR).to_string()
+                    }
+                    BirthdayTarget::SuggestFor { name, .. } => tr_with(
+                        keys::Q_PEOPLE_SUGGEST_BIRTHDAY_ABOUT,
+                        &[("user", name.as_str())],
+                    ),
+                };
                 let mut body = div()
                     .flex()
                     .flex_col()
@@ -508,13 +528,9 @@ impl QuillApp {
                                     .child(labeled(tr(keys::Q_PEOPLE_YEAR), &dialog.year_input)),
                             ),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(tr(keys::Q_PEOPLE_THE_YEAR_IS_OPTIONAL_YOUR)),
-                    )
-                    .child(
+                    .child(div().text_xs().text_color(muted).child(hint_text));
+                if !is_suggest {
+                    body = body.child(
                         div()
                             .id("birthday-privacy-link")
                             .role(gpui_kit::Role::Button)
@@ -529,6 +545,7 @@ impl QuillApp {
                                 this.close_kit_dialog_if_done(DialogKind::ProfilePanel, window, cx);
                             })),
                     );
+                }
                 if let Some(error) = dialog.shown_error(cx) {
                     body = body.child(
                         div()
@@ -543,7 +560,12 @@ impl QuillApp {
                     .gap_2()
                     .child(
                         Button::new("birthday-save")
-                            .label(tr(keys::SETTINGS_SAVE))
+                            .primary()
+                            .label(if is_suggest {
+                                tr(keys::PROFILE_SUGGEST_BUTTON)
+                            } else {
+                                tr(keys::SETTINGS_SAVE)
+                            })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if this.submit_birthday(false, cx) {
                                     this.close_profile_dialog(cx);
@@ -565,11 +587,12 @@ impl QuillApp {
                             })),
                     );
                 }
-                Some((
-                    tr(keys::Q_PEOPLE_YOUR_BIRTHDAY).into(),
-                    body.into_any_element(),
-                    footer.into_any_element(),
-                ))
+                let title = if is_suggest {
+                    tr(keys::Q_PEOPLE_SUGGEST_BIRTHDAY).into()
+                } else {
+                    tr(keys::Q_PEOPLE_YOUR_BIRTHDAY).into()
+                };
+                Some((title, body.into_any_element(), footer.into_any_element()))
             }
             ProfileDialog::PersonalChannel => {
                 let session = self.session()?;

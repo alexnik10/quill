@@ -23,13 +23,22 @@ pub(crate) enum MuteSection {
     StorySoundPicker,
 }
 
+/// Which peer the open Mute / Notifications panel edits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MuteTarget {
+    Chat(ChatId),
+    ForumTopic {
+        chat_id: ChatId,
+        forum_topic_id: i32,
+    },
+}
+
 /// The open Mute panel (tdesktop Mute submenu: 1 hour / 8 hours / 2 days /
-/// Forever), for the chat it was opened for.
+/// Forever), for the chat or forum topic it was opened for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MuteBox {
-    /// The chat the panel is for, set when it opens (from the header or a
-    /// chat row's menu): `None` with no chat open.
-    pub(super) chat: Option<ChatId>,
+    /// The target the panel is for, set when it opens: `None` with no chat open.
+    pub(super) target: Option<MuteTarget>,
     pub(super) section: MuteSection,
 }
 
@@ -153,9 +162,20 @@ impl NotifyUi {
         }
     }
 
-    /// The chat the open Mute panel is for.
+    /// The target (chat or forum topic) the open Mute panel is for.
+    pub(super) fn mute_target(&self) -> Option<MuteTarget> {
+        self.mute_box().and_then(|b| b.target)
+    }
+
+    /// The chat the open Mute panel is for (whether directly or via a topic).
     pub(super) fn mute_chat(&self) -> Option<ChatId> {
-        self.mute_box().and_then(|b| b.chat)
+        match self.mute_target()? {
+            MuteTarget::Chat(chat_id)
+            | MuteTarget::ForumTopic {
+                chat_id,
+                forum_topic_id: _,
+            } => Some(chat_id),
+        }
     }
 
     pub(super) fn mute_section(&self) -> MuteSection {

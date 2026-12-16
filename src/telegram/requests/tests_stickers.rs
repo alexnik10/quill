@@ -235,4 +235,8 @@ fn b11_requests_match_the_schema() {
         crate::telegram::requests::reaction_type_emoji("👍"),
     ));
     assert_eq!(default["reaction_type"]["@type"], "reactionTypeEmoji");
+    let cleared = parse(clear_recent_reactions(RequestId(6)));
+    assert_eq!(cleared["@type"], "clearRecentReactions");
+    assert_eq!(cleared["@extra"], "6");
+    assert_eq!(cleared.as_object().unwrap().len(), 2);
 }

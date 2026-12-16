@@ -319,4 +319,55 @@ impl<S: JsonSender> ConnectDriver<S> {
     pub fn save_data_storage_prefs(&mut self) -> std::io::Result<()> {
         save_data_storage_prefs(&self.paths, &self.session.settings.data_storage)
     }
+
+    /// Clear all cloud (and optionally secret-chat) drafts (`clearAllDraftMessages`,
+    /// schema 1.8.67, line 15666). Drops any matching debounced composer draft
+    /// save before sending so an old save cannot re-create cleared drafts.
+    pub fn clear_all_draft_messages(
+        &mut self,
+        exclude_secret_chats: bool,
+    ) -> Result<RequestId, ConnectSendError> {
+        use crate::state::{ClearDraftsStage, SettingsPurpose};
+        if !self.chats_path_active()
+            || matches!(
+                self.session.settings.clear_drafts,
+                ClearDraftsStage::Clearing { .. }
+            )
+        {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        if let Some(waiting) = self.pending_draft.armed() {
+            let waiting_chat = waiting.draft().chat_id;
+            let waiting_is_secret = matches!(
+                self.session.chats.get(&waiting_chat.0).map(|c| &c.kind),
+                Some(crate::telegram::envelope::ChatKind::Secret { .. })
+            );
+            if !(exclude_secret_chats && waiting_is_secret) {
+                self.cancel_pending_draft();
+            }
+        }
+        let extra = self.session.request(
+            RequestPurpose::Settings(SettingsPurpose::ClearAllDraftMessages {
+                exclude_secret_chats,
+            }),
+            None,
+        );
+        let json = crate::telegram::requests_data_settings::clear_all_draft_messages(
+            extra,
+            exclude_secret_chats,
+        );
+        match self.sender.send_json(&json) {
+            Ok(()) => {
+                self.session.settings.clear_drafts = ClearDraftsStage::Clearing { request: extra };
+                Ok(extra)
+            }
+            Err(err) => {
+                self.session.requests.take(extra);
+                self.session.settings.clear_drafts = ClearDraftsStage::Failed(
+                    crate::lang::tr(crate::lang::keys::Q_OPS_COULD_NOT_CLEAR_DRAFTS).to_string(),
+                );
+                Err(err)
+            }
+        }
+    }
 }

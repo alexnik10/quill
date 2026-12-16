@@ -385,3 +385,13 @@ pub fn get_greeting_stickers(extra: RequestId) -> String {
     })
     .to_string()
 }
+
+/// `clearRecentReactions = Ok;` (TDLib 1.8.67, `schema/td_api.tl:14702`):
+/// clears the list of recently used reactions.
+pub fn clear_recent_reactions(extra: RequestId) -> String {
+    json!({
+        "@type": "clearRecentReactions",
+        "@extra": extra.as_extra(),
+    })
+    .to_string()
+}

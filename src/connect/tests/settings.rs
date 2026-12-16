@@ -1032,3 +1032,80 @@ fn an_exceptions_list_that_cannot_be_sent_fails_instead_of_being_asked_every_fra
     assert_eq!(sender.sent.lock().expect("sent").len(), before);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn clear_all_draft_messages_lifecycle() {
+    use crate::state::ClearDraftsStage;
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink = Arc::new(MemorySink::new());
+    let dyn_sink: Arc<dyn DiagnosticSink> = sink;
+    let sender = Arc::new(RecordingSender::new());
+    let seq = AtomicU64::new(0);
+    let mut driver = ready_driver(&sender, prepared, &dyn_sink, &seq);
+    let ingest = |driver: &mut ConnectDriver<Arc<RecordingSender>>, json: &str| {
+        driver
+            .ingest(copy_and_parse(json, &seq, &dyn_sink).unwrap())
+            .unwrap();
+    };
+    ingest(
+        &mut driver,
+        r#"{"@type":"updateNewChat","chat":{"id":10,"title":"Alice","type":{"@type":"chatTypePrivate","user_id":10},"unread_count":0,"draft_message":{"@type":"draftMessage","reply_to":null,"date":5,"content":{"@type":"draftMessageContentText","text":{"@type":"formattedText","text":"hi alice","entities":[]},"link_preview_options":null},"effect_id":"0","suggested_post_info":null}}}"#,
+    );
+    ingest(
+        &mut driver,
+        r#"{"@type":"updateNewChat","chat":{"id":20,"title":"Secret Bob","type":{"@type":"chatTypeSecret","secret_chat_id":20,"user_id":20},"unread_count":0,"draft_message":{"@type":"draftMessage","reply_to":null,"date":5,"content":{"@type":"draftMessageContentText","text":{"@type":"formattedText","text":"hi secret","entities":[]},"link_preview_options":null},"effect_id":"0","suggested_post_info":null}}}"#,
+    );
+
+    let req = driver.clear_all_draft_messages(true).unwrap();
+    let last = sent_request(&sender, "clearAllDraftMessages");
+    assert_eq!(last["@type"], "clearAllDraftMessages");
+    assert_eq!(last["@extra"], req.0.to_string());
+    assert_eq!(last["exclude_secret_chats"], true);
+    assert!(matches!(
+        driver.session.settings.clear_drafts,
+        ClearDraftsStage::Clearing { .. }
+    ));
+    // Duplicate in flight is refused.
+    assert!(driver.clear_all_draft_messages(true).is_err());
+
+    // TDLib error surfaces failure stage and keeps drafts intact.
+    ingest(
+        &mut driver,
+        &format!(
+            r#"{{"@type":"error","@extra":"{}","code":400,"message":"FAILED"}}"#,
+            req.0
+        ),
+    );
+    assert!(matches!(
+        driver.session.settings.clear_drafts,
+        ClearDraftsStage::Failed(_)
+    ));
+    assert!(
+        driver
+            .session
+            .draft_for(ChatId(10), crate::composer::DraftTopic::Chat)
+            .is_some()
+    );
+
+    // Retry succeeds -> cloud draft cleared, secret draft preserved.
+    let req2 = driver.clear_all_draft_messages(true).unwrap();
+    ingest(
+        &mut driver,
+        &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, req2.0),
+    );
+    assert_eq!(driver.session.settings.clear_drafts, ClearDraftsStage::Idle);
+    assert!(
+        driver
+            .session
+            .draft_for(ChatId(10), crate::composer::DraftTopic::Chat)
+            .is_none()
+    );
+    assert!(
+        driver
+            .session
+            .draft_for(ChatId(20), crate::composer::DraftTopic::Chat)
+            .is_some()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

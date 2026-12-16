@@ -221,6 +221,10 @@
 "qll_people_birthday" = "Birthday";
 "qll_people_birthday_removed" = "Birthday removed";
 "qll_people_birthday_saved" = "Birthday saved";
+"qll_people_birthday_suggested" = "Birthday suggested";
+"qll_people_could_not_suggest_birthday" = "Could not suggest birthday";
+"qll_people_suggest_birthday" = "Suggest Birthday";
+"qll_people_suggest_birthday_about" = "Suggest a birthday for {user}. The year is optional.";
 "qll_people_block_this_user_they_wont" = "Block this user? They won't be able to send you messages.";
 "qll_people_blocking_user" = "blocking user…";
 "qll_people_boost_channel" = "Boost channel";
@@ -250,6 +254,7 @@
 "qll_people_choose_a_jpeg_png_or" = "Choose a JPEG, PNG or WebP image.";
 "qll_people_choose_where_to_send_s" = "Choose where to send {name}'s contact.";
 "qll_people_choose_which_tab_your_profile" = "Choose which tab your profile opens on.";
+"qll_people_choose_which_tab_channel" = "Choose which tab this channel opens on.";
 "qll_people_choose_who_can_see_your" = "Choose who can see your birthday";
 "qll_people_clear" = "Clear";
 "qll_people_clear_saved_payment_info" = "Clear saved payment info";

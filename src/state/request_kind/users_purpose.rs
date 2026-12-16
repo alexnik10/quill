@@ -40,6 +40,7 @@ impl UsersPurpose {
             | Self::SetMessageSenderBlockList { .. }
             | Self::BlockSenderFromReplies
             | Self::SetBirthdate
+            | Self::SuggestUserBirthdate
             | Self::SetMainProfileTab
             | Self::SetPersonalChat
             | Self::SetUserNote

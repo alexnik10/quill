@@ -7,7 +7,7 @@
 use super::ai_compose::marked_link;
 use super::app::QuillApp;
 use super::dialogs::OptionMediaSlot;
-use super::dialogs::checklist::DialogSend;
+use super::dialogs::checklist::{ChecklistMode, DialogSend};
 use super::polls::AttachTarget;
 use super::*;
 use crate::ui::status_note::StatusNote;
@@ -88,12 +88,54 @@ impl QuillApp {
         cx.notify();
     }
 
+    /// Message context-menu row for editing an existing checklist when allowed.
+    pub(super) fn checklist_edit_menu_row(
+        &self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        cx: &mut Context<Self>,
+    ) -> super::message_menu_ui::MenuRow {
+        super::message_menu_ui::menu_row(
+            quill::message_menu::order::EDIT,
+            gpui_kit::assets::IconName::Pencil,
+            "menu-edit",
+            tr(keys::MAC_MENU_EDIT),
+            false,
+            &self.frame.menu.items,
+            cx,
+            move |this, window, cx| {
+                this.close_message_menu();
+                this.open_checklist_edit(chat_id, message_id, window, cx);
+                cx.notify();
+            },
+        )
+    }
+
+    /// "Edit" on an existing checklist (`editMessageChecklist`).
+    pub(super) fn open_checklist_edit(
+        &mut self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(list) = self.checklist_of(chat_id, message_id) else {
+            return;
+        };
+        self.chat_ui.checklist_dialog = Some(ChecklistDialog::edit(
+            chat_id, message_id, &list, window, cx,
+        ));
+        cx.notify();
+    }
+
     pub(super) fn close_checklist_dialog(&mut self, cx: &mut Context<Self>) {
         let closed = self.chat_ui.checklist_dialog.take();
         let waiting = closed.as_ref().and_then(|dialog| dialog.send.request());
         // A new checklist already out still goes as the reply it was sent
         // as; the bar has done its job.
-        if waiting.is_some() && closed.is_some_and(|dialog| dialog.add_to.is_none()) {
+        if waiting.is_some()
+            && closed.is_some_and(|dialog| matches!(dialog.mode, ChecklistMode::Create))
+        {
             self.chat_ui.set_reply(None);
         }
         self.forget_dialog_request(waiting);
@@ -128,7 +170,7 @@ impl QuillApp {
         let Some(mut dialog) = self.chat_ui.checklist_dialog.take() else {
             return;
         };
-        let adding = dialog.add_to.is_some();
+        let mode = dialog.mode;
         let answer = self
             .live
             .as_mut()
@@ -141,16 +183,16 @@ impl QuillApp {
             // The reply bar is spent when the send is acknowledged; a
             // refusal keeps it, so the retried Create is still a reply.
             Answer::Done => {
-                if !adding {
+                if matches!(mode, ChecklistMode::Create) {
                     self.chat_ui.set_reply(None);
                 }
             }
             Answer::Failed(_) => {
                 self.chat_ui.checklist_dialog = Some(dialog);
-                self.set_note(StatusNote::error(tr(if adding {
-                    keys::Q_MEDIA_COULD_NOT_ADD_THE_TASKS
-                } else {
-                    keys::Q_MEDIA_COULD_NOT_SEND_THE_CHECKLIST
+                self.set_note(StatusNote::error(tr(match mode {
+                    ChecklistMode::AddTasks { .. } => keys::Q_MEDIA_COULD_NOT_ADD_THE_TASKS,
+                    ChecklistMode::Edit { .. } => keys::Q_MEDIA_COULD_NOT_UPDATE_THE_CHECKLIST,
+                    ChecklistMode::Create => keys::Q_MEDIA_COULD_NOT_SEND_THE_CHECKLIST,
                 })));
             }
         }
@@ -171,16 +213,57 @@ impl QuillApp {
             })
     }
 
-    /// Create the checklist (or add the typed tasks) through the driver.
+    /// Create, add tasks to, or edit a checklist through the driver.
     pub(super) fn submit_checklist_dialog(&mut self, cx: &mut Context<Self>) {
         let Some(dialog) = self.chat_ui.checklist_dialog.as_ref() else {
             return;
         };
-        // A Create while this dialog's own request is out is that one.
+        // A Create / Save while this dialog's own request is out is that one.
         if dialog.send.request().is_some() {
             return;
         }
-        let add_to = dialog.add_to;
+        let mode = dialog.mode;
+        if let ChecklistMode::Edit {
+            chat_id,
+            message_id,
+        } = mode
+        {
+            let edit_draft = dialog.edit_draft(cx);
+            if let Some(reason) = edit_draft.validate() {
+                if let Some(dialog) = self.chat_ui.checklist_dialog.as_mut() {
+                    dialog.error = Some(reason);
+                }
+                cx.notify();
+                return;
+            }
+            if let Some(live) = self.live.as_mut() {
+                match live
+                    .driver
+                    .edit_message_checklist(chat_id, message_id, &edit_draft)
+                {
+                    Ok(request) => {
+                        self.checklist_dialog_sending(request);
+                        self.set_note(StatusNote::silent(tr(keys::Q_MEDIA_UPDATING_CHECKLIST)));
+                    }
+                    Err(_) => self.set_note(StatusNote::error(tr(
+                        keys::Q_MEDIA_COULD_NOT_UPDATE_THE_CHECKLIST,
+                    ))),
+                }
+            } else {
+                self.apply_demo_checklist_edit(chat_id, message_id, &edit_draft);
+                self.chat_ui.checklist_dialog = None;
+                self.set_note(StatusNote::info(tr(keys::Q_MEDIA_CHECKLIST_UPDATED_DEMO)));
+            }
+            cx.notify();
+            return;
+        }
+        let add_to = match mode {
+            ChecklistMode::AddTasks {
+                chat_id,
+                message_id,
+            } => Some((chat_id, message_id)),
+            ChecklistMode::Create | ChecklistMode::Edit { .. } => None,
+        };
         let draft = dialog.draft(cx);
         // Surface validation inline, like tdesktop's field shake + toast.
         let error = match add_to {
@@ -352,8 +435,50 @@ impl QuillApp {
         }
     }
 
-    /// The checklist composer / "Add Tasks" panel above the composer
-    /// (tdesktop `EditTodoListBox`).
+    fn apply_demo_checklist_edit(
+        &mut self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        draft: &quill::checklist::ChecklistEditDraft,
+    ) {
+        let Some(session) = self.demo_session.as_mut() else {
+            return;
+        };
+        let Some(message) = session
+            .histories
+            .get_mut(&chat_id.0)
+            .and_then(|history| history.messages.get_mut(&message_id.0))
+        else {
+            return;
+        };
+        let MessageContent::Checklist(content) = &mut message.content else {
+            return;
+        };
+        let pairs = draft.assign_task_ids(&content.list);
+        let updated_tasks = pairs
+            .into_iter()
+            .map(|(id, text)| {
+                let completion = content
+                    .list
+                    .tasks
+                    .iter()
+                    .find(|task| task.id == id)
+                    .and_then(|task| task.completion.clone());
+                quill::telegram::envelope::ChecklistTask {
+                    id,
+                    text: text.to_string(),
+                    completion,
+                }
+            })
+            .collect();
+        content.list.title = draft.title.trim().to_string();
+        content.list.tasks = updated_tasks;
+        content.list.others_can_add_tasks = draft.others_can_add_tasks;
+        content.list.others_can_mark_tasks_as_done = draft.others_can_mark_tasks;
+    }
+
+    /// The checklist composer / "Add Tasks" / "Edit Checklist" panel above
+    /// the composer (tdesktop `EditTodoListBox`).
     pub(super) fn checklist_dialog_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.chat_ui.checklist_dialog.as_ref()?;
         self.checklist_dialog_panel_body(cx)
@@ -366,13 +491,16 @@ impl QuillApp {
     #[inline(never)]
     fn checklist_dialog_panel_body(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dialog = self.chat_ui.checklist_dialog.as_ref()?;
-        let adding = dialog.add_to.is_some();
-        let remaining = match dialog.add_to {
-            Some((chat_id, message_id)) => self
+        let adding = matches!(dialog.mode, ChecklistMode::AddTasks { .. });
+        let remaining = match dialog.mode {
+            ChecklistMode::AddTasks {
+                chat_id,
+                message_id,
+            } => self
                 .checklist_of(chat_id, message_id)
                 .map(|list| tasks_left(&list))
                 .unwrap_or(CHECKLIST_TASKS_MAX),
-            None => CHECKLIST_TASKS_MAX,
+            ChecklistMode::Create | ChecklistMode::Edit { .. } => CHECKLIST_TASKS_MAX,
         };
         let mut panel = div().id("checklist-dialog").flex().flex_col().gap_2();
         if !adding {
@@ -387,20 +515,20 @@ impl QuillApp {
         } else {
             tr(keys::Q_MEDIA_TASKS_LIST)
         }));
-        for (index, input) in dialog.task_inputs.iter().enumerate() {
+        for (index, (_, input)) in dialog.task_rows.iter().enumerate() {
             let mut row = div()
                 .id(("checklist-task-input", index as u64))
                 .flex()
                 .items_center()
                 .gap_2()
                 .child(
-                    div().flex_1().child(
+                    div().flex_1().min_w_0().child(
                         Textarea::new(input)
                             .aria_label(tr(keys::Q_MEDIA_CHECKLIST_TASK))
                             .h(px(40.)),
                     ),
                 );
-            if dialog.task_inputs.len() > 1 {
+            if dialog.task_rows.len() > 1 {
                 row = row.child(
                     Button::new(format!("checklist-remove-task-{index}"))
                         .label("\u{2715}")
@@ -408,9 +536,9 @@ impl QuillApp {
                         .tooltip(tr(keys::Q_MEDIA_REMOVE_TASK))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(dialog) = this.chat_ui.checklist_dialog.as_mut()
-                                && index < dialog.task_inputs.len()
+                                && index < dialog.task_rows.len()
                             {
-                                dialog.task_inputs.remove(index);
+                                dialog.task_rows.remove(index);
                             }
                             cx.notify();
                         })),
@@ -418,7 +546,7 @@ impl QuillApp {
             }
             panel = panel.child(row);
         }
-        let left = remaining.saturating_sub(dialog.task_inputs.len());
+        let left = remaining.saturating_sub(dialog.task_rows.len());
         if left > 0 {
             panel = panel
                 .child(
@@ -490,11 +618,16 @@ impl QuillApp {
         Some(panel.into_any_element())
     }
 
-    /// Cancel and Create (or Add), pinned under the checklist box.
+    /// Cancel and Create / Add / Save, pinned under the checklist box.
     pub(super) fn checklist_box_footer(&self, cx: &mut Context<Self>) -> AnyElement {
         let dialog = self.chat_ui.checklist_dialog.as_ref();
-        let adding = dialog.is_some_and(|dialog| dialog.add_to.is_some());
+        let mode = dialog.map(|dialog| dialog.mode);
         let sending = dialog.is_some_and(|dialog| dialog.send.request().is_some());
+        let submit_label = match mode {
+            Some(ChecklistMode::AddTasks { .. }) => tr(keys::Q_MEDIA_ADD),
+            Some(ChecklistMode::Edit { .. }) => tr(keys::SETTINGS_SAVE),
+            Some(ChecklistMode::Create) | None => tr(keys::Q_MEDIA_CREATE),
+        };
         div()
             .flex()
             .justify_end()
@@ -509,11 +642,7 @@ impl QuillApp {
             )
             .child(
                 Button::new("checklist-create")
-                    .label(if adding {
-                        tr(keys::Q_MEDIA_ADD)
-                    } else {
-                        tr(keys::Q_MEDIA_CREATE)
-                    })
+                    .label(submit_label)
                     .primary()
                     .loading(sending)
                     .on_click(cx.listener(|this, _, _, cx| {

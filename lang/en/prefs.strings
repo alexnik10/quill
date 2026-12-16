@@ -933,3 +933,5 @@
 "qll_prefs_notification_open" = "Open";
 "qll_prefs_notification_reply" = "Reply";
 "qll_prefs_call_notification_open" = "Open";
+"qll_prefs_notifications_ellipsis" = "Notifications…";
+"qll_prefs_use_chat_defaults" = "Use chat defaults";

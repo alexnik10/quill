@@ -15,6 +15,14 @@ pub enum MediaPurpose {
     /// Slice media-downloads-pause: `toggleDownloadIsPaused`. Response is
     /// `Ok`; the pause state itself arrives on `updateFileDownload`.
     ToggleDownloadIsPaused,
+    /// `toggleAllDownloadsArePaused`: pause or unpause the whole download queue.
+    ToggleAllDownloadsArePaused {
+        are_paused: bool,
+    },
+    /// `removeAllFilesFromDownloads`: remove active and/or completed downloads.
+    RemoveAllFilesFromDownloads {
+        scope: DownloadClearScope,
+    },
     /// `searchFileDownloads` for the active downloads, to resume the ones a
     /// low or full disk paused in an earlier TDLib instance. Response is
     /// `foundFileDownloads`.

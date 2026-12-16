@@ -57,6 +57,7 @@ impl StickersPurpose {
             | Self::SetEmojiStatus
             | Self::ClearRecentEmojiStatuses
             | Self::SetDefaultReactionType
+            | Self::ClearRecentReactions
             | Self::RemoveRecentSticker
             | Self::ChangeEmojiSet
             | Self::ReorderInstalledEmojiSets

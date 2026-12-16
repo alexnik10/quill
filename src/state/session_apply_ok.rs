@@ -466,6 +466,14 @@ impl Session {
                     self.groups.welcome_messages.remove(&chat_id.0);
                 }
             }
+            Some(RequestPurpose::Groups(GroupsPurpose::SetSupergroupMainProfileTab {
+                supergroup_id,
+                tab,
+            })) => {
+                if let Some(info) = self.groups.supergroup_full_infos.get_mut(&supergroup_id) {
+                    info.profile.main_profile_tab = Some(tab);
+                }
+            }
             // Slice (communities backend core): a
             // `setCommunityName` succeeded — drop the cached
             // full-info pack so the driver refetches it; the new
@@ -890,13 +898,46 @@ impl Session {
         if pending.is_some_and(|p| is_auth_submit(p.purpose)) {
             self.auth_state.last_auth_error = None;
         }
-        if pending
-            .is_some_and(|p| p.purpose == RequestPurpose::RequestAuthenticationPasswordRecovery)
-            && extra.is_some_and(|extra| {
-                self.auth_state.password_recovery == PasswordRecovery::Requested(extra)
-            })
-        {
+        if matches!(
+            pending.map(|p| p.purpose),
+            Some(RequestPurpose::RequestAuthenticationPasswordRecovery)
+        ) && extra.is_some_and(|extra| {
+            self.auth_state.password_recovery == PasswordRecovery::Requested(extra)
+        }) {
             self.auth_state.password_recovery = PasswordRecovery::CodeSent;
+        }
+        if let Some(RequestPurpose::Settings(SettingsPurpose::ClearAllDraftMessages {
+            exclude_secret_chats,
+        })) = pending.map(|p| p.purpose)
+        {
+            let id = pending.map(|p| p.id);
+            if matches!(
+                self.settings.clear_drafts,
+                ClearDraftsStage::Clearing { request } if Some(request) == id
+            ) {
+                self.settings.clear_drafts = ClearDraftsStage::Idle;
+            }
+            self.clear_all_local_drafts(exclude_secret_chats);
+            self.messages
+                .message_action_note
+                .push(crate::lang::tr(crate::lang::keys::Q_OPS_DRAFTS_CLEARED).to_string());
+        }
+        match pending.map(|p| p.purpose) {
+            Some(RequestPurpose::Media(MediaPurpose::ToggleAllDownloadsArePaused {
+                are_paused,
+            })) => {
+                self.media
+                    .downloads
+                    .set_all_user_paused(&self.media.files, are_paused);
+            }
+            Some(RequestPurpose::Media(MediaPurpose::RemoveAllFilesFromDownloads { scope })) => {
+                for id in self.media.downloads.clear_listed(scope) {
+                    if !self.media.downloads.is_listed(id) {
+                        self.sync.download_names.remove(&id);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }

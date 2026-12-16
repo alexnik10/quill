@@ -85,7 +85,8 @@ impl SettingsPurpose {
             | Self::SaveConnectedBot
             | Self::SetSponsoredEnabled
             | Self::AllowUnpaidMessages
-            | Self::SetDirectMessagesGroup => RequestKind::UserAction,
+            | Self::SetDirectMessagesGroup
+            | Self::ClearAllDraftMessages { .. } => RequestKind::UserAction,
         }
     }
 }

@@ -19,7 +19,9 @@ impl SearchPurpose {
             | Self::GetPublicPostSearchLimits
             | Self::GetTopChats
             | Self::SearchChatMessages
+            | Self::SearchSecretMessages
             | Self::SearchChatMessagesMore
+            | Self::SearchSecretMessagesMore
             | Self::SearchFromMembers
             | Self::GetChatMessageByDate
             | Self::GetChatMessageCalendar

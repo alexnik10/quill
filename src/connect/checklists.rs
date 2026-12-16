@@ -1,14 +1,16 @@
 //! Connect driver: checklists and poll extras (B15).
 use super::*;
-use crate::checklist::{ChecklistDraft, next_task_ids, toggle_task_request, validate_added_tasks};
+use crate::checklist::{
+    ChecklistDraft, ChecklistEditDraft, next_task_ids, toggle_task_request, validate_added_tasks,
+};
 use crate::ids::{ChatId, MessageId, RequestId};
 use crate::poll::{can_offer_add_option, validate_new_option};
 use crate::state::MessagesPurpose;
 use crate::state::{PollStatsFetch, RequestPurpose};
-use crate::telegram::envelope::{Checklist, MessageContent};
+use crate::telegram::envelope::{ChatKind, Checklist, MessageContent};
 use crate::telegram::requests::{
-    ChecklistSend, SendReply, add_checklist_tasks, add_poll_option, get_poll_vote_statistics,
-    mark_checklist_tasks_as_done, send_checklist,
+    ChecklistEdit, ChecklistSend, SendReply, add_checklist_tasks, add_poll_option,
+    edit_message_checklist, get_poll_vote_statistics, mark_checklist_tasks_as_done, send_checklist,
 };
 
 impl<S: JsonSender> ConnectDriver<S> {
@@ -233,5 +235,50 @@ impl<S: JsonSender> ConnectDriver<S> {
                 Err(err)
             }
         }
+    }
+
+    /// Edit an existing checklist via `editMessageChecklist` (schema 1.8.67,
+    /// line 14181). Preserves task IDs for kept rows so TDLib retains their
+    /// completion state, and guards on valid fields + non-secret chat + cached
+    /// `messageProperties.can_be_edited` (if already loaded).
+    pub fn edit_message_checklist(
+        &mut self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        draft: &ChecklistEditDraft,
+    ) -> Result<RequestId, ConnectSendError> {
+        if draft.validate().is_some() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let original = self.sent_checklist(chat_id, message_id)?;
+        if matches!(
+            self.session.chats.get(&chat_id.0).map(|chat| &chat.kind),
+            Some(ChatKind::Secret { .. })
+        ) {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let menu = &self.session.messages.menu_actions;
+        if menu.is_failed(chat_id, message_id)
+            || menu
+                .get(chat_id, message_id)
+                .is_some_and(|actions| !actions.can_be_edited)
+        {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let title = draft.title.trim().to_string();
+        let pairs = draft.assign_task_ids(&original);
+        self.send_tracked(RequestPurpose::EditMessageChecklist, chat_id, |extra| {
+            edit_message_checklist(
+                extra,
+                chat_id,
+                message_id,
+                ChecklistEdit {
+                    title: &title,
+                    tasks: &pairs,
+                    others_can_add_tasks: draft.others_can_add_tasks,
+                    others_can_mark_tasks: draft.others_can_mark_tasks,
+                },
+            )
+        })
     }
 }

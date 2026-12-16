@@ -150,6 +150,13 @@ impl ForumTopicsMap {
         Some(result)
     }
 
+    /// One loaded topic; `None` when it is not loaded.
+    pub fn topic(&self, chat_id: i64, forum_topic_id: i32) -> Option<&ForumTopic> {
+        self.get(&chat_id)?
+            .iter()
+            .find(|topic| topic.forum_topic_id == forum_topic_id)
+    }
+
     /// Change one loaded topic; `None` when it is not loaded.
     pub fn update_topic<R>(
         &mut self,

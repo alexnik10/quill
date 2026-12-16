@@ -92,3 +92,54 @@ fn refused_main_tab_change_surfaces_as_a_notice() {
         Some("could not save the change (error 400)")
     );
 }
+
+#[test]
+fn channel_main_profile_tab_updates_from_full_info_and_ok() {
+    let (mut session, sink) = session();
+    let seq = AtomicU64::new(0);
+    let chat_id = -1_000_000_000_055_i64;
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        &format!(
+            r#"{{"@type":"updateNewChat","chat":{{"id":{chat_id},"title":"News","type":{{"@type":"chatTypeSupergroup","supergroup_id":55,"is_channel":true}},"unread_count":0}}}}"#
+        ),
+    );
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        r#"{"@type":"updateSupergroupFullInfo","supergroup_id":55,"supergroup_full_info":{"description":"","main_profile_tab":{"@type":"profileTabGifts"}}}"#,
+    );
+    assert_eq!(
+        session.supergroup_main_profile_tab(ChatId(chat_id)),
+        Some(ProfileTab::Gifts)
+    );
+    assert_eq!(
+        session.main_profile_gallery_tab(ChatId(chat_id)),
+        SharedMediaTab::Gifts
+    );
+
+    let extra = session.request(
+        RequestPurpose::Groups(GroupsPurpose::SetSupergroupMainProfileTab {
+            supergroup_id: 55,
+            tab: ProfileTab::Files,
+        }),
+        Some(ChatId(chat_id)),
+    );
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, extra.as_extra()),
+    );
+    assert_eq!(
+        session.supergroup_main_profile_tab(ChatId(chat_id)),
+        Some(ProfileTab::Files)
+    );
+    assert_eq!(
+        session.main_profile_gallery_tab(ChatId(chat_id)),
+        SharedMediaTab::Files
+    );
+}

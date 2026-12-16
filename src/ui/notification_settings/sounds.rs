@@ -89,8 +89,127 @@ impl QuillApp {
         }
     }
 
-    /// Parity slice: apply a message-preview exception to the open chat
-    /// (`setChatNotificationSettings`).
+    /// Apply a sound choice to a forum topic (`setForumTopicNotificationSettings`).
+    pub(in crate::ui) fn apply_forum_topic_sound(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        use_default_sound: bool,
+        sound_id: i64,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(live) = self.live.as_mut() {
+            let result = live.driver.set_forum_topic_sound(
+                chat_id,
+                forum_topic_id,
+                use_default_sound,
+                sound_id,
+            );
+            if result.is_ok() {
+                self.notify.collapse_mute_section(MuteSection::SoundPicker);
+            }
+            self.set_note(match result {
+                Ok(_) => StatusNote::silent(tr(keys::Q_PREFS_SOUND_UPDATED)),
+                Err(_) => StatusNote::error(tr(keys::Q_PREFS_COULD_NOT_CHANGE_SOUND)),
+            });
+            cx.notify();
+            return;
+        }
+        if self.demo_session.is_some() {
+            self.notify.collapse_mute_section(MuteSection::SoundPicker);
+            self.apply_demo_forum_topic_notification_settings(
+                chat_id,
+                forum_topic_id,
+                |settings| {
+                    settings.use_default_sound = use_default_sound;
+                    settings.sound_id = sound_id;
+                },
+                cx,
+            );
+            self.set_note(StatusNote::silent(tr(keys::Q_PREFS_SOUND_UPDATED_2)));
+            cx.notify();
+        }
+    }
+
+    /// Apply a message-preview exception to a forum topic
+    /// (`setForumTopicNotificationSettings`).
+    pub(in crate::ui) fn apply_forum_topic_preview(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        show_preview: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(live) = self.live.as_mut() {
+            let result =
+                live.driver
+                    .set_forum_topic_show_preview(chat_id, forum_topic_id, show_preview);
+            self.set_note(match result {
+                Ok(_) => StatusNote::silent(tr(keys::Q_PREFS_PREVIEW_SETTING_UPDATED)),
+                Err(_) => StatusNote::error(tr(keys::Q_PREFS_COULD_NOT_CHANGE_PREVIEW)),
+            });
+            cx.notify();
+            return;
+        }
+        if self.demo_session.is_some() {
+            self.apply_demo_forum_topic_notification_settings(
+                chat_id,
+                forum_topic_id,
+                |settings| {
+                    settings.use_default_show_preview = false;
+                    settings.show_preview = show_preview;
+                },
+                cx,
+            );
+            self.set_note(StatusNote::silent(tr(
+                keys::Q_PREFS_PREVIEW_SETTING_UPDATED_2,
+            )));
+            cx.notify();
+        }
+    }
+
+    /// Reset a forum topic's notification settings to the chat defaults.
+    pub(in crate::ui) fn apply_forum_topic_reset(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(live) = self.live.as_mut() {
+            let result = live
+                .driver
+                .reset_forum_topic_notification_settings(chat_id, forum_topic_id);
+            if result.is_ok() {
+                self.notify.set_mute_section(MuteSection::Collapsed);
+            }
+            self.set_note(match result {
+                Ok(_) => StatusNote::silent(tr(keys::Q_PREFS_NOTIFICATION_SETTINGS_RESET)),
+                Err(_) => {
+                    StatusNote::error(tr(keys::Q_PREFS_COULD_NOT_RESET_NOTIFICATION_SETTINGS))
+                }
+            });
+            cx.notify();
+            return;
+        }
+        if self.demo_session.is_some() {
+            self.notify.set_mute_section(MuteSection::Collapsed);
+            self.apply_demo_forum_topic_notification_settings(
+                chat_id,
+                forum_topic_id,
+                |settings| {
+                    *settings = ChatNotificationSettings::default();
+                },
+                cx,
+            );
+            self.set_note(StatusNote::silent(tr(
+                keys::Q_PREFS_NOTIFICATION_SETTINGS_RESET,
+            )));
+            cx.notify();
+        }
+    }
+
+    /// Parity slice: apply a notification-settings exception to a story-mute
+    /// or message-preview target...
     pub(in crate::ui) fn apply_chat_preview(
         &mut self,
         chat_id: ChatId,
@@ -257,7 +376,9 @@ impl QuillApp {
         saved_sounds: &[NotificationSound],
     ) -> AnyElement {
         let list_id = match target {
-            SoundPickerTarget::Chat(_) => "notif-sound-list".to_string(),
+            SoundPickerTarget::Chat(_) | SoundPickerTarget::ForumTopic { .. } => {
+                "notif-sound-list".to_string()
+            }
             SoundPickerTarget::ChatStory(_) => "notif-story-sound-list".to_string(),
             SoundPickerTarget::Scope(scope) => format!("scope-sound-list-{scope:?}"),
             SoundPickerTarget::Reaction => "reaction-sound-list".to_string(),
@@ -320,9 +441,18 @@ impl QuillApp {
     ) -> AnyElement {
         let selected = choice == current;
         let row_id = match (target, choice) {
-            (SoundPickerTarget::Chat(_), SoundChoice::Default) => "sound-pick-chat-default",
-            (SoundPickerTarget::Chat(_), SoundChoice::Disabled) => "sound-pick-chat-none",
-            (SoundPickerTarget::Chat(_), SoundChoice::Custom(_)) => "sound-pick-chat-custom",
+            (
+                SoundPickerTarget::Chat(_) | SoundPickerTarget::ForumTopic { .. },
+                SoundChoice::Default,
+            ) => "sound-pick-chat-default",
+            (
+                SoundPickerTarget::Chat(_) | SoundPickerTarget::ForumTopic { .. },
+                SoundChoice::Disabled,
+            ) => "sound-pick-chat-none",
+            (
+                SoundPickerTarget::Chat(_) | SoundPickerTarget::ForumTopic { .. },
+                SoundChoice::Custom(_),
+            ) => "sound-pick-chat-custom",
             (SoundPickerTarget::ChatStory(_), SoundChoice::Default) => {
                 "sound-pick-chat-story-default"
             }
@@ -411,22 +541,27 @@ impl QuillApp {
     ) {
         match target {
             SoundPickerTarget::Chat(chat_id) => {
-                let (use_default_sound, sound_id) = match choice {
-                    SoundChoice::Default => (true, 0),
-                    SoundChoice::Disabled => (false, 0),
-                    SoundChoice::Custom(id) => (false, id),
-                };
+                let (use_default_sound, sound_id) = sound_choice_fields(choice);
                 self.apply_chat_sound(chat_id, use_default_sound, sound_id, cx);
+            }
+            SoundPickerTarget::ForumTopic {
+                chat_id,
+                forum_topic_id,
+            } => {
+                let (use_default_sound, sound_id) = sound_choice_fields(choice);
+                self.apply_forum_topic_sound(
+                    chat_id,
+                    forum_topic_id,
+                    use_default_sound,
+                    sound_id,
+                    cx,
+                );
             }
             // Parity slice (`parity:stories-notify-settings`): story sound
             // follows the same Default / None / custom shape as the message
             // sound (schema line 3350).
             SoundPickerTarget::ChatStory(chat_id) => {
-                let (use_default_story_sound, story_sound_id) = match choice {
-                    SoundChoice::Default => (true, 0),
-                    SoundChoice::Disabled => (false, 0),
-                    SoundChoice::Custom(id) => (false, id),
-                };
+                let (use_default_story_sound, story_sound_id) = sound_choice_fields(choice);
                 self.apply_chat_story_sound(chat_id, use_default_story_sound, story_sound_id, cx);
             }
             SoundPickerTarget::Scope(scope) => {
@@ -448,5 +583,13 @@ impl QuillApp {
                 self.apply_reaction_sound(sound_id, cx);
             }
         }
+    }
+}
+
+fn sound_choice_fields(choice: SoundChoice) -> (bool, i64) {
+    match choice {
+        SoundChoice::Default => (true, 0),
+        SoundChoice::Disabled => (false, 0),
+        SoundChoice::Custom(id) => (false, id),
     }
 }

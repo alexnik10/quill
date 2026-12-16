@@ -93,6 +93,57 @@ fn plan_for(
     })
 }
 
+/// Capabilities for `deleteChatMessagesByDate` (`schema/td_api.tl:14157`):
+/// supported ONLY for private chats and basic groups; `revoke` is private
+/// chats only (Saved Messages never revokes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeleteByDatePlan {
+    pub allow_revoke: bool,
+}
+
+/// Plan for "Clear History by Date…", or `None` when TDLib forbids it
+/// (secret chats, supergroups/channels, or chats where history cannot be deleted).
+pub fn delete_by_date_plan(chat: &ChatSummary, is_saved: bool) -> Option<DeleteByDatePlan> {
+    delete_by_date_plan_for(
+        &chat.kind,
+        is_saved,
+        chat.can_be_deleted_only_for_self,
+        chat.can_be_deleted_for_all_users,
+    )
+}
+
+fn delete_by_date_plan_for(
+    kind: &ChatKind,
+    is_saved: bool,
+    only_for_self: bool,
+    for_all: bool,
+) -> Option<DeleteByDatePlan> {
+    if !only_for_self && !for_all {
+        return None;
+    }
+    match kind {
+        ChatKind::Private { .. } => Some(DeleteByDatePlan {
+            allow_revoke: !is_saved && for_all,
+        }),
+        ChatKind::BasicGroup { .. } => Some(DeleteByDatePlan {
+            allow_revoke: false,
+        }),
+        ChatKind::Secret { .. } | ChatKind::Supergroup { .. } | ChatKind::Unknown => None,
+    }
+}
+
+/// Inclusive Unix second bounds `[min_date, max_date]` for one day or a day
+/// range (unordered inputs are normalized).
+pub fn date_range_timestamps(day_a: i64, day_b: i64) -> Option<(i32, i32)> {
+    let first = day_a.min(day_b);
+    let last = day_a.max(day_b);
+    let start = crate::search_filters::local_midnight(first);
+    let end = crate::search_filters::local_midnight(last.checked_add(1)?).checked_sub(1)?;
+    let min_date = i32::try_from(start).ok()?;
+    let max_date = i32::try_from(end).ok()?;
+    Some((min_date, max_date))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,5 +209,68 @@ mod tests {
     fn everyone_only_is_not_a_choice() {
         let plan = plan_for(&private(), false, false, true, false).unwrap();
         assert_eq!(plan.revoke, Revoke::Fixed(true));
+    }
+
+    #[test]
+    fn delete_by_date_allows_only_private_and_basic_groups() {
+        assert_eq!(
+            delete_by_date_plan_for(&private(), false, true, true),
+            Some(DeleteByDatePlan { allow_revoke: true })
+        );
+        assert_eq!(
+            delete_by_date_plan_for(&private(), false, true, false),
+            Some(DeleteByDatePlan {
+                allow_revoke: false
+            })
+        );
+        // Saved Messages and BasicGroup never offer revoke.
+        assert_eq!(
+            delete_by_date_plan_for(&private(), true, true, true),
+            Some(DeleteByDatePlan {
+                allow_revoke: false
+            })
+        );
+        assert_eq!(
+            delete_by_date_plan_for(&group(), false, true, true),
+            Some(DeleteByDatePlan {
+                allow_revoke: false
+            })
+        );
+        // Secret chats and supergroups/channels are unsupported by TDLib.
+        let secret = ChatKind::Secret {
+            secret_chat_id: 9,
+            user_id: UserId(5),
+        };
+        assert_eq!(delete_by_date_plan_for(&secret, false, true, true), None);
+        let supergroup = ChatKind::Supergroup {
+            supergroup_id: 3,
+            is_channel: false,
+        };
+        assert_eq!(
+            delete_by_date_plan_for(&supergroup, false, true, true),
+            None
+        );
+        let channel = ChatKind::Supergroup {
+            supergroup_id: 4,
+            is_channel: true,
+        };
+        assert_eq!(delete_by_date_plan_for(&channel, false, true, true), None);
+        assert_eq!(
+            delete_by_date_plan_for(&private(), false, false, false),
+            None
+        );
+    }
+
+    #[test]
+    fn date_range_timestamps_normalizes_order_and_covers_full_days() {
+        let day_a = crate::search_filters::day_number(2026, 6, 10);
+        let day_b = crate::search_filters::day_number(2026, 6, 12);
+        let (min_1, max_1) = date_range_timestamps(day_a, day_b).unwrap();
+        let (min_2, max_2) = date_range_timestamps(day_b, day_a).unwrap();
+        assert_eq!((min_1, max_1), (min_2, max_2));
+        assert!(min_1 < max_1);
+        let (single_min, single_max) = date_range_timestamps(day_a, day_a).unwrap();
+        assert!(single_max - single_min >= 86_399 - 3600);
+        assert!(single_max - single_min <= 86_399 + 3600);
     }
 }

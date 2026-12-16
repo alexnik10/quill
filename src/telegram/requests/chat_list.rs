@@ -501,6 +501,29 @@ pub fn search_chat_messages_from(
     .to_string()
 }
 
+/// `searchSecretMessages` (schema 1.8.67, line 13660): search messages in a
+/// secret chat with a non-empty query; `offset` is `""` for the first chunk or
+/// `foundMessages.next_offset` for subsequent pages.
+pub fn search_secret_messages(
+    extra: RequestId,
+    chat_id: ChatId,
+    query: &str,
+    offset: &str,
+    limit: i32,
+    filter: Option<Value>,
+) -> String {
+    json!({
+        "@type": "searchSecretMessages",
+        "@extra": extra.as_extra(),
+        "chat_id": chat_id.0,
+        "query": query,
+        "offset": offset,
+        "limit": limit,
+        "filter": filter.unwrap_or(Value::Null),
+    })
+    .to_string()
+}
+
 /// `MessageSender` as TDLib JSON.
 pub fn message_sender_json(sender: crate::telegram::envelope::MessageSender) -> Value {
     use crate::telegram::envelope::MessageSender;

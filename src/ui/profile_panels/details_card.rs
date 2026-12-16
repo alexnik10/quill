@@ -11,6 +11,8 @@ enum RowAction {
     None,
     /// Open the birthday form (your own profile).
     EditBirthday,
+    /// Suggest a birthday to another eligible user (`suggestUserBirthdate`).
+    SuggestBirthday(i64),
     /// Open the personal channel picker (your own profile).
     PickPersonalChannel,
     /// Open the main tab chooser (your own profile).
@@ -165,6 +167,17 @@ impl QuillApp {
                 hint: true,
                 extra_copy: None,
             }),
+            None if !is_self && quill::profile_forms::can_suggest_birthday(session, user_id) => {
+                rows.push(DetailRow {
+                    id: "info-birthday",
+                    value: tr(keys::Q_PEOPLE_SUGGEST_BIRTHDAY).into(),
+                    label: tr(keys::Q_PEOPLE_BIRTHDAY).into(),
+                    copy: None,
+                    action: RowAction::SuggestBirthday(user_id),
+                    hint: true,
+                    extra_copy: None,
+                });
+            }
             None => {}
         }
         let personal = info.map_or(0, |i| i.extras.personal_chat_id);
@@ -277,6 +290,10 @@ impl QuillApp {
             let owner_name = user.display_name();
             let base = div()
                 .id(row.id)
+                .when(
+                    matches!(row.action, RowAction::SuggestBirthday(_)),
+                    |this| this.debug_selector(|| "info-birthday-suggest".into()),
+                )
                 .flex()
                 .flex_col()
                 .px_3()
@@ -342,6 +359,9 @@ impl QuillApp {
                     }
                 }
                 RowAction::EditBirthday => this.open_birthday_dialog(window, cx),
+                RowAction::SuggestBirthday(target_user_id) => {
+                    this.open_suggest_birthday_dialog(*target_user_id, window, cx)
+                }
                 RowAction::PickPersonalChannel => this.open_personal_channel_dialog(cx),
                 RowAction::PickMainTab => this.open_main_tab_dialog(cx),
                 RowAction::OpenChat(chat_id) => {

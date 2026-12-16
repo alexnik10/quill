@@ -54,9 +54,16 @@ pub(crate) enum ContactNote {
     Seeded,
 }
 
-/// B10: birthday form for the current user (tdesktop's birthday box).
+/// B10: birthday form for the current user or suggesting a birthday to a peer.
 /// Day and month are required, the year is optional.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum BirthdayTarget {
+    OwnProfile,
+    SuggestFor { user_id: i64, name: String },
+}
+
 pub struct BirthdayDialog {
+    pub(crate) target: BirthdayTarget,
     pub(crate) day_input: Entity<TextareaState>,
     pub(crate) month_input: Entity<TextareaState>,
     pub(crate) year_input: Entity<TextareaState>,
@@ -195,6 +202,10 @@ impl ProfileDialog {
     pub(crate) fn owner(&self) -> (std::mem::Discriminant<Self>, Option<i64>) {
         let user = match self {
             Self::EditContact(dialog) => Some(dialog.user_id),
+            Self::Birthday(dialog) => match dialog.target {
+                BirthdayTarget::OwnProfile => None,
+                BirthdayTarget::SuggestFor { user_id, .. } => Some(user_id),
+            },
             Self::ShareContact { user_id, .. } | Self::PersonalPhoto { user_id, .. } => {
                 Some(*user_id)
             }
@@ -238,6 +249,29 @@ impl BirthdayDialog {
         cx: &mut Context<QuillApp>,
         current: Option<(u8, u8, Option<i32>)>,
     ) -> Self {
+        Self::with_target(BirthdayTarget::OwnProfile, window, cx, current)
+    }
+
+    pub(crate) fn suggest_for(
+        window: &mut Window,
+        cx: &mut Context<QuillApp>,
+        user_id: i64,
+        name: String,
+    ) -> Self {
+        Self::with_target(
+            BirthdayTarget::SuggestFor { user_id, name },
+            window,
+            cx,
+            None,
+        )
+    }
+
+    fn with_target(
+        target: BirthdayTarget,
+        window: &mut Window,
+        cx: &mut Context<QuillApp>,
+        current: Option<(u8, u8, Option<i32>)>,
+    ) -> Self {
         let (day, month, year) = current.map_or_else(Default::default, |(day, month, year)| {
             (
                 day.to_string(),
@@ -246,6 +280,7 @@ impl BirthdayDialog {
             )
         });
         Self {
+            target,
             day_input: field(window, cx, tr(keys::Q_OPS_DAY), &day),
             month_input: field(window, cx, tr(keys::Q_OPS_MONTH_1_12), &month),
             year_input: field(window, cx, tr(keys::Q_OPS_YEAR_OPTIONAL), &year),

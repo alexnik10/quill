@@ -479,20 +479,7 @@ impl QuillApp {
         }
         // Telegram Desktop's share box copies a game's `t.me/<bot>?game=` link.
         if matches!(message.content, MessageContent::Game(_)) && !message.pending() {
-            item!(
-                51,
-                gpui_kit::assets::IconName::Link,
-                "menu-copy-game-link",
-                tr(keys::Q_CHAT_COPY_GAME_LINK),
-                this,
-                _window,
-                cx,
-                {
-                    this.copy_game_link(chat_id, message_id, cx);
-                    this.close_message_menu();
-                    cx.notify();
-                }
-            );
+            rows.push(self.game_link_menu_row(chat_id, message_id, cx));
         }
         if let Some(edit) = quill::composer::ComposerEdit::from_own_content(
             chat_id,
@@ -518,6 +505,14 @@ impl QuillApp {
                     cx.notify();
                 }
             );
+        } else if matches!(
+            effective_content(&message.content, message.ephemeral.as_ref()),
+            MessageContent::Checklist(_)
+        ) && !is_secret
+            && !message.pending()
+            && allows(message.is_outgoing, |a| a.can_be_edited)
+        {
+            rows.push(self.checklist_edit_menu_row(chat_id, message_id, cx));
         }
         // Channel admins (and anyone TDLib allows) add or edit a fact check.
         if allows(false, |a| a.can_set_fact_check) && message.id.0 > 0 && !message.pending() {

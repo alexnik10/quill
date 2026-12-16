@@ -168,7 +168,11 @@ impl QuillApp {
     /// editing a message (tdesktop `HistoryWidget::applyCloudDraft`). Runs
     /// once per remote change, in the scope of the window it updates, and
     /// acts only when that slot's own draft changed.
-    pub(super) fn adopt_remote_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn adopt_remote_draft(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(revision) = self.session().map(Session::remote_draft_revision) else {
             return;
         };

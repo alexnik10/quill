@@ -468,6 +468,7 @@ mod edit_contact_note_tests;
 mod profile_saving;
 mod sharing_request_box;
 mod submit_personal_photo;
+mod suggest_birthday;
 
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]

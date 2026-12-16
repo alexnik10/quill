@@ -150,6 +150,35 @@ pub fn remove_file_from_downloads(
     .to_string()
 }
 
+/// `toggleAllDownloadsArePaused` (TDLib 1.8.67, `schema/td_api.tl:16111`):
+/// pauses (`true`) or unpauses (`false`) all files in the download list.
+pub fn toggle_all_downloads_are_paused(extra: RequestId, are_paused: bool) -> String {
+    json!({
+        "@type": "toggleAllDownloadsArePaused",
+        "@extra": extra.as_extra(),
+        "are_paused": are_paused,
+    })
+    .to_string()
+}
+
+/// `removeAllFilesFromDownloads` (TDLib 1.8.67, `schema/td_api.tl:16120`):
+/// removes active and/or completed files from the persistent download list.
+pub fn remove_all_files_from_downloads(
+    extra: RequestId,
+    scope: crate::state::DownloadClearScope,
+    delete_from_cache: bool,
+) -> String {
+    let (only_active, only_completed) = scope.flags();
+    json!({
+        "@type": "removeAllFilesFromDownloads",
+        "@extra": extra.as_extra(),
+        "only_active": only_active,
+        "only_completed": only_completed,
+        "delete_from_cache": delete_from_cache,
+    })
+    .to_string()
+}
+
 /// `inputMessagePhoto` body (TDLib 1.8.67). Shared by `sendMessage` and `sendMessageAlbum`.
 pub fn input_message_photo(
     path: &str,

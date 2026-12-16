@@ -12,9 +12,11 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::*;
 use gpui_kit::*;
+use quill::ids::ChatId;
 use quill::lang::{keys, tr, tr_with};
 use quill::local_time::{now_unix, short_weekday_name};
 use quill::search_filters::{SearchMediaKind, YearMonth, day_number, local_day_number};
+use quill::state::CalendarMode;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -39,6 +41,42 @@ impl QuillApp {
             }
         } else if let Some(session) = self.demo_session.as_mut() {
             session.open_history_calendar(now_unix());
+        }
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn open_delete_by_date_calendar(
+        &mut self,
+        chat_id: ChatId,
+        cx: &mut Context<Self>,
+    ) {
+        let opened = if let Some(live) = self.live.as_mut() {
+            live.driver
+                .session
+                .open_delete_by_date_calendar(chat_id, now_unix())
+        } else if let Some(session) = self.demo_session.as_mut() {
+            session.open_delete_by_date_calendar(chat_id, now_unix())
+        } else {
+            false
+        };
+        if !opened {
+            self.set_note(StatusNote::silent(tr(keys::Q_PEOPLE_ACTION_FAILED)));
+        }
+        cx.notify();
+    }
+
+    pub(super) fn pick_delete_by_date_day(&mut self, day: i64, cx: &mut Context<Self>) {
+        if let Some(cal) = self
+            .live
+            .as_mut()
+            .and_then(|l| l.driver.session.search.history_calendar.as_mut())
+            .or_else(|| {
+                self.demo_session
+                    .as_mut()
+                    .and_then(|s| s.search.history_calendar.as_mut())
+            })
+        {
+            cal.pick_delete_day(day);
         }
         cx.notify();
     }
@@ -96,13 +134,22 @@ impl QuillApp {
                 this.close_jump_date_ui(cx);
             });
         app.update(cx, |this, cx| {
+            let delete_mode = this.session().is_some_and(|s| {
+                s.search
+                    .history_calendar
+                    .as_ref()
+                    .is_some_and(|c| matches!(c.mode, CalendarMode::DeleteRange { .. }))
+            });
+            let title = if delete_mode {
+                tr(keys::Q_CHAT_DELETE_BY_DATE_TITLE)
+            } else {
+                tr(keys::Q_MISC_JUMP_TO_DATE)
+            };
             let body = this.jump_date_body(cx);
             let body = Rc::new(Cell::new(Some(body)));
             dialog
                 .overlay(true)
-                .title(crate::ui::shell::dialog_title(tr(
-                    keys::Q_MISC_JUMP_TO_DATE,
-                )))
+                .title(crate::ui::shell::dialog_title(title))
                 .content(move |content, _, _| {
                     let body = body.take().unwrap_or_else(|| div().into_any_element());
                     content.child(body)
@@ -174,6 +221,8 @@ impl QuillApp {
         }
 
         let mut grid = div().flex().flex_col().gap_0p5();
+        let delete_mode = matches!(calendar.mode, CalendarMode::DeleteRange { .. });
+        let selected_range = calendar.selected_range();
         for week in month.grid() {
             let mut row = div().flex();
             for cell in week {
@@ -184,6 +233,8 @@ impl QuillApp {
                 let dn = day_number(month.year, month.month, day);
                 let future = dn > today;
                 let marked = calendar.day(dn).is_some();
+                let is_endpoint = selected_range.is_some_and(|(s, e)| dn == s || dn == e);
+                let in_range = selected_range.is_some_and(|(s, e)| dn > s && dn < e);
                 let label = if marked {
                     tr_with(keys::Q_MISC_HAS_MESSAGES, &[("day", &day.to_string())])
                 } else {
@@ -211,9 +262,18 @@ impl QuillApp {
                         .tab_index(0)
                         .hover(|s| s.bg(theme.secondary_hover))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.jump_date_pick(dn, cx);
+                            if delete_mode {
+                                this.pick_delete_by_date_day(dn, cx);
+                            } else {
+                                this.jump_date_pick(dn, cx);
+                            }
                         }));
-                    if marked {
+                    if is_endpoint {
+                        cell = cell
+                            .bg(theme.primary)
+                            .text_color(theme.primary_foreground)
+                            .font_semibold();
+                    } else if in_range || marked {
                         cell = cell
                             .bg(theme.primary.opacity(0.16))
                             .text_color(theme.primary)
@@ -223,6 +283,68 @@ impl QuillApp {
                 row = row.child(cell);
             }
             grid = grid.child(row);
+        }
+
+        if delete_mode {
+            let range_note = match selected_range {
+                None => tr(keys::Q_CHAT_DELETE_BY_DATE_HINT).to_string(),
+                Some((start, end)) if start == end => tr_with(
+                    keys::Q_CHAT_DELETE_BY_DATE_SINGLE,
+                    &[("date", &super::message_actions::format_day_number(start))],
+                ),
+                Some((start, end)) => tr_with(
+                    keys::Q_CHAT_DELETE_BY_DATE_RANGE,
+                    &[
+                        ("start", &super::message_actions::format_day_number(start)),
+                        ("end", &super::message_actions::format_day_number(end)),
+                    ],
+                ),
+            };
+            let target_chat = calendar.chat_id;
+            return div()
+                .id("jump-date")
+                .mx_auto()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .w(px(CELL * 7.))
+                .child(header)
+                .child(weekdays)
+                .child(grid)
+                .child(
+                    div()
+                        .id("delete-by-date-summary")
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(range_note),
+                )
+                .child(
+                    div().flex().justify_end().pt_1().child(
+                        Button::new("delete-by-date-submit")
+                            .label(tr(keys::BOX_DELETE))
+                            .primary()
+                            .with_size(self.control_size())
+                            .disabled(selected_range.is_none())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if let Some((start, end)) = selected_range {
+                                    this.close_jump_date_ui(cx);
+                                    this.close_kit_dialog_if_done(
+                                        DialogKind::JumpToDate,
+                                        window,
+                                        cx,
+                                    );
+                                    this.open_delete_by_date_confirm(
+                                        target_chat,
+                                        start,
+                                        end,
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            })),
+                    ),
+                )
+                .into_any_element();
         }
 
         let hint = if calendar.is_loading() {

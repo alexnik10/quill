@@ -34,6 +34,8 @@ pub enum HeaderEntry {
     /// `lng_channel_earn_title`: the channel's revenue page.
     Monetization,
     AutoDelete,
+    /// `deleteChatMessagesByDate` for private chats and basic groups.
+    DeleteByDate,
     ReceivedGifts,
     Gift,
     /// `lng_wallet_profile_send_money`: opens the shared wallet notice.
@@ -71,6 +73,7 @@ pub struct HeaderFacts<'a> {
     pub can_create_topic: bool,
     pub has_discussion: bool,
     pub auto_delete_ready: bool,
+    pub can_delete_by_date: bool,
     pub gifts_ok: bool,
     /// The wallet is on and this user has a known public wallet address
     /// (tdesktop `CanOfferSendMoney`; never for bots).
@@ -154,6 +157,9 @@ pub fn header_entries(facts: &HeaderFacts<'_>) -> Vec<HeaderEntry> {
     if facts.auto_delete_ready && !facts.is_direct_messages {
         out.push(HeaderEntry::AutoDelete);
     }
+    if facts.can_delete_by_date {
+        out.push(HeaderEntry::DeleteByDate);
+    }
     if facts.gifts_ok {
         out.push(HeaderEntry::ReceivedGifts);
     }
@@ -198,6 +204,7 @@ mod tests {
             can_create_topic: false,
             has_discussion: false,
             auto_delete_ready: false,
+            can_delete_by_date: false,
             gifts_ok: false,
             can_send_money: false,
             new_window: false,
@@ -388,5 +395,14 @@ mod tests {
         let at = entries.iter().position(|e| *e == E::AgentAccess);
         let close = entries.iter().position(|e| *e == E::CloseSecretChat);
         assert!(at.is_some() && at < close, "{entries:?}");
+    }
+
+    #[test]
+    fn delete_by_date_shows_only_when_fact_is_set() {
+        let kind = user();
+        let mut f = facts(&kind);
+        assert!(!header_entries(&f).contains(&E::DeleteByDate));
+        f.can_delete_by_date = true;
+        assert!(header_entries(&f).contains(&E::DeleteByDate));
     }
 }

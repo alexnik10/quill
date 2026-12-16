@@ -70,3 +70,94 @@ fn the_checkbox_clears_for_everyone() {
     assert_eq!(value["revoke"], true);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn delete_messages_by_date_enforces_chat_kinds_and_clamps_revoke() {
+    let store = MemorySecretStore::new();
+    let recorder = ViewCtlSender::new();
+    let (mut driver, dir) = driver_with_chat(&recorder, &store);
+    let seq = AtomicU64::new(50);
+    let sink: Arc<dyn DiagnosticSink> = Arc::new(MemorySink::new());
+
+    // Inverted date bounds are rejected.
+    assert!(
+        driver
+            .delete_chat_messages_by_date(ChatId(9), 200, 100, false)
+            .is_err()
+    );
+
+    // Private chat with revoke flag sends `revoke: true`.
+    let ok_req = driver
+        .delete_chat_messages_by_date(ChatId(9), 1_700_000_000, 1_700_086_399, true)
+        .unwrap()
+        .unwrap();
+    let by_date: Value = recorder
+        .snapshot()
+        .into_iter()
+        .filter_map(|j| serde_json::from_str(&j).ok())
+        .find(|v: &Value| v["@type"] == "deleteChatMessagesByDate")
+        .expect("deleteChatMessagesByDate sent");
+    assert_eq!(by_date["chat_id"], 9);
+    assert_eq!(by_date["min_date"], 1_700_000_000);
+    assert_eq!(by_date["max_date"], 1_700_086_399);
+    assert_eq!(by_date["revoke"], true);
+
+    // Duplicate in-flight for same chat returns Ok(None).
+    assert!(matches!(
+        driver.delete_chat_messages_by_date(ChatId(9), 1_700_000_000, 1_700_086_399, false),
+        Ok(None)
+    ));
+
+    // Error surfaces in chat_action_error and clears the in-flight request.
+    driver
+        .ingest(
+            copy_and_parse(
+                &format!(
+                    r#"{{"@type":"error","@extra":"{}","code":400,"message":"BAD_DATE"}}"#,
+                    ok_req.as_extra()
+                ),
+                &seq,
+                &sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert!(!driver.session.chats_state.chat_action_error.is_empty());
+
+    // BasicGroup sends with `revoke: false` even if `revoke = true` was passed.
+    for json in [
+        r#"{"@type":"updateNewChat","chat":{"id":-10,"title":"Small Group","type":{"@type":"chatTypeBasicGroup","basic_group_id":10},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":999,"title":"Secret","type":{"@type":"chatTypeSecret","secret_chat_id":7,"user_id":9},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":-100123,"title":"Super","type":{"@type":"chatTypeSupergroup","supergroup_id":123,"is_channel":false},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+    ] {
+        driver
+            .ingest(copy_and_parse(json, &seq, &sink).unwrap())
+            .unwrap();
+    }
+    driver
+        .delete_chat_messages_by_date(ChatId(-10), 1_700_000_000, 1_700_086_399, true)
+        .unwrap()
+        .unwrap();
+    let group_req: Value = recorder
+        .snapshot()
+        .into_iter()
+        .rev()
+        .filter_map(|j| serde_json::from_str(&j).ok())
+        .find(|v: &Value| v["@type"] == "deleteChatMessagesByDate")
+        .unwrap();
+    assert_eq!(group_req["chat_id"], -10);
+    assert_eq!(group_req["revoke"], false);
+
+    // Secret chats and supergroups/channels are refused locally.
+    assert!(
+        driver
+            .delete_chat_messages_by_date(ChatId(999), 1_700_000_000, 1_700_086_399, false)
+            .is_err()
+    );
+    assert!(
+        driver
+            .delete_chat_messages_by_date(ChatId(-100123), 1_700_000_000, 1_700_086_399, false)
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

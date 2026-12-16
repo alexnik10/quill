@@ -131,6 +131,12 @@ impl Session {
                     .chat_action_error
                     .push(format!("could not clear history (error {})", err.code));
             }
+            Some(RequestPurpose::DeleteChatMessagesByDate) => {
+                self.chats_state.chat_action_error.push(format!(
+                    "could not delete messages by date (error {})",
+                    err.code
+                ));
+            }
             // tdesktop deletes the history whether or not leaving worked.
             Some(RequestPurpose::LeaveBeforeDelete) => {
                 if let Some(chat_id) = pending.and_then(|p| p.chat_id) {

@@ -58,6 +58,8 @@ pub enum MessagesPurpose {
     SearchMentionMembers,
     /// `editMessageText` / `editMessageCaption`. Response is `message`.
     EditMessage,
+    /// `editMessageChecklist`. Response is `message`.
+    EditMessageChecklist,
     /// `deleteMessages`. Response is `ok`; rows leave via `updateDeleteMessages`.
     DeleteMessages,
     /// `forwardMessages`. Response is `messages`.
@@ -299,6 +301,7 @@ flat_purposes!(Messages(MessagesPurpose) {
     PreloadHistory,
     SearchMentionMembers,
     EditMessage,
+    EditMessageChecklist,
     DeleteMessages,
     ForwardMessages,
     AddMessageReaction,
