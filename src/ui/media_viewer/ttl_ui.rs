@@ -4,7 +4,7 @@
 //! opened, and keeping save, copy and forward away from the media.
 
 use super::*;
-use quill::lang::{keys, tr_with};
+use quill::lang::{keys, tr, tr_with};
 use quill::media_viewer::{ViewerTtl, viewer_ttl};
 use quill::state::unix_ms_now;
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -79,7 +79,7 @@ impl QuillApp {
                 .font_semibold()
                 .text_color(gpui_kit::white())
                 .role(Role::Status)
-                .aria_label("View once")
+                .aria_label(tr(keys::Q_MEDIA_VIEW_ONCE))
                 .child("1")
                 .into_any_element(),
         )

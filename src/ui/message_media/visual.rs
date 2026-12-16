@@ -98,12 +98,12 @@ pub(in crate::ui) fn photo_attachment(
     let secret_viewable = photo.is_secret && !photo.has_spoiler && !photo.sizes.is_empty();
     let secret_mobile_only = photo.is_secret && photo.sizes.is_empty();
     let status = if secret_mobile_only {
-        "Self-destructing photo — view on mobile".to_string()
+        tr(keys::Q_MEDIA_SECRET_PHOTO_MOBILE).to_string()
     } else if secret_viewable {
         if downloading_now {
-            "Loading self-destructing photo…".to_string()
+            tr(keys::Q_MEDIA_SECRET_PHOTO_LOADING).to_string()
         } else {
-            "Self-destructing photo — tap to view".to_string()
+            tr(keys::Q_MEDIA_SECRET_PHOTO_TAP).to_string()
         }
     } else {
         photo.placeholder_label(downloading_now, ready)
@@ -535,9 +535,9 @@ pub(in crate::ui) fn video_attachment(
         let secret_mobile_only = video.is_secret && video.file_id.0 == 0;
         let secret_viewable = video.is_secret && !video.has_spoiler && video.file_id.0 != 0;
         let label = if secret_mobile_only {
-            "Self-destructing video — view on mobile".to_string()
+            tr(keys::Q_MEDIA_SECRET_VIDEO_MOBILE).to_string()
         } else if secret_viewable {
-            "Self-destructing video — tap to view".to_string()
+            tr(keys::Q_MEDIA_SECRET_VIDEO_TAP).to_string()
         } else {
             tr(keys::MEDIA_VIDEO).to_string()
         };
