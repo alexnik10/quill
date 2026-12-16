@@ -17,7 +17,6 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::*;
-use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::state::InfoPanelTarget;
 use quill::telegram::envelope::MessageSender;
@@ -84,9 +83,10 @@ impl QuillApp {
         else {
             return;
         };
-        let now = Instant::now();
+        let now = cx.background_executor().now();
+        let animate = self.frame.window_active.get() && super::motion::ui_motion_enabled(cx);
         let mut glide = Glide::settled(0., now, ease_out_circ);
-        glide.go(1., OPEN_FADE, self.frame.window_active.get(), now);
+        glide.go(1., OPEN_FADE, animate, now);
         // A modal opened from inside another keeps the column it found.
         let previous = match self.dialogs.profile_modal.take() {
             Some(modal) => modal.previous,
@@ -111,16 +111,16 @@ impl QuillApp {
     }
 
     /// Fade the modal out, then close its panel (snaps when the window is
-    /// in the background).
+    /// in the background or reduced motion is active).
     pub(super) fn close_profile_modal(&mut self, cx: &mut Context<Self>) {
-        let animate = self.frame.window_active.get();
+        let animate = self.frame.window_active.get() && super::motion::ui_motion_enabled(cx);
         let Some(modal) = self.dialogs.profile_modal.as_mut() else {
             return;
         };
         if modal.fade.is_closing() {
             return;
         }
-        let now = Instant::now();
+        let now = cx.background_executor().now();
         let ModalFade::Open(mut glide) = std::mem::replace(
             &mut modal.fade,
             ModalFade::Open(Glide::settled(0., now, ease_out_circ)),
@@ -250,9 +250,9 @@ impl QuillApp {
             return None;
         }
         let modal = self.dialogs.profile_modal.as_ref()?;
-        let now = Instant::now();
+        let now = cx.background_executor().now();
         let shown = modal.fade.glide().value(now).clamp(0., 1.);
-        if modal.fade.glide().animating(now) {
+        if super::motion::ui_motion_enabled(cx) && modal.fade.glide().animating(now) {
             self.request_animation_tick(60, cx);
         }
         let (title, content) = self.info_panel_parts(cx)?;

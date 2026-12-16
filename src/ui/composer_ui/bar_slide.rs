@@ -31,7 +31,7 @@ impl QuillApp {
         state: Option<T>,
         cx: &mut Context<Self>,
     ) -> Option<surface_reveal::Drawn<T>> {
-        let now = surface_reveal::now();
+        let now = surface_reveal::now_in(cx);
         let animate = surface_reveal::animate(cx);
         // A presence in use (a re-entrant render) draws no bar this frame
         // and the next one follows.

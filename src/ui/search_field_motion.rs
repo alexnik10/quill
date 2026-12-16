@@ -8,7 +8,7 @@
 //! and the results fade in. Both glide on the frame clock.
 #![deny(clippy::indexing_slicing)]
 
-use crate::ui::motion::{Glide, linear};
+use crate::ui::motion::{Glide, ease_out_cubic};
 use gpui_kit::Pixels;
 use quill::clock::Instant;
 use std::cell::Cell;
@@ -63,7 +63,7 @@ fn follow(cell: &Cell<Option<Glide>>, on: bool, animate: bool, now: Instant) -> 
     let to = if on { 1. } else { 0. };
     let mut glide = cell
         .get()
-        .unwrap_or_else(|| Glide::settled(to, now, linear));
+        .unwrap_or_else(|| Glide::settled(to, now, ease_out_cubic));
     glide.go(to, DURATION, animate, now);
     cell.set(Some(glide));
     (glide.value(now), glide.animating(now))
@@ -72,6 +72,7 @@ fn follow(cell: &Cell<Option<Glide>>, on: bool, animate: bool, now: Instant) -> 
 #[cfg(test)]
 mod tests {
     use super::FieldMotion;
+    use crate::ui::motion::ease_out_cubic;
     use quill::clock::Instant;
     use std::time::Duration;
 
@@ -90,11 +91,12 @@ mod tests {
         let half = motion.frame(true, true, true, start);
         assert_eq!((half.focus, half.moving), (0., true));
         let mid = motion.frame(true, true, true, start + Duration::from_millis(75));
-        assert!((mid.focus - 0.5).abs() < 0.01 && (mid.open - 0.5).abs() < 0.01);
-        // Blurred halfway: back down from one half, over half the time.
+        let expected_mid = ease_out_cubic(0.5);
+        assert!((mid.focus - expected_mid).abs() < 0.01 && (mid.open - expected_mid).abs() < 0.01);
+        // Blurred halfway: reverses continuously from current eased value.
         let back = motion.frame(false, false, true, start + Duration::from_millis(75));
-        assert!((back.focus - 0.5).abs() < 0.01);
-        let done = motion.frame(false, false, true, start + Duration::from_millis(150));
+        assert!((back.focus - expected_mid).abs() < 0.01);
+        let done = motion.frame(false, false, true, start + Duration::from_millis(250));
         assert_eq!((done.focus, done.open, done.moving), (0., 0., false));
     }
 

@@ -98,7 +98,7 @@ impl QuillApp {
         // The toast fades in over 200 ms and rises into place; a toast
         // that is gone fades out in 120 ms (`surface_reveal`). The note
         // stays the truth: this only follows it.
-        let now = surface_reveal::now();
+        let now = surface_reveal::now_in(cx);
         let animate = surface_reveal::animate(cx);
         let (drawn, moving) = {
             let Ok(mut toasts) = self.frame.surfaces.toasts.try_borrow_mut() else {
@@ -106,9 +106,9 @@ impl QuillApp {
             };
             let toast = toasts.entry(host.map(|chat| chat.0)).or_insert_with(|| {
                 surface_reveal::Presence::new(
-                    surface_reveal::ENTER,
+                    crate::ui::motion::TOAST_ENTER_DURATION,
                     surface_reveal::EXIT,
-                    crate::ui::motion::linear,
+                    crate::ui::motion::ease_out_cubic,
                     now,
                 )
             });

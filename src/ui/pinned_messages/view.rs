@@ -368,7 +368,99 @@ impl QuillApp {
             PinnedOlder::More { .. } | PinnedOlder::Complete => None,
         };
 
+        let reveal = self.chat_ui.pinned_view.as_ref().map_or_else(
+            || {
+                super::super::motion::RevealMotion::Settled
+                    .sample(false, cx.background_executor().now())
+            },
+            |view| {
+                let mut motion = view.reveal.get();
+                let sample = motion.sample(
+                    super::super::surface_reveal::animate(cx),
+                    cx.background_executor().now(),
+                );
+                view.reveal.set(motion);
+                sample
+            },
+        );
+        if reveal.active {
+            self.request_animation_tick(60, cx);
+        }
+
         let scroller_for_jump = scroller.clone();
+        let body_content = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .when(reveal.active, |this| {
+                this.opacity(0.35 + 0.65 * reveal.eased)
+                    .pt(px(8. * (1. - reveal.eased)))
+            })
+            .children(top_banner)
+            .child(
+                MessageScroller::new(
+                    "pinned-messages-scroller",
+                    scroller,
+                    move |ix, window, cx| {
+                        if ix == 0 && can_auto_load_older {
+                            let weak = weak.clone();
+                            cx.defer(move |cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.in_screen_scope(screen, cx, |this, cx| {
+                                        this.in_window_scope(window_chat, cx, |this, cx| {
+                                            this.maybe_load_more_pinned_messages(chat_id, cx);
+                                        })
+                                    })
+                                });
+                            });
+                        }
+                        weak.update(cx, |this, cx| {
+                            this.render_pinned_row(ix, chat_id, window, cx)
+                        })
+                        .unwrap_or_else(|_| div().into_any_element())
+                    },
+                )
+                .with_row_style(StyleRefinement::default().pb(px(self.density().message_gap)))
+                .when(insets != HistoryInsets::ZERO, |scroller| {
+                    scroller.with_list_style(
+                        StyleRefinement::default()
+                            .pt(insets.top + px(8.))
+                            .pb(insets.bottom + px(8.))
+                            .pl(insets.left + px(crate::ui::chat_wide_ui::ROW_INSET))
+                            .pr(insets.right + px(crate::ui::chat_wide_ui::ROW_INSET)),
+                    )
+                })
+                .with_jump_button_shown_after(px(480.))
+                .with_jump_button_renderer({
+                    let glass = crate::ui::glass::lens(crate::ui::glass::GlassRole::Control, cx);
+                    move |button| {
+                        let scroller = scroller_for_jump.clone();
+                        crate::ui::glass::glass_button(button, glass)
+                            .accessibility_label(tr(keys::Q_CHAT_JUMP_TO_BOTTOM_2))
+                            .on_click(move |_, _, cx| {
+                                scroller.update(cx, |state, cx| {
+                                    let last = state.item_count().saturating_sub(1);
+                                    state.scroll_to_item(last, cx);
+                                });
+                            })
+                    }
+                })
+                .wrap_jump_button(move |button| {
+                    div()
+                        .w_full()
+                        .flex()
+                        .justify_end()
+                        .pr(insets.right + px(16.))
+                        .pb(insets.bottom)
+                        .child(super::super::anim_layer::occluder(button))
+                        .into_any_element()
+                })
+                .size_full()
+                .min_h_0(),
+            );
+
         super::super::wallpaper::history_backdrop(
             div()
                 .id("pinned-messages-timeline")
@@ -389,68 +481,7 @@ impl QuillApp {
             WallpaperSeat::History => self.wallpaper_fade(&look, cx),
             WallpaperSeat::Window => None,
         })
-        .children(top_banner)
-        .child(
-            MessageScroller::new(
-                "pinned-messages-scroller",
-                scroller,
-                move |ix, window, cx| {
-                    if ix == 0 && can_auto_load_older {
-                        let weak = weak.clone();
-                        cx.defer(move |cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                this.in_screen_scope(screen, cx, |this, cx| {
-                                    this.in_window_scope(window_chat, cx, |this, cx| {
-                                        this.maybe_load_more_pinned_messages(chat_id, cx);
-                                    })
-                                })
-                            });
-                        });
-                    }
-                    weak.update(cx, |this, cx| {
-                        this.render_pinned_row(ix, chat_id, window, cx)
-                    })
-                    .unwrap_or_else(|_| div().into_any_element())
-                },
-            )
-            .with_row_style(StyleRefinement::default().pb(px(self.density().message_gap)))
-            .when(insets != HistoryInsets::ZERO, |scroller| {
-                scroller.with_list_style(
-                    StyleRefinement::default()
-                        .pt(insets.top + px(8.))
-                        .pb(insets.bottom + px(8.))
-                        .pl(insets.left + px(crate::ui::chat_wide_ui::ROW_INSET))
-                        .pr(insets.right + px(crate::ui::chat_wide_ui::ROW_INSET)),
-                )
-            })
-            .with_jump_button_shown_after(px(480.))
-            .with_jump_button_renderer({
-                let glass = crate::ui::glass::lens(crate::ui::glass::GlassRole::Control, cx);
-                move |button| {
-                    let scroller = scroller_for_jump.clone();
-                    crate::ui::glass::glass_button(button, glass)
-                        .accessibility_label(tr(keys::Q_CHAT_JUMP_TO_BOTTOM_2))
-                        .on_click(move |_, _, cx| {
-                            scroller.update(cx, |state, cx| {
-                                let last = state.item_count().saturating_sub(1);
-                                state.scroll_to_item(last, cx);
-                            });
-                        })
-                }
-            })
-            .wrap_jump_button(move |button| {
-                div()
-                    .w_full()
-                    .flex()
-                    .justify_end()
-                    .pr(insets.right + px(16.))
-                    .pb(insets.bottom)
-                    .child(super::super::anim_layer::occluder(button))
-                    .into_any_element()
-            })
-            .size_full()
-            .min_h_0(),
-        )
+        .child(body_content)
         .child(self.history_width_probe(cx))
         .into_any_element()
     }

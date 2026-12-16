@@ -427,6 +427,7 @@ impl QuillApp {
         let use_layered_underline =
             !super::chrome::list_parts::folder_tabs_pill(self.chrome_metrics())
                 && super::anim_layer::current().is_some();
+        self.folders.rail_indicator.reset();
         if !use_layered_underline {
             self.folders.tabs_underline.reset();
         }
@@ -561,6 +562,11 @@ impl QuillApp {
         let selected = self.selected_folder_slot(&slots);
         let width = self.folder_rail_width();
         let premium = self.session().is_some_and(|s| s.my_is_premium());
+        self.folders.tabs_underline.reset();
+        let use_layered_indicator = super::anim_layer::current().is_some();
+        if !use_layered_indicator {
+            self.folders.rail_indicator.reset();
+        }
         let weak = cx.weak_entity();
         let mut list = div()
             .id("folder-rail-scroll")
@@ -569,7 +575,8 @@ impl QuillApp {
             .flex_1()
             .min_h_0()
             .w_full()
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .on_scroll(cx.listener(|this, _, _, cx| this.notify_sidebar(cx)));
         for (ix, slot) in slots.iter().enumerate() {
             let active = ix == selected;
             let color = if active {
@@ -637,16 +644,36 @@ impl QuillApp {
                     )
                 })
                 .when(active, |this| {
-                    this.child(
-                        div()
+                    if use_layered_indicator {
+                        let indicator = self.folders.rail_indicator.clone();
+                        this.child(
+                            canvas(
+                                move |bounds, _window, cx| {
+                                    let animate = super::motion::ui_motion_enabled(cx);
+                                    indicator.record_selected(
+                                        ix,
+                                        bounds,
+                                        animate,
+                                        cx.background_executor().now(),
+                                    );
+                                },
+                                |_, _, _, _| {},
+                            )
                             .absolute()
-                            .left_0()
-                            .top(px(8.))
-                            .bottom(px(8.))
-                            .w(px(4.))
-                            .rounded_r(px(2.))
-                            .bg(accent()),
-                    )
+                            .inset_0(),
+                        )
+                    } else {
+                        this.child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(px(8.))
+                                .bottom(px(8.))
+                                .w(px(4.))
+                                .rounded_r(px(2.))
+                                .bg(accent()),
+                        )
+                    }
                 });
             list = list.child(
                 folder_tab_drag(item, kind, slot.name.clone().into(), premium, &weak)
@@ -671,7 +698,18 @@ impl QuillApp {
             })
             .role(Role::TabList)
             .aria_label(tr(keys::SETTINGS_SECTION_FILTERS))
-            .child(list)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(list)
+                    .when(use_layered_indicator, |this| {
+                        this.child(self.folders.rail_indicator.painter(Hsla::from(accent())))
+                    }),
+            )
             .child(
                 div().flex().flex_none().justify_center().py_2().child(
                     Button::new("folder-manage")

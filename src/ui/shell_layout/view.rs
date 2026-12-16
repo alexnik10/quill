@@ -129,7 +129,7 @@ impl QuillApp {
         let now = self.frame.panels.now();
         let slides = layout.panels != PanelPane::Fill
             && self.frame.panels.may_slide()
-            && super::sidebar_view::animate();
+            && crate::ui::motion::ui_motion_enabled(cx);
         self.frame.panels.settle(self.open_panels(), slides, now);
         if self.frame.panels.moving(now) {
             self.request_animation_tick(60, cx);

@@ -23,6 +23,92 @@ use quill::ids::ChatId;
 use quill::lang::{keys, tr};
 use quill::state::{ConnectionIndicator, connection_indicator};
 impl QuillApp {
+    fn update_banner_slot(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let open = matches!(
+            self.preferences.update_state,
+            quill::updater::UpdateState::Installed(_, quill::updater::ChangelogBanner::Shown)
+        );
+        let now = super::surface_reveal::now_in(cx);
+        let animate = super::surface_reveal::animate(cx);
+        let (drawn, moving) = {
+            let Ok(mut presence) = self.frame.surfaces.update_banner.try_borrow_mut() else {
+                return None;
+            };
+            let drawn = presence.follow(open.then_some(()), 0, animate, now);
+            (drawn, presence.moving(now))
+        };
+        if moving {
+            self.request_animation_tick(60, cx);
+        }
+        let drawn = drawn?;
+        Some(super::surface_reveal::slide_open(
+            self.update_banner(cx),
+            drawn.shown,
+            self.frame.surfaces.update_banner_size.height.clone(),
+            px(36.),
+            px(0.),
+            super::surface_reveal::Attached::Top,
+        ))
+    }
+
+    fn connection_banner_slot(
+        &self,
+        connection: Option<ConnectionIndicator>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let now = super::surface_reveal::now_in(cx);
+        let animate = super::surface_reveal::animate(cx);
+        let (drawn, moving) = {
+            let Ok(mut presence) = self.frame.surfaces.connection_banner.try_borrow_mut() else {
+                return None;
+            };
+            let drawn = presence.follow(connection, 0, animate, now);
+            (drawn, presence.moving(now))
+        };
+        if moving {
+            self.request_animation_tick(60, cx);
+        }
+        let drawn = drawn?;
+        let content = match drawn.value {
+            ConnectionIndicator::Offline => {
+                Alert::warning("connection-indicator", tr(keys::Q_MISC_WAITING_FOR_NETWORK))
+                    .banner()
+                    .into_any_element()
+            }
+            ConnectionIndicator::Transitioning(label) => div()
+                .w_full()
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .py(px(4.))
+                // tdesktop's connecting widget spins
+                // (`Window::ConnectionState`).
+                .child(
+                    gpui_kit::component::spinner::Spinner::new()
+                        .xsmall()
+                        .color(cx.theme().muted_foreground),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(label),
+                )
+                .child(self.proxy_strip_link(cx))
+                .into_any_element(),
+        };
+        Some(super::surface_reveal::slide_open(
+            content,
+            drawn.shown,
+            self.frame.surfaces.connection_banner_size.height.clone(),
+            px(32.),
+            px(0.),
+            super::surface_reveal::Attached::Top,
+        ))
+    }
+
     /// What each frame of the main window starts with, whether it renders
     /// the app or only redraws the animation layers. The first call of a
     /// frame counts: `QuillApp` renders ahead of the layers.
@@ -401,59 +487,10 @@ impl Render for QuillApp {
             .children(self.disk_low_banner(cx))
             .children(self.live_share_strip(cx))
             .children(self.unconfirmed_login_banner(cx))
-            .when(
-                matches!(
-                    self.preferences.update_state,
-                    quill::updater::UpdateState::Installed(
-                        _,
-                        quill::updater::ChangelogBanner::Shown
-                    )
-                ),
-                |this| this.child(self.update_banner(cx)),
-            )
+            .children(self.update_banner_slot(cx))
             // Slice parity:platform-offline-indicator — slim connection
-            // strip below the title bar. Offline gets the kit warning
-            // banner with the "Waiting for network…" label; transitional
-            // states get a presence dot plus their per-state label
-            // (slice parity:platform-reconnect-states).
-            .when(connection == Some(ConnectionIndicator::Offline), |this| {
-                this.child(
-                    Alert::warning("connection-indicator", tr(keys::Q_MISC_WAITING_FOR_NETWORK))
-                        .banner(),
-                )
-            })
-            .when_some(
-                connection.and_then(|c| match c {
-                    ConnectionIndicator::Transitioning(label) => Some(label),
-                    ConnectionIndicator::Offline => None,
-                }),
-                |this, label| {
-                    this.child(
-                        div()
-                            .w_full()
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(6.))
-                            .py(px(4.))
-                            // tdesktop's connecting widget spins
-                            // (`Window::ConnectionState`).
-                            .child(
-                                gpui_kit::component::spinner::Spinner::new()
-                                    .xsmall()
-                                    .color(cx.theme().muted_foreground),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(label),
-                            )
-                            .child(self.proxy_strip_link(cx)),
-                    )
-                },
-            )
+            // strip below the title bar, sliding open and shut smoothly.
+            .children(self.connection_banner_slot(connection, cx))
             .when(
                 self.pane_mode() == super::app::PaneMode::Connecting && !self.shows_disk_screen(),
                 |this| {

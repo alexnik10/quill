@@ -36,6 +36,24 @@ pub(crate) const SELECTION_MODE_DURATION: Duration = Duration::from_millis(120);
 pub(crate) const SELECTION_BAR_DURATION: Duration = Duration::from_millis(150);
 /// `st::msgSelectionCheck.duration` (`defaultRoundCheckbox`).
 pub(crate) const CHECK_DURATION: Duration = Duration::from_millis(160);
+/// Crisp context menu and reaction popover settle duration.
+pub(crate) const MENU_ENTER_DURATION: Duration = Duration::from_millis(140);
+/// Standard slide/fade duration for bars and banners entering.
+pub(crate) const BAR_ENTER_DURATION: Duration = Duration::from_millis(160);
+/// Standard exit duration for bars, banners, and corner controls.
+pub(crate) const BAR_EXIT_DURATION: Duration = Duration::from_millis(120);
+/// Toast entrance duration.
+pub(crate) const TOAST_ENTER_DURATION: Duration = Duration::from_millis(180);
+/// Left folder rail active-indicator vertical glide duration.
+pub(crate) const RAIL_INDICATOR_DURATION: Duration = Duration::from_millis(180);
+/// Jump-to-message arrival bloom duration.
+pub(crate) const PULSE_ARRIVE_DURATION: Duration = Duration::from_millis(160);
+/// Jump-to-message peak hold duration before fading out.
+pub(crate) const PULSE_HOLD_DURATION: Duration = Duration::from_millis(240);
+/// Jump-to-message fade-out duration.
+pub(crate) const PULSE_RELEASE_DURATION: Duration = Duration::from_millis(1100);
+/// Static highlight duration when reduced motion or power saving is active.
+pub(crate) const PULSE_STATIC_HOLD_DURATION: Duration = Duration::from_millis(1200);
 /// How far an outgoing bubble slides left to make room for the check
 /// (`st::msgSelectionOffset`, widened for Quill's check).
 pub(crate) const SELECTION_OFFSET: f32 = quill::chat_wide::MSG_SELECTION_OFFSET;
@@ -61,6 +79,399 @@ pub(crate) fn ease_out_circ(t: f32) -> f32 {
 
 pub(crate) fn linear(t: f32) -> f32 {
     t.clamp(0., 1.)
+}
+
+/// Cubic ease-out curve: brisk arrival, gentle settle.
+pub(crate) fn ease_out_cubic(t: f32) -> f32 {
+    let u = 1. - t.clamp(0., 1.);
+    1. - u * u * u
+}
+
+/// Symmetric cubic ease-in-out curve for smooth lateral or vertical shifts.
+#[cfg(test)]
+pub(crate) fn ease_in_out_cubic(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    if t < 0.5 {
+        4. * t * t * t
+    } else {
+        let u = -2. * t + 2.;
+        1. - (u * u * u) / 2.
+    }
+}
+
+/// Linear interpolation clamped to `t` in `0.0..=1.0`.
+pub(crate) fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t.clamp(0., 1.)
+}
+
+/// Curves shared across Quill's explicit-state UI motion helpers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum MotionCurve {
+    #[default]
+    EaseOutCubic,
+}
+
+impl MotionCurve {
+    /// Evaluates the curve at normalized progress `t` in `0.0..=1.0`.
+    pub(crate) fn apply(self, t: f32) -> f32 {
+        match self {
+            Self::EaseOutCubic => ease_out_cubic(t),
+        }
+    }
+}
+
+/// Whether micro-interactions may animate on screen (respecting both OS/GPUI
+/// `reduce_motion` and Quill's power-saving switches).
+pub(crate) fn ui_motion_enabled(cx: &gpui_kit::App) -> bool {
+    !cx.reduce_motion() && !quill::power_saving::reduce_motion_now()
+}
+
+/// Sample returned by [`ScalarMotion::sample`] for one frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MotionSample {
+    pub(crate) value: f32,
+    pub(crate) raw_t: f32,
+    pub(crate) eased_t: f32,
+    pub(crate) active: bool,
+}
+
+impl MotionSample {
+    const fn settled(value: f32) -> Self {
+        Self {
+            value,
+            raw_t: 1.0,
+            eased_t: 1.0,
+            active: false,
+        }
+    }
+}
+
+/// Explicit-state scalar glide (`Settled` or `Moving`), supporting mid-flight
+/// target changes, zero-wakeup completion, and reduced-motion snapping.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ScalarMotion {
+    Settled(f32),
+    Moving {
+        from: f32,
+        to: f32,
+        started: Instant,
+        duration: Duration,
+        curve: MotionCurve,
+    },
+}
+
+impl Default for ScalarMotion {
+    fn default() -> Self {
+        Self::Settled(0.0)
+    }
+}
+
+impl ScalarMotion {
+    pub(crate) const fn settled(value: f32) -> Self {
+        Self::Settled(value)
+    }
+
+    pub(crate) fn target(&self) -> f32 {
+        match *self {
+            Self::Settled(value) | Self::Moving { to: value, .. } => value,
+        }
+    }
+
+    pub(crate) fn is_moving(&self) -> bool {
+        matches!(self, Self::Moving { .. })
+    }
+
+    /// Interpolated value at `now` without mutating the stage.
+    pub(crate) fn value_at(&self, now: Instant) -> f32 {
+        match *self {
+            Self::Settled(value) => value,
+            Self::Moving {
+                from,
+                to,
+                started,
+                duration,
+                curve,
+            } => {
+                let t = progress(elapsed_since(started, now), duration);
+                lerp(from, to, curve.apply(t))
+            }
+        }
+    }
+
+    /// Transitions toward `to`, starting from the current interpolated value if
+    /// already in flight and scaling duration proportionally on reversals.
+    pub(crate) fn go(
+        &mut self,
+        to: f32,
+        full_duration: Duration,
+        curve: MotionCurve,
+        animate: bool,
+        now: Instant,
+    ) {
+        if !animate || full_duration.is_zero() {
+            *self = Self::Settled(to);
+            return;
+        }
+        if (self.target() - to).abs() < 1e-5 {
+            return;
+        }
+        let current = self.value_at(now);
+        if (to - current).abs() < 1e-4 {
+            *self = Self::Settled(to);
+            return;
+        }
+        let duration = match *self {
+            Self::Moving {
+                from: prev_from,
+                to: prev_to,
+                ..
+            } if (prev_to - prev_from).abs() > 1e-4 => {
+                let ratio = ((to - current).abs() / (prev_to - prev_from).abs()).clamp(0.2, 1.0);
+                full_duration.mul_f32(ratio)
+            }
+            _ => full_duration,
+        };
+        *self = Self::Moving {
+            from: current,
+            to,
+            started: now,
+            duration,
+            curve,
+        };
+    }
+
+    /// Samples at `now`, settling cleanly back to `Settled(to)` once complete
+    /// or when `animate` turns false.
+    pub(crate) fn sample(&mut self, animate: bool, now: Instant) -> MotionSample {
+        match *self {
+            Self::Settled(value) => MotionSample::settled(value),
+            Self::Moving {
+                from,
+                to,
+                started,
+                duration,
+                curve,
+            } => {
+                let elapsed = elapsed_since(started, now);
+                if !animate || duration.is_zero() || elapsed >= duration {
+                    *self = Self::Settled(to);
+                    MotionSample::settled(to)
+                } else {
+                    let raw_t = progress(elapsed, duration);
+                    let eased_t = curve.apply(raw_t);
+                    MotionSample {
+                        value: lerp(from, to, eased_t),
+                        raw_t,
+                        eased_t,
+                        active: true,
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Sample returned by [`RevealMotion::sample`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RevealSample {
+    pub(crate) eased: f32,
+    pub(crate) direction: f32,
+    pub(crate) active: bool,
+}
+
+impl RevealSample {
+    const SETTLED: Self = Self {
+        eased: 1.0,
+        direction: 0.0,
+        active: false,
+    };
+}
+
+/// Explicit stage for a one-shot entrance reveal (`0 -> 1`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum RevealMotion {
+    #[default]
+    Settled,
+    Revealing {
+        started: Instant,
+        duration: Duration,
+        curve: MotionCurve,
+        direction: f32,
+    },
+}
+
+impl RevealMotion {
+    /// Starts a reveal if `animate` is true, or snaps directly to `Settled`.
+    pub(crate) fn trigger(
+        &mut self,
+        duration: Duration,
+        curve: MotionCurve,
+        direction: f32,
+        animate: bool,
+        now: Instant,
+    ) {
+        *self = if !animate || duration.is_zero() {
+            Self::Settled
+        } else {
+            Self::Revealing {
+                started: now,
+                duration,
+                curve,
+                direction,
+            }
+        };
+    }
+
+    /// Samples at `now`, resetting to `Settled` when done or when `animate` is false.
+    pub(crate) fn sample(&mut self, animate: bool, now: Instant) -> RevealSample {
+        match *self {
+            Self::Settled => RevealSample::SETTLED,
+            Self::Revealing {
+                started,
+                duration,
+                curve,
+                direction,
+            } => {
+                let elapsed = elapsed_since(started, now);
+                if !animate || duration.is_zero() || elapsed >= duration {
+                    *self = Self::Settled;
+                    RevealSample::SETTLED
+                } else {
+                    let raw_t = progress(elapsed, duration);
+                    RevealSample {
+                        eased: curve.apply(raw_t),
+                        direction,
+                        active: true,
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Sample returned by [`PulseMotion::sample`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PulseSample {
+    pub(crate) intensity: f32,
+    pub(crate) active: bool,
+    pub(crate) needs_tick: bool,
+}
+
+impl PulseSample {
+    const IDLE: Self = Self {
+        intensity: 0.0,
+        active: false,
+        needs_tick: false,
+    };
+}
+
+/// Explicit stage for a crisp arrival highlight pulse (bloom -> hold -> fade),
+/// falling back to a static zero-tick tint under reduced motion.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum PulseMotion {
+    #[default]
+    Idle,
+    Active {
+        started: Instant,
+        arrive: Duration,
+        hold: Duration,
+        release: Duration,
+    },
+    Static {
+        until: Instant,
+    },
+}
+
+impl PulseMotion {
+    pub(crate) fn start(
+        animate: bool,
+        now: Instant,
+        arrive: Duration,
+        hold: Duration,
+        release: Duration,
+        static_hold: Duration,
+    ) -> Self {
+        if animate {
+            Self::Active {
+                started: now,
+                arrive,
+                hold,
+                release,
+            }
+        } else {
+            Self::Static {
+                until: now.checked_add(static_hold).unwrap_or(now),
+            }
+        }
+    }
+
+    pub(crate) fn sample(&mut self, animate: bool, now: Instant) -> PulseSample {
+        match *self {
+            Self::Idle => PulseSample::IDLE,
+            Self::Static { until } => {
+                if now >= until {
+                    *self = Self::Idle;
+                    PulseSample::IDLE
+                } else {
+                    PulseSample {
+                        intensity: 0.6,
+                        active: true,
+                        needs_tick: false,
+                    }
+                }
+            }
+            Self::Active {
+                started,
+                arrive,
+                hold,
+                release,
+            } => {
+                if !animate {
+                    let until = started
+                        .checked_add(PULSE_STATIC_HOLD_DURATION)
+                        .unwrap_or(now);
+                    if now >= until {
+                        *self = Self::Idle;
+                        return PulseSample::IDLE;
+                    }
+                    *self = Self::Static { until };
+                    return PulseSample {
+                        intensity: 0.6,
+                        active: true,
+                        needs_tick: false,
+                    };
+                }
+                let elapsed = elapsed_since(started, now);
+                let hold_end = arrive.saturating_add(hold);
+                let total = hold_end.saturating_add(release);
+                if elapsed >= total {
+                    *self = Self::Idle;
+                    PulseSample::IDLE
+                } else if elapsed < arrive {
+                    let t = progress(elapsed, arrive);
+                    PulseSample {
+                        intensity: ease_out_cubic(t),
+                        active: true,
+                        needs_tick: true,
+                    }
+                } else if elapsed < hold_end {
+                    PulseSample {
+                        intensity: 1.0,
+                        active: true,
+                        needs_tick: true,
+                    }
+                } else {
+                    let fade_elapsed = elapsed.saturating_sub(hold_end);
+                    let t = progress(fade_elapsed, release);
+                    PulseSample {
+                        intensity: 1.0 - ease_out_cubic(t),
+                        active: true,
+                        needs_tick: true,
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// How far a bottom-pinned history is still displaced downwards, `elapsed`
@@ -364,8 +775,11 @@ impl MotionState {
 #[cfg(test)]
 mod tests {
     use crate::ui::motion::{
-        CheckOf, Glide, MotionState, REVEAL_DURATION, SELECTION_MODE_DURATION, SELECTION_OFFSET,
-        SelectionFx, bubble_slide, ease_out_circ, linear, progress, reveal_active, reveal_shift,
+        CheckOf, Glide, MotionCurve, MotionState, PULSE_ARRIVE_DURATION, PULSE_HOLD_DURATION,
+        PULSE_RELEASE_DURATION, PULSE_STATIC_HOLD_DURATION, PulseMotion, REVEAL_DURATION,
+        RevealMotion, SELECTION_MODE_DURATION, SELECTION_OFFSET, ScalarMotion, SelectionFx,
+        bubble_slide, ease_in_out_cubic, ease_out_circ, ease_out_cubic, lerp, linear, progress,
+        reveal_active, reveal_shift,
     };
     use quill::clock::Instant;
     use std::time::Duration;
@@ -516,5 +930,142 @@ mod tests {
         assert!((shift - extra).abs() < 1e-3);
         assert_eq!(motion.reveal_now(t0 + ms(75) + REVEAL_DURATION), None);
         assert_eq!(motion.reveal_now(t0 + ms(75)), None);
+    }
+
+    #[test]
+    fn shared_curves_and_lerp_satisfy_endpoints_and_monotonicity() {
+        for f in [ease_out_cubic, ease_in_out_cubic] {
+            assert!(f(-0.5).abs() < 1e-6);
+            assert!(f(0.0).abs() < 1e-6);
+            assert!((f(1.0) - 1.0).abs() < 1e-6);
+            assert!((f(1.5) - 1.0).abs() < 1e-6);
+        }
+        assert!(ease_out_cubic(0.5) > 0.85);
+        assert!((ease_in_out_cubic(0.5) - 0.5).abs() < 1e-6);
+        assert_eq!(lerp(10.0, 30.0, -1.0), 10.0);
+        assert_eq!(lerp(10.0, 30.0, 0.25), 15.0);
+        assert_eq!(lerp(10.0, 30.0, 2.0), 30.0);
+    }
+
+    #[test]
+    fn scalar_motion_glides_reverses_snaps_and_stops_cleanly() {
+        let t0 = Instant::now();
+        let mut scalar = ScalarMotion::settled(0.0);
+        assert!(!scalar.is_moving());
+        scalar.go(100.0, ms(200), MotionCurve::EaseOutCubic, true, t0);
+        assert!(scalar.is_moving());
+
+        let s_mid = scalar.sample(true, t0 + ms(100));
+        assert!(s_mid.active);
+        assert!(s_mid.value > 80.0 && s_mid.value < 100.0);
+
+        // Mid-flight reversal starts continuously from current value with proportional duration.
+        scalar.go(0.0, ms(200), MotionCurve::EaseOutCubic, true, t0 + ms(100));
+        let s_rev = scalar.sample(true, t0 + ms(100));
+        assert!(s_rev.active);
+        assert!((s_rev.value - s_mid.value).abs() < 1e-3);
+
+        let s_done = scalar.sample(true, t0 + ms(320));
+        assert!(!s_done.active);
+        assert_eq!(s_done.value, 0.0);
+        assert!(!scalar.is_moving());
+
+        // Reduced motion / animate=false snaps immediately and cancels motion.
+        scalar.go(
+            40.0,
+            ms(200),
+            MotionCurve::EaseOutCubic,
+            false,
+            t0 + ms(400),
+        );
+        assert!(!scalar.is_moving());
+        assert_eq!(scalar.sample(false, t0 + ms(400)).value, 40.0);
+
+        scalar.go(80.0, ms(200), MotionCurve::EaseOutCubic, true, t0 + ms(410));
+        assert!(scalar.is_moving());
+        let snapped = scalar.sample(false, t0 + ms(430));
+        assert!(!snapped.active);
+        assert_eq!(snapped.value, 80.0);
+        assert!(!scalar.is_moving());
+    }
+
+    #[test]
+    fn reveal_motion_triggers_completes_and_respects_reduced_motion() {
+        let t0 = Instant::now();
+        let mut reveal = RevealMotion::Settled;
+        assert!(!reveal.sample(true, t0).active);
+
+        reveal.trigger(ms(160), MotionCurve::EaseOutCubic, 1.0, true, t0);
+        let mid = reveal.sample(true, t0 + ms(80));
+        assert!(mid.active);
+        assert!(mid.eased > 0.8 && mid.eased < 1.0);
+        assert_eq!(mid.direction, 1.0);
+
+        let done = reveal.sample(true, t0 + ms(160));
+        assert!(!done.active);
+        assert_eq!(done.eased, 1.0);
+        assert_eq!(reveal, RevealMotion::Settled);
+
+        reveal.trigger(
+            ms(160),
+            MotionCurve::EaseOutCubic,
+            -1.0,
+            false,
+            t0 + ms(200),
+        );
+        assert_eq!(reveal, RevealMotion::Settled);
+    }
+
+    #[test]
+    fn pulse_motion_blooms_holds_fades_and_falls_back_to_static_without_ticks() {
+        let t0 = Instant::now();
+        let mut pulse = PulseMotion::start(
+            true,
+            t0,
+            PULSE_ARRIVE_DURATION,
+            PULSE_HOLD_DURATION,
+            PULSE_RELEASE_DURATION,
+            PULSE_STATIC_HOLD_DURATION,
+        );
+        let at_start = pulse.sample(true, t0);
+        assert!(at_start.active && at_start.needs_tick && at_start.intensity == 0.0);
+
+        let blooming = pulse.sample(true, t0 + ms(80));
+        assert!(blooming.active && blooming.needs_tick);
+        assert!(blooming.intensity > 0.5 && blooming.intensity < 1.0);
+
+        let held = pulse.sample(true, t0 + PULSE_ARRIVE_DURATION + ms(100));
+        assert!(held.active && held.needs_tick);
+        assert_eq!(held.intensity, 1.0);
+
+        let fading = pulse.sample(
+            true,
+            t0 + PULSE_ARRIVE_DURATION + PULSE_HOLD_DURATION + ms(550),
+        );
+        assert!(fading.active && fading.needs_tick);
+        assert!(fading.intensity > 0.0 && fading.intensity < 0.25);
+
+        let total = PULSE_ARRIVE_DURATION + PULSE_HOLD_DURATION + PULSE_RELEASE_DURATION;
+        let done = pulse.sample(true, t0 + total);
+        assert!(!done.active && !done.needs_tick && done.intensity == 0.0);
+        assert_eq!(pulse, PulseMotion::Idle);
+
+        // Reduced motion uses a static highlight with zero animation tick demand.
+        let mut reduced = PulseMotion::start(
+            false,
+            t0,
+            PULSE_ARRIVE_DURATION,
+            PULSE_HOLD_DURATION,
+            PULSE_RELEASE_DURATION,
+            PULSE_STATIC_HOLD_DURATION,
+        );
+        let static_sample = reduced.sample(false, t0 + ms(100));
+        assert!(static_sample.active);
+        assert!(!static_sample.needs_tick);
+        assert!(static_sample.intensity > 0.0);
+
+        let expired = reduced.sample(false, t0 + PULSE_STATIC_HOLD_DURATION);
+        assert!(!expired.active && !expired.needs_tick);
+        assert_eq!(reduced, PulseMotion::Idle);
     }
 }

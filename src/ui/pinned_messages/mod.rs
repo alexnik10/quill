@@ -30,10 +30,19 @@ pub(crate) struct PinnedMessagesView {
     pub(crate) ends: Option<(MessageId, MessageId)>,
     pub(crate) rows_signature: u64,
     pub(crate) insets_laid: super::chrome::frame::HistoryInsets,
+    pub(crate) reveal: std::cell::Cell<super::motion::RevealMotion>,
 }
 
 impl PinnedMessagesView {
     pub(crate) fn new(chat_id: ChatId, cx: &mut App) -> Self {
+        let mut reveal = super::motion::RevealMotion::Settled;
+        reveal.trigger(
+            super::motion::BAR_ENTER_DURATION,
+            super::motion::MotionCurve::EaseOutCubic,
+            1.0,
+            super::surface_reveal::animate(cx),
+            cx.background_executor().now(),
+        );
         Self {
             chat_id,
             scroller: cx.new(|cx| MessageScrollerState::new(0, cx)),
@@ -42,6 +51,7 @@ impl PinnedMessagesView {
             ends: None,
             rows_signature: 0,
             insets_laid: super::chrome::frame::HistoryInsets::ZERO,
+            reveal: std::cell::Cell::new(reveal),
         }
     }
 }

@@ -47,7 +47,7 @@ impl QuillApp {
             .media_panel_over_composer()
             .then_some(self.pickers.media_panel.tab);
         let scope = self.open_chat_id().map_or(0, |chat| chat.0 as u64);
-        let now = surface_reveal::now();
+        let now = surface_reveal::now_in(cx);
         let animate = surface_reveal::animate(cx);
         let (drawn, moving) = {
             let presence = &mut self.frame.surfaces.media_panel;

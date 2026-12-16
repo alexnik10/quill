@@ -3,7 +3,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::super::app::QuillApp;
-use super::super::motion::elapsed_since;
+use super::super::motion::{
+    ease_out_cubic as shared_ease_out_cubic, elapsed_since, lerp as shared_lerp, ui_motion_enabled,
+};
 use super::super::newsfeed_state::{
     NewsfeedCardMetrics, NewsfeedItemKey, NewsfeedScrollAnchor, PendingNewsfeedScroll,
     ViewModeTransition,
@@ -18,13 +20,12 @@ pub(super) const VIEW_MODE_TRANSITION_DURATION: Duration = Duration::from_millis
 
 /// Cubic ease-out curve for crisp, natural expansion and collapse.
 pub(super) fn ease_out_cubic(t: f32) -> f32 {
-    let u = 1.0 - t.clamp(0.0, 1.0);
-    1.0 - u * u * u
+    shared_ease_out_cubic(t)
 }
 
 /// Linear interpolation clamped to `t` in `0.0..=1.0`.
 pub(super) fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    a + (b - a) * t.clamp(0.0, 1.0)
+    shared_lerp(a, b, t)
 }
 
 /// Canonical expansion factor for a settled `NewsfeedViewMode` (`0.0` or `1.0`).
@@ -37,7 +38,7 @@ pub(super) fn mode_expansion(mode: NewsfeedViewMode) -> f32 {
 
 /// Whether the Collapsed <-> Expanded view transition may animate on screen.
 pub(super) fn newsfeed_animations_enabled(cx: &App) -> bool {
-    !cx.reduce_motion() && !quill::power_saving::reduce_motion_now()
+    ui_motion_enabled(cx)
 }
 
 /// Per-frame visual sample of the Collapsed <-> Expanded transition.

@@ -74,7 +74,7 @@ impl QuillApp {
         // `PinnedBar`, `slideWrapDuration` 150 ms) and keeps drawing the
         // last pinned message while it slides shut (`surface_reveal`).
         let state = self.pinned_bar_state(chat_id);
-        let now = surface_reveal::now();
+        let now = surface_reveal::now_in(cx);
         let animate = surface_reveal::animate(cx);
         // A frame that is already following the bar draws none this time
         // (it cannot happen while a frame draws the banner once).

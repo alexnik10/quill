@@ -385,6 +385,7 @@ mod focus_return_tests;
 mod folder_extras;
 mod folder_glyphs;
 mod folder_picker_ui;
+mod folder_rail_indicator;
 mod folder_saves;
 mod folder_share;
 mod folder_tabs;
@@ -694,6 +695,9 @@ mod touch_bar;
 mod translate_ui;
 mod tray_lock;
 mod tray_settings;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod ui_motion_tests;
 mod video_avatar;
 mod video_editor;
 mod video_editor_controls;
