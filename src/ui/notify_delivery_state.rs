@@ -77,7 +77,7 @@ impl NotifyDelivery {
             preview_waits: std::collections::HashMap::new(),
             avatar_decodes: std::collections::HashMap::new(),
             notification_sounds: super::audio::NotificationSounds::new(audio_output.clone()),
-            polled_redraw: super::notifications::PolledRedraw::new(std::time::Instant::now()),
+            polled_redraw: super::notifications::PolledRedraw::new(quill::clock::Instant::now()),
             windows: super::notify_windows::NotifyWindows::new(),
         }
     }

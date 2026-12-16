@@ -36,12 +36,12 @@
 use super::inline_players::{OffScreenStep, RELEASE_AFTER, off_screen_step};
 use super::video_player::{PlayState, Purpose, VideoPlayer, video_frame};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::{ChatId, FileId};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Instant;
 
 /// Where a userpic plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -800,8 +800,9 @@ impl std::fmt::Debug for UserpicFrame {
 #[cfg(test)]
 mod tests {
     use super::{Admit, MAX_AWAKE, UserpicVideos, admit, decode_edge, survives};
+    use quill::clock::Instant;
     use quill::ids::{AccountKey, FileId};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     /// A clip that failed on one account is tried again on another: file
     /// ids are per client.

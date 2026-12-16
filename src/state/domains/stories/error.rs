@@ -88,14 +88,14 @@ impl Session {
                 self.stories.main_paging.failed(
                     pending.map(|p| p.id),
                     err.code,
-                    std::time::Instant::now(),
+                    crate::clock::Instant::now(),
                 );
             }
             Some(RequestPurpose::LoadHiddenStories) => {
                 self.stories.hidden_paging.failed(
                     pending.map(|p| p.id),
                     err.code,
-                    std::time::Instant::now(),
+                    crate::clock::Instant::now(),
                 );
             }
             // Only a not-found or invalid answer means the story is gone; a
@@ -108,14 +108,14 @@ impl Session {
                         self.stories.story_fetch_failed(
                             story,
                             pending.map(|p| p.id),
-                            std::time::Instant::now(),
+                            crate::clock::Instant::now(),
                         );
                     }
                 }
             }
             Some(RequestPurpose::GetStoryCustomEmojiStickers) => {
                 self.stories
-                    .custom_emoji_fetch_failed(pending.map(|p| p.id), std::time::Instant::now());
+                    .custom_emoji_fetch_failed(pending.map(|p| p.id), crate::clock::Instant::now());
             }
             Some(RequestPurpose::SearchPublicStories) => {
                 if let Some(pending) = pending {

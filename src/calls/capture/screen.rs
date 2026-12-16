@@ -12,9 +12,10 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::{CaptureError, CaptureEvent, FrameSink, VideoFrame};
+use crate::clock::Instant;
 use crate::locks::LockExt;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Whether a shared window shows. The capture loops of every backend watch
 /// the window and move this; the event to push is the move.

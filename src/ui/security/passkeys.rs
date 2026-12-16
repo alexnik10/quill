@@ -325,7 +325,7 @@ impl QuillApp {
             passkeys.finish_remove(&id);
             let list = passkeys.passkeys().to_vec();
             let demo_ask = RequestId(0);
-            passkeys.list_asked(demo_ask, std::time::Instant::now());
+            passkeys.list_asked(demo_ask, quill::clock::Instant::now());
             passkeys.accept_list(demo_ask, list);
         }
         cx.notify();
@@ -852,7 +852,7 @@ impl QuillApp {
             let passkeys = &mut session.settings.passkeys;
             passkeys.display_allowed = true;
             let demo_ask = RequestId(0);
-            passkeys.list_asked(demo_ask, std::time::Instant::now());
+            passkeys.list_asked(demo_ask, quill::clock::Instant::now());
             passkeys.accept_list(demo_ask, demo_passkeys_list());
         }
     }

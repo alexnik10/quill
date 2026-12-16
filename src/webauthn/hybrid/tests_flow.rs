@@ -8,12 +8,13 @@ use super::super::fake_phone::{
 use super::super::tunnel::{PlainConnector, SUBPROTOCOL};
 use super::super::{Environment, ble::ScanEvent, eid, login, qr, register};
 use super::{creation, request};
+use crate::clock::Instant;
 use crate::webauthn::ctap2::fake::{CREDENTIAL_ID, FakeSource, Script};
 use crate::webauthn::{Ceremony, CeremonyError, CeremonyEvent, HybridQr};
 use rand::SeedableRng;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 struct Rig {
     events: Arc<Mutex<Option<Sender<ScanEvent>>>>,

@@ -3,8 +3,8 @@
 
 use super::{Content, DELTA_Y, FAST_ANIM_MS, MIN_HEIGHT, QuillApp};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::notify::custom::{self, ScreenCorner};
-use std::time::Instant;
 
 impl QuillApp {
     /// The preview ends with the page that showed it (the corner slot's

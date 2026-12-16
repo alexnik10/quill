@@ -9,13 +9,14 @@ use super::{AudioFrame, CaptureError, CaptureEvent, VideoFrame};
 use crate::calls::engine::{
     ExternalDevice, ExternalFrameMeta, ExternalFrameSender, external_frame_valid,
 };
+use crate::clock::{Instant, SystemTime, UNIX_EPOCH};
 use crate::locks::LockExt;
 use crate::wake::Signal;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Audio frames queued at most (80 ms).
 pub const AUDIO_SINK_FRAMES: usize = 8;

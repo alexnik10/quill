@@ -172,7 +172,7 @@ impl QuillApp {
         &mut self,
         spliced: SplicedRows,
         mark: super::row_chrome::ChromeMark,
-        started: std::time::Instant,
+        started: quill::clock::Instant,
         cx: &mut Context<Self>,
     ) {
         let SplicedRows {

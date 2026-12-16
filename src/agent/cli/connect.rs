@@ -469,8 +469,8 @@ pub fn merge_into(path: &Path, entry: &Value) -> Result<Merge, Failure> {
     let like = files::permissions_of(&target);
     let backup = match existing {
         Some(text) => {
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let stamp = crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .map(|d| d.as_secs())
                 .unwrap_or_default();
             let named = |n: u32| {

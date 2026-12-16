@@ -59,8 +59,8 @@ impl QuillApp {
         if !editor.can_encode() {
             return false;
         }
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let stamp = quill::clock::SystemTime::now()
+            .duration_since(quill::clock::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_nanos());
         // Removed unless the profile photo request takes it, also when the
         // window or screen is gone before the encode ends.

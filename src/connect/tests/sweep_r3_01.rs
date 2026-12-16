@@ -183,7 +183,7 @@ fn a_style_lookup_is_settled_by_its_own_request_and_a_lost_one_fails_it() {
     ));
     // The request is lost (swept after its TTL): the lookup fails.
     t.driver.session.connection = crate::telegram::ConnectionState::Ready;
-    let later = std::time::Instant::now() + crate::state::PENDING_REQUEST_TTL * 2;
+    let later = crate::clock::Instant::now() + crate::state::PENDING_REQUEST_TTL * 2;
     assert!(t.driver.session.sweep_stale_requests(
         later,
         crate::state::PENDING_REQUEST_TTL,

@@ -49,8 +49,8 @@ impl<S: JsonSender> ConnectDriver<S> {
         let start_date = if start_date == 0 {
             0
         } else {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let now = crate::clock::SystemTime::now()
+                .duration_since(crate::clock::UNIX_EPOCH)
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
             if !(now + 10..=now + 8 * 86400).contains(&start_date) {

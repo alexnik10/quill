@@ -124,8 +124,8 @@ fn quota_room(path: &Path) -> Option<u64> {
             return None;
         }
     }
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
     // SAFETY: zeroed is a valid dqblk, and a call that returned 0 filled it.
     room_under(&unsafe { quota.assume_init() }, now)

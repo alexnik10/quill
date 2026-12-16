@@ -14,13 +14,14 @@ use super::*;
 use crate::calls::audio_level::SpeakingTracker;
 use crate::calls::capture::LevelCell;
 use crate::calls::engine::CallEngine;
+use crate::clock::Instant;
 use crate::locks::LockExt;
 use crate::state::{ActiveGroupCall, CallsPurpose, RequestPurpose};
 use crate::telegram::requests::set_group_call_participant_is_speaking;
 use crate::thread_guard::spawn_guarded;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[cfg(feature = "ui")]
 pub use crate::calls::level_tap::LevelSource;

@@ -20,13 +20,14 @@
 
 use super::app::QuillApp;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::{ChatId, FileId};
 use quill::power_saving;
 use quill::state::HistoryMessage;
 use quill::telegram::envelope::StickerContent;
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The flight's length, `st::itemRevealDuration`. It runs on the
 /// executor's clock, which a test moves itself.
@@ -331,8 +332,8 @@ impl QuillApp {
             point(px(fitted.cx - fitted.w / 2.), px(fitted.cy - fitted.h / 2.)),
             size(px(fitted.w), px(fitted.h)),
         );
-        let since = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let since = quill::clock::SystemTime::now()
+            .duration_since(quill::clock::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.as_secs() as i64);
         TARGET.with(|target| target.set(None));
         FLIGHT.set(Flight::Waiting(Fly {

@@ -15,8 +15,8 @@
 //! - The Stars effect's flight (`StarEffect`, `setupStarsEffectsCanvas`).
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::telegram::envelope::{GroupCallMessageLevel, MessageSender, ParsedGroupCallMessage};
-use std::time::Instant;
 
 /// tdesktop `kMaxShownVideoStreamMessages`.
 pub const MAX_SHOWN_COMMENTS: usize = 100;

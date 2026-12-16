@@ -5,10 +5,10 @@
 
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::ids::MessageId;
 use std::collections::HashMap;
-use std::time::Instant;
 
 /// Which seek control of the active track the pointer is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

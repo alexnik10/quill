@@ -1,6 +1,7 @@
 //! Request plumbing: errors, registry, forwarding and payment flights.
 use super::*;
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// How long a sweepable request may stay unanswered before the periodic
 /// sweep drops it (R5). TDLib answers every request (even offline ones

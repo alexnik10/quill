@@ -6,8 +6,9 @@
 use gpui_kit::*;
 use quill::calls::live_video::convert::rgba_to_i420;
 use quill::calls::live_video::{LiveEnd, LiveFrame, LiveRotation, LiveSink, LiveSource};
+use quill::clock::Instant;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A 30 fps sender.
 const FRAME_GAP: Duration = Duration::from_millis(33);

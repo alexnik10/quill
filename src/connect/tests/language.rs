@@ -475,9 +475,9 @@ fn announcement_labels_are_fetched_once_and_hide_deletes_the_history() {
 
 #[test]
 fn the_about_box_waits_for_the_saved_flags_and_saves_without_overwriting() {
+    use crate::clock::Instant;
     use crate::psa_about::{load_seen_from, merge_save};
     use std::collections::BTreeSet;
-    use std::time::Instant;
 
     let dir = std::env::temp_dir().join(format!("quill-psa-driver-{}", std::process::id()));
     let file = dir.join("psa_about_seen.json");

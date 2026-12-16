@@ -149,8 +149,8 @@ fn report_text(info: *const EXCEPTION_POINTERS) -> String {
             )
         })
         .unwrap_or((0, 0));
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or(0);
     format!(

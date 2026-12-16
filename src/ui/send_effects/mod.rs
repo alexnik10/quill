@@ -30,13 +30,13 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr};
 use quill::message_effects_picker::picker_offered;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Instant;
 
 /// The open menu, if any.
 #[derive(Default)]

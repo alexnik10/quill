@@ -90,8 +90,8 @@ impl PlaylistCache {
 /// Cheap pseudo-random index for shuffle (no `rand` dependency): the clock's
 /// sub-second part, which is plenty for picking the next song.
 fn random_below(n: usize) -> usize {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = quill::clock::SystemTime::now()
+        .duration_since(quill::clock::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos() as usize);
     nanos.wrapping_mul(2_654_435_761) % n.max(1)
 }

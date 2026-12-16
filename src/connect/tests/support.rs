@@ -545,19 +545,19 @@ pub(crate) type SessionsDriverHarness = (
 /// Pump the microphone, and while an open is in flight block on its
 /// answer and pump again.
 pub(crate) fn pump_until_mic_answers(driver: &mut ConnectDriver<Arc<RecordingSender>>) {
-    driver.pump_call_capture(std::time::Instant::now());
+    driver.pump_call_capture(crate::clock::Instant::now());
     while driver.call_capture().opening() {
         driver.call_capture().wait_opened();
-        driver.pump_call_capture(std::time::Instant::now());
+        driver.pump_call_capture(crate::clock::Instant::now());
     }
 }
 
 /// [`pump_until_mic_answers`] for the shared screen.
 pub(crate) fn pump_until_screen_answers(driver: &mut ConnectDriver<Arc<RecordingSender>>) {
-    driver.pump_call_screen(std::time::Instant::now());
+    driver.pump_call_screen(crate::clock::Instant::now());
     while driver.call_screen().opening() {
         driver.call_screen().wait_opened();
-        driver.pump_call_screen(std::time::Instant::now());
+        driver.pump_call_screen(crate::clock::Instant::now());
     }
 }
 

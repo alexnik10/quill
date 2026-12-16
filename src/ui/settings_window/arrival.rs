@@ -9,10 +9,11 @@ use super::QuillApp;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::settings_catalog::Page;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `HighlightArgs`.
 const WAIT: Duration = Duration::from_millis(400);

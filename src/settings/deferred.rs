@@ -11,11 +11,12 @@
 //! again with the next submit or the flush.
 
 use super::{json_bytes, write_bytes_atomic};
+use crate::clock::Instant;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long [`flush_deferred_writes`] waits for a write that does not
 /// finish. Each finished write starts the wait again, so a slow disk still

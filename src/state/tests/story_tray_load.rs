@@ -2,9 +2,10 @@
 //! loaded, and waiting out a page that failed for any other reason.
 use super::common::*;
 use super::*;
+use crate::clock::Instant;
 use crate::state::STORIES_RETRY_FIRST;
 use crate::telegram::envelope::StoryListView;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn fail_page(session: &mut Session, sink: &Arc<MemorySink>, code: i32) {
     let seq = AtomicU64::new(session.last_seq);
@@ -110,7 +111,7 @@ fn an_error_for_the_story_emoji_fetch_is_counted_and_backs_off() {
 #[test]
 fn a_custom_emoji_answer_ends_the_backoff_and_the_failure_count() {
     let (mut session, _sink) = session();
-    let now = std::time::Instant::now();
+    let now = crate::clock::Instant::now();
     session.stories.custom_emoji_fetch_failed(None, now);
     session.stories.custom_emoji_fetch_failed(None, now);
     assert_eq!(session.stories.custom_emoji_fetch.failures(), 2);
@@ -125,7 +126,7 @@ fn a_custom_emoji_answer_ends_the_backoff_and_the_failure_count() {
 #[test]
 fn an_exhausted_list_stays_exhausted() {
     let mut paging = ActiveStoriesPaging::default();
-    let now = std::time::Instant::now();
+    let now = crate::clock::Instant::now();
     paging.begin(RequestId(1));
     paging.failed(Some(RequestId(1)), 404, now);
     paging.failed(Some(RequestId(1)), 500, now);

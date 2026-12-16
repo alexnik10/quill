@@ -148,7 +148,7 @@ pub(crate) fn reject_reply(
     chat_id: ChatId,
     message_id: MessageId,
     code: i32,
-    now: std::time::Instant,
+    now: crate::clock::Instant,
 ) {
     let request = session.begin_reply_fetch(chat_id, message_id);
     session.reject_replied_message(request, chat_id, message_id, code, now);

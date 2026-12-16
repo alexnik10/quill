@@ -10,11 +10,11 @@ pub enum ShutdownPhase {
     /// The account is closing but `close` waits behind a call's hang-up
     /// until the hang-up landed or `until` passed. Nothing new starts.
     HoldingClose {
-        until: std::time::Instant,
+        until: crate::clock::Instant,
     },
     /// `close` was refused by the sender; sent again once `retry_at` passes.
     CloseRefused {
-        retry_at: std::time::Instant,
+        retry_at: crate::clock::Instant,
     },
     /// `logOut` went out as this request.
     LogoutRequested(RequestId),

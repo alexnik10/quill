@@ -28,13 +28,14 @@ use super::wallpaper::Wallpaper;
 use super::wallpaper_board::{Board, Job};
 use super::wallpaper_source::{Picture, Rendered, Sources};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::locks::LockExt;
 use smallvec::SmallVec;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long a resized area's size must hold before it re-renders.
 const SETTLE: Duration = Duration::from_millis(150);
@@ -813,8 +814,9 @@ mod tests {
     use crate::ui::wallpaper::Wallpaper;
     use crate::ui::wallpaper_board::{Board, Job};
     use gpui_kit::{RenderImage, WindowId};
+    use quill::clock::Instant;
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     fn composite(width: u32) -> Composite {
         Composite {

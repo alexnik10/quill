@@ -83,7 +83,7 @@ impl ChatListUi {
         online: bool,
         badge: bool,
         animate: bool,
-        now: std::time::Instant,
+        now: quill::clock::Instant,
     ) -> quill::row_fx::RowFx {
         match self.row_fx.try_borrow_mut() {
             Ok(mut fx) => fx.observe(chat, online, badge, animate, now),

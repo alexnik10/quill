@@ -158,7 +158,7 @@ impl Session {
                     self.settings
                         .proxy
                         .ops
-                        .fetch_failed(p.id, std::time::Instant::now())
+                        .fetch_failed(p.id, crate::clock::Instant::now())
                 }) {
                     self.settings.proxy.error =
                         Some(sessions_error_line("load the proxy list", err));

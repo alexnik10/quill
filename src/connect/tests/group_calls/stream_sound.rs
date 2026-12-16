@@ -1,7 +1,8 @@
 use super::*;
 use crate::calls::engine::{GroupCallMode, StreamState};
 use crate::calls::stream_audio::watch::{NO_SOUND_LIMIT, OutputState, PlaybackHealth};
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 const SILENT: PlaybackHealth = PlaybackHealth {
     frames: 0,

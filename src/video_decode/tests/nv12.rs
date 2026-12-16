@@ -412,7 +412,7 @@ fn nv12_conversion_cost() {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("site/media/hero-1920.mp4"));
     for output in [PixelOutput::Bgra, PixelOutput::Nv12] {
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         let frames = decode_as(&clip, &OpenOptions::viewer(), output);
         let wall = started.elapsed();
         let mut convert: Vec<u32> = frames.iter().map(|frame| frame.convert_us).collect();

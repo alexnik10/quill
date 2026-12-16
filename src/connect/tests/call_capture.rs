@@ -10,12 +10,13 @@ use crate::calls::engine::{
     CallEngine, CaptureTarget, ConnectParams, ExternalDevice, MediaDevice, MediaDeviceKind,
     MockEngine,
 };
+use crate::clock::Instant;
 use crate::state::{ActiveGroupCall, CallTransport};
 use crate::telegram::envelope::parse_group_call_participant;
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// What the fake microphone was opened with, and its sink.
 #[derive(Default)]
@@ -311,10 +312,14 @@ fn your_level_comes_from_the_call_microphone() {
     let (dir, mut driver, _engine, _mics) = group_driver();
     driver.session.calls.active_group_call = Some(joined_group_call(false));
     pump_until_mic_answers(&mut driver);
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert!(driver.call_audio.is_open());
     driver.call_capture().level().record(1.3);
-    driver.pump_call_audio(std::time::Instant::now()).unwrap();
+    driver
+        .pump_call_audio(crate::clock::Instant::now())
+        .unwrap();
     assert_eq!(driver.group_call_self_level(), (1.3, true));
     std::fs::remove_dir_all(dir).ok();
 }

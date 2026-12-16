@@ -19,13 +19,14 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::*;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::local_path::sandboxed_display_path;
 use quill::story_extras::{
     CloseFriendsEdit, CloseFriendsStage, can_save_story, story_link, video_finished, video_progress,
 };
 use quill::telegram::envelope::{ChatKind, StoryListView};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::chat_theme::danger;
 use super::story_viewer::chrome;

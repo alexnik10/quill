@@ -13,6 +13,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::calls::engine::EngineError;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr, tr_with, trn_with};
 use quill::settings::CallPrefs;
@@ -21,7 +22,6 @@ use quill::telegram::envelope::{
     CallDiscardReason, CallState, ChatKind, MessageContent, ParsedMessage, call_entry_label,
 };
 use std::time::Duration;
-use std::time::Instant;
 
 /// Phase C2i: the peer (user id + display name) of a call entry,
 /// when the call message is in a 1:1 chat. Group calls have no single

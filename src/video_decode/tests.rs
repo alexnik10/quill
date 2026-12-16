@@ -4,11 +4,12 @@ use super::{
     Demuxer, Item, MediaInfo, OpenOptions, PixelOutput, Pixels, Player, VideoFrame, YuvColor, lock,
     rotate_bgra, take_due,
 };
+use crate::clock::Instant;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 mod decode_panic;
 mod hardware;

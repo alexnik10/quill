@@ -22,9 +22,10 @@ use super::app::QuillApp;
 use super::frame_grid::{self, Lattice, Source, Vsync};
 use super::frame_state::ClockLoop;
 use gpui_kit::*;
+use quill::clock::Instant;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The main window's display and its refresh period, and how long before
 /// it is shown one of its frames starts drawing, as of its frames drawn
@@ -848,7 +849,8 @@ mod tests {
     fn a_video_request_is_in_flight_for_its_own_view_until_it_is_lost() {
         use super::video_request_in_flight;
         use gpui_kit::EntityId;
-        use std::time::{Duration, Instant};
+        use quill::clock::Instant;
+        use std::time::Duration;
         let now = Instant::now();
         let view = EntityId::from(1u64);
         let other = EntityId::from(2u64);
@@ -910,7 +912,7 @@ mod tests {
         let other = EntityId::from(u64::MAX);
         requested.set(Some((
             other,
-            std::time::Instant::now() + Duration::from_secs(1),
+            quill::clock::Instant::now() + Duration::from_secs(1),
         )));
         vcx.update(|window, cx| request_video_frame(target, ask(&requested), window, cx));
         assert!(requested.get().is_some_and(|(view, _)| view == target));

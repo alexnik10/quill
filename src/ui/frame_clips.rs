@@ -8,9 +8,10 @@ use super::super::video_player::FrameRequested;
 use super::super::video_player::pacing::{FrameRequest, request_policy};
 use super::{AppGate, ClockTiming, assume_active, content_frame, tick_wanted};
 use gpui_kit::*;
+use quill::clock::Instant;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// What [`request_video_frame`] needs from the playing clip.
 pub(crate) struct VideoFrameAsk {

@@ -20,6 +20,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::ai_compose::{StyleExample, StyleExamples, TextCompositionStyle};
+use quill::clock::Instant;
 use quill::lang::{keys, tr, tr_with, trn_with};
 use quill::state::StyleError;
 use quill::telegram::envelope::MessageSender;
@@ -27,7 +28,7 @@ use quill::text::TextEntity;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const ICON_CIRCLE: f32 = 80.;
 const ICON_INNER: f32 = 54.;

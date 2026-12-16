@@ -20,7 +20,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         bridge_signaling: Option<(i32, Vec<u8>)>,
         group_calls_before: [Option<i32>; 2],
     ) -> Result<(), ConnectSendError> {
-        let now = std::time::Instant::now();
+        let now = crate::clock::Instant::now();
         let call = self.pump_call_engine(active_call_before, bridge_signaling, now);
         let group_call = self.pump_group_call_transport(group_calls_before, now);
         let _ = self.pump_call_packet_recovery_model();
@@ -47,7 +47,7 @@ impl<S: JsonSender> ConnectDriver<S> {
 
     /// The account's user id is known: a folder last signed in as someone
     /// else drops what they left (`account_data::claim`), once per user.
-    pub(in crate::connect) fn claim_account_owner(&mut self, now: std::time::Instant) {
+    pub(in crate::connect) fn claim_account_owner(&mut self, now: crate::clock::Instant) {
         let Some(me) = self.session.my_user_id else {
             return;
         };

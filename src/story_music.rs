@@ -350,8 +350,8 @@ pub fn mix_story_music(
 
 /// A fresh folder for one post's mixed files.
 pub fn mix_dir() -> PathBuf {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let stamp = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     crate::scratch::temp_work_dir("quill-story-music").join(stamp.to_string())
 }

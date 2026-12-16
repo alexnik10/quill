@@ -177,10 +177,10 @@ impl FrameUi {
             ),
             sidebar: super::sidebar_reveal::SidebarReveal::new(
                 stored.is_some_and(|state| state.sidebar_hidden),
-                std::time::Instant::now(),
+                quill::clock::Instant::now(),
             ),
-            panels: super::panel_reveal::PanelReveal::new(std::time::Instant::now()),
-            surfaces: super::surface_reveal::Surfaces::new(std::time::Instant::now()),
+            panels: super::panel_reveal::PanelReveal::new(quill::clock::Instant::now()),
+            surfaces: super::surface_reveal::Surfaces::new(quill::clock::Instant::now()),
             main_width: px(0.),
             window_state_save: StateSaveTimer::Idle,
             capture_blocked: false,

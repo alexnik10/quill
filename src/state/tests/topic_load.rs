@@ -49,7 +49,7 @@ fn a_timed_out_first_page_shows_the_retry_state() {
     session.connection = ConnectionState::Ready;
     let extra = session.request_for_topic(RequestPurpose::GetTopicHistory, Some(ChatId(16)), 2);
     session.topic_older_asked(ChatId(16), 2, extra);
-    let later = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    let later = crate::clock::Instant::now() + std::time::Duration::from_secs(600);
     session.sweep_stale_requests(later, std::time::Duration::from_secs(30), |_| false);
     assert!(session.topic_history_load_failed(ChatId(16), 2));
     assert!(!session.topic_history_loading(ChatId(16), 2));

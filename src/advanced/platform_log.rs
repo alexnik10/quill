@@ -1,9 +1,10 @@
 use super::debug_mode;
+use crate::clock::Instant;
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::sync::mpsc::{self, Sender, SyncSender};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A site that keeps logging writes one line per window, so an error raised
 /// every frame can't rotate the first, useful line out of the file.

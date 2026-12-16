@@ -4,9 +4,10 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::{CtapError, status};
+use crate::clock::Instant;
 use rand::Rng;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub const CMD_PING: u8 = 0x01;
 pub const CMD_INIT: u8 = 0x06;

@@ -3,11 +3,12 @@
 #![deny(clippy::indexing_slicing)]
 
 use gpui_kit::{ActivityGuard, BackgroundExecutor, Task};
+use quill::clock::Instant;
 use quill::wake::Signal;
 use std::future::Future;
 use std::pin::Pin;
 use std::task::Poll;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Wait for `timeout`, or until `signal` moved past `seen`. Take `seen`
 /// from [`Signal::epoch`] before the work whose input you are waiting for,

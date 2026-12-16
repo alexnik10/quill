@@ -26,7 +26,7 @@ pub(crate) struct SearchUi {
     pub(super) top_scroll: ScrollHandle,
     /// When the top-people strip last expanded or collapsed (its
     /// animation runs from here).
-    pub(super) top_toggled_at: std::cell::Cell<Option<std::time::Instant>>,
+    pub(super) top_toggled_at: std::cell::Cell<Option<quill::clock::Instant>>,
     /// A press on the top-people strip: where the pointer and the scroll
     /// started, and whether it has become a drag.
     pub(super) top_drag: std::cell::Cell<Option<TopDrag>>,

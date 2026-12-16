@@ -35,12 +35,13 @@ use objc2_core_video::{
     kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use std::ops::Range;
 use std::path::Path;
 #[cfg(feature = "demo-capture")]
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Timescale for seeks (CMTime units per second).
 const SEEK_TIMESCALE: i32 = 600;

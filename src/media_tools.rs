@@ -156,11 +156,11 @@ fn runs(tool: &Path) -> bool {
     else {
         return false;
     };
-    let deadline = std::time::Instant::now() + SELF_TEST_LIMIT;
+    let deadline = crate::clock::Instant::now() + SELF_TEST_LIMIT;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.success(),
-            Ok(None) if std::time::Instant::now() < deadline => {
+            Ok(None) if crate::clock::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
             _ => {
@@ -433,8 +433,8 @@ pub fn stop_capture(child: &mut std::process::Child, graceful: bool) {
         } else {
             let _ = child.kill();
         }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-        while std::time::Instant::now() < deadline {
+        let deadline = crate::clock::Instant::now() + std::time::Duration::from_secs(8);
+        while crate::clock::Instant::now() < deadline {
             if child.try_wait().ok().flatten().is_some() {
                 return;
             }

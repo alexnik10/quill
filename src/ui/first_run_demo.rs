@@ -5,8 +5,8 @@
 use super::connect_ui::ConnectStage;
 use super::first_run_state::{CARD_IN, FirstRun};
 use super::screenshot_demo::{DemoSpec, register_demos};
+use quill::clock::Instant;
 use quill::telegram::envelope::AuthorizationState;
-use std::time::Instant;
 
 fn signed_out() -> (ConnectStage, String) {
     (

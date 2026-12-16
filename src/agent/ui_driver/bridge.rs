@@ -10,12 +10,13 @@
 use super::keys::KeyChord;
 use super::shot::{Shot, ShotOptions};
 use super::tree::{UiNode, UiTree};
+use crate::clock::Instant;
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Where a click, hover or scroll lands.
 #[derive(Debug, Clone, PartialEq)]

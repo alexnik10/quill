@@ -9,13 +9,14 @@
 //! the OGG ([`crate::voice_opus`]). No ffmpeg, no libopus.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::locks::LockExt;
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 use std::sync::atomic::AtomicU8;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -143,8 +144,8 @@ pub(crate) fn capture_path(kind: &str, ext: &str) -> PathBuf {
     root.join(format!(
         "quill-{kind}-{}-{}.{ext}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        crate::clock::SystemTime::now()
+            .duration_since(crate::clock::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ))
@@ -189,7 +190,7 @@ impl RunClock {
 }
 
 /// What the capture asks of its encoder thread.
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 #[derive(Default)]
 struct Control {
     /// The pause handshake, one of [`Handshake`] (see there).
@@ -202,7 +203,7 @@ struct Control {
 /// stands. One atomic, moved by compare-exchange from the side that owns
 /// each step, so the two sides never disagree and a dead encoder is a
 /// stage too.
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 enum Handshake {
@@ -218,7 +219,7 @@ enum Handshake {
 }
 
 /// What the encoder thread does to follow the capture's pause.
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 enum PauseStep {
     /// Flush the file so it can be played.
     Flush,
@@ -226,7 +227,7 @@ enum PauseStep {
     Resume,
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 impl Handshake {
     fn from_u8(value: u8) -> Self {
         match value {
@@ -238,7 +239,7 @@ impl Handshake {
     }
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 impl Control {
     fn stage(&self) -> Handshake {
         Handshake::from_u8(self.handshake.load(std::sync::atomic::Ordering::Acquire))
@@ -307,7 +308,7 @@ impl Control {
 /// and resuming move the clock, the encoder handshake and the stream in one
 /// place ([`Live::pause`], [`Live::resume`]); whether it is paused is the
 /// clock's answer.
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 struct Live {
     clock: RunClock,
     mic: crate::voice_input::MicStream,
@@ -317,7 +318,7 @@ struct Live {
     control: Arc<Control>,
 }
 
-#[cfg(not(feature = "ui"))]
+#[cfg(any(not(feature = "ui"), target_arch = "wasm32"))]
 struct Live {
     #[allow(dead_code)]
     clock: RunClock,
@@ -331,7 +332,7 @@ impl Live {
             return;
         }
         self.clock.pause_at(now);
-        #[cfg(feature = "ui")]
+        #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
         {
             self.control.ask_pause();
             self.mic.pause();
@@ -344,7 +345,7 @@ impl Live {
             return;
         }
         self.clock.resume_at(now);
-        #[cfg(feature = "ui")]
+        #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
         {
             self.control.ask_resume();
             self.mic.play();
@@ -353,11 +354,11 @@ impl Live {
 
     /// Paused, and the encoder has flushed the file so it can be played.
     fn preview_ready(&self) -> bool {
-        #[cfg(feature = "ui")]
+        #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
         {
             !self.clock.is_running() && self.control.stage() == Handshake::Flushed
         }
-        #[cfg(not(feature = "ui"))]
+        #[cfg(any(not(feature = "ui"), target_arch = "wasm32"))]
         {
             !self.clock.is_running()
         }
@@ -366,7 +367,7 @@ impl Live {
 
 /// Seconds without a single sample before the microphone counts as dead
 /// (a refused permission can deliver nothing instead of an error).
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 const NO_AUDIO_SECS: u64 = 3;
 
 /// In-progress microphone capture (tdesktop `VoiceRecordBar`): the default
@@ -383,7 +384,7 @@ pub struct VoiceCapture {
 /// Where a capture's audio comes from.
 enum Source {
     /// The microphone, until it is closed.
-    #[cfg_attr(not(feature = "ui"), allow(dead_code))]
+    #[cfg_attr(any(not(feature = "ui"), target_arch = "wasm32"), allow(dead_code))]
     Live(Live),
     /// A screenshot fixture of this length: no microphone, and its file is
     /// not deleted on Cancel.
@@ -394,7 +395,7 @@ enum Source {
 
 impl VoiceCapture {
     /// Start recording the default microphone.
-    #[cfg(feature = "ui")]
+    #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
     pub fn start() -> Result<Self, String> {
         use std::io::BufWriter;
         use std::sync::atomic::{AtomicU64, Ordering};
@@ -479,7 +480,7 @@ impl VoiceCapture {
         })
     }
 
-    #[cfg(not(feature = "ui"))]
+    #[cfg(any(not(feature = "ui"), target_arch = "wasm32"))]
     pub fn start() -> Result<Self, String> {
         Err("Recording needs the full Quill build.".into())
     }
@@ -569,7 +570,7 @@ impl VoiceCapture {
 
     /// The reason recording stopped on its own (device unplugged, no
     /// microphone access), if it did.
-    #[cfg(feature = "ui")]
+    #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
     pub fn failure(&self) -> Option<String> {
         use std::sync::atomic::Ordering;
         let Source::Live(live) = &self.source else {
@@ -591,7 +592,7 @@ impl VoiceCapture {
         })
     }
 
-    #[cfg(not(feature = "ui"))]
+    #[cfg(any(not(feature = "ui"), target_arch = "wasm32"))]
     pub fn failure(&self) -> Option<String> {
         None
     }
@@ -643,7 +644,7 @@ impl VoiceCapture {
 
     /// Close the microphone; the encoder ends once the stream's sender
     /// drops.
-    #[cfg(feature = "ui")]
+    #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
     fn stop_mic(&mut self) -> Option<Worker> {
         match std::mem::replace(&mut self.source, Source::Closed) {
             Source::Live(live) => {
@@ -658,7 +659,7 @@ impl VoiceCapture {
         }
     }
 
-    #[cfg(not(feature = "ui"))]
+    #[cfg(any(not(feature = "ui"), target_arch = "wasm32"))]
     fn stop_mic(&mut self) -> Option<Worker> {
         if matches!(self.source, Source::Live(_)) {
             self.source = Source::Closed;
@@ -673,13 +674,13 @@ impl VoiceCapture {
 }
 
 /// The encoder thread of a finished capture.
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 type Worker = std::thread::JoinHandle<Option<Result<u64, String>>>;
-#[cfg(not(feature = "ui"))]
+#[cfg(any(not(feature = "ui"), target_arch = "wasm32"))]
 type Worker = ();
 
 /// What the encoder reports: samples encoded, or why it failed.
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 fn join_worker(worker: Option<Worker>) -> Option<Result<u64, String>> {
     let worker = worker?;
     Some(
@@ -691,7 +692,7 @@ fn join_worker(worker: Option<Worker>) -> Option<Result<u64, String>> {
     )
 }
 
-#[cfg(not(feature = "ui"))]
+#[cfg(any(not(feature = "ui"), target_arch = "wasm32"))]
 fn join_worker(_worker: Option<Worker>) -> Option<Result<u64, String>> {
     None
 }
@@ -791,7 +792,7 @@ impl VoiceFinish {
 }
 
 /// Closes the microphone of `source` and hands back the encoder to join.
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 fn end_source(source: Source) -> Option<Worker> {
     match source {
         Source::Live(live) => {
@@ -802,7 +803,7 @@ fn end_source(source: Source) -> Option<Worker> {
     }
 }
 
-#[cfg(not(feature = "ui"))]
+#[cfg(any(not(feature = "ui"), target_arch = "wasm32"))]
 fn end_source(_source: Source) -> Option<Worker> {
     None
 }
@@ -994,7 +995,7 @@ mod tests {
         assert!(path.exists(), "a finished capture's file is the draft's");
     }
 
-    #[cfg(feature = "ui")]
+    #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
     #[test]
     fn a_pause_inside_one_timeout_after_a_resume_is_still_flushed() {
         let control = Control::default();

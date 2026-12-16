@@ -224,7 +224,7 @@ fn new_content_replaces_what_was_bound_to_the_old() {
     entry.polled = Some("{}".into());
     entry.poll = super::Poll::Asking {
         request: quill::ids::RequestId(1),
-        asked: std::time::Instant::now(),
+        asked: quill::clock::Instant::now(),
     };
     entry.replace_content(identity("new"), 150.0);
     assert_eq!(

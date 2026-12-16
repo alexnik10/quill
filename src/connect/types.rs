@@ -376,11 +376,11 @@ pub struct ConnectDriver<S: JsonSender> {
     pub(crate) flood_attempts: HashMap<u64, u8>,
     /// A `getCustomEmojiStickers` rate limit that was not retried: no
     /// lookup goes out before this time (`flood_retry::absorb_flood`).
-    pub(crate) custom_emoji_hold: Option<std::time::Instant>,
+    pub(crate) custom_emoji_hold: Option<crate::clock::Instant>,
     /// The requests this driver has out, for senders with no stage of their own.
     pub(crate) asked: super::asked::Asked,
     /// R5: when the stale-request sweep last scanned the registry.
-    pub(crate) last_request_sweep: Option<std::time::Instant>,
+    pub(crate) last_request_sweep: Option<crate::clock::Instant>,
     /// Whether this client follows the OS proxy (`system_proxy`).
     pub(crate) system_proxy: crate::system_proxy::Follow,
     pub(crate) network_seen: Option<super::ticks::Reach>,
@@ -480,6 +480,6 @@ pub(crate) enum OwnerClaim {
     /// [`OWNER_RETRY`], not one per update.
     Unsaved {
         user: i64,
-        retry_at: std::time::Instant,
+        retry_at: crate::clock::Instant,
     },
 }

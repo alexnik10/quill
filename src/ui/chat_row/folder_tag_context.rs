@@ -103,7 +103,7 @@ impl QuillApp {
                     online,
                     has_badge,
                     active,
-                    std::time::Instant::now(),
+                    quill::clock::Instant::now(),
                 );
                 let forum = forum.map(|forum| {
                     let icons: Vec<i64> = forum
@@ -163,7 +163,7 @@ impl QuillApp {
                     self.chat_swipe_label(chat)
                 };
                 let pin_drag = self.chat_list.pin.view().map(|(_, view)| {
-                    let now = std::time::Instant::now();
+                    let now = quill::clock::Instant::now();
                     (view.offset(chat.id.0, now), view.lift(chat.id.0, now))
                 });
                 let row = session_chat_row(

@@ -20,8 +20,8 @@ pub enum UserStatusKind {
 impl UserStatusKind {
     /// Cheap status line for the contacts list / user info panel.
     pub fn display(&self) -> String {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now = crate::clock::SystemTime::now()
+            .duration_since(crate::clock::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
         self.display_at(now)

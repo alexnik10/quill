@@ -198,8 +198,8 @@ impl QuillApp {
             self.story_weather_failed(cx);
             return;
         };
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now = quill::clock::SystemTime::now()
+            .duration_since(quill::clock::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs() as i64);
         let asked = match self.live.as_mut() {
             Some(live) => {

@@ -69,7 +69,7 @@ impl QuillApp {
     /// (`0..=1`) and the top bar slide (`0..=1`). Asks the frame clock for
     /// frames while either moves. An inactive window snaps.
     pub(super) fn selection_motion(&self, chat_id: ChatId, cx: &mut Context<Self>) -> (f32, f32) {
-        let now = std::time::Instant::now();
+        let now = quill::clock::Instant::now();
         // A drag that is about to select rows shows the mode already.
         let on = self.selection_visible_in(chat_id);
         let count = on.then(|| self.selection_shown_count(chat_id));
@@ -99,7 +99,7 @@ impl QuillApp {
                     check,
                     selected,
                     self.selection_animates(),
-                    std::time::Instant::now(),
+                    quill::clock::Instant::now(),
                 )
             },
         )

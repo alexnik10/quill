@@ -62,7 +62,7 @@ fn the_emoji_warm_up_fetches_once_per_story_and_need(cx: &mut TestAppContext) {
     let vcx = &mut vcx;
     let warm = |app: &Entity<QuillApp>, vcx: &mut VisualTestContext| {
         app.update(vcx, |app, _| {
-            app.warm_story_custom_emoji_with(std::time::Instant::now(), |_, _| true)
+            app.warm_story_custom_emoji_with(quill::clock::Instant::now(), |_, _| true)
         })
     };
     assert!(warm(&app, vcx), "the first tick warms");
@@ -85,7 +85,7 @@ fn a_failed_emoji_fetch_is_retried_on_the_next_tick(cx: &mut TestAppContext) {
     let vcx = &mut vcx;
     let tick = |app: &Entity<QuillApp>, vcx: &mut VisualTestContext, ok: bool| {
         app.update(vcx, |app, _| {
-            app.warm_story_custom_emoji_with(std::time::Instant::now(), |_, _| ok)
+            app.warm_story_custom_emoji_with(quill::clock::Instant::now(), |_, _| ok)
         })
     };
     assert!(tick(&app, vcx, false), "the first fetch runs and fails");
@@ -102,7 +102,7 @@ fn a_failed_emoji_fetch_is_retried_on_the_next_tick(cx: &mut TestAppContext) {
 fn a_tdlib_error_for_the_emoji_fetch_makes_the_next_tick_fetch_again(cx: &mut TestAppContext) {
     let (app, mut vcx) = open_app(cx, "ready-story-viewer");
     let vcx = &mut vcx;
-    let now = std::time::Instant::now();
+    let now = quill::clock::Instant::now();
     let warm = |app: &Entity<QuillApp>, vcx: &mut VisualTestContext, at| {
         app.update(vcx, |app, _| {
             app.warm_story_custom_emoji_with(at, |_, _| true)

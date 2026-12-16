@@ -18,6 +18,24 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(not(any(unix, windows)))]
+mod platform {
+    use super::{CommandState, Installed, Unavailable};
+    use std::path::Path;
+
+    pub(super) fn state(_exe: &Path) -> CommandState {
+        CommandState::Unavailable(Unavailable::NoExecutable)
+    }
+
+    pub(super) fn link_as_admin(_link: &Path, _target: &Path) -> Result<Installed, String> {
+        Err("Installing the quill command is unavailable on this platform.".into())
+    }
+
+    pub(super) fn add_to_user_path(_dir: &Path) -> Result<(), String> {
+        Err("Installing the quill command is unavailable on this platform.".into())
+    }
+}
+
 /// Where the command stands on this computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CommandState {

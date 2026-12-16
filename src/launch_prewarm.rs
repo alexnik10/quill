@@ -68,7 +68,7 @@ pub(crate) fn cache_stamp() -> String {
         .and_then(std::fs::metadata)
         .and_then(|meta| meta.modified())
         .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|time| time.duration_since(crate::clock::UNIX_EPOCH).ok())
         .map_or(0, |since| since.as_secs());
     format!("{os} {built}")
 }

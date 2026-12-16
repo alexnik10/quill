@@ -10,6 +10,7 @@ use super::{
     AudioFrame, CaptureError, CaptureEvent, FrameSink, MicCapture, MicControls, MicProcessor,
 };
 use crate::calls::engine::EXTERNAL_AUDIO_RATE;
+use crate::clock::Instant;
 use crate::cpal_stream::{
     RequestedInput, StreamErrors, device_name_matches, downmix_into, requested_input,
 };
@@ -20,7 +21,6 @@ use cpal::{
     FromSample, I24, SampleFormat, SizedSample, Stream, StreamConfig, SupportedStreamConfig,
 };
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 /// Whether the microphone's stream has failed. The stream's error callback
 /// runs on the audio thread and moves it to `Failed`; whether the stream

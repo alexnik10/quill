@@ -13,8 +13,9 @@ use gpui_kit::component::input::Textarea;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr, tr_with};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `photoEditorContentMargins`.
 const MARGIN: f32 = 20.0;

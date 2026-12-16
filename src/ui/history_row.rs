@@ -89,13 +89,13 @@ pub(crate) struct RowCacheStats {
 }
 
 impl RowCacheStats {
-    pub(crate) fn note_built(&mut self, started: std::time::Instant) {
+    pub(crate) fn note_built(&mut self, started: quill::clock::Instant) {
         self.rebuilds += 1;
         super::frame_clock::trace_history_rows("rebuilds", 1);
         super::frame_clock::trace_history_rows("rebuild us", micros(started));
     }
 
-    pub(crate) fn note_spliced(&mut self, rows: usize, started: std::time::Instant) {
+    pub(crate) fn note_spliced(&mut self, rows: usize, started: quill::clock::Instant) {
         self.splices += 1;
         self.rows_spliced += rows as u64;
         super::frame_clock::trace_history_rows("splices", 1);
@@ -103,7 +103,7 @@ impl RowCacheStats {
         super::frame_clock::trace_history_rows("splice us", micros(started));
     }
 
-    pub(crate) fn note_patched(&mut self, rows: usize, started: std::time::Instant) {
+    pub(crate) fn note_patched(&mut self, rows: usize, started: quill::clock::Instant) {
         self.rows_patched += rows as u64;
         super::frame_clock::trace_history_rows("chrome passes", 1);
         super::frame_clock::trace_history_rows("chrome us", micros(started));
@@ -111,7 +111,7 @@ impl RowCacheStats {
     }
 }
 
-fn micros(started: std::time::Instant) -> usize {
+fn micros(started: quill::clock::Instant) -> usize {
     usize::try_from(started.elapsed().as_micros()).unwrap_or(usize::MAX)
 }
 

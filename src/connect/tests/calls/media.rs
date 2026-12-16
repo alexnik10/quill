@@ -1,7 +1,7 @@
 //! Driver tests: call video frames, cameras and screen sharing.
 use super::*;
 use crate::calls::live_video::{LiveFrame, LiveKey, LiveRotation};
-use std::time::Instant;
+use crate::clock::Instant;
 
 /// Phase C2e: the engine's peer camera state reaches the tracked
 /// call through the pump; emissions for other call ids are dropped.

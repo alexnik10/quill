@@ -13,6 +13,7 @@ use super::app::QuillApp;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr};
 use quill::local_path::sandboxed_display_path;
@@ -21,7 +22,7 @@ use quill::pull_next::{
     PullMachine, Step,
 };
 use quill::task_hold::TaskHold;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `SlideAnimation` with `FromBottom`: `st::slideDuration * 2`,
 /// `anim::easeOutQuint`.

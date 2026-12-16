@@ -44,13 +44,14 @@ use super::inline_video::{InlineFrame, InlineTile};
 use super::video_player::{PlayState, Purpose, VideoPlayer};
 pub(super) use demand::Demand;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use stage::{Audio, Presence};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::{List, Seen, Sweep, Unopenable, Windows, note_sweep};
 
 /// `(chat id, message id)`.
@@ -852,7 +853,8 @@ impl InlineVideos {
 mod tests {
     use super::{INLINE_DECODE_BUDGET, OffScreenStep, RELEASE_AFTER, admits, off_screen_step};
     use crate::ui::inline_video::InlineTile;
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     #[test]
     fn a_player_painted_in_view_plays() {

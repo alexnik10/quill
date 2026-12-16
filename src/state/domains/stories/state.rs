@@ -2,10 +2,11 @@
 //! Added to by features in this domain only; `Session::new` builds it
 //! with `new`.
 use super::fetch::next_retry;
+use crate::clock::Instant;
 use crate::state::fetch::Fetch;
 use crate::state::*;
 use crate::story_page::StoryPageOps;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The close-friends list and the request loading it, in one value so a
 /// failure is matched to the `getCloseFriends` that asked (the viewer's

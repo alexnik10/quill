@@ -273,10 +273,10 @@ fn creating_while_a_one_to_one_call_hangs_up_is_allowed() {
         is_video: false,
         progress: crate::state::CallProgress::first(
             CallState::Ready(Default::default()),
-            std::time::Instant::now(),
+            crate::clock::Instant::now(),
         ),
         action: crate::state::CallAction::Idle,
-        started_at: std::time::Instant::now(),
+        started_at: crate::clock::Instant::now(),
         transport: Default::default(),
         signaling_queue: Vec::new(),
         signaling_dropped: 0,
@@ -295,7 +295,7 @@ fn creating_while_a_one_to_one_call_hangs_up_is_allowed() {
     );
     if let Some(call) = driver.session.calls.active_call.as_mut() {
         call.progress
-            .update(CallState::HangingUp, std::time::Instant::now());
+            .update(CallState::HangingUp, crate::clock::Instant::now());
     }
     driver
         .start_video_chat(CHAT, String::new(), 0)

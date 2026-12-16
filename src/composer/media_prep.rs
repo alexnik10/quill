@@ -14,10 +14,11 @@ use super::{
     AttachmentKind, ComposerAttachment, ComposerSnapshot, MediaSendOptions, PhotoScaleTimedOut,
     SendContent,
 };
+use crate::clock::Instant;
 use crate::video::{VideoNoteProbe, VideoNoteThumbnail, VideoProbe};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// All the files of one send together (every snapshot of it) may take this
 /// long to prepare, over each child's own limit: no new file is started once

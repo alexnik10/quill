@@ -5,7 +5,8 @@
 //! is zoomed in, so the wheel can zoom back out to fit.
 
 use super::transform::VIEWER_WHEEL_NOTCH_PX;
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// Trackpad scroll distance that moves one item: three wheel notches, so
 /// a light two-finger flick does not count as a notch.

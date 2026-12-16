@@ -13,8 +13,8 @@ use crate::ui::app::QuillApp;
 use crate::ui::demo::demo_media_allowlist;
 use crate::ui::screenshot_demo::{DemoSpec, register_demos};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::story_scene::{ItemKind, Rgba, ShapeItem, ShapeKind, TextStyle};
-use std::time::Instant;
 
 register_demos![
     DemoSpec::chats(

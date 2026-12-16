@@ -7,7 +7,7 @@
 //! `SliderState` entity, and the tick that re-renders while playing.
 #![deny(clippy::indexing_slicing)]
 
-use std::time::Instant;
+use crate::clock::Instant;
 
 /// Playback position for one audio/voice track.
 ///

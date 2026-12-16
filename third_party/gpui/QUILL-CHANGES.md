@@ -1075,3 +1075,11 @@ unchanged. Tests in `window::tests`:
 `claimed_long_press_is_no_right_click`; `long_press_is_claimed_only_when_started_prevents_default`
 and `stale_default_prevention_does_not_claim_long_press` expect the claim on
 these platforms.
+
+## wasm32 monotonic clock in input rate and interactive timing
+
+Changed by the Quill project for the interactive WASM website demo
+(`crates/quill-wasm-demo`). `src/input_rate.rs` and `src/interactive.rs`:
+use `gpui_scheduler::Instant` (which wraps `web_time::Instant` on
+`wasm32`) instead of `std::time::Instant` so `wasm32-unknown-unknown`
+never panics on clock reads.

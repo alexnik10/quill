@@ -2,6 +2,7 @@
 //! the same failure path an answer would take.
 use super::super::*;
 use super::*;
+use crate::clock::Instant;
 use crate::diagnostics::{DiagnosticSink, MemorySink};
 use crate::ids::{AccountKey, ChatId, RequestId};
 use crate::platform::MemorySecretStore;
@@ -9,7 +10,7 @@ use crate::state::Session;
 use crate::telegram::client::copy_and_parse;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(super) struct SwitchSender {
     pub(super) inner: Arc<RecordingSender>,

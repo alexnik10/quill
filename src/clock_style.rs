@@ -10,9 +10,10 @@
 //! the system.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use std::cell::Cell;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::local_time::CivilTime;
 

@@ -622,7 +622,7 @@ pub struct LinkBox {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkIcon {
     Unseen,
-    Playing { since: std::time::Instant },
+    Playing { since: crate::clock::Instant },
 }
 
 impl LinkBox {
@@ -635,7 +635,7 @@ impl LinkBox {
     }
 
     /// The first draw starts the play; later draws keep its start.
-    pub fn note_drawn(&mut self, now: std::time::Instant) {
+    pub fn note_drawn(&mut self, now: crate::clock::Instant) {
         if self.icon == LinkIcon::Unseen {
             self.icon = LinkIcon::Playing { since: now };
         }

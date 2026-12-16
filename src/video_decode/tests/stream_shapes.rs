@@ -6,11 +6,12 @@ use super::super::{
     OpenOptions, PixelOutput, Pixels, Player, SYNC_TOLERANCE, Shared, VideoFrame, lock,
 };
 use super::{decode_all, decoder, fixture, frame};
+use crate::clock::Instant;
 use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const FPS: f64 = 25.0;
 const FRAME_SECS: f64 = 1.0 / FPS;

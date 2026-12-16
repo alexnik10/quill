@@ -6,7 +6,23 @@ mod external;
 mod mock;
 mod stream;
 mod stream_feeder;
+#[cfg(not(target_arch = "wasm32"))]
 mod tgcalls;
+#[cfg(target_arch = "wasm32")]
+mod tgcalls {
+    use super::*;
+
+    pub struct TgcallsEngine;
+
+    impl TgcallsEngine {
+        pub fn load() -> Result<Self, EngineError> {
+            Err(EngineError::Unavailable)
+        }
+    }
+
+    pub fn await_call_teardown(_deadline: crate::clock::Instant) {}
+    pub fn preload_tgcalls() {}
+}
 mod types;
 
 pub use api::*;

@@ -4,10 +4,11 @@
 //! view tearing down), which freezes the UI when `Drop` runs there. These
 //! helpers hand the child to a detached thread that reaps it.
 
+use crate::clock::Instant;
 use std::process::Child;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Kill `child` now (sending the signal does not block) and reap it on a
 /// detached thread.

@@ -12,7 +12,8 @@ use gpui_kit::{
     TestAppContext, TouchPhase, VisualTestContext, WHEEL_GLIDE_DURATION, WheelGlide, Window, div,
     list, point, px,
 };
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 const FRAME: Duration = Duration::from_millis(16);
 

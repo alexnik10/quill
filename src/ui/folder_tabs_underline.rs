@@ -9,9 +9,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use gpui_kit::*;
+use quill::clock::Instant;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Instant;
 
 /// Matches `MotionTokens::default().spring_move` (`response = 280ms`, `damping = 0.85`).
 const RESPONSE_SECS: f32 = 0.28;

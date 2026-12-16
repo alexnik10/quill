@@ -20,11 +20,11 @@ use gpui_kit::{AppContext, Entity, TestAppContext, VisualTestContext, px, size};
 use quill::calls::engine::{GroupCallMode, StreamState};
 use quill::calls::live_video::convert::gradient_frame;
 use quill::calls::live_video::{LiveFrame, LiveRotation};
+use quill::clock::Instant;
 use quill::ids::{ChatId, MessageId};
 use quill::state::{ActiveGroupCall, VideoChatInfo};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
 
 pub(super) const CALL: i32 = 4601;
 

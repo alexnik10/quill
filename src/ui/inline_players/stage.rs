@@ -2,7 +2,7 @@
 //! against the screen, and what it does with sound.
 #![deny(clippy::indexing_slicing)]
 
-use std::time::Instant;
+use quill::clock::Instant;
 
 /// Where a slot's player is against the screen.
 ///

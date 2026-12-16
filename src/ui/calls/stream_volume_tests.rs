@@ -143,7 +143,10 @@ fn keyboard_focus_on_the_sound_toggle_opens_the_pill(cx: &mut TestAppContext) {
     let vcx = &mut vcx;
     let pill_open = |app: &Entity<QuillApp>, vcx: &mut VisualTestContext| {
         app.read_with(vcx, |app, _| {
-            app.stories.live.volume_pill.open(std::time::Instant::now())
+            app.stories
+                .live
+                .volume_pill
+                .open(quill::clock::Instant::now())
         })
     };
     assert!(!pill_open(&app, vcx));

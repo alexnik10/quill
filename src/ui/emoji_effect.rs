@@ -27,6 +27,7 @@ use super::frame_clock::TickDraw;
 use super::premium_sticker_effect;
 use super::sticker_player::{HeadId, Part, StickerView, ViewAsk};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::emoji_interaction::{EmojiEffect, MAX_PLAYS};
 use quill::ids::{ChatId, FileId, MessageId};
 use quill::state::Session;
@@ -35,7 +36,7 @@ use quill::telegram::envelope::{MessageContent, StickerFormat};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `kMaxDelay`: an effect whose sticker has not arrived by then
 /// is not played any more.
@@ -876,8 +877,8 @@ impl QuillApp {
                 .session()
                 .map(|s| message_emoji(s, &effect))
                 .unwrap_or_else(|| effect.sticker.emoji.clone());
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            let now_ms = quill::clock::SystemTime::now()
+                .duration_since(quill::clock::UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0);
             if let Some(live) = self.live.as_mut() {
@@ -895,7 +896,8 @@ mod tests {
         BADGE_GRACE, MAX_QUEUED, SHIFT_SHARE, START_WAIT, badge_within_grace, effect_origin,
         forget_account_notes, may_start, push_premium, shift_for, sticker_wait_over, with_active,
     };
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     #[test]
     fn a_missing_badge_ends_the_effect_at_the_grace() {

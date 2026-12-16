@@ -267,7 +267,7 @@ pub(super) unsafe fn send_picture(
         height,
         live_rotation(frame.rotation),
         planes,
-        std::time::Instant::now(),
+        crate::clock::Instant::now(),
     ) else {
         return;
     };

@@ -11,10 +11,11 @@
 //! the readers, never here: this runs on the receive thread and must not
 //! block.
 
+use crate::clock::Instant;
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// New messages kept for waiters.
 const BUFFER: usize = 256;

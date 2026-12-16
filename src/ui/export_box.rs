@@ -76,9 +76,18 @@ const EARLIEST: YearMonth = YearMonth {
 const CELL: f32 = 34.;
 
 pub(super) fn default_folder() -> PathBuf {
-    quill::file_prefs::configured_download_dir()
-        .or_else(|| directories::UserDirs::new().and_then(|d| d.download_dir().map(PathBuf::from)))
-        .unwrap_or_else(std::env::temp_dir)
+    #[cfg(target_arch = "wasm32")]
+    {
+        PathBuf::from("/wasm-downloads")
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        quill::file_prefs::configured_download_dir()
+            .or_else(|| {
+                directories::UserDirs::new().and_then(|d| d.download_dir().map(PathBuf::from))
+            })
+            .unwrap_or_else(std::env::temp_dir)
+    }
 }
 
 impl QuillApp {

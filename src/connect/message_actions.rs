@@ -34,7 +34,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         // The stories replied to: their picture fills the strip. `get_story`
         // skips cached and in-flight ones and those waiting out a failure,
         // so only a story actually asked for counts as attempted.
-        let now = std::time::Instant::now();
+        let now = crate::clock::Instant::now();
         for (chat_id, story_id) in self.session.reply_story_candidates(now) {
             self.get_story(chat_id, story_id)?;
         }

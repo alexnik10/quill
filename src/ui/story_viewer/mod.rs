@@ -16,6 +16,7 @@ use gpui_kit::component::input::Textarea;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::{ChatId, FileId, MessageId};
 use quill::lang::{keys, tr, tr_with};
 use quill::local_path::sandboxed_display_path;
@@ -26,7 +27,6 @@ use quill::telegram::envelope::{
     StoryChosenExtraReaction, StoryOriginView,
 };
 use std::collections::HashMap;
-use std::time::Instant;
 
 impl QuillApp {
     /// Phase 9.2: the viewer story's freshest `ParsedStory` (reaction

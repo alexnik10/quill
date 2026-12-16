@@ -1,6 +1,7 @@
 //! Connect gate: live TDLib connection bootstrap and shutdown.
 use super::closing::{Closable, CloseOutcome, QUIT_CLOSE_DEADLINE};
 use super::*;
+use crate::clock::Instant;
 use crate::credentials::TelegramCredentials;
 use crate::data_settings::load_data_storage_prefs;
 use crate::diagnostics::{Diagnostic, DiagnosticSink};
@@ -15,7 +16,7 @@ use crate::telegram::client::{LiveTdJson, OwnedEnvelope, ReceiveBridge};
 use crate::telegram::envelope::AuthorizationState;
 use crate::telegram::ffi::TdJsonError;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long `--connect-smoke` waits for `authorizationStateClosed`, and how
 /// long a closing client is drained in the background ([`CLOSE_GRACE`]).
@@ -202,6 +203,7 @@ impl LiveConnect {
         if self.driver.has_call_engine() {
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
         match crate::calls::engine::TgcallsEngine::load() {
             Ok(engine) => {
                 self.driver.set_call_engine(Box::new(engine));
@@ -222,6 +224,8 @@ impl LiveConnect {
                 note: "call-engine-unavailable-signaling-only",
             }),
         }
+        #[cfg(target_arch = "wasm32")]
+        let _ = diagnostics;
     }
 }
 

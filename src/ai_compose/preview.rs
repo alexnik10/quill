@@ -1,8 +1,8 @@
 //! The style link and the style preview's examples (tdesktop
 //! `boxes/preview_ai_tone_box.cpp`, `PreviewAiToneBox`).
 
+use crate::clock::Instant;
 use crate::ids::RequestId;
-use std::time::Instant;
 
 /// tdesktop's example count before the server says
 /// (`aicompose_tone_examples_num`, default 3).
@@ -103,8 +103,8 @@ impl StyleExamples {
 #[cfg(test)]
 mod tests {
     use super::{StyleExamples, style_link};
+    use crate::clock::Instant;
     use crate::ids::RequestId;
-    use std::time::Instant;
 
     fn ask(examples: &mut StyleExamples, request: u64) -> Option<usize> {
         let number = examples.next_number()?;

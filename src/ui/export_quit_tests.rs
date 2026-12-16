@@ -8,6 +8,7 @@ use gpui_kit::component::Root;
 use gpui_kit::{
     AppContext, Entity, QuitAnswer, TestAppContext, VisualContext, VisualTestContext, px, size,
 };
+use quill::clock::Instant;
 use quill::export::account::{AccountSettings, Section, Sections};
 use quill::export::{AccountExport, ChatExport, ExportSettings};
 use quill::rich_html::{PageLabels, RichHtmlExport, RichHtmlRequest};
@@ -18,7 +19,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context, Wake, Waker};
 use std::thread::Thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn new_app(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
     cx.update(gpui_kit::init);

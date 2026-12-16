@@ -26,9 +26,10 @@ use crate::calls::capture::{
 use crate::calls::engine::{
     CaptureTarget, ExternalFrameSender, MediaDeviceKind, TransportState, external_capture_enabled,
 };
+use crate::clock::Instant;
 use crate::wake::Signal;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Opens a microphone backend on its own thread: `(device name, controls,
 /// sink)`. The driver uses cpal; tests inject a fake.
@@ -283,7 +284,7 @@ impl CallCapture {
     }
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 fn open_cpal(
     device: Option<&str>,
     controls: Arc<MicControls>,
@@ -294,7 +295,7 @@ fn open_cpal(
     Ok(Box::new(mic))
 }
 
-#[cfg(not(feature = "ui"))]
+#[cfg(any(not(feature = "ui"), target_arch = "wasm32"))]
 fn open_cpal(
     _device: Option<&str>,
     _controls: Arc<MicControls>,

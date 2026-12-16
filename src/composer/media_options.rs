@@ -437,8 +437,8 @@ pub fn scaled_photo_for_send(
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| ext.eq_ignore_ascii_case("png"));
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let stamp = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_nanos());
     let dir = crate::scratch::temp_work_dir("quill-send-photos");
     let output = dir.join(format!("photo-{stamp}.{}", if png { "png" } else { "jpg" }));

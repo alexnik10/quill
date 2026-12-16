@@ -17,7 +17,8 @@
 use super::*;
 use crate::calls::engine::GroupAudioLevel;
 use crate::calls::speaker_levels::{SpeakerLevels, SpeakerLook};
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// The driver's levels for one group call, on a clock of its own.
 pub(crate) struct GroupLevels {

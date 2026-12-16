@@ -14,17 +14,17 @@
 // Downloading (and so unpacking) is part of the UI build only.
 #![cfg_attr(not(feature = "ui"), allow(dead_code))]
 // macOS unpacks with ditto (`macos::unpack`); the others with the in-process extractor.
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
 mod bundle;
 mod claim;
-#[cfg(any(feature = "ui", test))]
+#[cfg(all(any(feature = "ui", test), not(target_arch = "wasm32")))]
 mod fetch;
 mod layout;
 #[cfg(target_os = "macos")]
 mod macos;
 mod manifest;
 mod parent;
-#[cfg(any(feature = "ui", test))]
+#[cfg(all(any(feature = "ui", test), not(target_arch = "wasm32")))]
 mod signature;
 mod staged;
 mod swap;
@@ -492,7 +492,12 @@ fn unpack_package(archive: &Path, staged: &Path) -> std::io::Result<()> {
     {
         macos::unpack(archive, staged)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (archive, staged);
+        Err(std::io::Error::other("updates are unavailable on wasm32"))
+    }
+    #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
     {
         let kind = if cfg!(windows) {
             bundle::ArchiveKind::Zip
@@ -631,7 +636,15 @@ fn clear_interrupted_update(exe: &Path, layout: &Layout) {
     }
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", target_arch = "wasm32"))]
+pub fn download_and_stage(
+    _release: &ReleaseInfo,
+    _progress: &crate::updater::DownloadProgress,
+) -> Result<PathBuf, &'static str> {
+    Err("Updates are unavailable in the web demo.")
+}
+
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 pub fn download_and_stage(
     release: &ReleaseInfo,
     progress: &crate::updater::DownloadProgress,
@@ -671,8 +684,8 @@ pub fn download_and_stage(
         |_| "Could not create the update folder beside Quill. Check folder permissions.",
     )?;
     clear_interrupted_update(&target, &layout);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
     let stamp = format!(

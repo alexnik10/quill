@@ -1,6 +1,7 @@
 //! The registry's per-file download index agrees with its pending map.
 use super::*;
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 const FILES: i32 = 8;
 

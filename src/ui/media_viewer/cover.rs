@@ -4,7 +4,8 @@
 //! gets no ticks.
 
 use super::VIEWER_SHOW_MS;
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Opening {

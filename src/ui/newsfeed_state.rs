@@ -6,6 +6,7 @@ use super::app::QuillApp;
 use super::on_screen::Farewell;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::FileId;
 use quill::lang::{keys, tr};
 use quill::settings::NewsfeedViewMode;
@@ -13,7 +14,7 @@ use quill::telegram::envelope::{NewsfeedRecommendation, NewsfeedRecommendations}
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Which tab is active inside the Newsfeed view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -11,10 +11,11 @@ use super::{
     VideoPlayer, WATCH_INTERVAL, picture_trace_line, trace_line,
 };
 use gpui_kit::{EntityId, RenderImage};
+use quill::clock::Instant;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 thread_local! {
     /// The next `VideoPlayer::open`s on this thread get these backends, in

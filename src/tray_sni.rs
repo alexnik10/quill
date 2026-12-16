@@ -19,6 +19,7 @@
 //! every [`RETRY_EVERY`], so a desktop that finishes starting later wins.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::icon_badge::LatestSlot;
 use crate::locks::LockExt;
 use crate::tray::{TrayAction, TrayMenuTexts, render_tray_icon, rgba_to_argb32, tray_tooltip};
@@ -27,7 +28,7 @@ use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Delay between registration attempts while the desktop has no tray host.
 pub const RETRY_EVERY: Duration = Duration::from_secs(10);

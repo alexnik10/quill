@@ -1,7 +1,7 @@
 //! The 1:1 call's media transport stage.
 use super::*;
 use crate::calls::engine::ConnectParams;
-use std::time::Instant;
+use crate::clock::Instant;
 
 /// The 1:1 call's media transport. One value, so a phase can never sit
 /// next to a stale error and the retry budget lives with the call it

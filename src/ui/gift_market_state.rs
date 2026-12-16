@@ -7,9 +7,9 @@
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::gift_manage::GiftRecipient;
 use quill::gift_market::CraftGift;
-use std::time::Instant;
 
 /// One box of the gift market.
 #[derive(Debug, Clone, PartialEq, Eq)]

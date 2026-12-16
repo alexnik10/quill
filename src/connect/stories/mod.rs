@@ -1,5 +1,6 @@
 //! Connect driver: stories.
 use super::*;
+use crate::clock::Instant;
 use crate::ids::{ChatId, RequestId};
 use crate::state::{ActiveGroupCall, LiveStoryJoinIntent};
 use crate::state::{RequestPurpose, UploadId, UploadStage};
@@ -28,7 +29,6 @@ use crate::telegram::requests_story::{
     set_close_friends as set_close_friends_request, set_story_album_name,
     toggle_story_is_posted_to_chat_page,
 };
-use std::time::Instant;
 
 mod albums;
 mod music;
@@ -212,7 +212,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.session.stories.story_fetch.failed(
                 (chat_id.0, story_id),
                 None,
-                std::time::Instant::now(),
+                crate::clock::Instant::now(),
             );
         }
         sent
@@ -228,7 +228,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
         let stories = &self.session.stories;
         if stories.stories.contains_key(&(chat_id.0, story_id))
-            || stories.story_fetch_waiting((chat_id.0, story_id), std::time::Instant::now())
+            || stories.story_fetch_waiting((chat_id.0, story_id), crate::clock::Instant::now())
             || stories
                 .asks
                 .story_out((chat_id.0, story_id), &self.session.requests)

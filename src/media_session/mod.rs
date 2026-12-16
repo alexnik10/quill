@@ -13,9 +13,10 @@
 //! thread.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::locks::LockExt;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[cfg(all(feature = "ui", any(target_os = "linux", windows)))]
 mod worker;
@@ -170,8 +171,8 @@ mod tests {
     #[test]
     fn a_key_is_queued_and_wakes_a_paused_tick() {
         use super::{Command, LAST, clear, enqueue, push_command, take_commands};
+        use crate::clock::Instant;
         use crate::locks::LockExt;
-        use std::time::Instant;
         // One test for the queue and the owner: tests run in parallel and
         // share them. The owner is set directly, not through `publish`,
         // which would reach the OS widget.

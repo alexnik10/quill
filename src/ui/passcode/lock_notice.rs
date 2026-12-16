@@ -1,6 +1,6 @@
 //! The line under the lock screen's field: nothing, what the last try got
 //! wrong, or the flood wait that disables Unlock until it ends.
-use std::time::Instant;
+use quill::clock::Instant;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LockNotice {
@@ -43,7 +43,7 @@ impl LockNotice {
 #[cfg(test)]
 mod tests {
     use super::LockNotice;
-    use std::time::Instant;
+    use quill::clock::Instant;
 
     #[test]
     fn typing_clears_a_wrong_passcode_but_not_the_flood_wait() {

@@ -389,7 +389,7 @@ fn a_queued_popup_answer_is_applied_before_the_poll_shows_another(cx: &mut TestA
             window.emoji.set = Some(SetRequest {
                 custom_emoji_id: 777,
                 duration_secs: 0,
-                since: std::time::Instant::now(),
+                since: quill::clock::Instant::now(),
                 stage: SetStage::Resolving {
                     request: RequestId(1),
                 },

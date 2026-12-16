@@ -16,11 +16,12 @@ pub mod login;
 #[cfg(test)]
 mod tests;
 
+use crate::clock::Instant;
 use crate::ids::RequestId;
 use crate::local_time::{CivilTime, day_label, hhmm};
 use crate::webauthn::{CreationOptions, Registration};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long a fetched list counts as fresh before the next look asks
 /// again (tdesktop `kRequestTimeout`).

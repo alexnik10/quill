@@ -16,12 +16,13 @@
 
 use super::app::QuillApp;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::{ChatId, ChatMessage, MessageId, RequestId};
 use quill::state::HistoryMessage;
 use quill::telegram::envelope::MessageContent;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The crumbling front crosses the message in this long (tdesktop's
 /// particles start over the first 0.8 of their phase, ~0.5 s).

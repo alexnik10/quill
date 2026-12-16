@@ -1267,7 +1267,7 @@ impl WgpuRenderer {
             core.resources
                 .device
                 .poll(wgpu::PollType::Wait {
-                    submission_index: Some(submission),
+                    submission_index: submission,
                     timeout: Some(std::time::Duration::from_secs(5)),
                 })
                 .map_err(|error| anyhow::anyhow!("waiting for the snapshot failed: {error}"))?;
@@ -1586,7 +1586,7 @@ impl WgpuRendererCore {
         size: Size<DevicePixels>,
         clear_color: wgpu::Color,
         queries: Option<&mut (dyn FrameQueries + 'static)>,
-    ) -> Result<wgpu::SubmissionIndex> {
+    ) -> Result<Option<wgpu::SubmissionIndex>> {
         anyhow::ensure!(
             size.width.0 > 0 && size.height.0 > 0,
             "invalid render target size: {size:?}"
@@ -1631,7 +1631,7 @@ impl WgpuRendererCore {
         clear_color: wgpu::Color,
         kind: FrameKind,
         mut queries: Option<&mut (dyn FrameQueries + 'static)>,
-    ) -> Result<wgpu::SubmissionIndex> {
+    ) -> Result<Option<wgpu::SubmissionIndex>> {
         let frame_view = &target.create_view(&wgpu::TextureViewDescriptor::default());
         // QUILL: the frame's slots, planned before anything is drawn. What
         // the atlas holds counts as unknown until the frame is submitted
@@ -1931,8 +1931,11 @@ impl WgpuRendererCore {
         let submission = self
             .resources()
             .queue
-            .submit(std::iter::once(encoder.finish()))
-            .context("GPU frame submission did not start")?;
+            .submit(std::iter::once(encoder.finish()));
+        #[cfg(not(target_family = "wasm"))]
+        if submission.is_none() {
+            anyhow::bail!("GPU frame submission did not start");
+        }
         if kind == FrameKind::Frame {
             self.resources.yuv_surfaces.end_frame();
         }

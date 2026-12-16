@@ -640,7 +640,7 @@ fn a_video_chat_beside_a_live_story_keeps_its_transport() {
             2,
             crate::calls::live_video::LiveRotation::None,
             vec![0; 6],
-            std::time::Instant::now(),
+            crate::clock::Instant::now(),
         )
         .unwrap(),
     );
@@ -785,7 +785,7 @@ fn live_story_stars_commit_from_the_poll_with_no_viewer() {
     let mut h = watching();
     h.ingest(&LIVE_CALL.replace("JOINED", "true"));
     h.driver.add_live_story_reaction(1, 0).unwrap();
-    let wait = h.driver.next_deadline(std::time::Instant::now(), 0);
+    let wait = h.driver.next_deadline(crate::clock::Instant::now(), 0);
     assert!(
         wait.is_some_and(|wait| wait <= std::time::Duration::from_millis(ACCUMULATE_MS)),
         "the poll wakes for the commit: {wait:?}"
@@ -795,7 +795,7 @@ fn live_story_stars_commit_from_the_poll_with_no_viewer() {
         available: true,
     };
     h.driver
-        .poll_ticks(TickScope::Background, std::time::Instant::now(), network);
+        .poll_ticks(TickScope::Background, crate::clock::Instant::now(), network);
     assert_eq!(h.sent("commitPendingLiveStoryReactions"), 1);
 }
 

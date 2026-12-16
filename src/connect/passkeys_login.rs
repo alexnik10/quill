@@ -3,6 +3,7 @@
 //! ceremony's assertion back to it, and the app config the link depends
 //! on, all while signed out.
 use super::*;
+use crate::clock::Instant;
 use crate::ids::RequestId;
 use crate::passkeys::PasskeysPurpose;
 use crate::passkeys::login::{
@@ -12,7 +13,6 @@ use crate::passkeys::login::{
 use crate::state::{RequestPurpose, SettingsPurpose};
 use crate::telegram::envelope::AuthorizationState;
 use crate::webauthn::Assertion;
-use std::time::Instant;
 
 fn purpose(passkeys: PasskeysPurpose) -> RequestPurpose {
     RequestPurpose::Settings(SettingsPurpose::Passkeys(passkeys))

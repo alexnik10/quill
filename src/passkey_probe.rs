@@ -5,6 +5,7 @@
 //! present). Creates nothing, stores nothing.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::connect::{CLIENT_CLOSE_TIMEOUT, JsonSender, start_live_connect};
 use crate::connect_smoke::{SmokeOutcome, drive_until_terminal};
 use crate::credentials;
@@ -13,7 +14,7 @@ use crate::platform::live_secret_store;
 use crate::telegram::envelope::CommonPayload;
 use crate::telegram::envelope::EnvelopePayload;
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const EXTRA: u64 = 0x5051_0001;
 

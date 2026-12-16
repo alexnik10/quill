@@ -414,7 +414,12 @@ pub(crate) enum Fetch {
     Unreadable,
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", target_arch = "wasm32"))]
+pub(crate) fn fetch_release_json(_list: bool) -> Result<(u16, Vec<u8>), Fetch> {
+    Err(Fetch::Unreachable)
+}
+
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 /// The latest release (`list == false`) or the releases list, as status and
 /// body; the body is empty unless the status is 200. Blocking and bounded.
 pub(crate) fn fetch_release_json(list: bool) -> Result<(u16, Vec<u8>), Fetch> {

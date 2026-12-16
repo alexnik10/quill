@@ -10,14 +10,20 @@
 //! clients; a raw ALSA `hw:` device may refuse, in which case the tap
 //! reports an error.
 
+#[cfg(not(target_arch = "wasm32"))]
 use crate::calls::capture::mic_cpal::{CpalMic, MicHealth};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::calls::capture::{
     AudioFrame, CaptureError, FrameSink, LevelCell, MicCapture, MicControls,
 };
+#[cfg(not(target_arch = "wasm32"))]
 use crate::cpal_stream::MicThread;
 use crate::locks::LockExt;
+#[cfg(not(target_arch = "wasm32"))]
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Arc;
+use std::sync::Mutex;
 
 /// Where level readers get their values from. The driver's call audio
 /// takes a boxed source so tests can feed levels without a microphone.
@@ -31,12 +37,35 @@ pub trait LevelSource {
 
 /// An open microphone measured for levels, on its own thread. Dropping it
 /// closes the device there.
+#[cfg(not(target_arch = "wasm32"))]
 pub struct LevelTap {
     _device: MicThread<Infallible>,
     controls: Arc<MicControls>,
     health: MicHealth,
 }
 
+#[cfg(target_arch = "wasm32")]
+pub struct LevelTap;
+
+#[cfg(target_arch = "wasm32")]
+impl LevelTap {
+    pub fn open_default() -> Result<Self, String> {
+        Err("Microphone input is unavailable in the web demo.".into())
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl LevelSource for LevelTap {
+    fn take_level(&self) -> Option<f32> {
+        None
+    }
+
+    fn error(&self) -> Option<String> {
+        None
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 impl LevelTap {
     /// Open the default input device and start measuring the raw input,
     /// without noise suppression, as tdesktop's `AudioInputTester` does.
@@ -63,6 +92,7 @@ impl LevelTap {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl LevelSource for LevelTap {
     fn take_level(&self) -> Option<f32> {
         self.controls.level().take()

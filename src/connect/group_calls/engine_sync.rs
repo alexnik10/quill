@@ -8,7 +8,8 @@
 //! retried so the engine follows what the screen says; the wait only keeps
 //! a failing engine from being driven (and its error rewritten) on every
 //! tick or update.
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 const FIRST_WAIT: Duration = Duration::from_secs(1);
 const MAX_WAIT: Duration = Duration::from_secs(5);

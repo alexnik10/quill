@@ -5,8 +5,8 @@
 use super::*;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
+use quill::clock::Instant;
 use std::collections::HashMap;
-use std::time::Instant;
 
 /// Where the call window stands. A window being built is `Opening` (a second
 /// open waits for it); it leaves that stage when the window exists (`Open`)
@@ -619,7 +619,7 @@ impl GroupCallUi {
         Self {
             window: CallWindow::Closed,
             ptt: quill::calls::ptt::PushToTalk::new(),
-            ptt_clock: std::time::Instant::now(),
+            ptt_clock: quill::clock::Instant::now(),
             global_ptt: GlobalPtt::default(),
             tile_overlays: HashMap::new(),
             level_anim: quill::calls::audio_level::LevelAnimation::new(

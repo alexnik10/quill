@@ -138,7 +138,7 @@ impl LaunchFlow {
 /// window closes and TDLib hears `closeWebApp`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum HelperState {
-    Starting { since: std::time::Instant },
+    Starting { since: quill::clock::Instant },
     Ready,
     Wedged,
 }
@@ -147,13 +147,13 @@ pub(super) enum HelperState {
 pub(super) const HELPER_START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl HelperState {
-    pub(super) fn starting(now: std::time::Instant) -> Self {
+    pub(super) fn starting(now: quill::clock::Instant) -> Self {
         Self::Starting { since: now }
     }
 
     /// How long until a start that has not reported ready is given up
     /// (zero once it is); `None` for a helper that is ready or wedged.
-    pub(super) fn start_due_in(self, now: std::time::Instant) -> Option<std::time::Duration> {
+    pub(super) fn start_due_in(self, now: quill::clock::Instant) -> Option<std::time::Duration> {
         match self {
             Self::Starting { since } => {
                 Some(HELPER_START_TIMEOUT.saturating_sub(now.saturating_duration_since(since)))
@@ -226,7 +226,8 @@ mod tests {
 
     #[test]
     fn a_helper_that_never_reports_ready_is_given_up() {
-        use std::time::{Duration, Instant};
+        use quill::clock::Instant;
+        use std::time::Duration;
         let began = Instant::now();
         let helper = HelperState::starting(began);
         assert_eq!(helper.start_due_in(began), Some(HELPER_START_TIMEOUT));

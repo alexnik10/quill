@@ -8,13 +8,14 @@
 use super::super::app::QuillApp;
 use super::qr_path::{QrGrid, qr_svg};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::peer_qr::appearance::{GRADIENT_RADIUS_TO_CARD, GRADIENT_STEPS, gradient_stops};
 use quill::peer_qr::color::Rgb;
 use quill::peer_qr::layout::{CARD_WIDTH, card_layout};
 use smallvec::SmallVec;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A new backdrop fades in over the old one (tdesktop animates the
 /// appearance change).

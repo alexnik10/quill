@@ -2,7 +2,8 @@
 //! Space-hold speed boost and the delay before a stall shows a spinner.
 //! Pure (no GPUI); the UI feeds key presses and render times in.
 
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// tdesktop `mediaviewSpeedBoostHoldDelay` (media_view.style:251): Space
 /// held this long plays at [`SPEED_BOOST_RATE`] until it is released.

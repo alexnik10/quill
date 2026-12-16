@@ -34,8 +34,19 @@ mod rust_codecs;
 #[cfg(any(windows, test))]
 pub(crate) use rust_codecs::to_srgb;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_arch = "wasm32")))]
 mod libheif;
+#[cfg(target_arch = "wasm32")]
+mod libheif {
+    use super::{DecodeError, DecodeSize};
+
+    pub(super) fn decode(
+        _bytes: &[u8],
+        _size: DecodeSize,
+    ) -> Result<image::RgbaImage, DecodeError> {
+        Err(DecodeError::Unsupported)
+    }
+}
 #[cfg(target_os = "macos")]
 mod macos;
 /// A Core Graphics image drawn into straight-alpha sRGB RGBA (the video

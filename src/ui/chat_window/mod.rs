@@ -790,7 +790,7 @@ impl QuillApp {
         self.mini_app_window_closed(chat_id);
         self.connection
             .toasts
-            .window_closed(chat_id, std::time::Instant::now());
+            .window_closed(chat_id, quill::clock::Instant::now());
         // Its toast's fade goes too: one entry per window ever shown would
         // keep each last note's text for the rest of the run.
         if let Ok(mut toasts) = self.frame.surfaces.toasts.try_borrow_mut() {

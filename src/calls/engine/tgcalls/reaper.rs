@@ -8,11 +8,11 @@
 //! A process that exits during a teardown crashes in static destructors, so
 //! quit waits for this thread ([`await_call_teardown`]) and, if it is stuck
 //! past that, leaves through `_exit`.
+use crate::clock::Instant;
 use crate::locks::LockExt;
 use crate::thread_guard::{ffi_boundary, spawn_guarded};
 use std::sync::mpsc::{SendError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, Once, OnceLock, PoisonError};
-use std::time::Instant;
 
 type Job = Box<dyn FnOnce() + Send>;
 

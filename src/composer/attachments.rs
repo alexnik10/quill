@@ -404,8 +404,8 @@ pub fn clipboard_image_attachment(bytes: &[u8], extension: &str) -> Option<Compo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clock::{SystemTime, UNIX_EPOCH};
     use std::fs;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn attachment(name: &str, kind: AttachmentKind) -> ComposerAttachment {
         ComposerAttachment {

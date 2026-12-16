@@ -19,8 +19,9 @@
 //! Pure core, no GPUI.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::stories_strip::{EXPAND_AFTER, FULL_HEIGHT};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How far the list must be pulled past its top, in px, before the strip
 /// expands (`kExpandAfterRatio` of the strip's height).
@@ -139,8 +140,8 @@ mod tests {
     use super::{
         EXPAND_PULL_PX, REVEAL_DURATION, StripPull, collapse_due, pull_expands, pull_progress,
     };
+    use crate::clock::Instant;
     use crate::stories_strip::FULL_HEIGHT;
-    use std::time::Instant;
 
     #[test]
     fn a_short_pull_does_not_expand_and_a_long_one_does() {

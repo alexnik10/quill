@@ -12,13 +12,13 @@ use super::app::QuillApp;
 use super::text_reveal::{RevealGeometry, RevealPaint, RevealSink, TextReveal};
 use appear::Appearing;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::{ChatId, ChatMessage, MessageId};
 use quill::lang::{keys, tr};
 use quill::state::{HistoryMessage, unix_ms_now};
 use quill::telegram::envelope::{
     ChatKind, MessageContent, MessageSender, RichMessageContent, TextContent,
 };
-use std::time::Instant;
 
 /// Where the streamed reply on screen is (tdesktop keeps the same state
 /// on the draft's history item and its view).

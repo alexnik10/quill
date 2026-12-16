@@ -4,7 +4,8 @@
 //! title-bar button, a system shortcut), the viewer leaves the mode too.
 #![deny(clippy::indexing_slicing)]
 
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 /// How long a cancelled entry waits for the OS to finish going full
 /// screen before it gives up on giving the window back.
@@ -121,7 +122,8 @@ impl VideoFullscreen {
 #[cfg(test)]
 mod tests {
     use super::{CANCEL_WAIT, VideoFullscreen};
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     #[test]
     fn a_windowed_window_goes_full_screen_and_back() {

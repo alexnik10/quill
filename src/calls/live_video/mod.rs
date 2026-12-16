@@ -20,9 +20,9 @@
 
 pub mod convert;
 
+use crate::clock::Instant;
 use crate::locks::LockExt;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 /// How the sender turned the picture (WebRTC's `VideoRotation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

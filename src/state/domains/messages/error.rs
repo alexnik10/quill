@@ -78,7 +78,7 @@ impl Session {
                 chat_id,
                 message_id,
                 err.code,
-                std::time::Instant::now(),
+                crate::clock::Instant::now(),
             );
         }
         if let Some(p) = pending

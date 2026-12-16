@@ -6,11 +6,11 @@
 //!  helper_live -- --ignored`
 use super::helper::{Capability, HelperCarrierHost, HelperConfig};
 use super::*;
+use crate::clock::Instant;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 const ECHO_PAGE: &str = r#"<!doctype html><html><head><script>
 const b = window.TelegramWebProxy;

@@ -309,7 +309,7 @@ impl QuillApp {
         patches: Vec<RowPatch>,
         fresh: Vec<(usize, Option<RowChrome>)>,
         mark: ChromeMark,
-        started: std::time::Instant,
+        started: quill::clock::Instant,
         cx: &mut Context<Self>,
     ) {
         self.history.chrome_epoch = mark.epoch;

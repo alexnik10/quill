@@ -41,10 +41,10 @@ impl<S: JsonSender> ConnectDriver<S> {
         // Stream segments: the feeder answers the engine before the reducer
         // (and the flood retry, which would delay a live segment) sees it.
         self.note_server_time(&owned.envelope);
-        if self.absorb_stream_answer(&owned.envelope, std::time::Instant::now()) {
+        if self.absorb_stream_answer(&owned.envelope, crate::clock::Instant::now()) {
             return Ok(());
         }
-        if self.absorb_flood(&owned.envelope, std::time::Instant::now()) {
+        if self.absorb_flood(&owned.envelope, crate::clock::Instant::now()) {
             return Ok(());
         }
         // A conference join's answer renames its engine instance before

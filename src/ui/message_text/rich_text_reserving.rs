@@ -75,11 +75,21 @@ pub(super) struct RichPart {
 impl RichPart {
     /// The first run index of this text; [`RUN_BITS`] leaves room for its runs.
     pub(super) fn first_run(self) -> usize {
-        ((self.block + 1) << 40) | (self.part << RUN_BITS)
+        #[cfg(target_pointer_width = "32")]
+        {
+            ((self.block + 1) << 22) | (self.part << RUN_BITS)
+        }
+        #[cfg(not(target_pointer_width = "32"))]
+        {
+            ((self.block + 1) << 40) | (self.part << RUN_BITS)
+        }
     }
 }
 
 /// The low bits of a run index count runs within one text.
+#[cfg(target_pointer_width = "32")]
+pub(super) const RUN_BITS: u32 = 12;
+#[cfg(not(target_pointer_width = "32"))]
 pub(super) const RUN_BITS: u32 = 20;
 
 /// Lays out `text` with its runs numbered from `first_run`.

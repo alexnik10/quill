@@ -1,10 +1,10 @@
 //! Copying a downloaded file into the export folder so that a stop lands
 //! within one chunk and nothing half written sits under the final name.
+use crate::clock::SystemTime;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::SystemTime;
 
 const CHUNK: usize = 1 << 20;
 

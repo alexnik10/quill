@@ -428,7 +428,7 @@ fn a_silent_retry_runs_out_at_its_deadline_and_spends_the_budget() {
     use std::time::Duration;
     let (dir, mut driver, handle, sink, seq) = ready_call_driver();
     ingest_call_json(&mut driver, &seq, &sink, READY_CALL_JSON);
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     handle.emit_transport_state(77, TransportState::Failed);
     assert!(driver.request_tick(t0));
     let state = |driver: &ConnectDriver<_>| {
@@ -466,7 +466,7 @@ fn the_poll_loop_wakes_for_a_silent_retrys_deadline() {
     use crate::state::CALL_RECONNECT_WINDOW;
     let (dir, mut driver, handle, sink, seq) = ready_call_driver();
     ingest_call_json(&mut driver, &seq, &sink, READY_CALL_JSON);
-    let t0 = std::time::Instant::now();
+    let t0 = crate::clock::Instant::now();
     assert_eq!(driver.next_deadline(t0, 0), None);
     handle.emit_transport_state(77, TransportState::Failed);
     assert!(driver.request_tick(t0));

@@ -12,10 +12,10 @@
 use super::app::QuillApp;
 use gpui_kit::*;
 use quill::agent::ui_driver::takeover::RealInput;
+use quill::clock::Instant;
 use quill::presence::should_be_online;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
 
 fn epoch() -> Instant {
     static EPOCH: OnceLock<Instant> = OnceLock::new();

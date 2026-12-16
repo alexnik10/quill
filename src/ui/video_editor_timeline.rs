@@ -11,6 +11,7 @@ use super::app::QuillApp;
 use super::video_editor::{EditorTarget, VideoEditorDialog, palette};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::video_timeline::{
     DOT_ACTIVE_SIZE, DOT_SIZE, GRIP_HEIGHT, GRIP_WIDTH, Grab, HEIGHT, LABEL_HEIGHT, LABEL_SKIP,
     Moved, PLAYHEAD_OUTLINE, PLAYHEAD_OVERFLOW, PLAYHEAD_WIDTH, RADIUS, SIZE_SKIP, STRIP_HEIGHT,
@@ -19,7 +20,7 @@ use quill::video_timeline::{
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// `kDotDuration`: the cover dot grows while the head is held.
 const DOT_MS: u64 = 500;

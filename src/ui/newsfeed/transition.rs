@@ -9,9 +9,9 @@ use super::super::newsfeed_state::{
     ViewModeTransition,
 };
 use gpui_kit::*;
+use quill::clock::{Duration, Instant};
 use quill::settings::NewsfeedViewMode;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
 
 /// Duration of the Collapsed <-> Expanded density transition (within 200-240 ms).
 pub(super) const VIEW_MODE_TRANSITION_DURATION: Duration = Duration::from_millis(220);

@@ -6,8 +6,8 @@ use super::*;
 /// screenshot demo — three connected websites (injected, no live
 /// Telegram).
 pub(in crate::ui) fn demo_websites() -> Vec<ParsedWebsite> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now = quill::clock::SystemTime::now()
+        .duration_since(quill::clock::UNIX_EPOCH)
         .map(|d| d.as_secs() as i32)
         .unwrap_or(0);
     vec![

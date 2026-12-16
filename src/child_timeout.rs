@@ -8,12 +8,13 @@
 //! [`io::ErrorKind::TimedOut`].
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::locks::lock_or_recover;
 use crate::media_tools::NoConsole;
 use std::io::{self, Read};
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How often a running child is checked for exit.
 const POLL: Duration = Duration::from_millis(10);

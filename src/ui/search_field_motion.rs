@@ -10,9 +10,10 @@
 
 use crate::ui::motion::{Glide, linear};
 use gpui_kit::Pixels;
+use quill::clock::Instant;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// `st::dialogsFilter.duration` and `st::dialogsCancelSearch.duration`.
 const DURATION: Duration = Duration::from_millis(150);
@@ -71,7 +72,8 @@ fn follow(cell: &Cell<Option<Glide>>, on: bool, animate: bool, now: Instant) -> 
 #[cfg(test)]
 mod tests {
     use super::FieldMotion;
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     #[test]
     fn the_first_frame_shows_the_state_without_motion() {

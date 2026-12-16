@@ -7,6 +7,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::{FIDO_USAGE_CTAPHID, FIDO_USAGE_PAGE};
+use crate::clock::Instant;
 use crate::webauthn::ctap2::ctaphid::{HidDevice, HidError};
 use core_foundation_sys::base::{
     CFGetTypeID, CFIndex, CFRelease, CFRetain, CFTypeRef, kCFAllocatorDefault,
@@ -17,7 +18,7 @@ use core_foundation_sys::set::{CFSetGetCount, CFSetGetValues, CFSetRef};
 use core_foundation_sys::string::{CFStringCreateWithCString, CFStringRef, kCFStringEncodingUTF8};
 use std::collections::VecDeque;
 use std::ffi::{CStr, c_void};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 type IOHIDManagerRef = *mut c_void;
 type IOHIDDeviceRef = *mut c_void;

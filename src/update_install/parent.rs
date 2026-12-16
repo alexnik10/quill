@@ -2,7 +2,8 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::claim;
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// `ERROR_INVALID_PARAMETER`: OpenProcess says no process has that id, so
 /// the parent is gone. Any other failure (access denied, an elevated or

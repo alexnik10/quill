@@ -7,11 +7,12 @@ use super::engine::{Open, Stage, Taking};
 use super::source::{Source, frame_len};
 use super::store::{self, Scratch, StoredFrame};
 use super::{ClipInfo, ClipKey, Rendered};
+use crate::clock::Instant;
 use crate::locks::lock_or_recover;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::MutexGuard;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(super) fn run(me: usize, shared: &Shared) {
     // The clips this worker opened: ThorVG canvases stay on the thread

@@ -18,6 +18,7 @@ use crate::ui::groups::apply_ready_channels;
 use crate::ui::screenshot_demo::{DemoSpec, register_demos};
 use gpui_kit::*;
 use quill::calls::engine::{GroupCallMode, StreamState};
+use quill::clock::Instant;
 use quill::diagnostics::DiagnosticSink;
 use quill::ids::{ChatId, FileId};
 use quill::live_story::PendingLiveReaction;
@@ -30,7 +31,7 @@ use quill::telegram::envelope::{
 use quill::text::{TextEntity, TextEntityKind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const CHANNEL: i64 = 13;
 const STORY: i32 = 61;

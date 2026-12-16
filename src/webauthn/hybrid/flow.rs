@@ -12,6 +12,7 @@ use super::noise::{AwaitingResponse, Crypter, Initiator};
 use super::qr::{self, Derived, QrKey};
 use super::tunnel::{Stop, Tunnel, TunnelError};
 use super::{DEFAULT_TIMEOUT, Environment};
+use crate::clock::Instant;
 use crate::webauthn::ceremony::{CeremonyCommand, CeremonyEvent, HybridQr, Link};
 use crate::webauthn::ctap2::commands::{
     none_attestation_object, parse_got_assertion, parse_made_credential,
@@ -23,7 +24,7 @@ use crate::webauthn::{
 use ciborium::Value;
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long the worker waits for a scan event before it looks at Cancel,
 /// the deadline and the dialog's commands again.

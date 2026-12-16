@@ -639,7 +639,7 @@ impl QuillApp {
     /// Pinned drag, pointer moved (tdesktop `updateReorderPinned`): the
     /// first move starts the reorder, later ones swap rows live.
     pub(super) fn pin_drag_move(&mut self, drag: &PinnedChatDrag, y: f32, cx: &mut Context<Self>) {
-        let now = std::time::Instant::now();
+        let now = quill::clock::Instant::now();
         // The view moved on under the drag (a folder, the archive): its
         // pinned list is off screen, so the drag goes, unsaved.
         if !self.pinned_list_shown(drag.archived) {
@@ -704,7 +704,7 @@ impl QuillApp {
     /// `savePinnedOrder`): the dragged row slides into its slot and the
     /// full order goes out as `setPinnedChats`.
     pub(super) fn finish_pin_drag(&mut self, cx: &mut Context<Self>) {
-        let Some((archived, dragged)) = self.chat_list.pin.release(std::time::Instant::now())
+        let Some((archived, dragged)) = self.chat_list.pin.release(quill::clock::Instant::now())
         else {
             return;
         };

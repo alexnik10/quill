@@ -19,7 +19,8 @@
 #![deny(clippy::indexing_slicing)]
 
 use gpui_kit::Task;
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 #[cfg(test)]
 thread_local! {
@@ -267,7 +268,8 @@ impl ControlsFade {
 #[cfg(test)]
 mod tests {
     use super::{ControlsFade, HIDE_TIMEOUT, SLIDE};
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     #[test]
     fn normal_window_follows_the_mouse() {

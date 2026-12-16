@@ -13,9 +13,10 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
+use quill::clock::Instant;
 use quill::earn::*;
 use quill::lang::{keys, tr, tr_with, trn_with};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::ui::shell::one_shot_dialog_content as one_shot;
 /// A centered box title (tdesktop `st::boxTitle` with `al_top`).

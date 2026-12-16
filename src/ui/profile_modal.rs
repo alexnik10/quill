@@ -17,10 +17,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::state::InfoPanelTarget;
 use quill::telegram::envelope::MessageSender;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(in crate::ui) const MODAL_WIDTH: f32 = 380.;
 const OPEN_FADE: Duration = Duration::from_millis(160);

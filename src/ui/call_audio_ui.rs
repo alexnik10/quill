@@ -15,10 +15,11 @@ use quill::calls::audio_level::{
     MIC_TEST_ANIMATION_MS, MIC_TEST_UPDATE_MS, meter_lit_lines, peak_from_level,
 };
 use quill::calls::level_tap::{LevelSource, LevelTap};
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use std::cell::Cell;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Settings > Calls' microphone test. While the device opens, a click
 /// cancels: the test shows as running from the click on, and the stage owns

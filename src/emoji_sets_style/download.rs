@@ -78,7 +78,14 @@ pub fn remove_custom(app_root: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "ui")]
+#[cfg(all(feature = "ui", target_arch = "wasm32"))]
+fn fetch(_url: &str, _progress: &Progress) -> Result<Vec<u8>, DownloadError> {
+    Err(DownloadError::from(
+        "Emoji set downloads are unavailable in the web demo.",
+    ))
+}
+
+#[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 fn fetch(url: &str, progress: &Progress) -> Result<Vec<u8>, DownloadError> {
     use std::io::Read;
     use std::sync::atomic::Ordering;

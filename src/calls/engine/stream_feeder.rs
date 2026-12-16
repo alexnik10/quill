@@ -34,11 +34,11 @@
 //!   ResyncNeeded so the engine never waits on a request that will not
 //!   come back.
 use super::*;
+use crate::clock::Instant;
 use crate::ids::RequestId;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use std::collections::HashMap;
-use std::time::Instant;
 
 /// Segment parts in flight at once, a guard against a runaway rather than
 /// a limit a healthy stream meets: tgcalls keeps a short buffer of

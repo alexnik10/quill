@@ -402,7 +402,9 @@ pub fn serialize_workbook(sheets: &[Sheet]) -> Vec<u8> {
 pub(crate) fn zip(parts: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     let mut central: Vec<u8> = Vec::new();
-    let (time, date) = crate::folder_archive::dos_time(std::time::SystemTime::now());
+    let secs = u64::try_from(crate::clock::unix_now_secs()).unwrap_or(0);
+    let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+    let (time, date) = crate::folder_archive::dos_time(now);
     for (name, data) in parts {
         let mut crc = flate2::Crc::new();
         crc.update(data);

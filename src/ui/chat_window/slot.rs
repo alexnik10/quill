@@ -266,7 +266,7 @@ impl WindowSlot {
             member_input: QuillApp::new_member_search_field(window, cx),
             share: ShareUi::new(window, cx, forward_search_input),
             lock_field: LockField::new(window, cx, app.account.passcode.is_locked()),
-            surfaces: Surfaces::new(std::time::Instant::now()),
+            surfaces: Surfaces::new(quill::clock::Instant::now()),
             motion: MotionState::default(),
             menu: MenuFocus::new(cx),
             slices: WindowSlices::new(Some(chat_id), cx)

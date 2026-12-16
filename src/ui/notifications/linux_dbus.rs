@@ -153,11 +153,11 @@ static CONNECT_RETRY: Mutex<RetryGate> = Mutex::new(RetryGate { failed_at: None 
 /// The last failed connect, and whether the next may run.
 #[derive(Debug)]
 struct RetryGate {
-    failed_at: Option<std::time::Instant>,
+    failed_at: Option<quill::clock::Instant>,
 }
 
 impl RetryGate {
-    fn due(&self, now: std::time::Instant) -> bool {
+    fn due(&self, now: quill::clock::Instant) -> bool {
         self.failed_at
             .is_none_or(|at| now.saturating_duration_since(at) >= REPROBE)
     }
@@ -189,7 +189,7 @@ pub(super) fn notifier_on_worker(clicks: &AccountClicks) -> Option<Arc<Notifier>
     if let Some(notifier) = current_notifier() {
         return Some(notifier);
     }
-    let now = std::time::Instant::now();
+    let now = quill::clock::Instant::now();
     if !gate.due(now) {
         return None;
     }
@@ -226,7 +226,7 @@ enum Probe {
     },
     Answered {
         service: quill::notify::custom::NativeService,
-        at: std::time::Instant,
+        at: quill::clock::Instant,
     },
 }
 
@@ -241,7 +241,7 @@ impl Probe {
     }
 
     /// Whether a question now starts a probe.
-    fn due(&self, now: std::time::Instant) -> bool {
+    fn due(&self, now: quill::clock::Instant) -> bool {
         use quill::notify::custom::NativeService;
         match self {
             Self::Idle => true,
@@ -275,7 +275,7 @@ pub(in crate::ui) fn linux_service_capabilities() -> quill::notify::custom::Nati
     use quill::notify::custom::NativeService;
     static PROBE: Mutex<Probe> = Mutex::new(Probe::Idle);
     let mut probe = lock(&PROBE);
-    let now = std::time::Instant::now();
+    let now = quill::clock::Instant::now();
     if probe.due(now) {
         let last = probe.reported();
         // The thread's answer waits for this lock, so it lands after the
@@ -284,7 +284,7 @@ pub(in crate::ui) fn linux_service_capabilities() -> quill::notify::custom::Nati
             let service = ask_daemon();
             *lock(&PROBE) = Probe::Answered {
                 service,
-                at: std::time::Instant::now(),
+                at: quill::clock::Instant::now(),
             };
             // The page and the delivery path read it on their next frame.
             quill::wake::UPDATES.poke();
@@ -499,7 +499,7 @@ mod tests {
     /// notification is asked for again after the re-probe interval.
     #[test]
     fn a_failed_connect_is_retried_after_the_reprobe_interval() {
-        let start = std::time::Instant::now();
+        let start = quill::clock::Instant::now();
         let mut gate = RetryGate { failed_at: None };
         assert!(gate.due(start), "the first connect runs");
         gate.failed_at = Some(start);
@@ -510,7 +510,7 @@ mod tests {
     #[test]
     fn a_missing_daemon_is_asked_again_only_by_a_question_after_the_interval() {
         use quill::notify::custom::NativeService;
-        let start = std::time::Instant::now();
+        let start = quill::clock::Instant::now();
         assert!(Probe::Idle.due(start), "the first question probes");
         let missing = Probe::Answered {
             service: NativeService::Missing,

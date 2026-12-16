@@ -8,8 +8,9 @@
 //! follows at once, as before.
 
 use super::super::motion::Glide;
+use quill::clock::Instant;
 use quill::layout_style::Curve;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A height change this soon after a composer bar moved is the bar's.
 const BAR_QUIET: Duration = Duration::from_millis(50);

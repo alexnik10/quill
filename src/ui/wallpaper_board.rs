@@ -5,8 +5,9 @@
 
 use super::wallpaper::Wallpaper;
 use super::wallpaper_source::Rendered;
+use quill::clock::Instant;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Finished results nobody picked up are dropped past this many (oldest first).
 /// Large enough that a full Telegram wallpaper gallery finishes in one pass

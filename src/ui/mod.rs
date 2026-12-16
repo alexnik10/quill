@@ -90,6 +90,8 @@ mod frame_grid;
 mod free_heap;
 pub mod link_inbox;
 mod wake_wait;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod wasm_demo_hooks;
 mod widget_bubble;
 mod widget_consent;
 mod widget_runtime;
@@ -244,6 +246,10 @@ mod archive_hint;
 mod archive_mute_suggestion;
 mod archive_row;
 mod attach_bots;
+#[cfg(not(target_arch = "wasm32"))]
+mod audio;
+#[cfg(target_arch = "wasm32")]
+#[path = "audio_wasm.rs"]
 mod audio;
 mod audio_playback;
 mod auth_registration;
@@ -275,6 +281,10 @@ mod call_panel_backdrop;
 mod call_panel_button;
 mod call_panel_devices;
 mod call_panel_notices;
+#[cfg(not(target_arch = "wasm32"))]
+mod call_sounds;
+#[cfg(target_arch = "wasm32")]
+#[path = "call_sounds_wasm.rs"]
 mod call_sounds;
 mod call_tones;
 mod call_ui;

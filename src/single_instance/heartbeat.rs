@@ -3,9 +3,9 @@
 //! frozen, and the second launch would exit with nothing on screen.
 //! tdesktop checks its main thread before it answers too (`sandbox.cpp`).
 
+use crate::clock::Instant;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Condvar, Mutex};
-use std::time::Instant;
 
 /// Where [`Heartbeat::answered_by`] reads the time, so a test can move it.
 pub(super) trait Clock: Sync {

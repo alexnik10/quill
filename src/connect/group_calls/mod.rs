@@ -70,7 +70,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     pub(crate) fn pump_group_call_transport(
         &mut self,
         before: [Option<i32>; 2],
-        now: std::time::Instant,
+        now: crate::clock::Instant,
     ) -> Result<(), ConnectSendError> {
         let after = self.session.calls.group_call_ids();
         for before_id in before.into_iter().flatten() {
@@ -92,7 +92,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// list, and a mute or camera switch the engine refused, which is
     /// retried here. A call still connecting is driven by its join answer,
     /// an update, so a failing connect is not retried every poll.
-    pub(crate) fn pump_connected_group_calls(&mut self, now: std::time::Instant) {
+    pub(crate) fn pump_connected_group_calls(&mut self, now: crate::clock::Instant) {
         let connected = self.session.calls.group_call_ids().map(|id| {
             id.filter(|id| {
                 self.session
@@ -110,7 +110,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     fn pump_one_group_call(
         &mut self,
         group_call_id: i32,
-        now: std::time::Instant,
+        now: crate::clock::Instant,
     ) -> Result<(), ConnectSendError> {
         // Track feeds whose video went off end now, engine or not.
         self.sync_call_feeds(group_call_id);

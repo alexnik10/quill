@@ -404,7 +404,7 @@ fn a_switch_settles_the_side_column_instead_of_sliding_the_old_panel_out(cx: &mu
         ..PanelSet::default()
     };
     app.update(&mut vcx, |app, _| {
-        let now = std::time::Instant::now();
+        let now = quill::clock::Instant::now();
         app.frame.panels.settle(open, false, now);
         assert_eq!(app.frame.panels.drawn(PanelSet::default(), now), open);
     });
@@ -413,7 +413,7 @@ fn a_switch_settles_the_side_column_instead_of_sliding_the_old_panel_out(cx: &mu
         let drawn = app
             .frame
             .panels
-            .drawn(PanelSet::default(), std::time::Instant::now());
+            .drawn(PanelSet::default(), quill::clock::Instant::now());
         assert!(drawn.is_empty(), "the old account's panel is not drawn");
     });
 }

@@ -11,10 +11,11 @@ use super::{
     vsync_tick,
 };
 use gpui_kit::EntityId;
+use quill::clock::Instant;
 use quill::sticker_playback::player::head::pick;
 use quill::sticker_playback::player::{PlayMode, Timeline};
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn hz(rate: f64) -> Duration {
     Duration::from_secs_f64(1.0 / rate)

@@ -8,9 +8,9 @@
 //! quietly and the media keys are simply not wired.
 
 use super::{Command, NowPlaying, push_command};
+use crate::clock::Instant;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 use zbus::blocking::connection::Builder;
 use zbus::interface;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};

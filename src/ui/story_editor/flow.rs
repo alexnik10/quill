@@ -9,9 +9,9 @@ use super::{Panel, Stage, StoryEditor, TextEdit};
 use crate::ui::app::QuillApp;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use std::path::PathBuf;
-use std::time::Instant;
 
 /// What became of a render.
 enum Rendered {

@@ -16,6 +16,7 @@
 //! ([`PsaLabels::about`](crate::promotion::PsaLabels::about)).
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::ids::ChatId;
 use crate::locks::LockExt;
 use crate::promotion::top_promotion;
@@ -25,7 +26,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const FILE_NAME: &str = "psa_about_seen.json";
 

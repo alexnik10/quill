@@ -17,7 +17,8 @@
 
 use crate::ui::sidebar_reveal::ease_out_cubic;
 use crate::ui::text_reveal::{RevealCut, RevealLine};
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 /// `kFullLineAppearDuration`.
 const LINE: Duration = Duration::from_millis(300);

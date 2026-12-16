@@ -79,7 +79,7 @@ fn a_client_logging_out_is_closed_by_its_logout() {
     let mut driver = ready_driver(&recorder, prepared, &sink, &seq);
     driver.request_logout().expect("logOut goes out");
     crate::connect::closing::begin_close(&mut driver);
-    crate::connect::closing::release_close(&mut driver, std::time::Instant::now());
+    crate::connect::closing::release_close(&mut driver, crate::clock::Instant::now());
     assert_eq!(close_requests(&recorder), 0, "the logOut closes it");
     assert!(matches!(
         driver.session.shutdown,
@@ -87,7 +87,7 @@ fn a_client_logging_out_is_closed_by_its_logout() {
     ));
     driver.session.shutdown =
         ShutdownPhase::LogoutRefused(crate::telegram::envelope::TdError::from_code(400));
-    crate::connect::closing::release_close(&mut driver, std::time::Instant::now());
+    crate::connect::closing::release_close(&mut driver, crate::clock::Instant::now());
     assert_eq!(close_requests(&recorder), 1, "refused: closed instead");
     let _ = std::fs::remove_dir_all(dir);
 }

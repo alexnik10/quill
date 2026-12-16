@@ -8,8 +8,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::{DockModel, Registry, WindowMenuState};
+use quill::clock::Instant;
 use quill::ids::AccountKey;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long the account registry read from disk is trusted when nothing
 /// else changed (the registry is what no update announces). It is checked on
@@ -111,8 +112,9 @@ impl MenuSync {
 mod tests {
     use super::{MenuSync, REGISTRY_MAX_AGE};
     use crate::ui::os_menus::{DockModel, Registry, WindowMenuState};
+    use quill::clock::Instant;
     use quill::ids::AccountKey;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     fn pair(locked: bool) -> (DockModel, WindowMenuState) {
         (

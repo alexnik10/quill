@@ -892,7 +892,7 @@ fn a_stale_proxy_list_whose_refetch_cannot_be_sent_is_asked_again_after_the_wait
     use crate::proxy::ProxyFetch;
     use crate::proxy_ops::UNSENT_RETRY_AFTER;
     let mut t = Flaky::new();
-    let now = std::time::Instant::now();
+    let now = crate::clock::Instant::now();
     t.sender.refuse(&["getProxies"]);
     t.driver.session.settings.proxy.ops.invalidate();
     assert!(t.driver.refresh_proxies_if_stale_at(now).is_err());

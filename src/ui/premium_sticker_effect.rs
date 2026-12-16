@@ -21,6 +21,7 @@ use super::sticker_player::{HeadId, Part};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::emoji_interaction::EmojiEffect;
 use quill::ids::{AccountKey, ChatId, FileId, MessageId};
 use quill::lang::{keys, tr};
@@ -28,7 +29,7 @@ use quill::power_saving;
 use quill::telegram::envelope::{StickerContent, StickerFormat, StickerItem};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `kPremiumMultiplier`: the effect is this many times the sticker.
 const SIZE_FACTOR: f32 = 1.0 + 0.245 * 2.0;
@@ -427,7 +428,7 @@ mod tests {
                 bounds: Bounds::new(point(px(0.), px(0.)), size(px(10.), px(10.))),
                 outgoing: false,
                 animation: quill::ids::FileId(1),
-                at: std::time::Instant::now(),
+                at: quill::clock::Instant::now(),
             },
         );
         notes.keep_shown(Some(&first), &[7]);

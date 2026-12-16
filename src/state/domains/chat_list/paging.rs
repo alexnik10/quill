@@ -1,7 +1,8 @@
 //! Where a chat list's paging stands (`loadChats` for the main list and the
 //! archive).
+use crate::clock::Instant;
 use crate::ids::RequestId;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The stage of one chat list's paging, one value instead of an
 /// "exhausted" flag beside a retry slot.

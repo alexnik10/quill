@@ -22,7 +22,8 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::super::PlayState;
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 /// tdesktop `kWaitingShowDelay`: the opening spinner's delay.
 pub(crate) const OPENING_SPINNER: Duration = Duration::from_millis(500);
@@ -187,7 +188,8 @@ impl LiveOverlayClock {
 mod tests {
     use super::{CONNECTING_AFTER, LiveInput, LiveOverlay, LiveOverlayClock, OPENING_SPINNER};
     use crate::ui::video_player::{PlayState, STALL_AFTER};
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     fn input(state: Option<PlayState>) -> LiveInput {
         LiveInput::Expected(state)

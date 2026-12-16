@@ -460,8 +460,8 @@ mod tests {
     fn run_copy_creates_missing_default_dir_but_rejects_missing_custom_dir() {
         let base = std::env::temp_dir().join(format!(
             "quill-run-copy-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            quill::clock::SystemTime::now()
+                .duration_since(quill::clock::UNIX_EPOCH)
                 .map_or(0, |d| d.as_nanos())
         ));
         assert!(std::fs::create_dir_all(&base).is_ok());

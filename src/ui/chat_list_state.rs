@@ -6,10 +6,10 @@ use super::chat_row::ChatPreviewState;
 use super::*;
 use gpui_kit::component::*;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use std::collections::HashSet;
 use std::rc::Rc;
-use std::time::Instant;
 
 /// A pinned-chat drag (or its release slide) and the pinned list it
 /// reorders: the main list's, or the archive's. One value, so the list

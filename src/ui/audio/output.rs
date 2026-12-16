@@ -14,10 +14,11 @@
 //! is. See `docs/decisions/codex-audio-in-process.md`.
 #![deny(clippy::indexing_slicing)]
 
+use quill::clock::Instant;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use quill::advanced::debug_mode::debug_log;
 use quill::cpal_stream::StreamErrors;
@@ -1117,12 +1118,13 @@ mod tests {
         DeviceLink, Feed, Heard, QUIET_FOR, Quiet, SharedOutput, Watch, WatchEnded, WatchHandle,
         WatchStop, look,
     };
+    use quill::clock::Instant;
     use rodio::buffer::SamplesBuffer;
     use rodio::mixer::mixer;
     use rodio::{ChannelCount, SampleRate, Source};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     fn mono(rate: u32) -> (ChannelCount, SampleRate) {
         (

@@ -3,6 +3,7 @@
 use crate::auth::{AuthView, view_for};
 use crate::calls::engine::{RemoteVideoState, TransportState};
 use crate::chatlist_style::{ChatPreviewStyle, preview_sender_name, preview_style};
+use crate::clock::Instant;
 use crate::composer::{CommandMenuItem, ComposerScheduling};
 use crate::data_settings::{AutoDownloadNetSettings, DataStoragePrefs, NetworkKind};
 use crate::diagnostics::{Diagnostic, DiagnosticSink};
@@ -51,7 +52,6 @@ use crate::telegram::requests::{ArchiveChatListSettings, ChatEventLogFilterSet};
 use crate::telegram::requests_privacy::PrivacySettingKey;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::time::Instant;
 
 mod account_notices;
 mod acks;

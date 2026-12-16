@@ -7365,6 +7365,7 @@ dependencies = [
  "unicode-properties",
  "unicode-segmentation",
  "ureq",
+ "web-time",
  "webpki-roots",
  "widestring",
  "windows 0.62.2",
@@ -7397,6 +7398,49 @@ dependencies = [
  "gpui_platform_windows",
  "gpui_renderer_wgpu",
  "unicode-bidi",
+]
+
+[[package]]
+name = "quill-wasm-demo"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "console_error_panic_hook",
+ "cosmic-text",
+ "directories",
+ "fast_image_resize",
+ "flate2",
+ "futures-channel",
+ "gpui",
+ "gpui-base",
+ "gpui-kit",
+ "gpui_platform_web",
+ "gpui_renderer_wgpu",
+ "image",
+ "inventory",
+ "js-sys",
+ "log",
+ "moxcms",
+ "qrcode",
+ "quill",
+ "quill-webview-protocol",
+ "rand 0.10.4",
+ "raw-window-handle",
+ "resvg 0.51.0",
+ "serde",
+ "serde_json",
+ "sha2",
+ "smallvec",
+ "spellbook",
+ "tiny-skia",
+ "unicode-bidi",
+ "unicode-properties",
+ "unicode-segmentation",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+ "zeroize",
 ]
 
 [[package]]

@@ -8,6 +8,7 @@ use super::closing_tests::{Fake, account, run_for};
 use super::tests::new_app;
 use crate::ui::app::QuillApp;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use quill::clock::Instant;
 use quill::credentials::TelegramCredentials;
 use quill::ids::AccountKey;
 use quill::platform::{DatabaseKey, MemorySecretStore, SecretStore};
@@ -15,7 +16,7 @@ use quill::settings::{AccountPaths, add_account, list_accounts, pending_deletes}
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A temporary app root with the primary account and `account-1`, each
 /// with a local database.

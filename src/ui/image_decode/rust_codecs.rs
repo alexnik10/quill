@@ -119,6 +119,15 @@ const JXL_MEMORY_LIMIT: usize = 1024 * 1024 * 1024;
 
 /// JPEG XL through jxl-oxide, rendered straight to sRGB (it applies the
 /// file's orientation itself).
+#[cfg(target_arch = "wasm32")]
+pub(super) fn decode_jxl(
+    _bytes: &[u8],
+    _size: DecodeSize,
+) -> Result<image::RgbaImage, DecodeError> {
+    Err(DecodeError::Unsupported)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn decode_jxl(bytes: &[u8], size: DecodeSize) -> Result<image::RgbaImage, DecodeError> {
     contained(|| {
         // jxl-oxide works in f32 planes: cap its memory so a huge file fails

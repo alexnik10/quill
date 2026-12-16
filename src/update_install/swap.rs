@@ -11,10 +11,10 @@
 //! start ([`remove_leftovers`]), as tdesktop's updater does with its own `.old`
 //! files.
 #![deny(clippy::indexing_slicing)]
+use crate::clock::{SystemTime, UNIX_EPOCH};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_DEPTH: usize = 16;
 

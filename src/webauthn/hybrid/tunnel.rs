@@ -8,25 +8,41 @@
 //! and the ceremony's deadline between reads.
 #![deny(clippy::indexing_slicing)]
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::clock::Instant;
+#[cfg(target_arch = "wasm32")]
+use crate::clock::Instant;
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::{self, Read, Write};
+#[cfg(not(target_arch = "wasm32"))]
 use std::net::{TcpStream, ToSocketAddrs};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch = "wasm32"))]
 use tungstenite::client::ClientRequestBuilder;
+#[cfg(not(target_arch = "wasm32"))]
 use tungstenite::handshake::HandshakeError;
+#[cfg(not(target_arch = "wasm32"))]
 use tungstenite::http::Uri;
+#[cfg(not(target_arch = "wasm32"))]
 use tungstenite::protocol::WebSocketConfig;
+#[cfg(not(target_arch = "wasm32"))]
 use tungstenite::{Message, WebSocket};
 
 /// The websocket subprotocol of caBLE tunnels.
 pub const SUBPROTOCOL: &str = "fido.cable";
 /// The largest message Quill takes (tdesktop `kMaxFramePayload`).
+#[cfg(not(target_arch = "wasm32"))]
 const MAX_MESSAGE: usize = 4 * 1024 * 1024;
 /// How long one read waits before the worker looks at Cancel again.
+#[cfg(not(target_arch = "wasm32"))]
 const READ_SLICE: Duration = Duration::from_millis(150);
 /// How long a TCP connect may take.
+#[cfg(not(target_arch = "wasm32"))]
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a write may block.
+#[cfg(not(target_arch = "wasm32"))]
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Why the tunnel ended.
@@ -78,10 +94,12 @@ pub trait Connector: Send {
     ) -> Result<Box<dyn Tunnel>, TunnelError>;
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// A stream whose read timeouts read as "try again" on every OS (Windows
 /// reports `TimedOut`, the others `WouldBlock`).
 pub struct Patient<S>(pub S);
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<S: Read> Read for Patient<S> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.0.read(buf).map_err(|error| match error.kind() {
@@ -91,6 +109,7 @@ impl<S: Read> Read for Patient<S> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<S: Write> Write for Patient<S> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.0.write(buf)
@@ -100,19 +119,23 @@ impl<S: Write> Write for Patient<S> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn would_block(error: &tungstenite::Error) -> bool {
     matches!(error, tungstenite::Error::Io(io) if io.kind() == io::ErrorKind::WouldBlock)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn failed(error: impl std::fmt::Display) -> TunnelError {
     TunnelError::Failed(error.to_string())
 }
 
 /// A tunnel over any byte stream (TLS in a ceremony, plain TCP in tests).
+#[cfg(not(target_arch = "wasm32"))]
 pub struct WsTunnel<S: Read + Write> {
     socket: WebSocket<S>,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<S: Read + Write + Send> WsTunnel<S> {
     /// The websocket upgrade over `stream`, for `wss://<host><path>`
     /// (`ws://` when `tls` is false; tests).
@@ -154,6 +177,7 @@ impl<S: Read + Write + Send> WsTunnel<S> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl<S: Read + Write + Send> Tunnel for WsTunnel<S> {
     fn send(&mut self, data: &[u8], stop: &Stop<'_>) -> Result<(), TunnelError> {
         match self.socket.write(Message::Binary(data.to_vec().into())) {
@@ -192,6 +216,7 @@ impl<S: Read + Write + Send> Tunnel for WsTunnel<S> {
 }
 
 /// A TCP connection to `host:port` that reads in short slices.
+#[cfg(not(target_arch = "wasm32"))]
 fn tcp(host: &str, port: u16, stop: &Stop<'_>) -> Result<TcpStream, TunnelError> {
     let addrs = (host, port).to_socket_addrs().map_err(failed)?;
     let mut last = TunnelError::Failed("no address".into());
@@ -217,6 +242,7 @@ fn tcp(host: &str, port: u16, stop: &Stop<'_>) -> Result<TcpStream, TunnelError>
 }
 
 /// The rustls client setup, made once.
+#[cfg(not(target_arch = "wasm32"))]
 fn tls_config() -> Option<Arc<rustls::ClientConfig>> {
     static CONFIG: std::sync::OnceLock<Option<Arc<rustls::ClientConfig>>> =
         std::sync::OnceLock::new();
@@ -242,8 +268,10 @@ fn tls_config() -> Option<Arc<rustls::ClientConfig>> {
 /// The real tunnel servers: TLS on port 443.
 pub struct TlsConnector;
 
+#[cfg(not(target_arch = "wasm32"))]
 type TlsStream = Patient<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>;
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Connector for TlsConnector {
     fn connect(
         &mut self,
@@ -257,6 +285,20 @@ impl Connector for TlsConnector {
         let socket = tcp(domain, 443, stop)?;
         let stream: TlsStream = Patient(rustls::StreamOwned::new(connection, socket));
         Ok(Box::new(WsTunnel::open(stream, domain, path, true, stop)?))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Connector for TlsConnector {
+    fn connect(
+        &mut self,
+        _domain: &str,
+        _path: &str,
+        _stop: &Stop<'_>,
+    ) -> Result<Box<dyn Tunnel>, TunnelError> {
+        Err(TunnelError::Failed(
+            "Hybrid passkey tunnels are unavailable in the web demo".into(),
+        ))
     }
 }
 

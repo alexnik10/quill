@@ -20,9 +20,10 @@
 //! does not invent one.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use std::collections::HashMap;
 use std::f32::consts::PI;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// `st::stickersRowDuration`.
 pub const SLIDE: Duration = Duration::from_millis(200);

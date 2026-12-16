@@ -1,7 +1,8 @@
 //! Driver tests: the 1:1 call's sound watch (`connect::calls::sound_watch`).
 use super::*;
 use crate::calls::stream_audio::watch::{NO_SOUND_LIMIT, OutputState, PlaybackHealth};
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 fn connected_call() -> (
     std::path::PathBuf,

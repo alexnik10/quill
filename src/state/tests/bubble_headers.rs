@@ -468,7 +468,7 @@ fn an_edited_original_fetched_for_a_reply_updates_the_strip() {
 
 #[test]
 fn a_failed_replied_message_fetch_that_may_pass_is_asked_again_after_a_wait() {
-    use std::time::Instant;
+    use crate::clock::Instant;
     let mut session = Session::new(AccountKey::primary(), Arc::new(MemorySink::new()));
     let now = Instant::now();
     // A rate limit: the strip keeps loading, and the row waits out the clock.
@@ -490,8 +490,8 @@ fn a_failed_replied_message_fetch_that_may_pass_is_asked_again_after_a_wait() {
 /// ask that never left keeps its count.
 #[test]
 fn a_replied_message_fetch_that_keeps_failing_gives_up() {
+    use crate::clock::Instant;
     use crate::state::session_reply::MAX_REPLY_ATTEMPTS;
-    use std::time::Instant;
     let mut session = Session::new(AccountKey::primary(), Arc::new(MemorySink::new()));
     let now = Instant::now();
     let key = (GROUP, 500);
@@ -527,7 +527,7 @@ fn a_replied_message_fetch_that_keeps_failing_gives_up() {
 /// the newer ask the row now waits for.
 #[test]
 fn an_older_replied_message_ask_cannot_settle_the_newer_one() {
-    use std::time::Instant;
+    use crate::clock::Instant;
     let mut session = Session::new(AccountKey::primary(), Arc::new(MemorySink::new()));
     let now = Instant::now();
     let key = (GROUP, 500);

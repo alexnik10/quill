@@ -3,10 +3,10 @@
 //! `ui::background_accounts`). None of it has timers of its own; the poll
 //! loop already ticks.
 use super::*;
+use crate::clock::Instant;
 use crate::net_watch::NetworkState;
 use crate::state::RequestPurpose;
 use crate::telegram::requests::{NetworkType, set_network_type};
-use std::time::Instant;
 
 /// The network as one client sees it. `net_watch` only knows routes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

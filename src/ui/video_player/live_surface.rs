@@ -34,10 +34,10 @@ use gpui_kit::{RenderImage, SurfaceDrawState, SurfaceFormat, SurfaceFrame};
 use quill::calls::live_video::convert::{
     I420, i420_to_nv12_packed, nv12_packed_len, nv12_packed_size,
 };
+use quill::clock::Instant;
 use quill::video_decode::{YuvColor, YuvMatrix, nv12_to_bgra};
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::Instant;
 
 /// How a live frame's samples map to RGB: BT.601, full range, whatever
 /// the size. The engine's I420 has always been read this way here (the

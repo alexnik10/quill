@@ -25,11 +25,12 @@ use super::screen::{
 };
 use super::screen_bgra::{FramePacer, bgra_thumbnail, bgra_to_i420};
 use super::{CaptureError, CaptureEvent, FrameSink, VideoFrame};
+use crate::clock::Instant;
 use crate::locks::LockExt;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::Foundation::Metadata::ApiInformation;
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{

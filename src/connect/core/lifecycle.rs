@@ -29,8 +29,8 @@ impl<S: JsonSender> ConnectDriver<S> {
         prepared: PreparedConnect,
     ) -> Self {
         let mut session = session;
-        let run = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let run = crate::clock::SystemTime::now()
+            .duration_since(crate::clock::UNIX_EPOCH)
             .map_or(0, |since| since.as_nanos() as u64);
         let leftovers = prepared.paths.root.join("export-leftovers");
         session
@@ -163,7 +163,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// The chat lists' retry after a failed page: once its wait is over at
     /// `now`, the main list and the archive each ask for the page again.
     /// Whether a page went out.
-    pub(crate) fn chat_list_tick(&mut self, now: std::time::Instant) -> bool {
+    pub(crate) fn chat_list_tick(&mut self, now: crate::clock::Instant) -> bool {
         let mut sent = false;
         if self.session.chat_list.main_paging.retry_due(now) {
             sent |= matches!(self.maybe_load_main_chats(), Ok(Some(_)));

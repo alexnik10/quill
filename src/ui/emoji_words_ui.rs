@@ -11,11 +11,12 @@
 //! with the composer and asks for frames only while a glimmer runs.
 #![deny(clippy::indexing_slicing)]
 
+use quill::clock::Instant;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::app::QuillApp;
 use super::composer_suggest::{SuggestItem, suggest_items};

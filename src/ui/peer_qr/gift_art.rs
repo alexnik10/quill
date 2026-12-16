@@ -7,6 +7,7 @@
 
 use super::super::app::QuillApp;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::FileId;
 use quill::peer_qr::color::Rgb;
 use quill::peer_qr::theme::ThemeGift;
@@ -16,7 +17,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
 
 /// A model still's edge in pixels: sharp at 2x for the largest tile.
 const MODEL_PIXELS: usize = 256;

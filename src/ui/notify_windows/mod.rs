@@ -30,6 +30,7 @@ use super::app::QuillApp;
 use gpui_kit::*;
 use hold::{Clock, Hold};
 use popup::{Anim, Pending, Popup, PopupWindow, Shown, Stage};
+use quill::clock::Instant;
 use quill::ids::{AccountKey, ChatId};
 use quill::notify::custom::{
     self, DELTA_Y, FAST_ANIM_MS, HIDE_ALL_HEIGHT, INPUT_CHECK_MS, MIN_HEIGHT, NativeService,
@@ -37,7 +38,7 @@ use quill::notify::custom::{
 };
 use quill::notify::{NotificationAction, OsNotification};
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 pub(in crate::ui) use view::NotifyView;
 use view::{Content, ViewEvent};
 

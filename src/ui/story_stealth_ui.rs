@@ -11,6 +11,7 @@ use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr};
 use quill::premium_hub::PremiumFeature;
@@ -22,7 +23,7 @@ use quill::story_tray_walk::story_to_open;
 use quill::story_viewer::StoryOpenScope;
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const TOAST_DURATION: Duration = Duration::from_secs(4);
 const COOLDOWN_LABEL_OPACITY: f32 = 0.5;

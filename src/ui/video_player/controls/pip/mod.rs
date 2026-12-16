@@ -46,13 +46,13 @@ use super::WaitingGate;
 use gpui_kit::component::Root;
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::media_viewer::pip::layout::{OverState, PipKey, PressAction, Presses, pip_key};
 use quill::media_viewer::pip::panel::{
     PipRect, PipSize, Placement, RectPart, Sides, count_position,
 };
 use std::rc::Rc;
-use std::time::Instant;
 
 /// What the window tells its owner. Each runs after the window's own
 /// event returned (deferred), so the owner may touch the window again.

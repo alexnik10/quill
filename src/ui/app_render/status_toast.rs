@@ -65,14 +65,14 @@ impl QuillApp {
             self.connection.drop_toasts();
             return None;
         }
-        let now = std::time::Instant::now();
+        let now = quill::clock::Instant::now();
         if !self.demo_pins_toast() {
             self.connection.advance_toasts(now);
         }
         if let Some(deadline) = self.connection.toasts.wanted_wake(now) {
             let task = self.spawn_screen(cx, async move |this, cx| {
                 cx.background_executor()
-                    .timer(deadline.saturating_duration_since(std::time::Instant::now()))
+                    .timer(deadline.saturating_duration_since(quill::clock::Instant::now()))
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     this.connection.toasts.woke(deadline);
@@ -280,7 +280,7 @@ impl QuillApp {
     fn hover_status_toast(&mut self, hovered: bool, cx: &mut Context<Self>) {
         self.connection
             .toasts
-            .set_hovered(hovered, std::time::Instant::now());
+            .set_hovered(hovered, quill::clock::Instant::now());
         cx.notify();
     }
 
@@ -296,7 +296,7 @@ impl QuillApp {
             .map(|note| note.click().clone());
         self.connection
             .toasts
-            .dismiss_by_click(std::time::Instant::now());
+            .dismiss_by_click(quill::clock::Instant::now());
         match click {
             Some(NoteClick::Reveal(path)) => self.reveal_in_folder(&path, cx),
             Some(NoteClick::UndoEmojiStatus(undo)) => self.undo_emoji_status(undo, cx),

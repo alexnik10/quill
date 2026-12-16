@@ -5,9 +5,9 @@ use super::link_inbox::raise_main_window;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::*;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::state::Session;
-use std::time::Instant;
 
 pub(crate) type ExitAfterStop = Box<dyn Fn(&mut Window, &mut App)>;
 

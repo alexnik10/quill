@@ -26,6 +26,10 @@ mod decoding;
 mod presenting;
 mod waiting;
 use presenting::Presenting;
+#[cfg(not(target_arch = "wasm32"))]
+mod ffi;
+#[cfg(target_arch = "wasm32")]
+#[path = "ffi_wasm.rs"]
 mod ffi;
 mod nv12;
 mod present;
@@ -37,11 +41,12 @@ pub use bgra::{BGRA_KEPT, BgraPool, rotate_bgra};
 pub use clock::Clock;
 pub use nv12::{PixelOutput, Pixels, YuvColor, YuvMatrix, nv12_len, nv12_to_bgra, pack_nv12};
 
+use crate::clock::Instant;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Sound the decoder keeps buffered at least.
 pub const AUDIO_LOW_SECS: f64 = 0.5;

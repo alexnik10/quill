@@ -4,8 +4,9 @@
 //! `quill::media_viewer::BoostState`, which holds its timer the same way.)
 
 use gpui_kit::{Context, Task};
+use quill::clock::Instant;
 use quill::media_viewer::waiting_wait;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The delay before a stall shows its spinner (tdesktop
 /// `kWaitingShowDelay`): the stage remembers when waiting began and holds
@@ -75,8 +76,9 @@ impl WaitingGate {
 mod tests {
     use super::WaitingGate;
     use gpui_kit::Task;
+    use quill::clock::Instant;
     use std::cell::Cell;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     fn ms(base: Instant, n: u64) -> Instant {
         base + Duration::from_millis(n)

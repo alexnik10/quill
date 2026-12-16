@@ -43,11 +43,12 @@ use crate::ui::inline_video::INLINE_MAX_EDGE;
 use gpui_kit::*;
 use quill::calls::live_video::convert::{mirror_raster, paused_raster};
 use quill::calls::live_video::{LiveEnd, LiveFrame, LiveSink, LiveSnapshot, LiveState};
+use quill::clock::Instant;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// No frame for this long while the sender is active: Buffering.
 pub(crate) const STALL_AFTER: Duration = Duration::from_millis(1500);

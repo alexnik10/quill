@@ -2,9 +2,9 @@ use super::link::{Gateway, Link};
 use super::{
     Hop, NO_SUCH_IP_VERSION, OFFLINE_LOOK_EVERY, Path, RESOLVE_AGAIN_AFTER, Route, Tracker,
 };
+use crate::clock::Instant;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::time::Instant;
 
 const HOME: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 0, 10));
 const ROUTER: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 0, 1));
@@ -119,7 +119,7 @@ fn an_online_read_does_not_look_and_an_offline_read_does() {
     let wifi = on(Path::Via(WIFI), Path::NoRoute);
     let offline = on(Path::NoRoute, Path::NoRoute);
     let mut tracker = Tracker::new(wifi);
-    let start = std::time::Instant::now();
+    let start = crate::clock::Instant::now();
     assert!(!tracker.look_due(start), "the route is known");
     let state = tracker.state(None);
     assert_eq!((state.epoch, state.available), (0, true));
@@ -138,7 +138,7 @@ fn an_online_read_does_not_look_and_an_offline_read_does() {
 #[test]
 fn offline_reads_look_at_most_once_per_interval() {
     let mut tracker = Tracker::new(on(Path::NoRoute, Path::NoRoute));
-    let start = std::time::Instant::now();
+    let start = crate::clock::Instant::now();
     assert!(tracker.look_due(start));
     for millis in [0, 10, 500, 999] {
         assert!(

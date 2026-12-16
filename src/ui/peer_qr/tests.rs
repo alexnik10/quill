@@ -749,7 +749,8 @@ fn a_save_that_fails_after_the_box_closed_is_told(cx: &mut TestAppContext) {
 #[test]
 fn a_closed_panel_settles_and_stops_being_shown() {
     use super::PanelMotion;
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
     let t0 = Instant::now();
     let motion = PanelMotion::Idle.changed(Some(QrPanel::Gifts), t0);
     assert_eq!(motion.visible(t0), Some(QrPanel::Gifts));

@@ -22,6 +22,7 @@ use super::screen::{
 use super::screen_bgra::FramePacer;
 use super::spa_pod::NegotiatedFormat;
 use super::{CaptureError, CaptureEvent, FrameSink, VideoFrame};
+use crate::clock::Instant;
 use ashpd::desktop::screencast::{
     CursorMode, Screencast, SelectSourcesOptions, SourceType, StartCastOptions,
 };
@@ -29,7 +30,6 @@ use ashpd::desktop::{CreateSessionOptions, ResponseError, Session};
 use futures_channel::oneshot;
 use futures_lite::StreamExt;
 use std::sync::Arc;
-use std::time::Instant;
 
 /// The Linux backend for this session.
 pub enum LinuxScreen {

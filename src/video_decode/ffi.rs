@@ -618,7 +618,7 @@ impl FfiDemuxer {
     /// The video item as an upright, tightly packed picture. Every length
     /// is checked ([`picture_layout`]) before a plane is read.
     fn picture(&mut self, item: &QvItem, pts: f64) -> Result<VideoFrame, String> {
-        let started = std::time::Instant::now();
+        let started = crate::clock::Instant::now();
         let layout = picture_layout(
             item.format,
             (item.width, item.height),

@@ -2,8 +2,9 @@
 //! of its domain: no loading flag survives the sweep or the account.
 use super::common::*;
 use super::*;
+use crate::clock::Instant;
 use crate::premium_hub::page_stage::{PageKind, PageStage};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn ready_session() -> Session {
     let (mut session, _sink) = session();

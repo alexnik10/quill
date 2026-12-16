@@ -8,8 +8,9 @@ use crate::ui::app::QuillApp;
 use crate::ui::video_player::controls::VolumePart;
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(crate) const KEY_STEP: f32 = 0.05;
 /// tdesktop `kVolumeHideTimeoutShort` / `kVolumeHideTimeoutLong`.
@@ -264,7 +265,8 @@ mod tests {
     use super::{LEAVE_PILL, LEAVE_TOGGLE, VolumePill};
     use crate::ui::video_player::controls::VolumePart;
     use gpui_kit::Task;
-    use std::time::{Duration, Instant};
+    use quill::clock::Instant;
+    use std::time::Duration;
 
     fn timer(_: Duration) -> Task<()> {
         Task::ready(())

@@ -1,7 +1,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use gpui_kit::EntityId;
-use std::time::Instant;
+use quill::clock::Instant;
 
 /// Layers kept: the chat list's and the conversation's, with room for
 /// replaced ones, which age out.

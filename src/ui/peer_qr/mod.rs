@@ -31,6 +31,7 @@ mod demo;
 use super::app::QuillApp;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr};
 use quill::peer_qr::free::FreeMode;
@@ -41,15 +42,15 @@ use quill::peer_qr::theme::ThemeChoice;
 use quill::telegram::requests_privacy::PrivacySettingKey;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `kToastDuration`.
 const TOAST: Duration = Duration::from_millis(2800);
 /// Time to the next whole second of the wall clock, when the `m:ss`
 /// countdown on the box moves (a deadline, never less than a frame).
 fn qr_clock_wait() -> Duration {
-    let into = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let into = quill::clock::SystemTime::now()
+        .duration_since(quill::clock::UNIX_EPOCH)
         .map_or(0, |since| since.subsec_millis());
     Duration::from_millis(u64::from(1000u32.saturating_sub(into)).max(16))
 }

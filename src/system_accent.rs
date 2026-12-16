@@ -113,7 +113,7 @@ pub fn refresh_then(done: impl FnOnce() + Send + 'static) -> bool {
 pub fn pending() -> bool {
     #[cfg(target_os = "linux")]
     {
-        crate::locks::lock_or_recover(&LINUX).pending(std::time::Instant::now())
+        crate::locks::lock_or_recover(&LINUX).pending(crate::clock::Instant::now())
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -146,12 +146,12 @@ enum AccentRead {
     Reading {
         read: u64,
         last: Option<u32>,
-        deadline: std::time::Instant,
+        deadline: crate::clock::Instant,
     },
     /// A read found nothing; the next may start at `retry_at`.
     Failed {
         last: Option<u32>,
-        retry_at: std::time::Instant,
+        retry_at: crate::clock::Instant,
     },
 }
 
@@ -165,12 +165,12 @@ impl AccentRead {
 
     /// A read is running at `now` and may still answer: a lost one (past
     /// its deadline) is not waited for.
-    fn pending(&self, now: std::time::Instant) -> bool {
+    fn pending(&self, now: crate::clock::Instant) -> bool {
         matches!(self, Self::Reading { deadline, .. } if now < *deadline)
     }
 
     /// A read may start at `now`: move to `Reading` and return its token.
-    fn begin(&mut self, now: std::time::Instant) -> Option<u64> {
+    fn begin(&mut self, now: crate::clock::Instant) -> Option<u64> {
         let last = match *self {
             Self::Idle { last } => last,
             Self::Failed { last, retry_at } if now >= retry_at => last,
@@ -189,7 +189,7 @@ impl AccentRead {
     /// Read `read` ended at `now` with `value` (`None`: it found nothing).
     /// Another read's end, or a second end of the same one, changes
     /// nothing.
-    fn finish(&mut self, read: u64, value: Option<u32>, now: std::time::Instant) {
+    fn finish(&mut self, read: u64, value: Option<u32>, now: crate::clock::Instant) {
         if let Self::Reading {
             read: running,
             last,
@@ -225,7 +225,7 @@ struct ReadDone(u64);
 #[cfg(target_os = "linux")]
 impl ReadDone {
     fn finish(self, value: Option<u32>) {
-        crate::locks::lock_or_recover(&LINUX).finish(self.0, value, std::time::Instant::now());
+        crate::locks::lock_or_recover(&LINUX).finish(self.0, value, crate::clock::Instant::now());
         std::mem::forget(self);
     }
 }
@@ -233,7 +233,7 @@ impl ReadDone {
 #[cfg(target_os = "linux")]
 impl Drop for ReadDone {
     fn drop(&mut self) {
-        crate::locks::lock_or_recover(&LINUX).finish(self.0, None, std::time::Instant::now());
+        crate::locks::lock_or_recover(&LINUX).finish(self.0, None, crate::clock::Instant::now());
     }
 }
 
@@ -249,14 +249,14 @@ fn run_read(id: u64, read: impl FnOnce() -> Option<u32>, done: impl FnOnce()) {
 #[cfg(target_os = "linux")]
 fn linux_refresh(done: Box<dyn FnOnce() + Send>) -> bool {
     let mut state = crate::locks::lock_or_recover(&LINUX);
-    let Some(read) = state.begin(std::time::Instant::now()) else {
+    let Some(read) = state.begin(crate::clock::Instant::now()) else {
         return false;
     };
     let spawned = crate::thread_guard::spawn_guarded("system-accent", move || {
         run_read(read, read_native, done)
     });
     if spawned.is_err() {
-        state.finish(read, None, std::time::Instant::now());
+        state.finish(read, None, crate::clock::Instant::now());
         return false;
     }
     true
@@ -335,7 +335,7 @@ mod tests {
     #[test]
     fn a_read_started_after_one_ended_is_not_ended_by_it() {
         *crate::locks::lock_or_recover(&LINUX) = AccentRead::Idle { last: None };
-        let a = crate::locks::lock_or_recover(&LINUX).begin(std::time::Instant::now());
+        let a = crate::locks::lock_or_recover(&LINUX).begin(crate::clock::Instant::now());
         assert!(a.is_some());
         let mut b = None;
         run_read(
@@ -343,7 +343,7 @@ mod tests {
             || Some(0x3584e4),
             || {
                 // Read B starts between the first's end and its drop.
-                b = crate::locks::lock_or_recover(&LINUX).begin(std::time::Instant::now());
+                b = crate::locks::lock_or_recover(&LINUX).begin(crate::clock::Instant::now());
                 assert!(b.is_some());
             },
         );
@@ -404,7 +404,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_read_that_found_nothing_is_tried_again_after_the_wait() {
-        use std::time::Instant;
+        use crate::clock::Instant;
         let t0 = Instant::now();
         let mut read = AccentRead::Idle { last: None };
         let lost = read.begin(t0).unwrap();

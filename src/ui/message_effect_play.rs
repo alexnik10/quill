@@ -19,6 +19,7 @@
 use super::app::QuillApp;
 use super::message_effect_badge::{self as badge, Key};
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::emoji_interaction::EmojiEffect;
 use quill::ids::{ChatId, MessageId};
 use quill::message_effects::{EffectAnimation, MessageEffect};
@@ -26,7 +27,7 @@ use quill::power_saving::{self, Flag};
 use quill::state::Session;
 use quill::telegram::envelope::{StickerFormat, StickerItem};
 use std::cell::RefCell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long an effect waits for its description and animation. tdesktop
 /// waits as long as the message is on screen; this only keeps a lost

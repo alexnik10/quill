@@ -11,6 +11,7 @@
 //! clients.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::ids::{AccountKey, ChatId};
 use crate::lang::{keys, tr};
 use crate::notify::{NotificationAction, QueuedNotification};
@@ -20,7 +21,7 @@ use crate::telegram::envelope::AuthorizationState;
 use crate::tray::badge_cache::SessionCountKey;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A background client that has not left its start after this long is given
 /// up on: it counts as failed, so the account is started again.

@@ -803,19 +803,19 @@ mod tests {
 
     /// A clock that moves only when a test moves it.
     struct FakeClock {
-        start: std::time::Instant,
+        start: crate::clock::Instant,
         passed: std::sync::Mutex<Duration>,
     }
 
     impl super::Clock for FakeClock {
-        fn now(&self) -> std::time::Instant {
+        fn now(&self) -> crate::clock::Instant {
             self.start + *self.passed.lock().unwrap()
         }
     }
 
     fn fake_clock() -> &'static FakeClock {
         Box::leak(Box::new(FakeClock {
-            start: std::time::Instant::now(),
+            start: crate::clock::Instant::now(),
             passed: std::sync::Mutex::new(Duration::ZERO),
         }))
     }

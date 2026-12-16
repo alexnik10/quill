@@ -11,8 +11,9 @@ use crate::ui::shell::QuillShell;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Entity, TestAppContext, VisualTestContext, px, size};
+use quill::clock::Instant;
 use quill::gift_market::CraftResult;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn new_app(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
     quill::gift_market::set_gift_market_persistence(false);

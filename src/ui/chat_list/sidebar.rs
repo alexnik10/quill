@@ -379,7 +379,7 @@ impl QuillApp {
         if self
             .chat_list
             .pin
-            .advance(std::time::Instant::now(), active)
+            .advance(quill::clock::Instant::now(), active)
         {
             self.request_animation_tick(60, cx);
         }

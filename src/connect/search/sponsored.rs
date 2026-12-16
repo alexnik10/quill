@@ -32,7 +32,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             .has_purpose_for_chat(RequestPurpose::GetChatSponsoredMessages, chat_id)
             || !self
                 .session
-                .sponsored_fetch_due(chat_id, std::time::Instant::now())
+                .sponsored_fetch_due(chat_id, crate::clock::Instant::now())
         {
             return Ok(None);
         }

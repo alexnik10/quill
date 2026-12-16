@@ -537,10 +537,7 @@ fn save_registry(app_root: &Path, registry: &AccountRegistry) -> std::io::Result
 /// instead of being overwritten by the next save.
 /// Whether the file was moved aside.
 fn quarantine_registry(path: &Path, rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>) -> bool {
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let ts = crate::clock::unix_now_secs();
     let base = format!("{}.corrupt-{ts}", path.display());
     let mut backup = PathBuf::from(&base);
     for n in 1.. {

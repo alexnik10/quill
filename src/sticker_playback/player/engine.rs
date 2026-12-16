@@ -4,11 +4,12 @@
 
 use super::store::{Store, StoredFrame};
 use super::{Cancel, ClipInfo, ClipKey, ClipView, DecodeAll, Origin, Rendered, Timeline};
+use crate::clock::Instant;
 use crate::locks::lock_or_recover;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A clip drawn this recently keeps its stored frames under pressure:
 /// evicting what is on screen would only draw it again next frame.

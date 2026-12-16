@@ -66,7 +66,7 @@ impl QuillApp {
             // The lock layer draws no toast, so none can report its hover end.
             self.connection
                 .toasts
-                .pointer_gone(std::time::Instant::now());
+                .pointer_gone(quill::clock::Instant::now());
         }
         if changed {
             super::lock_layer::refresh(cx);

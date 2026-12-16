@@ -227,14 +227,26 @@ impl LensPipelines {
         format: wgpu::TextureFormat,
         premultiplied_alpha: bool,
     ) -> Result<Self> {
-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let pipelines = Self::create(device, globals_layout, format, premultiplied_alpha);
-        let validation = gpui::block_on(validation.pop());
-        let internal = gpui::block_on(internal.pop());
-        match validation.or(internal) {
-            Some(error) => Err(anyhow!("{error}")),
-            None => Ok(pipelines),
+        #[cfg(target_family = "wasm")]
+        {
+            Ok(Self::create(
+                device,
+                globals_layout,
+                format,
+                premultiplied_alpha,
+            ))
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let pipelines = Self::create(device, globals_layout, format, premultiplied_alpha);
+            let validation = gpui::block_on(validation.pop());
+            let internal = gpui::block_on(internal.pop());
+            match validation.or(internal) {
+                Some(error) => Err(anyhow!("{error}")),
+                None => Ok(pipelines),
+            }
         }
     }
 
@@ -882,7 +894,7 @@ impl WgpuRendererCore {
         frame: &wgpu::Texture,
         surface: &wgpu::Texture,
         premultiplied_alpha: bool,
-    ) -> Result<wgpu::SubmissionIndex> {
+    ) -> Result<Option<wgpu::SubmissionIndex>> {
         let pipelines = self
             .lens_pipelines(premultiplied_alpha)
             .ok_or_else(|| anyhow!("the frame copy pipeline is gone"))?;
@@ -919,9 +931,14 @@ impl WgpuRendererCore {
             pass.set_bind_group(0, &bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
-        self.resources
+        let submission = self
+            .resources
             .queue
-            .submit(std::iter::once(encoder.finish()))
-            .context("the frame copy submission did not start")
+            .submit(std::iter::once(encoder.finish()));
+        #[cfg(not(target_family = "wasm"))]
+        if submission.is_none() {
+            anyhow::bail!("the frame copy submission did not start");
+        }
+        Ok(submission)
     }
 }

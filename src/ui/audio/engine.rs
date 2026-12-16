@@ -15,6 +15,7 @@
 //! in a playing track is a new build too, never a seek on the audio thread.
 #![deny(clippy::indexing_slicing)]
 
+use quill::clock::Instant;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -23,7 +24,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(test)]
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::{self, TryRecvError};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use quill::playback::PlaybackClock;
 

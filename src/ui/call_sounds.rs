@@ -7,8 +7,9 @@
 //! silences them.
 #![deny(clippy::indexing_slicing)]
 
+use quill::clock::Instant;
 use std::num::NonZero;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::audio::{Hold, OutputPlayer, SharedOutput};
 

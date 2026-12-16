@@ -1,0 +1,49 @@
+//! Wasm32 no-op stub for the runtime-loaded `quillvideo` FFmpeg shim.
+
+use super::nv12::PixelOutput;
+use super::{AudioChunk, BgraPool, Demuxer, Item, MediaInfo, OpenOptions};
+use std::path::Path;
+
+pub(super) fn library_name() -> &'static str {
+    "quillvideo"
+}
+
+pub(super) fn loaded() -> Option<bool> {
+    Some(false)
+}
+
+pub(super) fn availability() -> Result<(), &'static str> {
+    Err("Video playback is unavailable in the web demo")
+}
+
+pub(super) struct FfiDemuxer;
+
+impl FfiDemuxer {
+    pub(super) fn open(_path: &Path, _options: &OpenOptions) -> Result<Self, String> {
+        Err("Video playback is unavailable in the web demo".into())
+    }
+
+    pub(super) fn with_bgra_pool(self, _pool: BgraPool) -> Self {
+        self
+    }
+}
+
+impl Demuxer for FfiDemuxer {
+    fn info(&self) -> MediaInfo {
+        MediaInfo::default()
+    }
+
+    fn next(&mut self) -> Result<Option<Item>, String> {
+        Ok(None)
+    }
+
+    fn next_sound(&mut self) -> Result<Option<AudioChunk>, String> {
+        Ok(None)
+    }
+
+    fn seek(&mut self, _secs: f64) -> Result<(), String> {
+        Err("Video playback is unavailable in the web demo".into())
+    }
+
+    fn set_output(&mut self, _output: PixelOutput) {}
+}

@@ -15,7 +15,8 @@ use gpui_kit::{
 };
 use quill::calls::live_video::convert::gradient_frame;
 use quill::calls::live_video::{LiveEnd, LiveFrame, LiveRotation, LiveSink, LiveSource, LiveState};
-use std::time::{Duration, Instant};
+use quill::clock::Instant;
+use std::time::Duration;
 
 /// One tile, 160 × 90, at `top` in a window that clips.
 struct TileView {

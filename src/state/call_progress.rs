@@ -1,6 +1,6 @@
 //! How far a live 1:1 call got, with TDLib's last word on it.
+use crate::clock::Instant;
 use crate::telegram::envelope::{CallState, ReadyParams};
-use std::time::Instant;
 
 /// What `callStateReady` brought, and when.
 #[derive(Debug, Clone)]

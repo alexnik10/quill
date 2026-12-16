@@ -6,6 +6,7 @@ use super::leftovers::Leftovers;
 use super::loaded_files::LoadedFiles;
 use super::settings::ExportSettings;
 use super::worker::{ExportError, Job, Progress, Stage, Tdlib, create_folder, run};
+use crate::clock::Instant;
 use crate::ids::RequestId;
 use crate::locks::LockExt;
 use crate::wake::Signal;
@@ -14,7 +15,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Which call of the worker a request or an answer belongs to. Calls count
 /// up from 1; [`UNANSWERED`] marks a request nobody waits on.

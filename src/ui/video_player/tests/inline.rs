@@ -17,10 +17,10 @@ use gpui_kit::component::Root;
 use gpui_kit::{AppContext, Entity, TestAppContext, VisualTestContext, px, size};
 use gpui_kit::{Bounds, Pixels, Point};
 use gpui_kit::{Modifiers, ScrollDelta, ScrollEvent, point};
+use quill::clock::Instant;
 use quill::ids::ChatId;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
 
 const TILE: (i64, i64) = (11, 204);
 const ROUND: (i64, i64) = (11, 611);

@@ -174,7 +174,7 @@ fn a_showing_stealth_toast_keeps_the_tick_until_it_is_cleared(cx: &mut TestAppCo
         until,
     };
     app.update(vcx, |app, cx| {
-        let until = std::time::Instant::now() + Duration::from_secs(3600);
+        let until = quill::clock::Instant::now() + Duration::from_secs(3600);
         app.stories
             .with_viewer_ui(|open| open.stealth_toast = Some(toast(until)));
         app.ensure_story_tick(cx);
@@ -183,7 +183,7 @@ fn a_showing_stealth_toast_keeps_the_tick_until_it_is_cleared(cx: &mut TestAppCo
     wake(vcx);
     assert!(running(&app, vcx), "a toast on screen is waited on");
     app.update(vcx, |app, _| {
-        let past = std::time::Instant::now();
+        let past = quill::clock::Instant::now();
         app.stories
             .with_viewer_ui(|open| open.stealth_toast = Some(toast(past)));
     });

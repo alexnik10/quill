@@ -215,8 +215,8 @@ fn an_older_sticker_list_answer_does_not_replace_the_newer_one() {
 
 #[test]
 fn only_the_story_page_in_flight_settles_its_list() {
+    use crate::clock::Instant;
     use crate::state::ActiveStoriesPaging;
-    use std::time::Instant;
     let (mut session, sink) = session();
     let seq = AtomicU64::new(0);
     let old = session.request(RequestPurpose::LoadActiveStories, None);

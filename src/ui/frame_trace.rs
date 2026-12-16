@@ -6,9 +6,9 @@ use std::time::Duration;
 /// `QUILL_TRACE_TICKS=1` also counts slice renders (`app_slice`), logged
 /// once a second, to check that a tick redraws only what animates.
 pub(in crate::ui) fn trace_slice_render(kind: &'static str) {
+    use quill::clock::Instant;
     use std::cell::RefCell;
     use std::collections::BTreeMap;
-    use std::time::Instant;
     thread_local! {
         static COUNTS: RefCell<(Option<Instant>, BTreeMap<&'static str, u32>)> =
             const { RefCell::new((None, BTreeMap::new())) };
@@ -105,9 +105,9 @@ fn trace_count(what: &'static str, key: String) {
 }
 
 fn trace_count_by(what: &'static str, key: String, amount: usize) {
+    use quill::clock::Instant;
     use std::cell::RefCell;
     use std::collections::BTreeMap;
-    use std::time::Instant;
     /// Per kind of trace: when counting started, and counts by key.
     type Counts = BTreeMap<&'static str, (Instant, BTreeMap<String, u32>)>;
     thread_local! {
@@ -144,9 +144,9 @@ pub(super) fn trace_caller(
     target: Option<EntityId>,
     active: bool,
 ) {
+    use quill::clock::Instant;
     use std::cell::RefCell;
     use std::collections::HashMap;
-    use std::time::Instant;
     thread_local! {
         static LAST: RefCell<HashMap<(&'static str, u32), Instant>> = RefCell::new(HashMap::new());
     }

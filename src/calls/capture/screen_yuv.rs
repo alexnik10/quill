@@ -195,7 +195,7 @@ mod tests {
         let c: Vec<u8> = (0..w * h / 4).map(|i| (i % 241) as u8).collect();
         let uv: Vec<u8> = (0..w * h / 2).map(|i| (i % 239) as u8).collect();
         let runs = 20;
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         for _ in 0..runs {
             std::hint::black_box(i420_scaled(
                 [
@@ -208,7 +208,7 @@ mod tests {
             ));
         }
         let i420 = t.elapsed() / runs;
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         for _ in 0..runs {
             std::hint::black_box(nv12_scaled(
                 Plane::new(&y, w),
@@ -219,7 +219,7 @@ mod tests {
         }
         let nv12 = t.elapsed() / runs;
         let big: Vec<u8> = (0..2560 * 1440 * 4).map(|i| (i % 251) as u8).collect();
-        let t = std::time::Instant::now();
+        let t = crate::clock::Instant::now();
         for _ in 0..runs {
             std::hint::black_box(crate::calls::capture::screen_bgra::packed_to_i420(
                 &big,

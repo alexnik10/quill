@@ -23,13 +23,13 @@
 //! out the report of a real crash.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::{SystemTime, UNIX_EPOCH};
 use std::backtrace::Backtrace;
 use std::fs;
 use std::io::{self, Write};
 use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How many crash reports stay on disk; older ones are removed after each
 /// new one is written.

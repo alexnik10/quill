@@ -5,9 +5,10 @@ use super::ban::{BanStart, BanStep, ban_start, ban_step};
 use super::info::{ChatSection, chat_section};
 use super::requests::UNDO_DURATION;
 use super::{CommunitiesUi, CommunityBox};
+use quill::clock::Instant;
 use quill::state::fetch::Fetch;
 use quill::telegram::envelope::{CommunityMemberChats, ParsedCommunityChat};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn member_chats(owned: &[i64]) -> CommunityMemberChats {
     CommunityMemberChats {

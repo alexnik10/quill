@@ -5,8 +5,9 @@
 
 use super::PasscodeView;
 use gpui_kit::Task;
+use quill::clock::Instant;
 use quill::passcode::MasterKey;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long the wrong-passcode shake runs.
 const SHAKE_MS: u64 = 420;

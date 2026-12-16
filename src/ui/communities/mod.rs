@@ -43,10 +43,10 @@ use crate::ui::user_error::user_error;
 use gpui_kit::component::dialog::DialogContent;
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::community_row::CommunityRowSummary;
 use quill::lang::{keys, tr, tr_with};
 use quill::state::{CommunityChatKind, CommunityMember};
-use std::time::Instant;
 
 pub(crate) use requests::UndoAction;
 pub(crate) use row_menu::RowMenu;

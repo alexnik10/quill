@@ -12,8 +12,9 @@
 use super::{AudioFrame, MicControls};
 use crate::calls::audio_level::PeakWindow;
 use crate::calls::engine::{EXTERNAL_AUDIO_FRAME_SAMPLES, EXTERNAL_AUDIO_RATE};
+use crate::clock::Instant;
 use nnnoiseless::DenoiseState;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const FRAME: usize = EXTERNAL_AUDIO_FRAME_SAMPLES;
 /// RNNoise works on the 16-bit scale, not -1..1.

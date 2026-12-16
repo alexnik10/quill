@@ -10,11 +10,12 @@
 //! sticker's own Premium animation).
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::ids::{FileId, RequestId};
 use crate::telegram::envelope::{ParsedFile, StickerFormat, StickerItem, parse_sticker_value};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How an effect looks and what it plays.
 #[derive(Debug, Clone, PartialEq, Eq)]

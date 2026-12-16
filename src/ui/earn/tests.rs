@@ -364,7 +364,7 @@ fn a_reopened_link_box_plays_its_icon_from_the_start(cx: &mut TestAppContext) {
         quill::earn::EarnPeer::User(1),
     );
     assert_eq!(link.icon, LinkIcon::Unseen);
-    let first = std::time::Instant::now();
+    let first = quill::clock::Instant::now();
     link.note_drawn(first);
     link.note_drawn(first + std::time::Duration::from_secs(1));
     assert_eq!(link.icon, LinkIcon::Playing { since: first });

@@ -10,9 +10,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use quill::updater::UpdateControl;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long the fill eases to a new download share.
 const FILL: Duration = Duration::from_millis(300);
@@ -372,8 +373,8 @@ impl QuillApp {
 mod tests {
     // Not a glob: gpui's `test` attribute would shadow the std one.
     use super::{FILL, SWAP, UpdatePill};
+    use quill::clock::Instant;
     use quill::updater::{DownloadProgress, UpdateControl};
-    use std::time::Instant;
 
     fn downloading(bytes: u64) -> UpdateControl {
         let progress = DownloadProgress::default();

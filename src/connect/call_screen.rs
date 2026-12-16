@@ -84,7 +84,7 @@ enum Share {
     /// would read as live with nothing sent.
     Waiting {
         pick: Pick,
-        since: std::time::Instant,
+        since: crate::clock::Instant,
     },
     /// Opening or running. `pick` is the chooser's latest pick: a different
     /// source than `active.source` switches on the next pump. `audio_note`
@@ -211,7 +211,7 @@ impl CallScreen {
 
     /// How long until the wait for the call's engine is over, so the poll
     /// loop wakes for it.
-    pub(crate) fn wait_deadline(&self, now: std::time::Instant) -> Option<std::time::Duration> {
+    pub(crate) fn wait_deadline(&self, now: crate::clock::Instant) -> Option<std::time::Duration> {
         match &self.share {
             Share::Waiting { since, .. } => {
                 Some(ENGINE_WAIT.saturating_sub(now.saturating_duration_since(*since)))
@@ -222,7 +222,7 @@ impl CallScreen {
 
     /// Counts one more look at the call's engine at `now`: the first starts
     /// the wait; true once it is over.
-    fn engine_wait_expired(&mut self, now: std::time::Instant) -> bool {
+    fn engine_wait_expired(&mut self, now: crate::clock::Instant) -> bool {
         match std::mem::take(&mut self.share) {
             Share::Picked { pick } => {
                 self.share = Share::Waiting { pick, since: now };
@@ -510,7 +510,7 @@ impl<S: JsonSender> ConnectDriver<S> {
 
     /// Start, follow and stop the shared screen. Called from the driver
     /// pump.
-    pub(crate) fn pump_call_screen(&mut self, now: std::time::Instant) {
+    pub(crate) fn pump_call_screen(&mut self, now: crate::clock::Instant) {
         if !self.call_screen.enabled() {
             return;
         }
@@ -570,7 +570,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
     }
 
-    fn pump_shared_screen(&mut self, now: std::time::Instant) {
+    fn pump_shared_screen(&mut self, now: crate::clock::Instant) {
         let wanted = self.screen_wanted();
         let chosen = self.call_screen.chosen().cloned();
         // A different call or source: close the old capture first. When the
@@ -786,7 +786,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             height,
             crate::calls::live_video::LiveRotation::None,
             planes,
-            std::time::Instant::now(),
+            crate::clock::Instant::now(),
         ) else {
             return;
         };
@@ -804,7 +804,7 @@ impl<S: JsonSender> ConnectDriver<S> {
 #[cfg(test)]
 mod wait_tests {
     use super::*;
-    use std::time::Instant;
+    use crate::clock::Instant;
 
     #[test]
     fn the_engine_wait_ends_after_its_limit_and_not_before() {

@@ -10,8 +10,9 @@ use crate::ui::chat_theme::bg_canvas;
 use crate::ui::dismiss_layer::DismissLayer;
 use crate::ui::motion::{Glide, ease_out_circ};
 use gpui_kit::assets::IconName;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// tdesktop `infoDesiredWidth`.
 const LAYER_WIDTH: f32 = 392.;
@@ -343,9 +344,9 @@ impl QuillApp {
 #[cfg(test)]
 mod unit {
     use super::{EarnLayer, layer_top, layer_width};
+    use quill::clock::Instant;
     use quill::earn::{EarnPanel, EarnPeer};
     use quill::state::InfoPanelTarget;
-    use std::time::Instant;
 
     fn setup(bot: i64) -> EarnPanel {
         EarnPanel::Setup { bot_user_id: bot }

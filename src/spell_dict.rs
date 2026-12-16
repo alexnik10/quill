@@ -14,11 +14,12 @@
 //! it is unit-tested with temp dirs.
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::spellcheck::{
     Script, SpellBackend, SpellChecker, locale_script, spelling_languages, word_script,
@@ -846,7 +847,7 @@ mod tests {
         };
         let backend = super::HunspellBackend::new(vec![file]).expect("checkable script");
         let entry = backend.entries.first().expect("one entry");
-        let start = std::time::Instant::now();
+        let start = crate::clock::Instant::now();
         // Unreadable now: not flagged, and not retried at once.
         assert!(entry.dict_at(start).is_none());
         std::fs::write(dir.path().join("en.aff"), "SET UTF-8\n").unwrap();

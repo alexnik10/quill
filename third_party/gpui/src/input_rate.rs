@@ -1,7 +1,11 @@
 //! Quill: `InputRateTracker`, out of `window.rs` so `scripts/test-input-rate.sh`
 //! can build it alone and drive it with its own instants.
 
-use std::time::{Duration, Instant};
+#[cfg(target_family = "wasm")]
+use gpui_scheduler::Instant;
+use std::time::Duration;
+#[cfg(not(target_family = "wasm"))]
+use std::time::Instant;
 
 /// Tracks input event timestamps to determine if input is arriving at a high rate.
 /// Used for selective VRR (Variable Refresh Rate) optimization.

@@ -6,7 +6,8 @@
 use super::*;
 use crate::calls::audio_level::peak_from_level;
 use crate::calls::muted_speech::{HintCall, MutedSpeechHint};
-use std::time::{Duration, Instant};
+use crate::clock::Instant;
+use std::time::Duration;
 
 /// The hint and the clock its checks run on.
 pub(crate) struct MutedHint {

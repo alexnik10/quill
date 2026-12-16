@@ -48,7 +48,7 @@ fn a_busy_camera_at_join_still_connects_with_audio_and_reports_the_camera() {
     driver
         .pump_group_call_transport(
             [Some(555), None],
-            std::time::Instant::now() + std::time::Duration::from_secs(10),
+            crate::clock::Instant::now() + std::time::Duration::from_secs(10),
         )
         .expect("pump");
     assert_eq!(

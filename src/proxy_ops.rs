@@ -1,7 +1,8 @@
 //! The proxy list's requests: the `getProxies` its list waits for and the
 //! one change in flight, as one value (split out of [`crate::proxy`]).
+use crate::clock::Instant;
 use crate::ids::RequestId;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long a `getProxies` that could not be sent waits before the next
 /// ingest sends it again.

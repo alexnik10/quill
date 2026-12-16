@@ -1,9 +1,10 @@
 //! Where each story's `getStory` stands: one value per story instead of a
 //! set of asked stories, a set of gone stories and a map of retry clocks
 //! kept in step by hand.
+use crate::clock::Instant;
 use crate::ids::RequestId;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The first wait after a failed `loadActiveStories` or `getStory`; each
 /// later failure doubles it, up to [`STORIES_RETRY_MAX`].

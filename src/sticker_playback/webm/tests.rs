@@ -242,7 +242,7 @@ fn px_at(frame: &[u8], width: usize, x: usize, y: usize) -> [u8; 4] {
 #[test]
 #[ignore = "benchmark; prints timings"]
 fn webm_decode_bench() {
-    use std::time::Instant;
+    use crate::clock::Instant;
     fn max_rss_kb(who: i32) -> i64 {
         // SAFETY: getrusage fills the zeroed struct it is given.
         let mut usage: libc::rusage = unsafe { std::mem::zeroed() };

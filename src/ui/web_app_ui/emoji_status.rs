@@ -16,8 +16,9 @@
 //! tdesktop paints the custom emoji.
 
 use super::*;
+use quill::clock::Instant;
 use quill::lang::{keys, tr, tr_with};
-use std::time::{Duration as StdDuration, Instant};
+use std::time::Duration as StdDuration;
 
 /// How long the suggested emoji may take to resolve before the request fails
 /// with `SUGGESTED_EMOJI_INVALID`.

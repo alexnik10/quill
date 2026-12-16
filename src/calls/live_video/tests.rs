@@ -1,6 +1,6 @@
 use super::*;
+use crate::clock::Instant;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Instant;
 
 fn frame(seq: u64) -> LiveFrame {
     LiveFrame::new(seq, 2, 2, LiveRotation::None, vec![0; 6], Instant::now()).expect("frame")

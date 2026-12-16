@@ -209,7 +209,7 @@ impl Session {
     /// network is back. Returns whether anything was dropped.
     pub fn sweep_stale_requests(
         &mut self,
-        now: std::time::Instant,
+        now: crate::clock::Instant,
         ttl: std::time::Duration,
         keep: impl Fn(RequestId) -> bool,
     ) -> bool {

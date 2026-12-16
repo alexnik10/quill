@@ -9,10 +9,10 @@
 use super::transport::{BackendStatus, EngineHealth, Flow, Want};
 use super::{Backend, ErrorKind, Picture, PlayerError, Present, Pulled};
 use gpui_kit::RenderImage;
+use quill::clock::Instant;
 use quill::lang::{keys, tr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
 
 pub(super) struct StillBackend {
     path: PathBuf,

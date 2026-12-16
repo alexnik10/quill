@@ -3,8 +3,8 @@
 
 use super::VideoPlayer;
 use gpui_kit::{App, Task};
+use quill::clock::Instant;
 use std::rc::Rc;
-use std::time::Instant;
 
 impl VideoPlayer {
     /// Redraw the watchers once, as soon as the backend says the clip is

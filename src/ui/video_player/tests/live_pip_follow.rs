@@ -19,8 +19,9 @@ use gpui_kit::{Entity, TestAppContext, VisualTestContext, WindowId};
 use quill::calls::engine::StreamState;
 use quill::calls::live_video::convert::gradient_frame;
 use quill::calls::live_video::{LiveEnd, LiveFrame, LiveRotation, LiveSink};
+use quill::clock::Instant;
 use quill::state::{GroupCallRejoin, MAX_GROUP_CALL_REJOIN_ATTEMPTS};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A hand-fed feed with one picture.
 fn feed_with_picture() -> DemoFeed {

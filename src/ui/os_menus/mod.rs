@@ -478,14 +478,14 @@ fn spawn_menu_sync(window: &mut Window, cx: &mut Context<QuillApp>) {
                 .map(|(_, keys)| keys.clone())
                 .unwrap_or_default();
             let stale = current.as_ref().is_none_or(|(current, keys)| {
-                sync.needs_registry(std::time::Instant::now(), current, writes, keys)
+                sync.needs_registry(quill::clock::Instant::now(), current, writes, keys)
             });
             if stale {
                 let registry = cx
                     .background_executor()
                     .spawn(async { read_registry() })
                     .await;
-                sync.set_registry(registry, std::time::Instant::now(), writes, clients);
+                sync.set_registry(registry, quill::clock::Instant::now(), writes, clients);
             }
             let alive = this
                 .update(cx, |this, cx| {
