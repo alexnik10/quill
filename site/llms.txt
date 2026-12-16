@@ -18,7 +18,6 @@ Key facts:
 - HDR photos: photos sent as files are shown in high dynamic range. On macOS with an XDR or HDR screen: iPhone HEIC with a gain map, and AVIF or HEIC in PQ or HLG. On Windows with HDR on: Ultra HDR and gain-map JPEG, and HDR JPEG XL. Linux shows the standard-range picture.
 - Features: formatted messages, replies, forwarding, scheduled and silent messages, cloud drafts, a full-pane pinned messages view, reactions, polls; photos, videos, albums, GIFs, stickers, voice and video messages with transcription; one-to-one audio and video calls with screen sharing, and group voice and video chats with Opus 1.6.1 DRED packet recovery; Newsfeed (the channel feed, with For You and Channels tabs, a Navigator sidebar with post search and folders as feeds, and Collapsed or Expanded post views); group, channel and community admin tools, forum topics, comments, statistics; bots, mini apps, and message and bot profile widgets that stay off until the user turns them on; secret chats, passcode lock, active sessions, two-step verification; the Classic or Floating layout, Compact mode and experimental Glass effects; themes, accent colors, wallpapers and multiple accounts.
 - Privacy: data stays on the computer, encrypted with a key in the macOS keychain, sealed with Windows DPAPI, or in a file only the user can read on Linux. No analytics in the app. Besides Telegram, the app only contacts GitHub to check for updates, which can be switched off.
-- TDLib: Quill pins TDLib 1.8.72 (MTProto layer 236). The share of TDLib's client API it uses, area by area, is measured from the code at each deploy: https://shinycake.github.io/quill/data/tdlib-compat.json. Left out on purpose: the TON wallet and TON Connect, and API only bots can call.
 - Status: early, experimental software with no warranty. Developed and tested day to day on macOS; the Windows and Linux builds pass automated tests but have had little use on real hardware. Users should keep an official Telegram app installed.
 
 ## Agent access
@@ -40,8 +39,7 @@ Key facts:
 
 - [Product page](https://shinycake.github.io/quill/): features, screenshots, measurements and install steps
 - [How the numbers were measured](https://shinycake.github.io/quill/#measured)
-- [TDLib compatibility, by area](https://shinycake.github.io/quill/#compatibility)
-- [Window looks: Classic, Floating, Glass, Compact](https://shinycake.github.io/quill/#looks)
+- [Highly customizable UI](https://shinycake.github.io/quill/#looks)
 - [Install instructions](https://shinycake.github.io/quill/#install)
 - [Questions](https://shinycake.github.io/quill/#faq)
 
