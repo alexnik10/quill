@@ -328,7 +328,7 @@ impl QuillApp {
             {
                 Ok(Some(_)) => stream.note_download_requested(offset),
                 Ok(None) => {}
-                Err(_) => stream.fail("Could not start video stream."),
+                Err(_) => stream.fail(tr(keys::Q_OPS_COULD_NOT_DOWNLOAD_PLEASE_TRY)),
             }
         }
         cx.notify();
