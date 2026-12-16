@@ -87,6 +87,36 @@ impl QuillApp {
         cx.notify();
     }
 
+    /// Open the story viewer for a story clicked inside the story page
+    /// (album, chat page, or archive), keeping the list's items in order so
+    /// Prev/Next steps through that section.
+    pub(super) fn open_story_from_page(
+        &mut self,
+        chat_id: ChatId,
+        story_ids: &[i32],
+        story_id: i32,
+        cx: &mut Context<Self>,
+    ) {
+        let keys: Vec<(i64, i32)> = story_ids.iter().map(|id| (chat_id.0, *id)).collect();
+        let items = self
+            .session()
+            .map(|session| {
+                quill::story_viewer::collect_found_story_items(&keys, &session.stories.stories)
+            })
+            .unwrap_or_default();
+        if let Some(index) = items.iter().position(|item| item.story_id == story_id) {
+            self.begin_story_viewer(items, index, cx);
+        } else {
+            self.open_story_viewer(
+                chat_id,
+                story_id,
+                quill::story_viewer::StoryOpenScope::Single,
+                cx,
+            );
+        }
+        cx.notify();
+    }
+
     /// Phase 9.7: close the chat story page.
     pub(super) fn close_story_page(&mut self, cx: &mut Context<Self>) {
         let chat_id = self.stories.page.take().map(|page| page.chat_id.0);

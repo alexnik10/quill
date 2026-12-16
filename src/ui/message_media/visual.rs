@@ -95,13 +95,22 @@ pub(in crate::ui) fn photo_attachment(
         .and_then(|f| f.usable_path())
         .is_some();
     // Secret and spoiler photos keep a text label; the rest show a disc.
-    let status = photo.placeholder_label(downloading_now, ready);
+    let secret_viewable = photo.is_secret && !photo.has_spoiler && !photo.sizes.is_empty();
+    let secret_mobile_only = photo.is_secret && photo.sizes.is_empty();
+    let status = if secret_mobile_only {
+        "Self-destructing photo — view on mobile".to_string()
+    } else if secret_viewable {
+        if downloading_now {
+            "Loading self-destructing photo…".to_string()
+        } else {
+            "Self-destructing photo — tap to view".to_string()
+        }
+    } else {
+        photo.placeholder_label(downloading_now, ready)
+    };
     let viewable = !photo.is_secret && !photo.has_spoiler;
-    // A secret photo opens the viewer on click when it has a self-destruct
-    // timer (the viewer decides; view-once media stays closed).
-    let viewer_open = (viewable || (photo.is_secret && !photo.has_spoiler))
-        .then_some(viewer)
-        .flatten();
+    // A secret photo opens the viewer on click when it has downloadable media.
+    let viewer_open = (viewable || secret_viewable).then_some(viewer).flatten();
     let has_viewer_open = viewer_open.is_some();
     // The inline minithumbnail, scaled to the frame, previews the picture
     // (soft, like a blur) while the real size downloads. Secret and
@@ -523,6 +532,15 @@ pub(in crate::ui) fn video_attachment(
     } else if !blocked && let Some(path) = visual {
         still(path)
     } else {
+        let secret_mobile_only = video.is_secret && video.file_id.0 == 0;
+        let secret_viewable = video.is_secret && !video.has_spoiler && video.file_id.0 != 0;
+        let label = if secret_mobile_only {
+            "Self-destructing video — view on mobile".to_string()
+        } else if secret_viewable {
+            "Self-destructing video — tap to view".to_string()
+        } else {
+            tr(keys::MEDIA_VIDEO).to_string()
+        };
         div()
             .id(("video-ph", row_id))
             .w(frame_w)
@@ -532,12 +550,14 @@ pub(in crate::ui) fn video_attachment(
             .flex()
             .items_center()
             .justify_center()
+            .px_3()
             .when(blocked, |this| {
                 this.child(
                     div()
                         .text_xs()
+                        .text_center()
                         .text_color(text_muted())
-                        .child(tr(keys::MEDIA_VIDEO)),
+                        .child(label),
                 )
             })
             .into_any_element()
@@ -556,9 +576,8 @@ pub(in crate::ui) fn video_attachment(
             // Phase 4.5: clicking the visual opens the viewer (the viewer
             // triggers the download when nothing is local yet). The
             // Play/Pause button below keeps its own handler.
-            let viewer_open = (!blocked || (video.is_secret && !video.has_spoiler))
-                .then_some(viewer)
-                .flatten();
+            let secret_viewable = video.is_secret && !video.has_spoiler && video.file_id.0 != 0;
+            let viewer_open = (!blocked || secret_viewable).then_some(viewer).flatten();
             div()
                 .id(("video-visual", row_id))
                 .debug_selector(move || format!("video-{row_id}"))

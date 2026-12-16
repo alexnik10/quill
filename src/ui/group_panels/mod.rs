@@ -301,8 +301,8 @@ impl QuillApp {
             IconName::Film,
         ];
         let tabs = [
-            SharedMediaTab::Media,
-            SharedMediaTab::Media,
+            SharedMediaTab::Photos,
+            SharedMediaTab::Videos,
             SharedMediaTab::Files,
             SharedMediaTab::Music,
             SharedMediaTab::Links,
@@ -367,9 +367,18 @@ impl QuillApp {
         tab: quill::state::SharedMediaTab,
         cx: &mut Context<Self>,
     ) {
-        self.open_shared_media_ui(cx);
         if let Some(live) = self.live.as_mut() {
-            let _ = live.driver.select_shared_media_tab(tab);
+            if let Err(err) = live.driver.open_shared_media_on(tab) {
+                let _ = err;
+                self.set_note(StatusNote::error(tr(
+                    keys::Q_OPS_COULD_NOT_OPEN_SHARED_MEDIA,
+                )));
+            }
+        } else if let Some(session) = self.demo_session.as_mut()
+            && let Some(chat_id) = session.open_chat_id()
+        {
+            session.media.shared_media.open_for_tab(chat_id, tab);
+            session.media.shared_media.select_tab_dropping_search(tab);
         }
         cx.notify();
     }

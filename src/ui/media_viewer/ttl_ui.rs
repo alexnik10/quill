@@ -34,11 +34,55 @@ impl QuillApp {
             .self_destruct
     }
 
-    /// The open item is a timed photo or video.
+    /// The open item is a timed or view-once photo or video.
     pub(in crate::ui) fn viewer_is_timed(&self) -> bool {
-        self.viewer_message_timer()
-            .and_then(|sd| viewer_ttl(&sd, unix_ms_now()))
-            .is_some()
+        self.viewer_message_timer().is_some_and(|sd| {
+            matches!(
+                sd.kind,
+                quill::telegram::envelope::SelfDestructKind::Timer { .. }
+                    | quill::telegram::envelope::SelfDestructKind::Immediately
+            )
+        })
+    }
+
+    /// Whether the open item is view-once (`messageSelfDestructTypeImmediately`).
+    pub(super) fn viewer_is_view_once(&self) -> bool {
+        self.viewer_message_timer().is_some_and(|sd| {
+            matches!(
+                sd.kind,
+                quill::telegram::envelope::SelfDestructKind::Immediately
+            )
+        })
+    }
+
+    /// The view-once badge ("1") shown in place of the countdown ring for
+    /// `messageSelfDestructTypeImmediately` media (tdesktop `ttlSecondsSingleView`).
+    pub(super) fn viewer_view_once_badge(&self) -> Option<AnyElement> {
+        if !self.viewer_is_view_once() {
+            return None;
+        }
+        Some(
+            div()
+                .id("media-viewer-view-once-badge")
+                .absolute()
+                .top(px(VIEWER_TOP_BAR + 12.))
+                .right_4()
+                .size(px(BADGE))
+                .rounded_full()
+                .bg(gpui_kit::black().opacity(BADGE_BG))
+                .border_2()
+                .border_color(gpui_kit::white())
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_sm()
+                .font_semibold()
+                .text_color(gpui_kit::white())
+                .role(Role::Status)
+                .aria_label("View once")
+                .child("1")
+                .into_any_element(),
+        )
     }
 
     /// The countdown of the open item.

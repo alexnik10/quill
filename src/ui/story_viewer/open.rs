@@ -291,5 +291,6 @@ impl QuillApp {
         self.fetch_story_repost_origin();
         self.ensure_story_custom_emoji_downloads();
         self.sync_live_story(cx);
+        self.notify_story_slice(cx);
     }
 }

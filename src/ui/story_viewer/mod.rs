@@ -754,6 +754,7 @@ impl QuillApp {
             self.leave_live_story_view(cx);
         }
         self.clear_terminal_story_report();
+        self.notify_story(cx);
         cx.notify();
     }
 

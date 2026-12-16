@@ -286,3 +286,41 @@ fn reopening_the_gallery_asks_for_the_counts_again_and_keeps_the_shown_ones() {
     drop(driver);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn opening_shared_media_on_photos_or_videos_uses_the_strict_filter() {
+    let (dir, prepared) = prepared_tmp(&MemorySecretStore::new());
+    let sink: Arc<dyn DiagnosticSink> = Arc::new(MemorySink::new());
+    let recorder = Arc::new(RecordingSender::new());
+    let seq = AtomicU64::new(0);
+    let mut driver = ready_driver(&recorder, prepared, &sink, &seq);
+    driver
+        .ingest(
+            copy_and_parse(
+                r#"{"@type":"updateNewChat","chat":{"id":7,"title":"Ada","type":{"@type":"chatTypePrivate","user_id":31},"unread_count":0}}"#,
+                &seq,
+                &sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    driver.session.open = crate::state::OpenView::of(Some(ChatId(7)));
+    assert!(driver.open_shared_media_on(SharedMediaTab::Photos).unwrap());
+    let sent = types_sent(&recorder);
+    assert!(sent.contains(&"searchChatMessages:searchMessagesFilterPhoto".to_string()));
+    assert!(!sent.contains(&"searchChatMessages:searchMessagesFilterPhotoAndVideo".to_string()));
+    assert_eq!(
+        driver.session.media.shared_media.active_tab,
+        SharedMediaTab::Photos
+    );
+
+    assert!(driver.open_shared_media_on(SharedMediaTab::Videos).unwrap());
+    let sent = types_sent(&recorder);
+    assert!(sent.contains(&"searchChatMessages:searchMessagesFilterVideo".to_string()));
+    assert_eq!(
+        driver.session.media.shared_media.active_tab,
+        SharedMediaTab::Videos
+    );
+    drop(driver);
+    let _ = std::fs::remove_dir_all(dir);
+}

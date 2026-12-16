@@ -142,6 +142,7 @@ impl QuillApp {
         }
         self.ensure_story_custom_emoji_downloads();
         self.sync_live_story(cx);
+        self.notify_story(cx);
         cx.notify();
     }
 

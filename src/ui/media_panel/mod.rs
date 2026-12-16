@@ -51,7 +51,7 @@ pub(super) enum StickerSource {
     CustomEmoji,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum PanelCell {
     Emoji(SharedString),
     /// A custom emoji from a pack (or recent custom emoji).
@@ -71,7 +71,7 @@ pub(super) enum PanelCell {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum PanelRow {
     Header {
         label: SharedString,
@@ -484,10 +484,18 @@ impl QuillApp {
             PanelTab::Stickers => self.build_sticker_rows(&query),
             PanelTab::Gifs => (Vec::new(), Vec::new()),
         };
-        let top = self.pickers.media_panel.list.logical_scroll_top();
-        self.pickers.media_panel.list.reset(rows.len());
-        if same_view && top.item_ix < rows.len() {
-            self.pickers.media_panel.list.scroll_to(top);
+        let rows_compatible = same_view
+            && rows.len() == self.pickers.media_panel.rows.len()
+            && rows
+                .iter()
+                .zip(&self.pickers.media_panel.rows)
+                .all(|(a, b)| std::mem::discriminant(a) == std::mem::discriminant(b));
+        if !rows_compatible {
+            let top = self.pickers.media_panel.list.logical_scroll_top();
+            self.pickers.media_panel.list.reset(rows.len());
+            if same_view && top.item_ix < rows.len() {
+                self.pickers.media_panel.list.scroll_to(top);
+            }
         }
         self.pickers.media_panel.rows = rows;
         self.pickers.media_panel.sections = sections;

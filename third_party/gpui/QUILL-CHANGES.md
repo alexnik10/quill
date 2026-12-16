@@ -51,6 +51,12 @@ verbatim and 10 were ported by hand; none was dropped.
 - Moved, not changed: `InputRateTracker` stays in `src/input_rate.rs`,
   `Window::display_id` stays upstream's, the hoisted `now` in the frame
   pacer, `bounds_tree.rs` ordering and the `surface.rs` cfg all carry over.
+  - Unfocused scroll/interaction pacing: `InputRateTracker::record_interaction`
+    (called from `Window::dispatch_event` for `Scroll`, `MouseDown`,
+    `MouseUp`, and dragged `MouseMove` that invalidate the window) sustains
+    unthrottled native-refresh-rate frames for 500 ms so scrolling an
+    unfocused visible window never drops to the 30 fps `inactive_frame_interval`
+    while idle/occluded windows still settle to 0 fps.
 
 0.3.16 note: upstream made `App::open_window` async and `App::open_window_sync` `pub(crate)` — Quill exposes `pub fn App::open_window_sync` for macOS `launch-window-first`. Upstream replaced `AtlasBackend::insert_image` with an `is_image: bool` parameter on `AtlasBackend::insert` and added `AtlasBackend::texture_bytes`, `PlatformAtlas::{remove_where, texture_bytes}`, and `WindowImageAtlasCache` / `reap_dropped_images`. Quill removes `insert_image`, updates `AtlasState::remove_where` to maintain `emoji_glyphs`/`text_glyphs`/`removals`, and moves `painted_images.clear()` out of `Frame::clear_all_but_scene` into `Frame::clear` and `Window::draw`'s `after_patch` branch so `patch_live_views` keeps both whole-frame and patched `painted_images` protected across `reap_dropped_images`. Upstream also rewrote `BoundsTree` as a concrete 3-tier SIMD-paged tree over `ScaledPixels`; Quill re-adds `insert_span` and `insert_band` on top of a shared `store_bounds` helper. Upstream added `PlatformWindow::{can_preview_files, preview_file}` and `Window::{can_preview_files, preview_file}`; Quill keeps a single `pub fn Window::display_id` alongside `Window::last_window_bounds`. In `elements/list.rs`, upstream removed `rendered_count`/`unrendered_count` and switched `ListState::new`/`reset` onto `unmeasured_items`/`reset_with_size_hint`; Quill retains `wheel_glider` across `reset_with_size_hint`.
 

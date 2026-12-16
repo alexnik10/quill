@@ -59,8 +59,15 @@ impl QuillApp {
             profile_view,
             header,
         } = facts;
+        if ttl.is_some_and(|ttl| ttl.left_ms == Some(0)) {
+            self.defer_screen(cx, |this, cx| {
+                this.close_media_viewer(cx);
+            });
+        }
         self.tick_viewer_ttl(ttl, cx);
-        let ttl_badge = ttl.and_then(|ttl| self.viewer_ttl_badge(ttl));
+        let ttl_badge = ttl
+            .and_then(|ttl| self.viewer_ttl_badge(ttl))
+            .or_else(|| self.viewer_view_once_badge());
         let has_local_clip = self.viewer_clip_path(item).is_some();
         let hidden = self.viewer.visibility.is_hidden();
         let fade_gen = self.viewer.visibility.flips();

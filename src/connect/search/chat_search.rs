@@ -21,6 +21,23 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// fetch the active tab's first page. Returns `false` when there is no
     /// open chat to gallery-ize.
     pub fn open_shared_media(&mut self) -> Result<bool, ConnectSendError> {
+        let Some(chat_id) = self.session.open_chat_id() else {
+            if !self.chats_path_active() {
+                return Err(ConnectSendError::InvalidRequest);
+            }
+            return Ok(false);
+        };
+        let initial = self.session.main_profile_gallery_tab(chat_id);
+        self.open_shared_media_on(initial)
+    }
+
+    /// Open the shared-media gallery directly on `initial` (e.g. Photos or
+    /// Videos from the chat info media list) without first fetching another
+    /// tab's page.
+    pub fn open_shared_media_on(
+        &mut self,
+        initial: SharedMediaTab,
+    ) -> Result<bool, ConnectSendError> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
         }
@@ -29,16 +46,28 @@ impl<S: JsonSender> ConnectDriver<S> {
         };
         // Reopening the gallery for the same chat keeps the already-fetched
         // tabs (`SharedMediaState::open_for`); only a fresh open fetches the
-        // active tab.
+        // profile counts/tabs, and `select_tab_dropping_search` fetches `tab`
+        // when it is not cached yet.
         let reopening = self.session.media.shared_media.chat_id() == Some(chat_id);
-        let initial = self.session.main_profile_gallery_tab(chat_id);
-        let tab = self
-            .session
-            .media
-            .shared_media
-            .open_for_tab(chat_id, initial);
-        if !reopening {
+        let (tab, needs_fetch) = if reopening {
+            let needs_fetch = self
+                .session
+                .media
+                .shared_media
+                .select_tab_dropping_search(initial);
+            (initial, needs_fetch)
+        } else {
+            let tab = self
+                .session
+                .media
+                .shared_media
+                .open_for_tab(chat_id, initial);
+            (tab, true)
+        };
+        if needs_fetch {
             self.fetch_shared_media(tab)?;
+        }
+        if !reopening {
             self.fetch_profile_tabs()?;
         }
         Ok(true)
