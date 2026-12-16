@@ -253,6 +253,8 @@ impl QuillApp {
 
     /// Beat: gently scroll the conversation history.
     pub(crate) fn wasm_tour_scroll_history(&mut self, cx: &mut Context<Self>) {
+        self.close_newsfeed_view(cx);
+        self.close_pinned_messages_view(cx);
         self.history.scroller.update(cx, |scroller, cx| {
             scroller.scroll_to_item(1, cx);
         });
@@ -269,6 +271,9 @@ impl QuillApp {
 
     /// Beat: type a mock reply into the real composer input.
     pub(crate) fn wasm_tour_type_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_newsfeed_view(cx);
+        self.close_pinned_messages_view(cx);
+        self.select_chat_with(ChatId(MAYA), false, window, cx);
         self.composer.update(cx, |input, cx| {
             input.set_value(DEMO_REPLY_TEXT, window, cx);
         });
@@ -278,16 +283,16 @@ impl QuillApp {
     /// Beat: commit the mock reply into the offline demo session and clear the
     /// composer so the outgoing bubble appears live.
     pub(crate) fn wasm_tour_submit_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_newsfeed_view(cx);
+        self.close_pinned_messages_view(cx);
+        self.select_chat_with(ChatId(MAYA), false, window, cx);
         let text = self.composer.read(cx).value().to_string();
         let reply = if text.trim().is_empty() {
             DEMO_REPLY_TEXT.to_string()
         } else {
             text
         };
-        let chat_id = self
-            .session()
-            .and_then(|s| s.open_chat_id())
-            .unwrap_or(ChatId(MAYA));
+        let chat_id = ChatId(MAYA);
         if let Some(session) = self.demo_session.as_mut() {
             let seq = AtomicU64::new(session.last_seq.saturating_add(1));
             let sink: Arc<dyn DiagnosticSink> = self.demo_ui.sink.clone();
@@ -332,6 +337,8 @@ impl QuillApp {
 
     /// Beat: toggle Newsfeed Collapsed <-> Expanded density.
     pub(crate) fn wasm_tour_toggle_newsfeed_expanded(&mut self, cx: &mut Context<Self>) {
+        self.close_pinned_messages_view(cx);
+        self.open_newsfeed(cx);
         self.toggle_newsfeed_view_mode(cx);
         cx.notify();
     }
@@ -339,6 +346,7 @@ impl QuillApp {
     /// Beat: return to chat and toggle Floating <-> Classic layout.
     pub(crate) fn wasm_tour_toggle_layout(&mut self, cx: &mut Context<Self>) {
         self.close_newsfeed_view(cx);
+        self.close_pinned_messages_view(cx);
         self.set_appearance(cx, |appearance| {
             appearance.layout = appearance.layout.toggled();
         });
@@ -347,6 +355,8 @@ impl QuillApp {
 
     /// Beat: toggle Dark <-> Light theme.
     pub(crate) fn wasm_tour_toggle_theme(&mut self, cx: &mut Context<Self>) {
+        self.close_newsfeed_view(cx);
+        self.close_pinned_messages_view(cx);
         self.set_appearance(cx, |appearance| {
             appearance.theme = match appearance.theme {
                 ThemeChoice::Light => ThemeChoice::Dark,

@@ -82,7 +82,7 @@ impl TourStep {
             Self::ClosePinnedMessages => "Back to chat",
             Self::OpenNewsfeed => "Newsfeed",
             Self::ToggleNewsfeedExpanded => "Expanded posts",
-            Self::ToggleLayoutLook => "Floating layout",
+            Self::ToggleLayoutLook => "Classic & Floating looks",
             Self::ToggleTheme => "Light & dark themes",
         }
     }
@@ -309,5 +309,42 @@ mod tests {
         assert!(seen.contains(&TourStep::OpenPinnedMessages));
         assert!(seen.contains(&TourStep::ToggleLayoutLook));
         assert!(seen.contains(&TourStep::ToggleTheme));
+    }
+
+    #[test]
+    fn set_reduced_motion_transitions_preserve_user_pause() {
+        let mut state = DemoTourState::start(1_000, false);
+        state.set_reduced_motion(true, 2_000);
+        assert_eq!(state, DemoTourState::PausedReducedMotion);
+        state.set_reduced_motion(false, 3_000);
+        assert_eq!(
+            state,
+            DemoTourState::Auto {
+                step: TourStep::WelcomeChat,
+                next_at_ms: 3_000 + TourStep::WelcomeChat.dwell_ms(),
+            }
+        );
+
+        // If the user explicitly paused, turning reduced motion off must keep PausedByUser.
+        state.pause_by_user();
+        state.set_reduced_motion(false, 4_000);
+        assert_eq!(
+            state,
+            DemoTourState::PausedByUser {
+                resume_step: TourStep::WelcomeChat,
+            }
+        );
+
+        // If the user is actively interacting, turning reduced motion off must keep UserActive.
+        let mut active = DemoTourState::start(0, false);
+        active.on_user_input(500);
+        active.set_reduced_motion(false, 600);
+        assert_eq!(
+            active,
+            DemoTourState::UserActive {
+                resume_step: TourStep::WelcomeChat,
+                last_input_at_ms: 500,
+            }
+        );
     }
 }

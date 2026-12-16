@@ -46,6 +46,10 @@
       return loaded;
     }
 
+    window.addEventListener("gpui-graphics-unavailable", () => {
+      notify("quill-demo-error", { message: "Graphics unavailable" });
+    });
+
     async function boot() {
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const [mod, fonts] = await Promise.all([

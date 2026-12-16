@@ -148,34 +148,52 @@ function setupGallery() {
   });
 }
 
-// The hero clip only plays while it's on screen, and not at all for people
-// who asked for reduced motion (they see the poster frame instead).
-function hasBrowserGraphics() {
-  if (typeof WebAssembly !== "object") return false;
-  if ("gpu" in navigator) return true;
+// Detect real GPU adapter availability before downloading the WASM demo.
+async function detectBrowserGraphics() {
+  if (typeof WebAssembly !== "object") return null;
+  if ("gpu" in navigator && navigator.gpu && typeof navigator.gpu.requestAdapter === "function") {
+    try {
+      const adapter = await navigator.gpu.requestAdapter();
+      if (adapter) return "WebGPU";
+    } catch {
+      // Fall through to WebGL2 probe.
+    }
+  }
   try {
     const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2"));
+    if (canvas.getContext("webgl2")) return "WebGL2";
   } catch {
-    return false;
+    // Ignore canvas errors.
   }
+  return null;
 }
 
-function setupHeroDemo() {
+async function setupHeroDemo() {
   const screen = document.getElementById("hero-laptop-screen");
   const frame = document.getElementById("hero-demo-frame");
   const bar = document.getElementById("hero-demo-bar");
   const caption = document.getElementById("hero-demo-caption");
   const toggle = document.getElementById("hero-demo-toggle");
-  if (!screen || !frame || !hasBrowserGraphics()) return;
+  if (!screen || !frame) return;
 
-  let tourAuto = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const backend = await detectBrowserGraphics();
+  if (!backend) return;
+
+  const backendLabel = `Live Rust + ${backend} demo`;
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const desktopWidth = window.matchMedia("(min-width: 760px)").matches;
+  const saveData = Boolean(navigator.connection && navigator.connection.saveData);
+  const autoLoadAllowed = desktopWidth && !saveData && !reduce.matches;
+
+  let tourAuto = !reduce.matches;
   let loaded = false;
+  let mounted = false;
+  let fallbackTimer = null;
 
   const updateBar = (auto, text) => {
     tourAuto = Boolean(auto);
     if (caption && text) {
-      caption.textContent = `Live Rust + WebGPU demo · ${text}`;
+      caption.textContent = `${backendLabel} · ${text}`;
     }
     if (toggle) {
       toggle.hidden = false;
@@ -185,6 +203,10 @@ function setupHeroDemo() {
   };
 
   const fallback = () => {
+    if (fallbackTimer !== null) {
+      clearTimeout(fallbackTimer);
+      fallbackTimer = null;
+    }
     screen.classList.remove("is-live");
     frame.hidden = true;
     frame.removeAttribute("src");
@@ -195,6 +217,10 @@ function setupHeroDemo() {
     if (event.source !== frame.contentWindow || !event.data || typeof event.data !== "object") return;
     if (event.data.type === "quill-demo-ready") {
       loaded = true;
+      if (fallbackTimer !== null) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
       frame.hidden = false;
       screen.classList.add("is-live");
       if (bar) bar.hidden = false;
@@ -206,8 +232,26 @@ function setupHeroDemo() {
     }
   });
 
+  const mount = () => {
+    if (mounted) return;
+    mounted = true;
+    if (bar) bar.hidden = false;
+    if (caption) caption.textContent = `Loading ${backendLabel.toLowerCase()}…`;
+    if (toggle) toggle.hidden = true;
+    frame.hidden = false;
+    frame.src = "demo.html";
+    // If WASM fails to boot within 20s (e.g., offline or blocked), keep the crisp poster.
+    fallbackTimer = setTimeout(() => {
+      if (!loaded) fallback();
+    }, 20000);
+  };
+
   if (toggle) {
     toggle.addEventListener("click", () => {
+      if (!mounted) {
+        mount();
+        return;
+      }
       if (!frame.contentWindow) return;
       frame.contentWindow.postMessage(
         { type: tourAuto ? "quill-tour-pause" : "quill-tour-resume" },
@@ -216,7 +260,6 @@ function setupHeroDemo() {
     });
   }
 
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   reduce.addEventListener("change", () => {
     if (frame.contentWindow) {
       frame.contentWindow.postMessage(
@@ -226,18 +269,20 @@ function setupHeroDemo() {
     }
   });
 
-  const mount = () => {
+  if (autoLoadAllowed) {
+    if ("requestIdleCallback" in window) requestIdleCallback(mount, { timeout: 600 });
+    else setTimeout(mount, 100);
+  } else {
+    // On narrow/mobile viewports, Save-Data, or reduced-motion, avoid auto-downloading ~21 MB;
+    // keep the static Retina poster and let the visitor opt in on demand.
     if (bar) bar.hidden = false;
-    frame.hidden = false;
-    frame.src = "demo.html";
-    // If WASM fails to boot within 20s (e.g., offline or blocked), keep the crisp poster.
-    setTimeout(() => {
-      if (!loaded) fallback();
-    }, 20000);
-  };
-
-  if ("requestIdleCallback" in window) requestIdleCallback(mount, { timeout: 600 });
-  else setTimeout(mount, 100);
+    if (caption) caption.textContent = `${backendLabel} · Static preview`;
+    if (toggle) {
+      toggle.hidden = false;
+      toggle.textContent = "Launch interactive demo";
+      toggle.removeAttribute("aria-pressed");
+    }
+  }
 }
 
 function setupCopy() {

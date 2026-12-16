@@ -346,6 +346,9 @@ impl Platform for WebPlatform {
                     window_lifecycle.set(WebWindowLifecycle::Unavailable);
                     log::error!("Failed to initialize browser graphics: {error:#}");
                     show_graphics_unavailable_message(&browser_window, &error);
+                    if let Ok(event) = web_sys::Event::new("gpui-graphics-unavailable") {
+                        let _ = browser_window.dispatch_event(&event);
+                    }
                 }
             }
         });

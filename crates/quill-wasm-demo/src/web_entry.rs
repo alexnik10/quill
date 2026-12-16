@@ -177,15 +177,12 @@ impl TourController {
         let mut state = self.state.get();
         state.set_reduced_motion(reduced, now_ms());
         self.state.set(state);
-        post_to_parent(
-            "quill-tour-status",
-            Some(state.is_auto()),
-            Some(if state.is_auto() {
-                "Group chat"
-            } else {
-                "Interactive"
-            }),
-        );
+        let caption = match state {
+            DemoTourState::Auto { step, .. } => step.caption(),
+            DemoTourState::PausedByUser { .. } => "Paused",
+            DemoTourState::UserActive { .. } | DemoTourState::PausedReducedMotion => "Interactive",
+        };
+        post_to_parent("quill-tour-status", Some(state.is_auto()), Some(caption));
         self.arm_next(cx);
     }
 }

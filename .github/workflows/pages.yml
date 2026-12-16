@@ -39,14 +39,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build interactive WASM demo
         run: |
-          WBG_VER=$(python3 -c '
+          WBG_VER="0.2.130"
+          WBG_SHA256="9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f"
+          LOCK_VER=$(python3 -c '
           import re
           text = open("Cargo.lock", encoding="utf-8").read()
           m = re.search(r"name = \"wasm-bindgen\"\nversion = \"([^\"]+)\"", text)
-          print(m.group(1) if m else "0.2.130")
+          print(m.group(1) if m else "")
           ')
-          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WBG_VER}/wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-musl.tar.gz" \
-            | tar -xz --strip-components=1 -C /usr/local/bin "wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-musl/wasm-bindgen"
+          if [ "$LOCK_VER" != "$WBG_VER" ]; then
+            echo "error: Cargo.lock wasm-bindgen is '$LOCK_VER' but pages.yml pins '$WBG_VER' — update WBG_VER and WBG_SHA256 together" >&2
+            exit 1
+          fi
+          mkdir -p "$HOME/.local/bin"
+          WBG_TGZ=$(mktemp)
+          curl -fsSL -o "$WBG_TGZ" "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WBG_VER}/wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${WBG_SHA256}  ${WBG_TGZ}" | sha256sum -c -
+          tar -xz --strip-components=1 -C "$HOME/.local/bin" -f "$WBG_TGZ" "wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-musl/wasm-bindgen"
+          rm -f "$WBG_TGZ"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
           sudo apt-get update -qq
           sudo apt-get install -y -qq binaryen >/dev/null || true
           CARGO_BUILD_JOBS=$(nproc) bash scripts/build-wasm-demo.sh site/wasm-demo

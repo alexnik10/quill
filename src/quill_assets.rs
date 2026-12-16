@@ -203,6 +203,120 @@ gpui_kit::assets::icon_assets!(
     ]
 );
 
+#[cfg(target_arch = "wasm32")]
+gpui_kit::assets::icon_assets!(
+    WasmKitIcons,
+    [
+        ALargeSmall,
+        ArrowDown,
+        ArrowLeft,
+        ArrowRight,
+        ArrowUp,
+        Asterisk,
+        Ban,
+        Battery,
+        BatteryCharging,
+        BatteryFull,
+        BatteryLow,
+        BatteryMedium,
+        BatteryWarning,
+        Bell,
+        BookOpen,
+        Bot,
+        Building2,
+        Calendar,
+        CaseSensitive,
+        ChartPie,
+        Check,
+        ChevronDown,
+        ChevronLeft,
+        ChevronRight,
+        ChevronUp,
+        ChevronsUpDown,
+        CircleAlert,
+        CircleCheck,
+        CircleUser,
+        CircleX,
+        Close,
+        Copy,
+        Cpu,
+        Dash,
+        Delete,
+        Ellipsis,
+        EllipsisVertical,
+        ExternalLink,
+        Eye,
+        EyeOff,
+        File,
+        FileText,
+        Folder,
+        FolderClosed,
+        FolderOpen,
+        Frame,
+        GalleryVerticalEnd,
+        Github,
+        Globe,
+        HardDrive,
+        Heart,
+        HeartOff,
+        Inbox,
+        Info,
+        Inspector,
+        LayoutDashboard,
+        Loader,
+        LoaderCircle,
+        Map,
+        Maximize,
+        MemoryStick,
+        Menu,
+        Mic,
+        Minimize,
+        Minus,
+        Moon,
+        Network,
+        Palette,
+        PanelBottom,
+        PanelBottomOpen,
+        PanelLeft,
+        PanelLeftClose,
+        PanelLeftOpen,
+        PanelRight,
+        PanelRightClose,
+        PanelRightOpen,
+        Pause,
+        Play,
+        Plus,
+        Redo,
+        Redo2,
+        RefreshCw,
+        Replace,
+        ResizeCorner,
+        RotateCw,
+        Search,
+        Settings,
+        Settings2,
+        SortAscending,
+        SortDescending,
+        Square,
+        SquareTerminal,
+        Star,
+        StarFill,
+        StarOff,
+        Sun,
+        ThumbsDown,
+        ThumbsUp,
+        TriangleAlert,
+        Undo,
+        Undo2,
+        User,
+        WholeWord,
+        WindowClose,
+        WindowMaximize,
+        WindowMinimize,
+        WindowRestore,
+    ]
+);
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct QuillAssets;
 
@@ -222,7 +336,10 @@ impl gpui_kit::gpui::AssetSource for QuillAssets {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            QuillIcons.load(path)
+            match WasmKitIcons.load(path) {
+                Ok(Some(data)) => Ok(Some(data)),
+                _ => QuillIcons.load(path),
+            }
         }
     }
 
@@ -230,7 +347,7 @@ impl gpui_kit::gpui::AssetSource for QuillAssets {
         #[cfg(not(target_arch = "wasm32"))]
         let mut out = gpui_kit::assets::Assets.list(path)?;
         #[cfg(target_arch = "wasm32")]
-        let mut out = Vec::new();
+        let mut out = WasmKitIcons.list(path)?;
         out.extend(QuillIcons.list(path)?);
         Ok(out)
     }

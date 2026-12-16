@@ -395,3 +395,7 @@ Changed by the Quill project in 2026 (`src/menu/app_menu_bar.rs`,
   without one the bar just resets), focus restoration on window
   deactivation (`dismiss_and_restore_if_owned`), and active-only key
   context/action trapping.
+- `src/menu/submenu_aim.rs`: use `web_time::Instant` on `wasm32`
+  (via `#[cfg(target_arch = "wasm32")]`) instead of `std::time::Instant`
+  so the interactive WASM website demo never panics on submenu hover
+  timing.

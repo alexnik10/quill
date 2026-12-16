@@ -25,3 +25,8 @@ crate, so Cargo resolves its dependencies for every target into one lockfile.
   `timestamp` field (Quill's gpui, see `third_party/gpui/QUILL-CHANGES.md`,
   "Touch events carry the platform's time") to `None`, so the gesture
   recognizer times browser touches when it handles them, as before.
+- `src/platform.rs`: when `initialize_graphics` fails in
+  `WebPlatform::run`, dispatch a `gpui-graphics-unavailable` DOM `Event`
+  on the browser `Window` after rendering the fallback message so an
+  embedding host page (`site/demo.html`) can fall back immediately
+  instead of waiting for a timeout.

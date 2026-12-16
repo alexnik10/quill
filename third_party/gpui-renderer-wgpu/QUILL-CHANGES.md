@@ -332,3 +332,18 @@ instances, the gamma write is a function of its own, and
 (a lost device counts at once and its recovery again). The pool lives in
 `WgpuResources`, so recovery drops it. `src/shaders.wgsl`: bit 2 of the
 polychrome flags divides the sample by its alpha.
+
+## wasm32 / WebGPU frame submission and lens support
+
+Changed by the Quill project for the interactive WASM website demo
+(`crates/quill-wasm-demo`).
+- `src/wgpu_renderer.rs`, `src/wgpu_renderer/snapshots.rs`, and
+  `src/wgpu_renderer/lens.rs`: `render_frame`, `record_frame`,
+  `draw_snapshot`, `try_draw_snapshot`, and `copy_frame` return
+  `Option<wgpu::SubmissionIndex>` instead of failing when
+  `wgpu::Queue::submit` returns `None`, because `wgpu`'s browser WebGPU
+  backend does not expose synchronous submission indices. Native targets
+  retain the `submission.is_none()` error check.
+- `src/wgpu_renderer/lens.rs`: skip `push_error_scope` +
+  `gpui::block_on` on `target_family = "wasm"` where blocking on the
+  browser main thread is unsupported.

@@ -150,9 +150,13 @@ h1 .accent { color: var(--accent); }
 .laptop-screen.is-live .laptop-poster { opacity: 0; pointer-events: none; }
 .laptop-demo-frame {
   position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
-  opacity: 0; transition: opacity .35s ease; background: #0b0d14;
+  opacity: 0; pointer-events: none; transition: opacity .35s ease; background: #0b0d14;
 }
-.laptop-screen.is-live .laptop-demo-frame { opacity: 1; }
+.laptop-screen.is-live .laptop-demo-frame { opacity: 1; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .laptop-poster,
+  .laptop-demo-frame { transition: none; }
+}
 .demo-bar {
   display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px;
   margin-top: 14px; font-size: 13px; color: var(--muted);
