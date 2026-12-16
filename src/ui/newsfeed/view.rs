@@ -29,6 +29,48 @@ use quill::telegram::envelope::{
 const READING_COLUMN_MAX_WIDTH: f32 = 720.0;
 
 impl QuillApp {
+    fn compact_interests_panel_slot(
+        &self,
+        sidebar_hidden: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let open =
+            sidebar_hidden && self.newsfeed.compact_interests == CompactInterestsDrawer::Open;
+        let now = super::super::surface_reveal::now_in(cx);
+        let animate = super::super::surface_reveal::animate(cx) && sidebar_hidden;
+        let (drawn, moving) = {
+            let Ok(mut presence) = self.newsfeed.compact_interests_reveal.try_borrow_mut() else {
+                return None;
+            };
+            let drawn =
+                presence.follow(open.then_some(()), u64::from(sidebar_hidden), animate, now);
+            (drawn, presence.moving(now))
+        };
+        if moving {
+            self.request_animation_tick(60, cx);
+        }
+        let drawn = drawn?;
+        let card = div()
+            .max_w(px(READING_COLUMN_MAX_WIDTH))
+            .mx_auto()
+            .w_full()
+            .pb_3()
+            .child(self.render_newsfeed_interests_card(
+                "newsfeed-compact-interests-panel",
+                true,
+                cx,
+            ))
+            .into_any_element();
+        Some(super::super::surface_reveal::slide_open(
+            card,
+            drawn.shown,
+            self.newsfeed.compact_interests_size.height.clone(),
+            px(160.),
+            px(0.),
+            super::super::surface_reveal::Attached::Top,
+        ))
+    }
+
     /// Renders the full Newsfeed reading canvas inside the main conversation slot.
     pub(in crate::ui) fn newsfeed_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let active_tab = self.newsfeed.active_tab();
@@ -116,20 +158,7 @@ impl QuillApp {
 
         let compact_bar =
             sidebar_hidden.then(|| self.render_compact_narrow_controls(active_tab, cx));
-        let compact_interests_panel = (sidebar_hidden
-            && self.newsfeed.compact_interests == CompactInterestsDrawer::Open)
-            .then(|| {
-                div()
-                    .max_w(px(READING_COLUMN_MAX_WIDTH))
-                    .mx_auto()
-                    .w_full()
-                    .pb_3()
-                    .child(self.render_newsfeed_interests_card(
-                        "newsfeed-compact-interests-panel",
-                        true,
-                        cx,
-                    ))
-            });
+        let compact_interests_panel = self.compact_interests_panel_slot(sidebar_hidden, cx);
         let m = self.density();
         let pad_x = px((m.header_inset_x + 4.).max(12.));
         let pad_y = px((m.header_inset_y + 4.).max(8.));

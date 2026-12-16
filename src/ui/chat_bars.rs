@@ -133,12 +133,46 @@ impl QuillApp {
     }
 
     fn chat_action_bar_view(&self, chat_id: ChatId, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let session = self.session()?;
-        if session.shows_auto_spam_bar(chat_id) {
-            return self.auto_spam_bar(session, chat_id, cx);
+        let state = self.session().and_then(|session| {
+            if session.shows_auto_spam_bar(chat_id) {
+                Some(crate::ui::surface_reveal::ActionBarShown::AutoSpam)
+            } else {
+                session
+                    .chat_action_bar(chat_id)
+                    .cloned()
+                    .map(crate::ui::surface_reveal::ActionBarShown::Action)
+            }
+        });
+        let now = crate::ui::surface_reveal::now_in(cx);
+        let animate = crate::ui::surface_reveal::animate(cx);
+        let (drawn, moving) = {
+            let Ok(mut presence) = self.frame.surfaces.action_bar.try_borrow_mut() else {
+                return None;
+            };
+            let drawn = presence.follow(state, chat_id.0 as u64, animate, now);
+            (drawn, presence.moving(now))
+        };
+        if moving {
+            self.request_animation_tick(60, cx);
         }
-        session.chat_action_bar(chat_id)?;
-        self.chat_action_bar_view_body(chat_id, cx)
+        let drawn = drawn?;
+        let content = self.chat_action_bar_view_body(chat_id, &drawn.value, cx)?;
+        let content = if drawn.leaving() {
+            div()
+                .block_mouse_except_scroll()
+                .child(content)
+                .into_any_element()
+        } else {
+            content
+        };
+        Some(crate::ui::surface_reveal::slide_open(
+            content,
+            drawn.shown,
+            self.frame.surfaces.action_bar_size.height.clone(),
+            px(48.),
+            px(0.),
+            crate::ui::surface_reveal::Attached::Top,
+        ))
     }
 
     /// `chat_action_bar_view` past its cheap check. A debug build reserves this
@@ -149,10 +183,16 @@ impl QuillApp {
     fn chat_action_bar_view_body(
         &self,
         chat_id: ChatId,
+        shown: &crate::ui::surface_reveal::ActionBarShown,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let session = self.session()?;
-        let bar = session.chat_action_bar(chat_id)?.clone();
+        let bar = match shown {
+            crate::ui::surface_reveal::ActionBarShown::AutoSpam => {
+                return self.auto_spam_bar(session, chat_id, cx);
+            }
+            crate::ui::surface_reveal::ActionBarShown::Action(bar) => bar.clone(),
+        };
         let chat = session.chats.get(&chat_id.0)?;
         if let ChatActionBar::BotInvite {
             inviter_user_id,

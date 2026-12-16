@@ -533,8 +533,8 @@ impl QuillApp {
         let frame = self.search_ui.field_motion.frame(
             focused,
             self.search_is_open(),
-            self.frame.window_active.get() && !cfg!(test),
-            quill::clock::Instant::now(),
+            self.frame.window_active.get() && crate::ui::surface_reveal::animate(cx),
+            cx.background_executor().now(),
         );
         if frame.moving {
             self.request_animation_tick(60, cx);

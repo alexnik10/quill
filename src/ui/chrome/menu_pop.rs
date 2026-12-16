@@ -68,8 +68,34 @@ pub(in crate::ui) fn menu_pop(
     look: Look,
     cx: &App,
 ) -> AnyElement {
-    if menu_entrance(look) != MenuEnter::Pop || glass::draws(glass::GlassRole::Menu, cx) {
+    if !crate::ui::motion::ui_motion_enabled(cx) {
         return menu;
+    }
+    if menu_entrance(look) != MenuEnter::Pop || glass::draws(glass::GlassRole::Menu, cx) {
+        let demo_still = cfg!(feature = "demo-capture")
+            && std::env::var_os("QUILL_DEMO_CAPTURE").is_some()
+            && !crate::ui::motion::held();
+        if demo_still || !crate::ui::surface_reveal::animate(cx) {
+            return menu;
+        }
+        let x = f32::from(anchor.x).round() as i32;
+        let y = f32::from(anchor.y).round() as i32;
+        let anchor_key = (x.wrapping_mul(31) ^ y) as u32 as usize;
+        // Non-snapshot fade + subtle rise: preserves live Glass lenses and
+        // avoids snapshot overhead on Classic menus while adding crisp settle.
+        return div()
+            .child(menu)
+            .with_animation(
+                ("menu-fade", anchor_key),
+                Animation::new(crate::ui::motion::MENU_ENTER_DURATION)
+                    .with_easing(crate::ui::motion::ease_out_cubic),
+                |this, delta| {
+                    this.relative()
+                        .top(px(3. * (1. - delta)))
+                        .opacity(0.15 + 0.85 * delta)
+                },
+            )
+            .into_any_element();
     }
     menu.with_snapshot_animation(
         "menu-pop",

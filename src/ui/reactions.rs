@@ -137,6 +137,7 @@ impl QuillApp {
                 item,
                 page,
                 reactions_expanded: false,
+                reactions_reveal: std::cell::Cell::new(super::motion::RevealMotion::Settled),
                 first_tab: None,
                 // Over one album tile the menu is that message's alone.
                 scope: if self.history.tile_hits.at(menu.position).is_some() {
@@ -682,7 +683,10 @@ impl QuillApp {
                                     );
                                 }
                                 _ => {
-                                    this.message_ui.menu.expand_reactions();
+                                    this.message_ui.menu.expand_reactions_animated(
+                                        crate::ui::surface_reveal::animate(cx),
+                                        cx.background_executor().now(),
+                                    );
                                     cx.notify();
                                 }
                             }
@@ -759,7 +763,25 @@ impl QuillApp {
             }
             grid = grid.child(row);
         }
-        container = container.child(grid);
+        let grid_reveal = self.message_ui.menu.open().map(|open| {
+            let mut reveal = open.reactions_reveal.get();
+            let sample = reveal.sample(
+                crate::ui::surface_reveal::animate(cx),
+                cx.background_executor().now(),
+            );
+            open.reactions_reveal.set(reveal);
+            sample
+        });
+        if grid_reveal.is_some_and(|sample| sample.active) {
+            self.request_animation_tick(60, cx);
+        }
+        container = container.child(grid.when_some(
+            grid_reveal.filter(|sample| sample.active),
+            |this, sample| {
+                this.opacity(0.35 + 0.65 * sample.eased)
+                    .mt(px(6. * (1. - sample.eased)))
+            },
+        ));
         Some(container.into_any_element())
     }
 }

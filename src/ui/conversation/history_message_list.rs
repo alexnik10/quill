@@ -354,10 +354,18 @@ impl QuillApp {
         // A new jump (search hit, reply, pinned message) restarts the
         // highlight fade, even onto the message highlighted before.
         match (highlight_id, jump_serial) {
-            (Some(_), serial) if self.history.highlight_fade.map(|f| f.0) != Some(serial) => {
-                self.history.highlight_fade = Some((serial, quill::clock::Instant::now()));
+            (Some(_), serial)
+                if self.history.highlight_fade.get().map(|h| h.serial) != Some(serial) =>
+            {
+                self.history
+                    .highlight_fade
+                    .set(Some(crate::ui::history_fx::JumpHighlight::start(
+                        serial,
+                        crate::ui::motion::ui_motion_enabled(cx),
+                        cx.background_executor().now(),
+                    )));
             }
-            (None, _) => self.history.highlight_fade = None,
+            (None, _) => self.history.highlight_fade.set(None),
             _ => {}
         }
         let count = self.history.rows.len();

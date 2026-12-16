@@ -63,6 +63,8 @@ pub(super) struct OpenMenu {
     pub(super) page: MessageMenuPage,
     /// The reaction strip is expanded to every reaction.
     pub(super) reactions_expanded: bool,
+    /// Reveal transition for the expanded reaction grid.
+    pub(super) reactions_reveal: std::cell::Cell<super::motion::RevealMotion>,
     /// A right-clicked reaction chip asked for its own "who reacted" tab:
     /// it loads once the message's audience has begun
     /// (`drain_wanted_reactor_tab`), and goes with the menu if that never
@@ -106,6 +108,7 @@ impl ChatOverlay {
             item: ReplyItem::Message,
             page: MessageMenuPage::Main,
             reactions_expanded: false,
+            reactions_reveal: std::cell::Cell::new(super::motion::RevealMotion::Settled),
             first_tab: None,
             scope: MenuScope::WholeAlbum,
         });
@@ -170,8 +173,21 @@ impl ChatOverlay {
     }
 
     pub(super) fn expand_reactions(&mut self) {
+        self.expand_reactions_animated(false, quill::clock::Instant::now());
+    }
+
+    pub(super) fn expand_reactions_animated(&mut self, animate: bool, now: quill::clock::Instant) {
         if let Some(open) = self.open_mut() {
             open.reactions_expanded = true;
+            let mut reveal = open.reactions_reveal.get();
+            reveal.trigger(
+                super::motion::MENU_ENTER_DURATION,
+                super::motion::MotionCurve::EaseOutCubic,
+                1.0,
+                animate,
+                now,
+            );
+            open.reactions_reveal.set(reveal);
         }
     }
 }

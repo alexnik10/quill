@@ -61,7 +61,7 @@ impl QuillApp {
         has_newer: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let now = surface_reveal::now();
+        let now = surface_reveal::now_in(cx);
         let animate = surface_reveal::animate(cx);
         let scope = self.open_chat_id().map_or(0, |chat| chat.0 as u64);
         let lift_to = if self.jump_button_shown(unread_count, has_newer, cx) {

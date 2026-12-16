@@ -32,10 +32,7 @@ pub(crate) const LEAVE_GRACE: Duration = Duration::from_millis(280);
 pub(crate) const REVEAL_EDGE_WIDTH: f32 = 6.;
 
 /// Ease-out cubic: fast start, gentle landing.
-pub(crate) fn ease_out_cubic(t: f32) -> f32 {
-    let rest = 1. - t.clamp(0., 1.);
-    1. - rest * rest * rest
-}
+pub(crate) use super::motion::ease_out_cubic;
 
 /// Where the pointer is relative to the hidden column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

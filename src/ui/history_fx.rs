@@ -8,7 +8,10 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::motion::MotionState;
+use super::motion::{
+    MotionState, PULSE_ARRIVE_DURATION, PULSE_HOLD_DURATION, PULSE_RELEASE_DURATION,
+    PULSE_STATIC_HOLD_DURATION, PulseMotion, ui_motion_enabled,
+};
 use gpui_kit::component::theme::ActiveTheme as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -37,25 +40,56 @@ const DATE_FADE: Duration = Duration::from_millis(200);
 /// many screens are still left toward that end.
 const PRELOAD_SCREENS: f32 = 3.;
 
-/// `activeFadeInDuration` / `activeFadeOutDuration` (lib_ui basic.style).
-const JUMP_FADE_IN: Duration = Duration::from_millis(500);
-const JUMP_FADE_OUT: Duration = Duration::from_millis(3000);
 /// Strongest tint of the jump highlight (alpha of the primary color).
-const JUMP_PEAK_ALPHA: f32 = 0.2;
+const JUMP_PEAK_ALPHA: f32 = 0.24;
+
+/// State of the active jump-to-message highlight pulse for a given jump serial.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct JumpHighlight {
+    pub(crate) serial: u64,
+    pub(crate) pulse: PulseMotion,
+}
+
+impl JumpHighlight {
+    pub(crate) fn start(serial: u64, animate: bool, now: Instant) -> Self {
+        Self {
+            serial,
+            pulse: PulseMotion::start(
+                animate,
+                now,
+                PULSE_ARRIVE_DURATION,
+                PULSE_HOLD_DURATION,
+                PULSE_RELEASE_DURATION,
+                PULSE_STATIC_HOLD_DURATION,
+            ),
+        }
+    }
+}
 
 /// Opacity factor (0..=1) of the jump highlight `elapsed` after the jump.
+#[cfg(test)]
 pub(crate) fn jump_fade(elapsed: Duration) -> f32 {
-    if elapsed < JUMP_FADE_IN {
-        elapsed.as_secs_f32() / JUMP_FADE_IN.as_secs_f32()
+    let hold_end = PULSE_ARRIVE_DURATION + PULSE_HOLD_DURATION;
+    let total = hold_end + PULSE_RELEASE_DURATION;
+    if elapsed < PULSE_ARRIVE_DURATION {
+        super::motion::ease_out_cubic(super::motion::progress(elapsed, PULSE_ARRIVE_DURATION))
+    } else if elapsed < hold_end {
+        1.0
+    } else if elapsed < total {
+        let fade_elapsed = elapsed.saturating_sub(hold_end);
+        1.0 - super::motion::ease_out_cubic(super::motion::progress(
+            fade_elapsed,
+            PULSE_RELEASE_DURATION,
+        ))
     } else {
-        let out = elapsed.saturating_sub(JUMP_FADE_IN).as_secs_f32() / JUMP_FADE_OUT.as_secs_f32();
-        (1. - out).max(0.)
+        0.0
     }
 }
 
 /// Whether the highlight still needs frames.
+#[cfg(test)]
 pub(crate) fn jump_fade_active(elapsed: Duration) -> bool {
-    elapsed < JUMP_FADE_IN + JUMP_FADE_OUT
+    elapsed < PULSE_ARRIVE_DURATION + PULSE_HOLD_DURATION + PULSE_RELEASE_DURATION
 }
 
 /// How long a reaction takes to fly up from its message.
@@ -303,16 +337,22 @@ impl ScrollDate {
 }
 
 impl QuillApp {
-    /// Highlight tint for a jump target at render time: starts the fade on
-    /// a new jump, asks for frames while it runs. `None` once finished.
+    /// Highlight tint for a jump target at render time: asks for frames only
+    /// while the pulse runs (and zero ticks under reduced motion). `None` once finished.
     pub(super) fn jump_highlight_alpha(&self, cx: &mut Context<Self>) -> Option<f32> {
-        let (_, started) = self.history.highlight_fade?;
-        let elapsed = started.elapsed();
-        if !jump_fade_active(elapsed) {
+        let mut highlight = self.history.highlight_fade.get()?;
+        let animate = ui_motion_enabled(cx);
+        let now = cx.background_executor().now();
+        let sample = highlight.pulse.sample(animate, now);
+        // Keep `serial` stored after `Idle` so the same jump does not re-trigger.
+        self.history.highlight_fade.set(Some(highlight));
+        if !sample.active {
             return None;
         }
-        self.request_animation_tick(30, cx);
-        Some(jump_fade(elapsed) * JUMP_PEAK_ALPHA)
+        if sample.needs_tick {
+            self.request_animation_tick(60, cx);
+        }
+        Some(sample.intensity * JUMP_PEAK_ALPHA)
     }
 
     /// The fly of a reaction just added to this message, if it runs
@@ -549,13 +589,22 @@ mod tests {
     #[test]
     fn jump_fade_curve() {
         assert_eq!(jump_fade(ms(0)), 0.);
-        assert!((jump_fade(ms(250)) - 0.5).abs() < 1e-4);
-        assert!((jump_fade(ms(500)) - 1.).abs() < 1e-4);
-        assert!((jump_fade(ms(2000)) - 0.5).abs() < 1e-4);
-        assert_eq!(jump_fade(ms(3500)), 0.);
+        let arrive_mid = jump_fade(ms(80));
+        assert!(
+            arrive_mid > 0.7 && arrive_mid < 1.0,
+            "arrive_mid={arrive_mid}"
+        );
+        assert!((jump_fade(ms(160)) - 1.).abs() < 1e-4);
+        assert!((jump_fade(ms(300)) - 1.).abs() < 1e-4);
+        let release_mid = jump_fade(ms(950));
+        assert!(
+            release_mid > 0.0 && release_mid < 0.25,
+            "release_mid={release_mid}"
+        );
+        assert_eq!(jump_fade(ms(1500)), 0.);
         assert_eq!(jump_fade(ms(9000)), 0.);
-        assert!(jump_fade_active(ms(3499)));
-        assert!(!jump_fade_active(ms(3500)));
+        assert!(jump_fade_active(ms(1499)));
+        assert!(!jump_fade_active(ms(1500)));
     }
 
     #[test]

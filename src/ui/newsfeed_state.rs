@@ -264,6 +264,10 @@ pub(crate) struct NewsfeedUi {
     pub screen: NewsfeedScreen,
     pub inline_interests: InlineInterestsCard,
     pub compact_interests: CompactInterestsDrawer,
+    /// Smooth slide/fade reveal state for `compact_interests`.
+    pub compact_interests_reveal: RefCell<super::surface_reveal::Presence<()>>,
+    /// Measured height of the compact interests drawer for smooth closing.
+    pub compact_interests_size: super::surface_reveal::Measured,
     /// Local toggle edits before Save is pressed; `None` mirrors TDLib's
     /// current `selected_category_ids`.
     pub draft_interests: Option<HashSet<i32>>,
@@ -325,10 +329,18 @@ impl NewsfeedUi {
             },
         )
         .detach();
+        let now = cx.background_executor().now();
         Self {
             screen: NewsfeedScreen::Closed,
             inline_interests: InlineInterestsCard::Visible,
             compact_interests: CompactInterestsDrawer::Closed,
+            compact_interests_reveal: RefCell::new(super::surface_reveal::Presence::new(
+                super::surface_reveal::SLIDE,
+                super::surface_reveal::EXIT,
+                super::motion::ease_out_cubic,
+                now,
+            )),
+            compact_interests_size: super::surface_reveal::Measured::default(),
             draft_interests: None,
             hidden_channels: HashMap::new(),
             message_feedback: HashMap::new(),
@@ -343,7 +355,7 @@ impl NewsfeedUi {
             search_input,
             scroll: ScrollHandle::new(),
             sidebar_scroll: ScrollHandle::new(),
-            clock_origin: Instant::now(),
+            clock_origin: now,
         }
     }
 
@@ -368,6 +380,13 @@ impl NewsfeedUi {
     pub(crate) fn reset_transient(&mut self) {
         self.inline_interests = InlineInterestsCard::Visible;
         self.compact_interests = CompactInterestsDrawer::Closed;
+        *self.compact_interests_reveal.get_mut() = super::surface_reveal::Presence::new(
+            super::surface_reveal::SLIDE,
+            super::surface_reveal::EXIT,
+            super::motion::ease_out_cubic,
+            self.clock_origin,
+        );
+        self.compact_interests_size.height.set(px(0.));
         self.draft_interests = None;
         self.hidden_channels.clear();
         self.message_feedback.clear();

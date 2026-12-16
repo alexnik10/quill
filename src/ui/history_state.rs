@@ -161,8 +161,8 @@ pub(crate) struct HistoryUi {
     pub(super) media_signature: (u64, usize),
     /// The channel's ads drawn in the main history (`sponsored_spots`).
     pub(super) sponsored: super::sponsored_spots::SponsoredInHistory,
-    /// `(jump serial, start)` of the running jump-highlight fade.
-    pub(super) highlight_fade: Option<(u64, quill::clock::Instant)>,
+    /// Active jump-highlight pulse for the current jump serial.
+    pub(super) highlight_fade: std::cell::Cell<Option<super::history_fx::JumpHighlight>>,
     /// B11: the reaction that just flew from the message (message, glyph,
     /// start). The first frame after the fly's run takes it out
     /// (`reaction_fly_for`), so none outlives its animation.
@@ -306,7 +306,7 @@ impl HistoryUi {
             follow_revision_in_tests: false,
             media_signature: (0, 0),
             sponsored: Default::default(),
-            highlight_fade: None,
+            highlight_fade: std::cell::Cell::new(None),
             reaction_fly: Default::default(),
             scroll_date: Default::default(),
             scroll_probe: Default::default(),

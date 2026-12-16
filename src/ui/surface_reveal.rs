@@ -20,7 +20,10 @@
 //! [`Presence::moving`]. Tests step a presence on an explicit clock.
 #![deny(clippy::indexing_slicing)]
 
-use super::motion::{Glide, ease_out_circ, elapsed_since, linear, progress};
+use super::motion::{
+    BAR_ENTER_DURATION, BAR_EXIT_DURATION, Glide, ease_out_circ, ease_out_cubic, elapsed_since,
+    progress, ui_motion_enabled,
+};
 use gpui_kit::*;
 use quill::clock::Instant;
 use std::cell::Cell;
@@ -29,12 +32,12 @@ use std::time::Duration;
 
 /// `st::boxDuration` / `emojiPanShowDuration` / toast `durationFadeIn`.
 pub(crate) const ENTER: Duration = Duration::from_millis(200);
-/// `st::slideWrapDuration`: a bar sliding open.
-pub(crate) const SLIDE: Duration = Duration::from_millis(150);
+/// `st::slideWrapDuration`: a bar or banner sliding open.
+pub(crate) const SLIDE: Duration = BAR_ENTER_DURATION;
 /// `st::historyToDownDuration`: a corner button fading in.
-pub(crate) const CORNER: Duration = Duration::from_millis(150);
+pub(crate) const CORNER: Duration = BAR_ENTER_DURATION;
 /// `st::universalDuration`: every exit.
-pub(crate) const EXIT: Duration = Duration::from_millis(120);
+pub(crate) const EXIT: Duration = BAR_EXIT_DURATION;
 /// `st::defaultMessageBar.duration` (`chat_helpers.style:1041`): the
 /// pinned bar's text swapping to another message.
 pub(crate) const SWAP: Duration = Duration::from_millis(160);
@@ -186,6 +189,12 @@ impl<T: Clone + PartialEq> Presence<T> {
                 .as_ref()
                 .is_some_and(|swap| elapsed_since(swap.since, now) < SWAP)
     }
+
+    /// Inspects the currently retained value without mutating state.
+    #[cfg(test)]
+    pub(crate) fn peek(&self) -> Option<&T> {
+        self.last.as_ref()
+    }
 }
 
 /// Which pinned message the pinned bar shows, with its lines: the bar
@@ -198,6 +207,14 @@ pub(crate) struct PinnedShown {
     pub(crate) count: usize,
     pub(crate) title: String,
     pub(crate) preview: String,
+}
+
+/// Which chat action bar is currently shown above the history (so a dismissed
+/// spam or contact bar can keep rendering its buttons while it slides shut).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ActionBarShown {
+    AutoSpam,
+    Action(quill::telegram::envelope::ChatActionBar),
 }
 
 /// The size a surface was laid out at last frame.
@@ -221,6 +238,12 @@ pub(crate) struct Surfaces {
     pub(crate) reply_bar: std::cell::RefCell<Presence<quill::composer::ComposerReplyTo>>,
     pub(crate) forward_bar: std::cell::RefCell<Presence<()>>,
     pub(crate) pinned_bar: std::cell::RefCell<Presence<PinnedShown>>,
+    pub(crate) chat_search_bar: std::cell::RefCell<Presence<()>>,
+    pub(crate) action_bar: std::cell::RefCell<Presence<ActionBarShown>>,
+    pub(crate) topic_info_card: std::cell::RefCell<Presence<()>>,
+    pub(crate) thread_info_card: std::cell::RefCell<Presence<()>>,
+    pub(crate) update_banner: std::cell::RefCell<Presence<()>>,
+    pub(crate) connection_banner: std::cell::RefCell<Presence<quill::state::ConnectionIndicator>>,
     pub(crate) media_panel: Presence<super::media_panel::PanelTab>,
     /// The "@", heart and poll corner buttons, by `UnreadJumpKind`.
     pub(crate) corners: std::cell::RefCell<[Presence<i32>; 3]>,
@@ -231,6 +254,12 @@ pub(crate) struct Surfaces {
     pub(crate) reply_bar_size: Measured,
     pub(crate) forward_bar_size: Measured,
     pub(crate) pinned_bar_size: Measured,
+    pub(crate) chat_search_bar_size: Measured,
+    pub(crate) action_bar_size: Measured,
+    pub(crate) topic_info_card_size: Measured,
+    pub(crate) thread_info_card_size: Measured,
+    pub(crate) update_banner_size: Measured,
+    pub(crate) connection_banner_size: Measured,
     pub(crate) media_panel_size: Measured,
 }
 
@@ -239,38 +268,98 @@ impl Surfaces {
         Self {
             toasts: Default::default(),
             toast_shown: Cell::new(1.),
-            edit_bar: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, linear, now)),
-            reply_bar: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, linear, now)),
-            forward_bar: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, linear, now)),
-            pinned_bar: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, linear, now)),
-            media_panel: Presence::new(ENTER, EXIT, ease_out_circ, now).with_exit_ease(linear),
+            edit_bar: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, ease_out_cubic, now)),
+            reply_bar: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, ease_out_cubic, now)),
+            forward_bar: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, ease_out_cubic, now)),
+            pinned_bar: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, ease_out_cubic, now)),
+            chat_search_bar: std::cell::RefCell::new(Presence::new(
+                SLIDE,
+                EXIT,
+                ease_out_cubic,
+                now,
+            )),
+            action_bar: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, ease_out_cubic, now)),
+            topic_info_card: std::cell::RefCell::new(Presence::new(
+                SLIDE,
+                EXIT,
+                ease_out_cubic,
+                now,
+            )),
+            thread_info_card: std::cell::RefCell::new(Presence::new(
+                SLIDE,
+                EXIT,
+                ease_out_cubic,
+                now,
+            )),
+            update_banner: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, ease_out_cubic, now)),
+            connection_banner: std::cell::RefCell::new(Presence::new(
+                SLIDE,
+                EXIT,
+                ease_out_cubic,
+                now,
+            )),
+            media_panel: Presence::new(ENTER, EXIT, ease_out_circ, now)
+                .with_exit_ease(ease_out_cubic),
             corners: std::cell::RefCell::new([
-                Presence::new(CORNER, EXIT, linear, now),
-                Presence::new(CORNER, EXIT, linear, now),
-                Presence::new(CORNER, EXIT, linear, now),
+                Presence::new(CORNER, EXIT, ease_out_cubic, now),
+                Presence::new(CORNER, EXIT, ease_out_cubic, now),
+                Presence::new(CORNER, EXIT, ease_out_cubic, now),
             ]),
-            corner_lift: std::cell::RefCell::new(Glide::settled(0., now, linear)),
+            corner_lift: std::cell::RefCell::new(Glide::settled(0., now, ease_out_cubic)),
             edit_bar_size: Measured::default(),
             reply_bar_size: Measured::default(),
             forward_bar_size: Measured::default(),
             pinned_bar_size: Measured::default(),
+            chat_search_bar_size: Measured::default(),
+            action_bar_size: Measured::default(),
+            topic_info_card_size: Measured::default(),
+            thread_info_card_size: Measured::default(),
+            update_banner_size: Measured::default(),
+            connection_banner_size: Measured::default(),
             media_panel_size: Measured::default(),
         }
     }
 }
 
-/// The frame's time.
-pub(crate) fn now() -> Instant {
-    Instant::now()
+/// The frame's time from the app's executor (works on native, WASM, and deterministic test clocks).
+pub(crate) fn now_in(cx: &App) -> Instant {
+    cx.background_executor().now()
 }
 
-/// Whether surfaces may move: not with motion reduced, and never in a
-/// test, where the wall clock would make the drawn frame flaky.
-pub(crate) fn animate(cx: &App) -> bool {
-    if cfg!(test) {
-        return false;
+#[cfg(test)]
+thread_local! {
+    static TEST_SURFACE_MOTION: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Opts tests on this thread into frame-by-frame surface animations so existing
+/// tests keep instant snapshots while motion tests step the executor clock.
+#[cfg(test)]
+pub(crate) struct TestMotionGuard(bool);
+
+#[cfg(test)]
+impl Drop for TestMotionGuard {
+    fn drop(&mut self) {
+        TEST_SURFACE_MOTION.with(|flag| flag.set(self.0));
     }
-    !cx.reduce_motion() && !quill::power_saving::reduce_motion_now()
+}
+
+#[cfg(test)]
+pub(crate) fn enable_test_motion() -> TestMotionGuard {
+    let prev = TEST_SURFACE_MOTION.with(|flag| flag.replace(true));
+    TestMotionGuard(prev)
+}
+
+/// Whether surfaces may move: respects reduced motion and power saving, and
+/// stays off in tests unless [`enable_test_motion`] is active.
+pub(crate) fn animate(cx: &App) -> bool {
+    #[cfg(test)]
+    {
+        TEST_SURFACE_MOTION.with(Cell::get) && ui_motion_enabled(cx)
+    }
+    #[cfg(not(test))]
+    {
+        ui_motion_enabled(cx)
+    }
 }
 
 /// The edge a sliding surface is attached to: its content stays put
@@ -391,8 +480,8 @@ impl Element for MeasureSize {
 
 #[cfg(test)]
 mod tests {
-    use super::{ENTER, EXIT, Presence, SWAP};
-    use crate::ui::motion::linear;
+    use super::{ENTER, EXIT, Presence, SWAP, enable_test_motion};
+    use crate::ui::motion::{ease_out_cubic, linear};
     use quill::clock::Instant;
     use std::time::Duration;
 
@@ -487,5 +576,27 @@ mod tests {
         let swap = p.follow(Some(2), 0, false, t0).unwrap();
         assert_eq!((swap.swap, swap.previous), (1., None));
         assert_eq!(p.follow(None, 0, false, t0), None);
+    }
+
+    #[test]
+    fn cubic_presence_front_loads_arrival_and_stops_cleanly() {
+        let t0 = Instant::now();
+        let mut p = Presence::new(ENTER, EXIT, ease_out_cubic, t0);
+        let _ = p.follow(Some(1), 0, true, t0);
+        let mid = p.follow(Some(1), 0, true, t0 + ms(100)).unwrap();
+        assert!(mid.shown > 0.85 && mid.shown < 1.0);
+        let done = p.follow(Some(1), 0, true, t0 + ENTER).unwrap();
+        assert_eq!(done.shown, 1.0);
+        assert!(!p.moving(t0 + ENTER));
+    }
+
+    #[test]
+    fn test_motion_guard_restores_previous_value_on_drop() {
+        assert!(!super::TEST_SURFACE_MOTION.with(super::Cell::get));
+        {
+            let _guard = enable_test_motion();
+            assert!(super::TEST_SURFACE_MOTION.with(super::Cell::get));
+        }
+        assert!(!super::TEST_SURFACE_MOTION.with(super::Cell::get));
     }
 }

@@ -36,6 +36,8 @@ pub(crate) struct FolderUi {
     pub(super) tabs_revealed: std::cell::Cell<Option<super::folder_tabs_fit::RevealKey>>,
     /// Classic underline motion drawn on `Sidebar`'s `AnimationLayer`.
     pub(super) tabs_underline: super::folder_tabs_underline::UnderlineTrack,
+    /// Left folder-rail active bar motion drawn on `Sidebar`'s `AnimationLayer`.
+    pub(super) rail_indicator: super::folder_rail_indicator::RailIndicatorTrack,
 }
 
 impl FolderUi {
@@ -53,6 +55,7 @@ impl FolderUi {
             tabs_scroll: gpui_kit::ScrollHandle::new(),
             tabs_revealed: std::cell::Cell::new(None),
             tabs_underline: super::folder_tabs_underline::UnderlineTrack::default(),
+            rail_indicator: super::folder_rail_indicator::RailIndicatorTrack::default(),
         }
     }
 }
