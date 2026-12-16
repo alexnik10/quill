@@ -101,6 +101,121 @@ pub struct DeleteByDatePlan {
     pub allow_revoke: bool,
 }
 
+/// Which kind of chat a delete/leave confirmation box targets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteChatTarget {
+    /// The user's own Saved Messages.
+    SavedMessages,
+    /// A private chat, bot chat, or secret chat.
+    Private,
+    /// A basic group ("Delete and leave" / "Delete for everyone").
+    BasicGroup,
+    /// A supergroup ("Leave group" / "Delete for everyone").
+    Supergroup,
+    /// A broadcast channel ("Leave channel" / "Delete for everyone").
+    Channel,
+}
+
+/// Inputs needed to decide what a delete-chat / leave-chat dialog shows and sends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeleteChatFacts<'a> {
+    pub kind: &'a ChatKind,
+    pub is_self_chat: bool,
+    pub is_bot: bool,
+    pub is_direct_messages: bool,
+    pub can_be_deleted_only_for_self: bool,
+    pub can_be_deleted_for_all_users: bool,
+}
+
+/// The delete/leave confirmation plan for a chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeleteChatPlan {
+    pub target: DeleteChatTarget,
+    pub revoke: Revoke,
+}
+
+impl DeleteChatPlan {
+    /// Effective `revoke` flag given the checkbox state (`checked`).
+    pub fn effective_revoke(self, checked: bool) -> bool {
+        match self.revoke {
+            Revoke::Choose => checked,
+            Revoke::Fixed(revoke) => revoke,
+        }
+    }
+}
+
+fn revoke_choice(only_for_self: bool, for_all: bool) -> Revoke {
+    if !for_all {
+        Revoke::Fixed(false)
+    } else if !only_for_self {
+        Revoke::Fixed(true)
+    } else {
+        Revoke::Choose
+    }
+}
+
+/// What the delete/leave chat confirmation offers for `facts`, or `None` when
+/// TDLib allows no deletion or leaving at all.
+pub fn delete_chat_plan(facts: DeleteChatFacts<'_>) -> Option<DeleteChatPlan> {
+    let only_for_self = facts.can_be_deleted_only_for_self;
+    let for_all = facts.can_be_deleted_for_all_users;
+    match facts.kind {
+        ChatKind::Private { .. } => {
+            if !only_for_self && !for_all {
+                return None;
+            }
+            if facts.is_self_chat {
+                return Some(DeleteChatPlan {
+                    target: DeleteChatTarget::SavedMessages,
+                    revoke: Revoke::Fixed(false),
+                });
+            }
+            if facts.is_bot {
+                return Some(DeleteChatPlan {
+                    target: DeleteChatTarget::Private,
+                    revoke: Revoke::Fixed(false),
+                });
+            }
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::Private,
+                revoke: revoke_choice(only_for_self, for_all),
+            })
+        }
+        ChatKind::Secret { .. } => {
+            if !only_for_self && !for_all {
+                return None;
+            }
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::Private,
+                revoke: revoke_choice(only_for_self, for_all),
+            })
+        }
+        ChatKind::BasicGroup { .. } => {
+            if !only_for_self && !for_all {
+                return None;
+            }
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::BasicGroup,
+                revoke: revoke_choice(only_for_self, for_all),
+            })
+        }
+        ChatKind::Supergroup { is_channel, .. } => {
+            let target = if *is_channel {
+                DeleteChatTarget::Channel
+            } else {
+                DeleteChatTarget::Supergroup
+            };
+            let revoke = if !facts.is_direct_messages && for_all {
+                Revoke::Choose
+            } else {
+                Revoke::Fixed(false)
+            };
+            Some(DeleteChatPlan { target, revoke })
+        }
+        ChatKind::Unknown => None,
+    }
+}
+
 /// Plan for "Clear History by Date…", or `None` when TDLib forbids it
 /// (secret chats, supergroups/channels, or chats where history cannot be deleted).
 pub fn delete_by_date_plan(chat: &ChatSummary, is_saved: bool) -> Option<DeleteByDatePlan> {
@@ -272,5 +387,161 @@ mod tests {
         let (single_min, single_max) = date_range_timestamps(day_a, day_a).unwrap();
         assert!(single_max - single_min >= 86_399 - 3600);
         assert!(single_max - single_min <= 86_399 + 3600);
+    }
+
+    fn delete_facts<'a>(kind: &'a ChatKind) -> DeleteChatFacts<'a> {
+        DeleteChatFacts {
+            kind,
+            is_self_chat: false,
+            is_bot: false,
+            is_direct_messages: false,
+            can_be_deleted_only_for_self: true,
+            can_be_deleted_for_all_users: true,
+        }
+    }
+
+    #[test]
+    fn delete_chat_plan_private_flag_combinations() {
+        let priv_kind = private();
+        let both = delete_chat_plan(delete_facts(&priv_kind)).unwrap();
+        assert_eq!(both.target, DeleteChatTarget::Private);
+        assert_eq!(both.revoke, Revoke::Choose);
+        assert!(!both.effective_revoke(false));
+        assert!(both.effective_revoke(true));
+
+        let mut self_only = delete_facts(&priv_kind);
+        self_only.can_be_deleted_for_all_users = false;
+        let plan_self = delete_chat_plan(self_only).unwrap();
+        assert_eq!(plan_self.revoke, Revoke::Fixed(false));
+        assert!(!plan_self.effective_revoke(true));
+
+        let mut all_only = delete_facts(&priv_kind);
+        all_only.can_be_deleted_only_for_self = false;
+        let plan_all = delete_chat_plan(all_only).unwrap();
+        assert_eq!(plan_all.revoke, Revoke::Fixed(true));
+        assert!(plan_all.effective_revoke(false));
+
+        let mut neither = delete_facts(&priv_kind);
+        neither.can_be_deleted_only_for_self = false;
+        neither.can_be_deleted_for_all_users = false;
+        assert_eq!(delete_chat_plan(neither), None);
+    }
+
+    #[test]
+    fn delete_chat_plan_saved_messages_and_bots_never_revoke() {
+        let priv_kind = private();
+        let mut saved = delete_facts(&priv_kind);
+        saved.is_self_chat = true;
+        let saved_plan = delete_chat_plan(saved).unwrap();
+        assert_eq!(saved_plan.target, DeleteChatTarget::SavedMessages);
+        assert_eq!(saved_plan.revoke, Revoke::Fixed(false));
+
+        let mut bot = delete_facts(&priv_kind);
+        bot.is_bot = true;
+        let bot_plan = delete_chat_plan(bot).unwrap();
+        assert_eq!(bot_plan.target, DeleteChatTarget::Private);
+        assert_eq!(bot_plan.revoke, Revoke::Fixed(false));
+    }
+
+    #[test]
+    fn delete_chat_plan_secret_and_basic_group() {
+        let secret = ChatKind::Secret {
+            secret_chat_id: 9,
+            user_id: UserId(5),
+        };
+        assert_eq!(
+            delete_chat_plan(delete_facts(&secret)),
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::Private,
+                revoke: Revoke::Choose,
+            })
+        );
+        let mut closed_secret = delete_facts(&secret);
+        closed_secret.can_be_deleted_for_all_users = false;
+        assert_eq!(
+            delete_chat_plan(closed_secret),
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::Private,
+                revoke: Revoke::Fixed(false),
+            })
+        );
+
+        let grp = group();
+        assert_eq!(
+            delete_chat_plan(delete_facts(&grp)),
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::BasicGroup,
+                revoke: Revoke::Choose,
+            })
+        );
+        let mut member_group = delete_facts(&grp);
+        member_group.can_be_deleted_for_all_users = false;
+        assert_eq!(
+            delete_chat_plan(member_group),
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::BasicGroup,
+                revoke: Revoke::Fixed(false),
+            })
+        );
+        let mut none_group = delete_facts(&grp);
+        none_group.can_be_deleted_only_for_self = false;
+        none_group.can_be_deleted_for_all_users = false;
+        assert_eq!(delete_chat_plan(none_group), None);
+    }
+
+    #[test]
+    fn delete_chat_plan_supergroups_channels_monoforum_and_unknown() {
+        let sg = ChatKind::Supergroup {
+            supergroup_id: 3,
+            is_channel: false,
+        };
+        assert_eq!(
+            delete_chat_plan(delete_facts(&sg)),
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::Supergroup,
+                revoke: Revoke::Choose,
+            })
+        );
+        let mut sg_member = delete_facts(&sg);
+        sg_member.can_be_deleted_for_all_users = false;
+        assert_eq!(
+            delete_chat_plan(sg_member),
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::Supergroup,
+                revoke: Revoke::Fixed(false),
+            })
+        );
+        let mut dm_monoforum = delete_facts(&sg);
+        dm_monoforum.is_direct_messages = true;
+        assert_eq!(
+            delete_chat_plan(dm_monoforum),
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::Supergroup,
+                revoke: Revoke::Fixed(false),
+            })
+        );
+
+        let ch = ChatKind::Supergroup {
+            supergroup_id: 4,
+            is_channel: true,
+        };
+        assert_eq!(
+            delete_chat_plan(delete_facts(&ch)),
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::Channel,
+                revoke: Revoke::Choose,
+            })
+        );
+        let mut ch_member = delete_facts(&ch);
+        ch_member.can_be_deleted_for_all_users = false;
+        assert_eq!(
+            delete_chat_plan(ch_member),
+            Some(DeleteChatPlan {
+                target: DeleteChatTarget::Channel,
+                revoke: Revoke::Fixed(false),
+            })
+        );
+
+        assert_eq!(delete_chat_plan(delete_facts(&ChatKind::Unknown)), None);
     }
 }

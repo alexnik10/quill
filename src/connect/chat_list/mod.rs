@@ -542,13 +542,27 @@ impl<S: JsonSender> ConnectDriver<S> {
         if self.session.requests.has_purpose_for_chat(purpose, chat_id) {
             return Ok(None);
         }
-        let deletable = self.session.chats.get(&chat_id.0).is_some_and(|chat| {
-            chat.supported()
-                && (chat.can_be_deleted_only_for_self || chat.can_be_deleted_for_all_users)
-        });
-        if !deletable {
+        let is_saved = self.session.is_saved_messages(chat_id);
+        let Some(chat) = self
+            .session
+            .chats
+            .get(&chat_id.0)
+            .filter(|chat| chat.supported())
+        else {
             return Ok(None);
-        }
+        };
+        let Some(plan) = crate::clear_history::plan(chat, is_saved) else {
+            return Ok(None);
+        };
+        let is_bot = self.session.is_regular_bot_chat(&chat.kind);
+        let revoke = if is_bot {
+            false
+        } else {
+            match plan.revoke {
+                crate::clear_history::Revoke::Choose => revoke,
+                crate::clear_history::Revoke::Fixed(fixed) => fixed,
+            }
+        };
         let extra = self.session.request(purpose, Some(chat_id));
         if let Err(err) = self
             .sender
@@ -598,16 +612,16 @@ impl<S: JsonSender> ConnectDriver<S> {
         Ok(Some(extra))
     }
 
-    /// Slice CL1: remove a chat from the chat list the way Telegram X
-    /// does (`Tdlib.deleteChat` for private chats, closed secret chats,
-    /// and chats the user already left): `deleteChatHistory` with
-    /// `remove_from_chat_list: true` (schema 1.8.67, line 11845).
-    /// This is deliberately NOT the destructive `deleteChat`
-    /// constructor (line 11850) — that deletes the chat for all
-    /// members and stays on the group panel's "Delete group" (G1).
+    /// Slice CL1: remove a chat from the chat list (`deleteChatHistory` with
+    /// `remove_from_chat_list: true`, schema 1.8.67, line 11845). `revoke`
+    /// deletes for the other side as well when the chat is an eligible
+    /// private or secret chat; Saved Messages, regular bots, basic groups,
+    /// and supergroups/channels clamp `revoke` to `false` here (groups and
+    /// channels delete for all via [`Self::delete_chat`]).
     pub fn remove_chat_from_list(
         &mut self,
         chat_id: ChatId,
+        revoke: bool,
     ) -> Result<Option<RequestId>, ConnectSendError> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
@@ -616,18 +630,25 @@ impl<S: JsonSender> ConnectDriver<S> {
         if self.session.requests.has_purpose_for_chat(purpose, chat_id) {
             return Ok(None);
         }
-        let removable = self.session.chats.get(&chat_id.0).is_some_and(|chat| {
+        let Some(chat) = self.session.chats.get(&chat_id.0).filter(|chat| {
             chat.supported()
                 && (chat.can_be_deleted_only_for_self || chat.can_be_deleted_for_all_users)
-        });
-        if !removable {
+        }) else {
             return Ok(None);
-        }
+        };
+        let effective_revoke = match self.session.delete_chat_plan(chat) {
+            Some(plan) if plan.target == crate::clear_history::DeleteChatTarget::Private => {
+                plan.effective_revoke(revoke)
+            }
+            _ => false,
+        };
         let extra = self.session.request(purpose, Some(chat_id));
-        if let Err(err) = self
-            .sender
-            .send_json(&delete_chat_history(extra, chat_id.0, true, false))
-        {
+        if let Err(err) = self.sender.send_json(&delete_chat_history(
+            extra,
+            chat_id.0,
+            true,
+            effective_revoke,
+        )) {
             self.session.requests.take(extra);
             return Err(err);
         }
@@ -666,7 +687,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         let queue = std::mem::take(&mut self.session.chat_list.delete_after_leave);
         let mut queue = queue.into_iter();
         while let Some(chat_id) = queue.next() {
-            if let Err(err) = self.remove_chat_from_list(chat_id) {
+            if let Err(err) = self.remove_chat_from_list(chat_id, false) {
                 // The chats that did not go out wait for the next ingest,
                 // as the folder removals do.
                 let waiting = &mut self.session.chat_list.delete_after_leave;

@@ -156,7 +156,7 @@ impl BarWork {
             waiting.extend(reported);
         }
         if plan.delete_chat {
-            let Ok(removed) = driver.remove_chat_from_list(chat_id) else {
+            let Ok(removed) = driver.remove_chat_from_list(chat_id, false) else {
                 return Started::Refused;
             };
             waiting.extend(removed);

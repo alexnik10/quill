@@ -52,18 +52,8 @@ impl QuillApp {
             return;
         };
         let text = question(&box_plan, &chat.title);
-        let checkbox_label = (box_plan.revoke == Revoke::Choose).then(|| match &chat.kind {
-            ChatKind::Private { user_id } | ChatKind::Secret { user_id, .. } => session
-                .user(user_id.0)
-                .map(|user| {
-                    tr_with(
-                        keys::DELETE_FOR_OTHER_CHECK,
-                        &[("user", user.first_name.as_str())],
-                    )
-                })
-                .unwrap_or_else(|| tr(keys::DELETE_FOR_EVERYONE_CHECK).to_string()),
-            _ => tr(keys::DELETE_FOR_EVERYONE_CHECK).to_string(),
-        });
+        let checkbox_label =
+            (box_plan.revoke == Revoke::Choose).then(|| self.delete_chat_checkbox_label(chat));
         let fixed = match box_plan.revoke {
             Revoke::Fixed(revoke) => revoke,
             Revoke::Choose => false,

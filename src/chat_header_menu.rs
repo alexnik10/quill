@@ -7,6 +7,7 @@
 //! secret chat) follow.
 #![deny(clippy::indexing_slicing)]
 
+use crate::chatlist_menu::ExitEntry;
 use crate::telegram::envelope::ChatKind;
 
 /// One header-menu entry. The UI maps each to a label and a handler.
@@ -44,6 +45,8 @@ pub enum HeaderEntry {
     /// Quill: the Agent access page at this chat, while Agent access is on.
     AgentAccess,
     CloseSecretChat,
+    ClearHistory,
+    ExitChat(ExitEntry),
 }
 
 /// What the open chat looks like to the menu.
@@ -84,6 +87,8 @@ pub struct HeaderFacts<'a> {
     /// A channel's direct messages: tdesktop's `isMonoforum` drops Boost,
     /// statistics and auto-delete.
     pub is_direct_messages: bool,
+    pub can_clear_history: bool,
+    pub exit_entry: Option<ExitEntry>,
 }
 
 /// tdesktop `canCreatePolls`: users only for oneself and bots, secret chats
@@ -176,6 +181,12 @@ pub fn header_entries(facts: &HeaderFacts<'_>) -> Vec<HeaderEntry> {
     if matches!(facts.kind, ChatKind::Secret { .. }) {
         out.push(HeaderEntry::CloseSecretChat);
     }
+    if facts.can_clear_history && !facts.is_direct_messages {
+        out.push(HeaderEntry::ClearHistory);
+    }
+    if let Some(exit) = facts.exit_entry {
+        out.push(HeaderEntry::ExitChat(exit));
+    }
     out
 }
 
@@ -210,6 +221,8 @@ mod tests {
             new_window: false,
             agent_access: false,
             is_direct_messages: false,
+            can_clear_history: false,
+            exit_entry: None,
         }
     }
 
@@ -404,5 +417,40 @@ mod tests {
         assert!(!header_entries(&f).contains(&E::DeleteByDate));
         f.can_delete_by_date = true;
         assert!(header_entries(&f).contains(&E::DeleteByDate));
+    }
+
+    #[test]
+    fn clear_history_and_exit_follow_facts_and_skip_direct_messages() {
+        use crate::chatlist_menu::ExitEntry;
+        let kind = user();
+        let mut f = facts(&kind);
+        assert!(!header_entries(&f).contains(&E::ClearHistory));
+        assert!(
+            !header_entries(&f)
+                .iter()
+                .any(|e| matches!(e, E::ExitChat(_)))
+        );
+
+        f.can_clear_history = true;
+        f.exit_entry = Some(ExitEntry::DeleteChat);
+        let entries = header_entries(&f);
+        let clear = entries.iter().position(|e| *e == E::ClearHistory);
+        let exit = entries
+            .iter()
+            .position(|e| *e == E::ExitChat(ExitEntry::DeleteChat));
+        assert!(clear.is_some() && exit.is_some() && clear < exit);
+
+        f.is_direct_messages = true;
+        assert!(!header_entries(&f).contains(&E::ClearHistory));
+
+        let group = ChatKind::BasicGroup { basic_group_id: 1 };
+        let mut g = facts(&group);
+        g.exit_entry = Some(ExitEntry::DeleteAndLeave);
+        assert!(header_entries(&g).contains(&E::ExitChat(ExitEntry::DeleteAndLeave)));
+
+        let ch = supergroup(true);
+        let mut c = facts(&ch);
+        c.exit_entry = Some(ExitEntry::Leave { channel: true });
+        assert!(header_entries(&c).contains(&E::ExitChat(ExitEntry::Leave { channel: true })));
     }
 }

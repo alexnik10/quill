@@ -12,6 +12,31 @@ impl Session {
         self.my_user_id == Some(chat_id.0)
     }
 
+    /// Whether `kind` is a regular bot (non-support) private chat.
+    pub fn is_regular_bot_chat(&self, kind: &ChatKind) -> bool {
+        match kind {
+            ChatKind::Private { user_id } => self
+                .user(user_id.0)
+                .is_some_and(|user| user.is_bot && !user.is_support),
+            _ => false,
+        }
+    }
+
+    /// Delete/leave confirmation plan for `chat` in this session.
+    pub fn delete_chat_plan(
+        &self,
+        chat: &ChatSummary,
+    ) -> Option<crate::clear_history::DeleteChatPlan> {
+        crate::clear_history::delete_chat_plan(crate::clear_history::DeleteChatFacts {
+            kind: &chat.kind,
+            is_self_chat: self.is_saved_messages(chat.id),
+            is_bot: self.is_regular_bot_chat(&chat.kind),
+            is_direct_messages: self.direct_messages_role(chat.id).is_some(),
+            can_be_deleted_only_for_self: chat.can_be_deleted_only_for_self,
+            can_be_deleted_for_all_users: chat.can_be_deleted_for_all_users,
+        })
+    }
+
     /// A secret chat: its messages stay between the two devices, so TDLib
     /// offers no reactions, forwards, edits, pins, links or reports there
     /// and a delete always reaches both sides.

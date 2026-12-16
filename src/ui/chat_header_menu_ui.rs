@@ -10,10 +10,11 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::*;
 use quill::chat_header_menu::{HeaderEntry, HeaderFacts, header_entries};
+use quill::chatlist_menu::{ExitEntry, exit_entry};
 use quill::ids::ChatId;
 use quill::lang::{keys, tr};
 use quill::state::InfoPanelTarget;
-use quill::telegram::envelope::ChatKind;
+use quill::telegram::envelope::{ChannelMemberStatus, ChatKind};
 use quill::ton_wallet::WalletSurface;
 
 impl QuillApp {
@@ -83,6 +84,26 @@ impl QuillApp {
             _ => false,
         });
         let private_user = chat_id.and_then(|id| session?.private_chat_user_id(id));
+        let is_direct_messages =
+            chat_id.is_some_and(|id| session.is_some_and(|s| s.direct_messages_role(id).is_some()));
+        let can_clear_history =
+            chat.is_some_and(|c| c.can_be_deleted_only_for_self || c.can_be_deleted_for_all_users);
+        let still_in = chat.is_some_and(|c| {
+            !matches!(
+                c.member_status(),
+                Some(ChannelMemberStatus::Left | ChannelMemberStatus::Banned)
+            )
+        });
+        let exit_entry = chat.and_then(|c| {
+            if is_direct_messages {
+                return None;
+            }
+            let entry = exit_entry(&c.kind, still_in)?;
+            match entry {
+                ExitEntry::DeleteChat | ExitEntry::DeleteAndLeave if !can_clear_history => None,
+                _ => Some(entry),
+            }
+        });
         let entries = chat
             .map(|c| {
                 header_entries(&HeaderFacts {
@@ -119,8 +140,9 @@ impl QuillApp {
                     }),
                     new_window: self.can_open_chat_window(c),
                     agent_access: crate::ui::agent_state::sees_agents(),
-                    is_direct_messages: session
-                        .is_some_and(|s| s.direct_messages_role(c.id).is_some()),
+                    is_direct_messages,
+                    can_clear_history,
+                    exit_entry,
                 })
             })
             .unwrap_or_default();
@@ -151,6 +173,11 @@ impl QuillApp {
                     let item = match icon {
                         Some(icon) => item.icon(icon),
                         None => item,
+                    };
+                    let item = if matches!(entry, HeaderEntry::ExitChat(_)) {
+                        item.danger()
+                    } else {
+                        item
                     };
                     menu = menu.item(item.on_click(move |_, window, cx| {
                         let _ = owner.update(cx, |this, cx| {
@@ -224,6 +251,13 @@ impl QuillApp {
             HeaderEntry::SendMoney => self.show_wallet_notice(WalletSurface::SendMoney, cx),
             HeaderEntry::CloseSecretChat => self.open_close_secret_chat_confirm(chat_id, cx),
             HeaderEntry::AgentAccess => self.open_agent_access_for_chat(chat_id.0, cx),
+            HeaderEntry::ClearHistory => self.open_clear_history_box(chat_id, window, cx),
+            HeaderEntry::ExitChat(ExitEntry::Leave { .. }) => {
+                self.open_leave_chat_confirm(chat_id, cx)
+            }
+            HeaderEntry::ExitChat(ExitEntry::DeleteChat | ExitEntry::DeleteAndLeave) => {
+                self.open_delete_chat_confirm(chat_id, cx)
+            }
             _ => {}
         }
         cx.notify();
@@ -261,6 +295,9 @@ fn entry_icon(entry: HeaderEntry, muted: bool, archived: bool) -> IconName {
         HeaderEntry::NewWindow => IconName::ExternalLink,
         HeaderEntry::AgentAccess => IconName::Bot,
         HeaderEntry::CloseSecretChat => IconName::Lock,
+        HeaderEntry::ClearHistory => IconName::Eraser,
+        HeaderEntry::ExitChat(ExitEntry::Leave { .. }) => IconName::LogOut,
+        HeaderEntry::ExitChat(ExitEntry::DeleteChat | ExitEntry::DeleteAndLeave) => IconName::Trash,
     }
 }
 
@@ -314,5 +351,16 @@ fn entry_label(
         HeaderEntry::NewWindow => (tr(keys::CONTEXT_NEW_WINDOW), Some(N::NewWindow)),
         HeaderEntry::AgentAccess => (tr(keys::Q_AGENT_ACCESS), None),
         HeaderEntry::CloseSecretChat => (tr(keys::Q_CHAT_CLOSE_SECRET_CHAT), None),
+        HeaderEntry::ClearHistory => (tr(keys::Q_CHAT_CLEAR_HISTORY), None),
+        HeaderEntry::ExitChat(ExitEntry::DeleteChat) => (tr(keys::Q_CHAT_DELETE_CHAT), None),
+        HeaderEntry::ExitChat(ExitEntry::DeleteAndLeave) => {
+            (tr(keys::PROFILE_CLEAR_AND_EXIT), None)
+        }
+        HeaderEntry::ExitChat(ExitEntry::Leave { channel: true }) => {
+            (tr(keys::PROFILE_LEAVE_CHANNEL), None)
+        }
+        HeaderEntry::ExitChat(ExitEntry::Leave { channel: false }) => {
+            (tr(keys::PROFILE_LEAVE_GROUP), None)
+        }
     }
 }

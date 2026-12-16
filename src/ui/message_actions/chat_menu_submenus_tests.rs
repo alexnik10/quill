@@ -385,6 +385,27 @@ fn clear_history_is_hidden_when_the_server_allows_none(cx: &mut TestAppContext) 
     assert!(!present(vcx, "chat-menu-clear"));
 }
 
+#[gpui_kit::test]
+fn delete_chat_from_row_menu_shows_revoke_checkbox_when_eligible(cx: &mut TestAppContext) {
+    let (app, mut vcx, chat_id) = open(cx);
+    let vcx = &mut vcx;
+    set_clear_flags(&app, vcx, chat_id, true, true);
+    show_menu(&app, vcx, chat_id);
+    assert!(present(vcx, "chat-menu-delete"));
+    click(vcx, "chat-menu-delete");
+    assert!(app.update(vcx, |app, _| app.message_ui.menu.row().is_none()));
+    assert!(present(vcx, "delete-chat-revoke"));
+    assert_eq!(
+        vcx.update(|window, _| window.find("delete-chat-revoke").checked()),
+        Some(false)
+    );
+    click(vcx, "delete-chat-revoke");
+    assert_eq!(
+        vcx.update(|window, _| window.find("delete-chat-revoke").checked()),
+        Some(true)
+    );
+}
+
 /// The Mute submenu's panel and its parent menu's, opened at `x`.
 fn menu_and_submenu_at(
     x: f32,

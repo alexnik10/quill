@@ -8,7 +8,8 @@ use crate::ui::screenshot_demo::{DemoSpec, register_demos};
 use crate::ui::status_note::StatusNote;
 use crate::ui::*;
 use gpui_kit::*;
-use quill::ids::ChatId;
+use quill::ids::{ChatId, UserId};
+use quill::telegram::envelope::{ChatFolderInfo, ChatKind, ParsedUser};
 use std::sync::atomic::Ordering;
 
 register_demos![
@@ -37,7 +38,7 @@ register_demos![
 ];
 
 impl QuillApp {
-    fn demo_ready_chat_list3(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+    fn demo_ready_chat_list3(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         // Slice CL3: select mode (chats 11 + 12 checked, select bar),
         // the @ mention badge on chat 11, the ♥ reaction badge on chat
         // 12, and the row menu open on chat 11 showing Report / Block
@@ -48,6 +49,11 @@ impl QuillApp {
             self.demo_ui.seq.store(session.last_seq, Ordering::SeqCst);
             apply_ready_chat_list_3(session, &self.demo_ui.sink, &self.demo_ui.seq);
         }
+        if let Ok(variant) = std::env::var("QUILL_DEMO_DELETE_CHAT_DIALOG") {
+            self.apply_demo_matrix_env(cx);
+            self.demo_delete_chat_dialog(&variant, cx);
+            return;
+        }
         self.chat_list.selected.insert(11);
         self.chat_list.selected.insert(12);
         let menu = self
@@ -56,6 +62,86 @@ impl QuillApp {
         self.message_ui.menu.open_row(menu);
         self.set_note(StatusNote::silent(
             "screenshot demo — mentions · reactions · multi-select · report · block",
+        ));
+    }
+
+    fn demo_delete_chat_dialog(&mut self, variant: &str, cx: &mut Context<Self>) {
+        if let Some(session) = self.demo_session.as_mut() {
+            if session.chat_list.chat_folders.is_empty() {
+                for (id, name) in [(7, "Work"), (8, "Family")] {
+                    session.chat_list.chat_folders.push(ChatFolderInfo {
+                        id,
+                        name: name.to_string(),
+                        icon_name: String::new(),
+                        color_id: -1,
+                        is_shareable: false,
+                        has_my_invite_links: false,
+                    });
+                }
+            }
+            if matches!(variant, "private" | "private-checked") {
+                session.users.insert(
+                    11,
+                    ParsedUser {
+                        id: 11,
+                        first_name: "Alice".into(),
+                        last_name: "Park".into(),
+                        ..Default::default()
+                    },
+                );
+            }
+            if variant == "saved" {
+                session.my_user_id = Some(11);
+            }
+            if let Some(chat) = session.chats.get_mut(&11) {
+                chat.folder_positions.insert(7, 1);
+                match variant {
+                    "private" | "private-checked" => {
+                        chat.kind = ChatKind::Private {
+                            user_id: UserId(11),
+                        };
+                        chat.title = "Alice Park".into();
+                        chat.can_be_deleted_only_for_self = true;
+                        chat.can_be_deleted_for_all_users = true;
+                    }
+                    "basic-group-owner" => {
+                        chat.kind = ChatKind::BasicGroup { basic_group_id: 11 };
+                        chat.title = "Design Review".into();
+                        chat.can_be_deleted_only_for_self = true;
+                        chat.can_be_deleted_for_all_users = true;
+                    }
+                    "channel-owner-checked" => {
+                        chat.kind = ChatKind::Supergroup {
+                            supergroup_id: 11,
+                            is_channel: true,
+                        };
+                        chat.title = "Release Notes".into();
+                        chat.can_be_deleted_only_for_self = false;
+                        chat.can_be_deleted_for_all_users = true;
+                    }
+                    "saved" => {
+                        chat.kind = ChatKind::Private {
+                            user_id: UserId(11),
+                        };
+                        chat.title = "Saved Messages".into();
+                        chat.can_be_deleted_only_for_self = true;
+                        chat.can_be_deleted_for_all_users = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.message_ui.menu.close_menu();
+        if variant == "channel-owner-checked" {
+            self.open_leave_chat_confirm(ChatId(11), cx);
+        } else {
+            self.open_delete_chat_confirm(ChatId(11), cx);
+        }
+        if matches!(variant, "private-checked" | "channel-owner-checked") {
+            self.set_group_confirm_revoke(true, cx);
+        }
+        self.set_note(StatusNote::silent(
+            "screenshot demo — delete chat confirmation",
         ));
     }
 
