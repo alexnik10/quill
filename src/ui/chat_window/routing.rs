@@ -39,6 +39,8 @@ pub(in crate::ui) struct ChatOpenCarry {
     pub(in crate::ui) compose: Option<String>,
     /// The inline results button's round trip, moved to the bot's window.
     pub(in crate::ui) inline_return: Option<InlineReturn>,
+    /// Explicit return point back to Newsfeed when opened from a Newsfeed item.
+    pub(in crate::ui) newsfeed_return: Option<super::super::newsfeed_state::NewsfeedReturnPoint>,
 }
 
 /// One request to show a chat, with what the view lands on.
@@ -92,6 +94,14 @@ impl ChatOpen {
 
     pub(in crate::ui) fn with_inline_return(mut self, ret: Option<InlineReturn>) -> Self {
         self.carry.inline_return = ret;
+        self
+    }
+
+    pub(in crate::ui) fn with_newsfeed_return(
+        mut self,
+        ret: super::super::newsfeed_state::NewsfeedReturnPoint,
+    ) -> Self {
+        self.carry.newsfeed_return = Some(ret);
         self
     }
 
@@ -217,7 +227,13 @@ impl QuillApp {
             files,
             compose,
             inline_return,
+            newsfeed_return,
         } = carry;
+        if let Some(ret) = newsfeed_return
+            && self.windows.scope.is_none()
+        {
+            self.chat_ui.newsfeed_return = Some(ret);
+        }
         if let Some(draft) = forward {
             self.show_forward_bar(chat_id, draft, cx);
         }

@@ -317,7 +317,11 @@ impl QuillApp {
                     .when(thread_header.is_none() && saved_header.is_none(), |this| {
                         this.children(
                             self.direct_messages_back_button(cx)
-                                .or_else(|| self.chat_back_button(cx)),
+                                .map(IntoElement::into_any_element)
+                                .or_else(|| self.newsfeed_return_button(cx))
+                                .or_else(|| {
+                                    self.chat_back_button(cx).map(IntoElement::into_any_element)
+                                }),
                         )
                     })
                     .child(identity),

@@ -7,6 +7,7 @@ use super::dispatch_newsfeed_downloads;
 use super::media::{clamp_collapsed_preview, select_photo_size, truncate_expanded_post};
 use super::sidebar::followed_newsfeed_channels;
 use super::sponsored::{InterleavedSlot, MIN_POSTS_PER_TWO_SCREENS, interleave_sponsored};
+use super::transition::VIEW_MODE_TRANSITION_DURATION;
 use crate::ui::app::{ChatListFilter, QuillApp};
 use crate::ui::folder_extras::FolderTabTarget;
 use crate::ui::folder_tabs::FolderSlotKind;
@@ -27,6 +28,7 @@ use quill::telegram::envelope::{
     EnvelopePayload, NewsfeedInterestCategories, NewsfeedInterestCategory, NewsfeedItem,
     NewsfeedRecommendations, ParsedMessage, SponsoredMessage,
 };
+use std::time::Duration;
 
 fn new_app_sized(
     cx: &mut TestAppContext,
@@ -374,8 +376,10 @@ fn text_clamping_for_collapsed_and_expanded_modes() {
 fn newsfeed_toggle_collapsed_expanded_renders_posts_albums_ads_and_resets_more_on_farewell(
     cx: &mut TestAppContext,
 ) {
+    quill::power_saving::isolate_for_tests();
     let (app, mut vcx) = new_app(cx, "quill-newsfeed-view-mode");
     let vcx = &mut vcx;
+    vcx.update(|_, cx| cx.set_reduce_motion(false));
     frames(vcx);
 
     let long_body = (1..=14)
@@ -449,14 +453,21 @@ fn newsfeed_toggle_collapsed_expanded_renders_posts_albums_ads_and_resets_more_o
     assert!(vcx.debug_bounds("newsfeed-ad-collapsed-901").is_some());
     assert!(vcx.debug_bounds("newsfeed-show-more-801").is_none());
 
-    // Click header toggle -> switches to Expanded and persists preference.
+    // Click header toggle -> starts smooth transition to Expanded and persists preference.
     vcx.update(|window, cx| window.click("newsfeed-view-mode-toggle", cx));
-    frames(vcx);
     app.read_with(vcx, |app, _| {
         assert_eq!(
             app.chat_prefs.newsfeed_view_mode,
             NewsfeedViewMode::Expanded
         );
+        assert!(app.newsfeed.view_transition.is_animating());
+    });
+    frames(vcx);
+    vcx.executor()
+        .advance_clock(VIEW_MODE_TRANSITION_DURATION + Duration::from_millis(20));
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        assert!(!app.newsfeed.view_transition.is_animating());
     });
     assert!(vcx.debug_bounds("newsfeed-expanded-card-801").is_some());
     assert!(vcx.debug_bounds("newsfeed-expanded-card-802").is_some());
@@ -485,14 +496,21 @@ fn newsfeed_toggle_collapsed_expanded_renders_posts_albums_ads_and_resets_more_o
     });
     assert!(vcx.debug_bounds("newsfeed-show-more-801").is_some());
 
-    // Click header toggle again -> returns cleanly to Collapsed mode.
+    // Click header toggle again -> animates smoothly back to Collapsed mode.
     vcx.update(|window, cx| window.click("newsfeed-view-mode-toggle", cx));
-    frames(vcx);
     app.read_with(vcx, |app, _| {
         assert_eq!(
             app.chat_prefs.newsfeed_view_mode,
             NewsfeedViewMode::Collapsed
         );
+        assert!(app.newsfeed.view_transition.is_animating());
+    });
+    frames(vcx);
+    vcx.executor()
+        .advance_clock(VIEW_MODE_TRANSITION_DURATION + Duration::from_millis(20));
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        assert!(!app.newsfeed.view_transition.is_animating());
     });
     assert!(vcx.debug_bounds("newsfeed-collapsed-row-801").is_some());
     assert!(vcx.debug_bounds("newsfeed-ad-collapsed-901").is_some());

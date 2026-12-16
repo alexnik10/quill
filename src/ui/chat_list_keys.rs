@@ -501,13 +501,16 @@ impl QuillApp {
     }
 
     /// `HistoryWidget::setInnerFocus`: a chat opened by key, click or
-    /// notification hands the keys to its composer. A chat without one leaves
-    /// them where they are.
+    /// notification hands the keys to its composer, or to the conversation
+    /// history for a read-only Newsfeed channel so Escape returns cleanly.
+    /// Other chats without a composer leave focus where it is.
     pub(super) fn focus_opened_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open = self.session().is_some_and(|s| s.open_chat_id().is_some());
         if open && self.composer_available(self.pane_mode()) {
             self.composer
                 .update(cx, |input, cx| input.focus(window, cx));
+        } else if open && self.has_newsfeed_return() {
+            window.focus(&self.message_ui.history_focus, cx);
         }
     }
 

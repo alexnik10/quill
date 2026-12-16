@@ -6,11 +6,12 @@
 use super::super::app::QuillApp;
 use super::super::chat_row::chat_avatar;
 use super::super::chat_theme::{accent_strong, text_on_fill};
-use super::super::newsfeed_state::NewsfeedReportSheet;
+use super::super::newsfeed_state::{NewsfeedItemKey, NewsfeedReportSheet};
 use super::media::{
     clamp_collapsed_preview, content_body_text, extract_media_preview,
     render_collapsed_media_thumb, render_expanded_media_preview, resolve_photo_path,
 };
+use super::transition::{TransitionSample, lerp};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -151,16 +152,26 @@ impl QuillApp {
     }
 
     /// Renders one Newsfeed sponsored message card adapted to the active
-    /// `NewsfeedViewMode` (compact row in Collapsed, full card in Expanded).
+    /// `NewsfeedViewMode` (compact row in Collapsed, full card in Expanded),
+    /// wrapped for smooth height transitions and scroll-anchor tracking.
     pub(super) fn render_newsfeed_sponsored_card(
         &self,
         message: &SponsoredMessage,
+        sample: &TransitionSample,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        match self.newsfeed_view_mode() {
-            NewsfeedViewMode::Collapsed => self.render_collapsed_sponsored_row(message, cx),
-            NewsfeedViewMode::Expanded => self.render_expanded_sponsored_card(message, cx),
-        }
+        let key = NewsfeedItemKey::Sponsored {
+            message_id: message.message_id,
+        };
+        let card = match sample.target {
+            NewsfeedViewMode::Collapsed => {
+                self.render_collapsed_sponsored_row(message, sample.expansion, cx)
+            }
+            NewsfeedViewMode::Expanded => {
+                self.render_expanded_sponsored_card(message, sample.expansion, cx)
+            }
+        };
+        self.wrap_animated_newsfeed_card(key, sample.target, sample, card)
     }
 
     fn build_sponsored_menu_button(
@@ -205,6 +216,7 @@ impl QuillApp {
     fn render_collapsed_sponsored_row(
         &self,
         message: &SponsoredMessage,
+        expansion: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -308,7 +320,11 @@ impl QuillApp {
 
         let row_selector = format!("newsfeed-ad-collapsed-{ad_id}");
         let pad_x = px(m.row_inset.max(10.));
-        let pad_y = px((m.row_inset * 0.75).max(8.));
+        let pad_y = px(lerp(
+            (m.row_inset * 0.75).max(8.),
+            m.row_inset.max(10.),
+            expansion,
+        ));
         let card_bg = if self.card_glass(cx).is_some() {
             theme.secondary.opacity(0.84)
         } else {
@@ -348,6 +364,7 @@ impl QuillApp {
     fn render_expanded_sponsored_card(
         &self,
         message: &SponsoredMessage,
+        expansion: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
@@ -410,7 +427,12 @@ impl QuillApp {
 
         let card_selector = format!("newsfeed-ad-expanded-{ad_id}");
         let m = self.density();
-        let pad = px(m.row_inset.max(10.));
+        let pad_x = px(m.row_inset.max(10.));
+        let pad_y = px(lerp(
+            (m.row_inset * 0.75).max(8.),
+            m.row_inset.max(10.),
+            expansion,
+        ));
         let card_bg = if self.card_glass(cx).is_some() {
             theme.secondary.opacity(0.84)
         } else {
@@ -423,7 +445,8 @@ impl QuillApp {
             .flex()
             .flex_col()
             .gap(px(m.row_gap.max(8.)))
-            .p(pad)
+            .px(pad_x)
+            .py(pad_y)
             .rounded_lg()
             .bg(card_bg)
             .border_1()

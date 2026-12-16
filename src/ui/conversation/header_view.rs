@@ -68,6 +68,7 @@ impl QuillApp {
             }));
         div()
             .id("conversation-identity")
+            .debug_selector(|| "conversation-identity".into())
             .flex()
             .items_center()
             .gap_3()
@@ -101,6 +102,7 @@ impl QuillApp {
                         this.open_info_panel_target(target, window, cx);
                     }))
             })
+            .test_support()
             .into_any_element()
     }
 

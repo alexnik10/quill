@@ -41,7 +41,7 @@ pub fn save_contact_prefs(paths: &AccountPaths, prefs: &ContactPrefs) -> std::io
 
 /// Display density for the Newsfeed pane, matching Telegram Desktop's
 /// collapsed/expanded toggle (defaults to `Collapsed`).
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum NewsfeedViewMode {
     #[default]

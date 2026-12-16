@@ -4,20 +4,28 @@
 #![deny(clippy::indexing_slicing)]
 
 mod card;
+#[cfg(feature = "demo-capture")]
+mod demo;
 mod events;
 mod interests;
 mod media;
+mod return_nav;
 mod sidebar;
 mod sponsored;
+mod transition;
 mod view;
 
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod ux_polish_tests;
 
 use super::app::QuillApp;
 use super::newsfeed_state::{
     CompactInterestsDrawer, InlineInterestsCard, NewsfeedReportSheet, NewsfeedScreen, NewsfeedTab,
+    PendingNewsfeedScroll, ViewModeTransition,
 };
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
@@ -26,6 +34,7 @@ use quill::lang::{keys, tr};
 use quill::settings::NewsfeedViewMode;
 use quill::state::{FeedPage, NewsfeedOutcome, RecommendedSearch};
 use quill::telegram::envelope::ChatKind;
+use transition::newsfeed_animations_enabled;
 
 const DEFAULT_RECOMMENDED_LIMIT: i32 = 30;
 const DEFAULT_CHANNEL_PAGE_LIMIT: i32 = 30;
@@ -49,6 +58,7 @@ impl QuillApp {
                 NewsfeedTab::ForYou
             }
         };
+        self.chat_ui.newsfeed_return = None;
         self.newsfeed.screen = NewsfeedScreen::Open { tab };
         self.ensure_newsfeed_loaded(tab);
         self.notify_sidebar(cx);
@@ -79,13 +89,45 @@ impl QuillApp {
     }
 
     /// Toggles the persisted Newsfeed display density between `Collapsed` and
-    /// `Expanded`, keeping scroll state valid across height changes.
+    /// `Expanded`, smoothly animating when motion is allowed and preserving
+    /// the top visible post anchor across height changes.
     pub(super) fn toggle_newsfeed_view_mode(&mut self, cx: &mut Context<Self>) {
-        let next = self.chat_prefs.newsfeed_view_mode.toggled();
+        let now = cx.background_executor().now();
+        let current = self.chat_prefs.newsfeed_view_mode;
+        let next = current.toggled();
+        let animate = newsfeed_animations_enabled(cx);
+        let from_heights = self.newsfeed.card_metrics.snapshot_outer_heights();
+        let (anchor, fallback_offset_y) = self.capture_newsfeed_top_anchor();
+
         self.set_chat_prefs(cx, |prefs| {
             prefs.newsfeed_view_mode = next;
         });
-        self.newsfeed.scroll.set_offset(point(px(0.), px(0.)));
+
+        if animate {
+            self.newsfeed.view_transition = ViewModeTransition::begin(
+                current,
+                next,
+                true,
+                now,
+                from_heights,
+                anchor,
+                &self.newsfeed.view_transition,
+            );
+            self.newsfeed.pending_scroll_restore = None;
+            self.request_animation_tick(60, cx);
+        } else {
+            self.newsfeed.view_transition = ViewModeTransition::Idle;
+            self.newsfeed.card_metrics.clear_outer();
+            self.newsfeed.pending_scroll_restore = (anchor.is_some() || fallback_offset_y < 0.0)
+                .then_some(PendingNewsfeedScroll {
+                    anchor,
+                    fallback_offset_y: Some(fallback_offset_y),
+                    remaining_frames: 2,
+                });
+            if self.newsfeed.pending_scroll_restore.is_some() {
+                self.request_animation_tick(60, cx);
+            }
+        }
         self.record_newsfeed_activity();
         cx.notify();
     }
@@ -156,6 +198,8 @@ impl QuillApp {
             return;
         }
         self.flush_newsfeed_view_metrics();
+        self.newsfeed.view_transition = ViewModeTransition::Idle;
+        self.newsfeed.pending_scroll_restore = None;
         self.newsfeed.screen = NewsfeedScreen::Open { tab };
         self.newsfeed.report_sheet = NewsfeedReportSheet::Closed;
         self.newsfeed.scroll.set_offset(point(px(0.), px(0.)));
@@ -168,6 +212,8 @@ impl QuillApp {
     pub(super) fn select_newsfeed_folder(&mut self, folder_id: i32, cx: &mut Context<Self>) {
         let tab = NewsfeedTab::Channels { folder_id };
         self.flush_newsfeed_view_metrics();
+        self.newsfeed.view_transition = ViewModeTransition::Idle;
+        self.newsfeed.pending_scroll_restore = None;
         self.newsfeed.screen = NewsfeedScreen::Open { tab };
         self.newsfeed.scroll.set_offset(point(px(0.), px(0.)));
         self.ensure_newsfeed_loaded(tab);
@@ -233,6 +279,8 @@ impl QuillApp {
     /// Submits a search query on the recommended Newsfeed.
     pub(in crate::ui) fn submit_newsfeed_search(&mut self, query: &str, cx: &mut Context<Self>) {
         self.record_newsfeed_activity();
+        self.newsfeed.view_transition = ViewModeTransition::Idle;
+        self.newsfeed.pending_scroll_restore = None;
         let trimmed = query.trim();
         if trimmed.is_empty() {
             self.clear_newsfeed_search(cx);
@@ -277,6 +325,8 @@ impl QuillApp {
 
     /// Clears the inline Newsfeed search back to `Inactive`.
     pub(in crate::ui) fn clear_newsfeed_search(&mut self, cx: &mut Context<Self>) {
+        self.newsfeed.view_transition = ViewModeTransition::Idle;
+        self.newsfeed.pending_scroll_restore = None;
         if let Some(live) = self.live.as_mut() {
             live.driver.session.newsfeed.search = RecommendedSearch::Inactive;
         } else if let Some(session) = self.demo_session.as_mut() {
