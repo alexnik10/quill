@@ -41,7 +41,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             session,
             sender,
             batch: Default::default(),
-            call_engine: None,
+            call_engine: CallEngineSlot::default(),
             signaling_outbox: Arc::new(Mutex::new(VecDeque::new())),
             transport_outbox: Arc::new(Mutex::new(VecDeque::new())),
             video_state_outbox: Arc::new(Mutex::new(VecDeque::new())),

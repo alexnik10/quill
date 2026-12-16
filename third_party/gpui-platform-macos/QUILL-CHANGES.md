@@ -300,3 +300,12 @@ Changed by the Quill project in 2026 (docs/decisions/feat-trackpad-section-swipe
 `TouchPhase::Cancelled` instead of `TouchPhase::Moved`, so a gesture the
 system takes (a pinch, Mission Control, a lost window) ends without running
 what it pulled. Upstream folded it into `Moved`, so the gesture never ended.
+
+## Idle heap pressure relief
+
+Changed by the Quill project in 2026:
+`src/window.rs`: `schedule_drawable_release` and
+`window_did_change_occlusion_state` call `release_malloc_pressure()`
+(`malloc_zone_pressure_relief(NULL, 0)`) after `release_idle_drawables()`
+and dropping the window mutex so macOS reclaims freed startup pages once
+the window settles or becomes occluded.

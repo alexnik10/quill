@@ -155,7 +155,7 @@ pub fn start_prepared_live_connect(
     diagnostics: Arc<dyn DiagnosticSink>,
 ) -> Result<LiveConnect, ConnectBlocker> {
     let mut live = open_prepared_client(credentials, prepared, diagnostics.clone())?;
-    live.attach_call_engine(diagnostics.as_ref());
+    live.defer_call_engine(diagnostics);
     live.driver
         .kickoff()
         .map_err(|_| ConnectBlocker::TdjsonLoad)?;
@@ -197,17 +197,38 @@ impl LiveConnect {
         );
     }
 
+    /// Defer loading the native call engine until a call starts, an incoming
+    /// call rings, or call devices are queried.
+    pub fn defer_call_engine(&mut self, diagnostics: Arc<dyn DiagnosticSink>) {
+        if self.driver.has_call_engine() {
+            return;
+        }
+        self.driver
+            .set_call_engine_loader(Box::new(move || load_call_engine(diagnostics.as_ref())));
+    }
+
     /// Load and install the native call engine (once; a client that already
     /// has one keeps it). Without the library calls run signaling-only.
     pub fn attach_call_engine(&mut self, diagnostics: &dyn DiagnosticSink) {
         if self.driver.has_call_engine() {
             return;
         }
-        #[cfg(not(target_arch = "wasm32"))]
+        if self.driver.has_deferred_call_engine() {
+            let _ = self.driver.ensure_call_engine();
+        } else if let Some(engine) = load_call_engine(diagnostics) {
+            self.driver.set_call_engine(engine);
+        }
+        self.driver.start_engine_for_tracked_call();
+    }
+}
+
+fn load_call_engine(
+    diagnostics: &dyn DiagnosticSink,
+) -> Option<Box<dyn crate::calls::engine::CallEngine>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
         match crate::calls::engine::TgcallsEngine::load() {
             Ok(engine) => {
-                self.driver.set_call_engine(Box::new(engine));
-                self.driver.start_engine_for_tracked_call();
                 diagnostics.record(Diagnostic {
                     category: "call",
                     type_name: None,
@@ -215,17 +236,24 @@ impl LiveConnect {
                     seq: None,
                     note: "call-engine-ready",
                 });
+                Some(Box::new(engine))
             }
-            Err(_) => diagnostics.record(Diagnostic {
-                category: "call",
-                type_name: None,
-                extra: None,
-                seq: None,
-                note: "call-engine-unavailable-signaling-only",
-            }),
+            Err(_) => {
+                diagnostics.record(Diagnostic {
+                    category: "call",
+                    type_name: None,
+                    extra: None,
+                    seq: None,
+                    note: "call-engine-unavailable-signaling-only",
+                });
+                None
+            }
         }
-        #[cfg(target_arch = "wasm32")]
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
         let _ = diagnostics;
+        None
     }
 }
 

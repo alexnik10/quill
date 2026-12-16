@@ -52,6 +52,33 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
     }
 
+    /// Install a deferred loader that loads the native call engine on first
+    /// call or device query (no-op once an engine is already ready).
+    pub fn set_call_engine_loader(&mut self, loader: CallEngineLoader) {
+        if self.call_engine.as_ref().is_some() {
+            return;
+        }
+        self.call_engine = CallEngineSlot::Deferred(loader);
+    }
+
+    pub(crate) fn has_deferred_call_engine(&self) -> bool {
+        self.call_engine.is_deferred()
+    }
+
+    /// Ensure the call engine is loaded (invoking any deferred loader once),
+    /// returning whether an available engine is ready.
+    pub fn ensure_call_engine(&mut self) -> bool {
+        if let CallEngineSlot::Deferred(_) = self.call_engine {
+            let slot = std::mem::replace(&mut self.call_engine, CallEngineSlot::Unavailable);
+            if let CallEngineSlot::Deferred(loader) = slot
+                && let Some(engine) = loader()
+            {
+                self.set_call_engine(engine);
+            }
+        }
+        self.has_call_engine()
+    }
+
     pub fn set_call_engine(&mut self, mut engine: Box<dyn CallEngine>) {
         self.forget_all_group_offers();
         let outbox = self.signaling_outbox.clone();
@@ -78,7 +105,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         engine.set_live_frame_callback(crate::connect::group_calls::live_feeds::live_frame_hook(
             self.live_feeds.clone(),
         ));
-        self.call_engine = Some(engine);
+        self.call_engine = CallEngineSlot::Ready(engine);
         let _ = self.maybe_fetch_call_packet_recovery_model();
         let _ = self.pump_call_packet_recovery_model();
     }
@@ -140,6 +167,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if matches!(self.call_devices_listing, DeviceListing::Listing(_)) {
             return;
         }
+        let _ = self.ensure_call_engine();
         if let Some(engine) = self.call_engine.as_deref() {
             let (answer, listed) = std::sync::mpsc::channel();
             engine.list_media_devices(answer);
@@ -173,6 +201,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// is wanted now is not refused while the first list is on its way.
     fn list_cameras_if_unknown(&mut self) {
         if pick_camera(None, &self.call_devices_cache).is_none()
+            && self.ensure_call_engine()
             && let Some(engine) = self.call_engine.as_deref()
             && let Ok(devices) = engine.media_devices()
         {
@@ -283,11 +312,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// `Unavailable` without the call library (no list to read, which is
     /// not the same as no camera), `NoCamera` when none is listed.
     pub fn camera_to_turn_on(&mut self) -> Result<String, EngineError> {
-        if !self
-            .call_engine
-            .as_ref()
-            .is_some_and(|engine| engine.is_available())
-        {
+        if !self.ensure_call_engine() {
             return Err(EngineError::Unavailable);
         }
         self.refresh_call_devices();
@@ -448,6 +473,9 @@ impl<S: JsonSender> ConnectDriver<S> {
         let tracked_call_id = active_call_after
             .as_ref()
             .map(|(call_id, _, _, _)| *call_id);
+        if active_call_after.is_some() {
+            let _ = self.ensure_call_engine();
+        }
 
         // The call before went: gone, or replaced by the second call that
         // rang while it was on.

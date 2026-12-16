@@ -88,6 +88,8 @@ pub fn new_renderer(
     MetalRenderer::new(context, transparent, use_display_p3)
 }
 
+const INITIAL_INSTANCE_BUFFER_SIZE: usize = 512 * 1024;
+
 pub struct InstanceBufferPool {
     buffer_size: usize,
     buffers: Vec<InstanceBuffer>,
@@ -96,7 +98,7 @@ pub struct InstanceBufferPool {
 impl Default for InstanceBufferPool {
     fn default() -> Self {
         Self {
-            buffer_size: 2 * 1024 * 1024,
+            buffer_size: INITIAL_INSTANCE_BUFFER_SIZE,
             buffers: Vec::new(),
         }
     }
@@ -114,6 +116,10 @@ impl InstanceBufferPool {
     pub(crate) fn reset(&mut self, buffer_size: usize) {
         self.buffer_size = buffer_size;
         self.buffers.clear();
+    }
+
+    pub(crate) fn trim_idle(&mut self) {
+        self.reset(INITIAL_INSTANCE_BUFFER_SIZE);
     }
 
     fn acquire(
@@ -562,11 +568,12 @@ impl MetalRenderer {
     /// allocates a fresh drawable.
     pub fn release_idle_drawables(&mut self) {
         self.drawables_handed_out.clear();
-        // QUILL: the glass atlas goes too. Readable drawables stay readable
-        // (`lens::DrawableReads` counts frames, not time): the first frame
-        // after idling usually has its glass again, and a display link's
-        // drawable can't be swapped for a readable one (`drawables.rs`).
+        // QUILL: the glass atlas, depth attachment, pooled instance buffers, and
+        // flushed CoreVideo texture wrappers are rebuilt lazily when active.
         self.lens.release();
+        self.depth_texture = None;
+        self.instance_buffer_pool.lock().trim_idle();
+        self.core_video_texture_cache.flush(0);
         let Some(layer) = &self.layer else {
             return;
         };
@@ -793,6 +800,7 @@ impl MetalRenderer {
         // it again.
         match &glass {
             Some(glass) => self.lens.keep(glass),
+            None if scene.lenses.is_empty() => self.lens.release(),
             None => self.lens.forget(),
         }
         let command_buffer = self
@@ -2405,7 +2413,7 @@ mod tests {
         let mut scene = Scene::default();
         scene.insert_primitive(gpui::Quad {
             bounds,
-            content_mask: ContentMask { bounds },
+            content_mask: ContentMask::rect(bounds),
             background: gpui::red().into(),
             ..Default::default()
         });
@@ -2857,6 +2865,68 @@ mod tests {
         released.snapshot_releases.push(gpui::SnapshotSlot(1));
         let image = renderer.render_scene_to_image(&released, frame).unwrap();
         assert_eq!(image.get_pixel(20, 20), image.get_pixel(2, 2));
+    }
+
+    #[test]
+    fn release_idle_drawables_trims_instance_pool_depth_and_lens_state() -> Result<()> {
+        let bounds = Bounds {
+            origin: Point::default(),
+            size: size(ScaledPixels(32.0), ScaledPixels(32.0)),
+        };
+        let mut scene = Scene::default();
+        scene.insert_primitive(gpui::Quad {
+            bounds,
+            content_mask: ContentMask::rect(bounds),
+            background: gpui::red().into(),
+            ..Default::default()
+        });
+        scene.finish();
+
+        let pool = Arc::new(Mutex::new(InstanceBufferPool::default()));
+        let mut renderer = MetalRenderer::new_headless(pool.clone())?;
+        let frame = size(DevicePixels(32), DevicePixels(32));
+        let _ = renderer.render_scene_to_image(&scene, frame)?;
+        assert!(renderer.depth_texture.is_some());
+
+        renderer.release_idle_drawables();
+
+        assert!(renderer.depth_texture.is_none());
+        {
+            let locked = pool.lock();
+            assert!(locked.buffers.is_empty());
+            assert_eq!(locked.buffer_size, INITIAL_INSTANCE_BUFFER_SIZE);
+        }
+
+        // Subsequent render after idle release rebuilds resources cleanly.
+        let image = renderer.render_scene_to_image(&scene, frame)?;
+        assert_eq!(image.dimensions(), (32, 32));
+        Ok(())
+    }
+
+    #[test]
+    fn render_frame_without_lenses_releases_lens_atlas() -> Result<()> {
+        let mut renderer = MetalRenderer::new_headless(Arc::default())?;
+        let format = renderer.drawable_format;
+        let device = renderer.device.clone();
+        let _ = renderer.lens.atlas(&device, format, 64, 64)?;
+        assert!(renderer.lens.has_atlas());
+
+        let bounds = Bounds {
+            origin: Point::default(),
+            size: size(ScaledPixels(32.0), ScaledPixels(32.0)),
+        };
+        let mut scene = Scene::default();
+        scene.insert_primitive(gpui::Quad {
+            bounds,
+            content_mask: ContentMask::rect(bounds),
+            background: gpui::red().into(),
+            ..Default::default()
+        });
+        scene.finish();
+
+        let _ = renderer.render_scene_to_image(&scene, size(DevicePixels(32), DevicePixels(32)))?;
+        assert!(!renderer.lens.has_atlas());
+        Ok(())
     }
 }
 

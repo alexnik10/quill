@@ -293,12 +293,55 @@ pub(crate) enum DeviceListing {
     Listed,
 }
 
+/// Deferred loader that loads the native call engine library on first use.
+pub type CallEngineLoader = Box<dyn FnOnce() -> Option<Box<dyn CallEngine>> + Send>;
+
+/// Lifecycle of the driver's native call engine.
+#[derive(Default)]
+pub(crate) enum CallEngineSlot {
+    /// No engine installed or loading the native library failed.
+    #[default]
+    Unavailable,
+    /// Deferred until a call starts, an incoming call rings, or devices are queried.
+    Deferred(CallEngineLoader),
+    /// Loaded and wired with the driver's emission callbacks.
+    Ready(Box<dyn CallEngine>),
+}
+
+impl CallEngineSlot {
+    pub(crate) fn as_ref(&self) -> Option<&(dyn CallEngine + 'static)> {
+        match self {
+            Self::Ready(engine) => Some(engine.as_ref()),
+            Self::Unavailable | Self::Deferred(_) => None,
+        }
+    }
+
+    pub(crate) fn as_deref(&self) -> Option<&(dyn CallEngine + 'static)> {
+        self.as_ref()
+    }
+
+    pub(crate) fn as_deref_mut(&mut self) -> Option<&mut (dyn CallEngine + 'static)> {
+        match self {
+            Self::Ready(engine) => Some(engine.as_mut()),
+            Self::Unavailable | Self::Deferred(_) => None,
+        }
+    }
+
+    pub(crate) fn is_configured(&self) -> bool {
+        !matches!(self, Self::Unavailable)
+    }
+
+    pub(crate) fn is_deferred(&self) -> bool {
+        matches!(self, Self::Deferred(_))
+    }
+}
+
 pub struct ConnectDriver<S: JsonSender> {
     pub session: Session,
     pub(crate) sender: S,
     /// Poll-batch state (`begin_batch` / `end_batch`).
     pub(crate) batch: super::core::batch::BatchState,
-    pub(crate) call_engine: Option<Box<dyn CallEngine>>,
+    pub(crate) call_engine: CallEngineSlot,
     pub(crate) signaling_outbox: SignalingOutbox,
     pub(crate) transport_outbox: TransportOutbox,
     /// Phase C2e: engine-emitted peer camera states (worker thread ->

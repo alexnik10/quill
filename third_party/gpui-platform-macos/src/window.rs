@@ -3460,6 +3460,7 @@ fn report_visibility(window_state: &Rc<Mutex<MacWindowState>>) {
 
 extern "C" fn window_did_change_occlusion_state(this: &AnyObject, _: Sel, _: *mut AnyObject) {
     let window_state = unsafe { get_window_state(this) };
+    let mut released_idle = false;
     let mut lock = window_state.lock();
     if lock
         .native_window()
@@ -3476,8 +3477,12 @@ extern "C" fn window_did_change_occlusion_state(this: &AnyObject, _: Sel, _: *mu
         lock.frame_idle.visible.store(false, Ordering::Relaxed);
         // Quill: nothing is drawn until the window shows again.
         lock.renderer.release_idle_drawables();
+        released_idle = true;
     }
     drop(lock);
+    if released_idle {
+        release_malloc_pressure();
+    }
     // The only visibility source: AppKit posts this for covering, minimizing,
     // hiding, Space switches, and display sleep alike.
     report_visibility(&window_state);
@@ -3939,10 +3944,26 @@ fn schedule_drawable_release(
         }
         if lock.link_pace.drawable_release_in(Instant::now()).is_zero() {
             lock.renderer.release_idle_drawables();
+            drop(lock);
+            release_malloc_pressure();
         } else {
             schedule_drawable_release(&window, &mut lock);
         }
     });
+}
+
+/// Quill: ask libmalloc to return free heap pages once a window goes idle
+/// or becomes occluded (never called mid-animation inside `trim_spare_drawables`).
+fn release_malloc_pressure() {
+    unsafe extern "C" {
+        fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+    }
+    // SAFETY: Passing a null zone instructs libmalloc to relieve memory
+    // pressure across all zones; goal 0 asks to reclaim as many free pages
+    // as possible without affecting live allocations.
+    unsafe {
+        malloc_zone_pressure_relief(std::ptr::null_mut(), 0);
+    }
 }
 
 extern "C" fn valid_attributes_for_marked_text(_: &AnyObject, _: Sel) -> *mut AnyObject {

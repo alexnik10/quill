@@ -51,11 +51,6 @@ fn text(op: &'static str, value: &str) -> Result<CString, EngineError> {
     CString::new(value).map_err(|_| EngineError::Engine { op, code: -1 })
 }
 
-/// Load the library off the UI thread, ahead of the first engine.
-pub fn preload_tgcalls() {
-    let _ = library();
-}
-
 struct Native<T>(NonNull<T>);
 
 // SAFETY: quill_calls.h lets every function be called from any thread, and

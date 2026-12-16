@@ -35,8 +35,8 @@ impl QuillApp {
     pub(in crate::ui) fn refuse_without_call_engine(&mut self, cx: &mut Context<Self>) -> bool {
         if !self
             .live
-            .as_ref()
-            .is_some_and(|live| !live.driver.has_call_engine())
+            .as_mut()
+            .is_some_and(|live| !live.driver.ensure_call_engine())
         {
             return false;
         }

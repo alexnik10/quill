@@ -19,7 +19,21 @@ pub(super) struct Picture {
     pub raster: Raster,
     pub x: i32,
     pub y: i32,
+    /// Display extent in area device pixels (`image_bounds` scales `raster`
+    /// to fill this size on the GPU when rendered below native resolution).
+    pub display: (u32, u32),
 }
+
+/// Solid and gradient fills stretch cleanly on the GPU; cap them just above
+/// `MetalAtlas`'s 512 px dedicated-texture threshold so they get dedicated
+/// `clamp_to_edge` textures without 50 MB allocations.
+const FILL_MAX_SIDE: u32 = 516;
+/// Cap extreme Retina pattern composites to bound GPU surface memory while
+/// keeping standard viewports 1:1.
+const PATTERN_MAX_SIDE: u32 = 2560;
+/// Rasterize SVG patterns in horizontal strips so large tile masks do not
+/// allocate a full-size 32-bit `tiny_skia::Pixmap` just to read its alpha.
+const MASK_BAND_ROWS: u32 = 256;
 
 /// What a render made: the whole wallpaper, or only its fill because the
 /// pattern file could not be read (good enough to paint, but the cache
@@ -86,16 +100,30 @@ impl Pattern {
         let alpha = match self {
             Self::Svg(tree) => {
                 let size = tree.size();
-                let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)?;
-                resvg::render(
-                    tree,
-                    resvg::tiny_skia::Transform::from_scale(
-                        width as f32 / size.width(),
-                        height as f32 / size.height(),
-                    ),
-                    &mut pixmap.as_mut(),
-                );
-                pixmap.pixels().iter().map(|p| p.alpha()).collect()
+                if width == 0 || height == 0 {
+                    return None;
+                }
+                let band_cap = height.min(MASK_BAND_ROWS);
+                let mut pixmap = resvg::tiny_skia::Pixmap::new(width, band_cap)?;
+                let mut alpha =
+                    Vec::with_capacity((width as usize).saturating_mul(height as usize));
+                let sx = width as f32 / size.width();
+                let sy = height as f32 / size.height();
+                let mut y0 = 0u32;
+                while y0 < height {
+                    let band_h = (height - y0).min(MASK_BAND_ROWS);
+                    pixmap.fill(resvg::tiny_skia::Color::TRANSPARENT);
+                    resvg::render(
+                        tree,
+                        resvg::tiny_skia::Transform::from_scale(sx, sy)
+                            .post_translate(0.0, -(y0 as f32)),
+                        &mut pixmap.as_mut(),
+                    );
+                    let count = (width as usize).saturating_mul(band_h as usize);
+                    alpha.extend(pixmap.pixels().iter().take(count).map(|p| p.alpha()));
+                    y0 += band_h;
+                }
+                alpha
             }
             Self::Png(image) => {
                 image::imageops::resize(image, width, height, image::imageops::FilterType::Triangle)
@@ -209,6 +237,13 @@ fn crop_scale(
 }
 
 impl Sources {
+    /// Drop cached decoded photos and pattern alpha masks when idle while
+    /// keeping the lightweight parsed SVG pattern trees.
+    pub(super) fn clear_decoded(&mut self) {
+        self.photos.clear();
+        self.masks.clear();
+    }
+
     /// `wallpaper` over a `width` x `height` pixel area; `None` when there
     /// is nothing to draw (a missing photo).
     pub(super) fn render(
@@ -220,18 +255,31 @@ impl Sources {
         if width == 0 || height == 0 {
             return None;
         }
-        let whole = |raster| Rendered::Whole(Picture { raster, x: 0, y: 0 });
+        let whole = |raster| {
+            Rendered::Whole(Picture {
+                raster,
+                x: 0,
+                y: 0,
+                display: (width, height),
+            })
+        };
         match wallpaper {
-            Wallpaper::Solid(color) => Some(whole(compose_fill(
-                &FillSampler::new(&quill::telegram::envelope::BackgroundFill::Solid(*color)),
-                width,
-                height,
-            ))),
-            Wallpaper::Fill(fill, rotation) => Some(whole(compose_fill(
-                &FillSampler::rotated(fill, *rotation),
-                width,
-                height,
-            ))),
+            Wallpaper::Solid(color) => {
+                let (rw, rh) = fit_within(width, height, FILL_MAX_SIDE);
+                Some(whole(compose_fill(
+                    &FillSampler::new(&quill::telegram::envelope::BackgroundFill::Solid(*color)),
+                    rw,
+                    rh,
+                )))
+            }
+            Wallpaper::Fill(fill, rotation) => {
+                let (rw, rh) = fit_within(width, height, FILL_MAX_SIDE);
+                Some(whole(compose_fill(
+                    &FillSampler::rotated(fill, *rotation),
+                    rw,
+                    rh,
+                )))
+            }
             Wallpaper::Pattern {
                 fill,
                 path,
@@ -247,22 +295,27 @@ impl Sources {
                 // paints the gradient while the pattern loads); a pattern
                 // over black shows black, never its bare fill.
                 let Some(pattern) = pattern else {
+                    let (rw, rh) = fit_within(width, height, FILL_MAX_SIDE);
                     let raster = if super::wallpaper::pattern_on_black(*intensity, *inverted) {
-                        Raster::black(width, height)
+                        Raster::black(rw, rh)
                     } else {
-                        compose_fill(&sampler, width, height)
+                        compose_fill(&sampler, rw, rh)
                     };
-                    return Some(Rendered::FillOnly(Picture { raster, x: 0, y: 0 }));
+                    return Some(Rendered::FillOnly(Picture {
+                        raster,
+                        x: 0,
+                        y: 0,
+                        display: (width, height),
+                    }));
                 };
+                let (rw, rh) = fit_within(width, height, PATTERN_MAX_SIDE);
                 let (pw, ph) = pattern.size();
-                let (tw, th) = pattern_tile_size(pw, ph, height);
+                let (tw, th) = pattern_tile_size(pw, ph, rh);
                 let mask = remember(&mut self.masks, (path.clone(), tw, th), || {
                     pattern.mask(tw, th).map(Arc::new)
                 })?;
                 let table = MixTable::new(PatternMix::new(&fill.colors(), *intensity, *inverted));
-                Some(whole(compose_pattern(
-                    &sampler, &table, &mask, width, height,
-                )))
+                Some(whole(compose_pattern(&sampler, &table, &mask, rw, rh)))
             }
             Wallpaper::Image {
                 path,
@@ -277,11 +330,25 @@ impl Sources {
                     return Some(whole(tile(&photo, width, height)));
                 }
                 let (from, to) = cover_rects(width, height, photo.width, photo.height);
-                let raster = crop_scale(&photo, from, to.width, to.height)?;
+                let (rw, rh) = if *blurred {
+                    fit_within(to.width, to.height, BLUR_SIDE)
+                } else if to.width.max(to.height) > FILL_MAX_SIDE
+                    && (to.width > from.width || to.height > from.height)
+                {
+                    fit_within(
+                        to.width,
+                        to.height,
+                        from.width.max(from.height).max(FILL_MAX_SIDE),
+                    )
+                } else {
+                    (to.width, to.height)
+                };
+                let raster = crop_scale(&photo, from, rw, rh)?;
                 Some(Rendered::Whole(Picture {
                     raster,
                     x: to.x,
                     y: to.y,
+                    display: (to.width, to.height),
                 }))
             }
         }
@@ -475,6 +542,85 @@ mod tests {
         assert!(!out.is_whole());
         let solid = sources.render(&Wallpaper::Solid(0x336699), 8, 8).unwrap();
         assert!(solid.is_whole());
+    }
+
+    #[test]
+    fn banded_svg_mask_matches_full_pass_and_clear_decoded_keeps_patterns() {
+        let striped_svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="600" viewBox="0 0 64 600"><rect x="0" y="0" width="32" height="300" fill="black"/><rect x="32" y="300" width="32" height="300" fill="black"/></svg>"#;
+        let striped_path = scratch("banded-rect.svg", striped_svg.as_bytes());
+        let striped = Pattern::read(&striped_path).expect("rect svg");
+        let striped_mask = striped.mask(64, 600).expect("striped mask");
+        let Pattern::Svg(ref striped_tree) = striped else {
+            panic!("expected SVG pattern");
+        };
+        let mut striped_full = resvg::tiny_skia::Pixmap::new(64, 600).expect("full rect pixmap");
+        resvg::render(
+            striped_tree,
+            resvg::tiny_skia::Transform::identity(),
+            &mut striped_full.as_mut(),
+        );
+        assert_eq!(
+            striped_mask.alpha,
+            striped_full
+                .pixels()
+                .iter()
+                .map(|p| p.alpha())
+                .collect::<Vec<_>>()
+        );
+
+        let diagonal_svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="600" viewBox="0 0 120 600"><path d="M 0 0 C 40 200 80 400 120 600 L 0 600 Z" fill="black"/></svg>"#;
+        let path = scratch("banded.svg", diagonal_svg.as_bytes());
+        let pattern = Pattern::read(&path).expect("svg");
+        let mask = pattern.mask(120, 600).expect("banded mask");
+
+        let Pattern::Svg(ref tree) = pattern else {
+            panic!("expected SVG pattern");
+        };
+        let mut full = resvg::tiny_skia::Pixmap::new(120, 600).expect("full pixmap");
+        resvg::render(
+            tree,
+            resvg::tiny_skia::Transform::identity(),
+            &mut full.as_mut(),
+        );
+        let expected: Vec<u8> = full.pixels().iter().map(|p| p.alpha()).collect();
+        assert_eq!(mask.alpha.len(), expected.len());
+        let max_diff = mask
+            .alpha
+            .iter()
+            .zip(expected.iter())
+            .map(|(&a, &b)| a.abs_diff(b))
+            .max()
+            .unwrap_or(0);
+        assert!(max_diff <= 16, "unexpected curve diff: {max_diff}");
+
+        let mut sources = Sources::default();
+        let wp = Wallpaper::Pattern {
+            fill: BackgroundFill::Freeform(vec![0x112233, 0x223344, 0x334455, 0x445566]),
+            path,
+            intensity: 40,
+            inverted: false,
+            rotation: 0,
+        };
+        assert!(sources.render(&wp, 120, 600).is_some());
+        assert_eq!(sources.patterns.len(), 1);
+        assert_eq!(sources.masks.len(), 1);
+        sources.clear_decoded();
+        assert_eq!(sources.patterns.len(), 1);
+        assert!(sources.masks.is_empty());
+        assert!(sources.photos.is_empty());
+    }
+
+    #[test]
+    fn fills_and_extreme_patterns_scale_below_full_retina_while_keeping_display() {
+        let mut sources = Sources::default();
+        let fill = Wallpaper::Fill(
+            BackgroundFill::Freeform(vec![0x112233, 0x223344, 0x334455, 0x445566]),
+            0,
+        );
+        let rendered = sources.render(&fill, 4610, 2814).unwrap();
+        let pic = rendered.picture();
+        assert_eq!(pic.display, (4610, 2814));
+        assert_eq!((pic.raster.width, pic.raster.height), (516, 315));
     }
 
     #[test]

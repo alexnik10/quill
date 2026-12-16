@@ -6463,18 +6463,19 @@ impl Window {
             .saturating_mul(frame_size.height.0.max(0) as usize)
             .saturating_mul(4);
 
-        let tile = self
+        let pixels = data.lock_pixels();
+        let Some(tile) = self
             .sprite_atlas
             .get_or_insert_with(AtlasKey::from(params), &mut || {
-                Ok(Some((
-                    frame_size,
-                    Cow::Borrowed(
-                        data.as_bytes(frame_index)
-                            .expect("It's the caller's job to pass a valid frame index"),
-                    ),
-                )))
+                pixels
+                    .as_bytes(frame_index)
+                    .map(|bytes| Some((frame_size, Cow::Borrowed(bytes))))
+                    .ok_or_else(|| anyhow::anyhow!("image pixels unavailable for atlas upload"))
             })?
-            .expect("Callback above only returns Some");
+        else {
+            return Err(anyhow::anyhow!("atlas returned no tile for image"));
+        };
+        drop(pixels);
 
         let frame_bytes = if frame_size.width.0 > 512 || frame_size.height.0 > 512 {
             self.sprite_atlas

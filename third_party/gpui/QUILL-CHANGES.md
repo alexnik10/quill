@@ -1083,3 +1083,18 @@ Changed by the Quill project for the interactive WASM website demo
 use `gpui_scheduler::Instant` (which wraps `web_time::Instant` on
 `wasm32`) instead of `std::time::Instant` so `wasm32-unknown-unknown`
 never panics on clock reads.
+
+## Releasable CPU pixels on `RenderImage`
+
+Added to avoid pinning 50 MB full-window wallpaper CPU buffers in memory once
+uploaded to the GPU atlas:
+
+- `src/assets.rs`: `RenderImage::new_releasable` wraps frames in a `Mutex` so
+  [`RenderImage::release_pixels`] can drop the CPU pixels while keeping
+  immutable `FrameMeta` (`size`, `delay`, `frame_count`) intact. Added
+  `RenderImage::with_bytes`, crate-private `lock_pixels`, and unit test
+  `assets::tests::releasable_render_image_keeps_metadata_after_release`.
+- `src/window.rs`: `Window::paint_image` locks `data.lock_pixels()` across
+  `sprite_atlas.get_or_insert_with` and returns an explicit `Err` when CPU
+  pixels were already released on an atlas miss instead of panicking with
+  `expect`.

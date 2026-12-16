@@ -129,8 +129,9 @@ struct Shared {
     threaded: bool,
 }
 
+static SHARED: OnceLock<Shared> = OnceLock::new();
+
 fn shared() -> &'static Shared {
-    static SHARED: OnceLock<Shared> = OnceLock::new();
     SHARED.get_or_init(|| {
         let threaded = quill::thread_guard::spawn_guarded("quill-wallpaper", worker).is_ok();
         Shared {
@@ -155,12 +156,20 @@ fn render_guarded(render: impl FnOnce() -> Option<Rendered>) -> Option<Rendered>
 fn worker() {
     let shared = shared();
     let mut sources = Sources::default();
+    let mut last_trim = 0u64;
     loop {
+        let mut needs_trim = false;
         let job = {
             let mut board = shared.board.lock_or_recover();
             loop {
+                let trim_gen = board.trim_generation();
+                if trim_gen != last_trim {
+                    last_trim = trim_gen;
+                    needs_trim = true;
+                    break None;
+                }
                 match board.next(Instant::now()) {
-                    Ok(job) => break job,
+                    Ok(job) => break Some(job),
                     Err(Some(wait)) => {
                         board = shared
                             .wake
@@ -173,6 +182,13 @@ fn worker() {
                     }
                 }
             }
+        };
+        if needs_trim {
+            sources.clear_decoded();
+            continue;
+        }
+        let Some(job) = job else {
+            continue;
         };
         // Screenshot demos can hold every render, to capture what an area
         // shows while its picture is still being made.
@@ -340,9 +356,12 @@ impl Cache {
         window: WindowId,
         retry_at: Option<Instant>,
     ) {
-        let bytes = composite
-            .as_ref()
-            .map_or(0, |c| c.size.0 as usize * c.size.1 as usize * 4);
+        let bytes = composite.as_ref().map_or(0, |c| {
+            let sz = c.image.size(0);
+            (sz.width.0.max(0) as usize)
+                .saturating_mul(sz.height.0.max(0) as usize)
+                .saturating_mul(4)
+        });
         self.entries.push_back(Entry {
             key,
             composite,
@@ -401,17 +420,57 @@ impl Cache {
             });
         self.entries = keep;
         self.bytes = self.entries.iter().map(|e| e.bytes).sum();
+        for entry in &self.entries {
+            if let Some(composite) = &entry.composite {
+                composite.image.release_pixels();
+            }
+        }
         gone.into_iter()
             .filter_map(|e| e.composite.map(|c| c.image))
             .collect()
     }
 }
 
+/// Drop `key` from the UI cache so an atlas-miss after CPU pixel release
+/// (e.g. a second window or device reset) re-renders cleanly on the next frame.
+fn evict_key(key: u64) {
+    CACHE.with(|cache| {
+        let Ok(mut cache) = cache.try_borrow_mut() else {
+            return;
+        };
+        if let Some(pos) = cache.entries.iter().position(|e| e.key == key)
+            && let Some(entry) = cache.entries.remove(pos)
+        {
+            cache.bytes = cache.bytes.saturating_sub(entry.bytes);
+        }
+    });
+}
+
 /// Quill went idle: drop the pictures no area shows any more (they render
 /// again if asked for). Runs between frames, so they leave every window's
-/// atlas now; one a crossfade still holds is retired instead.
+/// atlas now; one a crossfade still holds is retired instead. Also release
+/// any remaining CPU pixel buffers on kept composites and ask the worker thread
+/// to clear decoded photo and mask caches.
 pub(super) fn release_unshown(main: WindowId, cx: &mut App) {
     end_finished_fades();
+    if let Some(shared) = SHARED.get() {
+        shared.board.lock_or_recover().request_trim();
+        shared.wake.notify_one();
+    }
+    INLINE_SOURCES.with(|sources| {
+        if let Ok(mut sources) = sources.try_borrow_mut() {
+            sources.clear_decoded();
+        }
+    });
+    FADES.with(|fades| {
+        if let Ok(fades) = fades.try_borrow() {
+            for fade in fades.values() {
+                for (_, composite) in &fade.from {
+                    composite.image.release_pixels();
+                }
+            }
+        }
+    });
     let open: Vec<WindowId> = cx.windows().iter().map(|w| w.window_id()).collect();
     let gone = CACHE.with(|cache| {
         cache
@@ -422,7 +481,12 @@ pub(super) fn release_unshown(main: WindowId, cx: &mut App) {
     if super::frame_clock::trace_ticks() && !gone.is_empty() {
         let bytes: usize = gone
             .iter()
-            .map(|image| image.as_bytes(0).map_or(0, <[u8]>::len))
+            .map(|image| {
+                let sz = image.size(0);
+                (sz.width.0.max(0) as usize)
+                    .saturating_mul(sz.height.0.max(0) as usize)
+                    .saturating_mul(4)
+            })
             .sum();
         eprintln!(
             "wallpaper idle release: {} pictures, {:.1} MB",
@@ -557,6 +621,7 @@ pub(super) fn fade_layer(wallpaper: &Wallpaper) -> Option<AnyElement> {
 
 /// What a canvas paints this frame.
 pub(super) struct Lookup {
+    pub key: u64,
     pub composite: Option<Composite>,
     pub stage: LookStage,
 }
@@ -622,11 +687,16 @@ fn lookup(
         } else {
             LookStage::Settled
         };
-        Lookup { composite, stage }
+        Lookup {
+            key,
+            composite,
+            stage,
+        }
     };
     CACHE.with(|cache| {
         let Ok(mut cache) = cache.try_borrow_mut() else {
             return Lookup {
+                key,
                 composite: None,
                 stage: LookStage::Coming,
             };
@@ -683,6 +753,7 @@ fn lookup(
         drop(board);
         shared.wake.notify_one();
         Lookup {
+            key,
             composite: stale,
             stage: LookStage::Coming,
         }
@@ -716,16 +787,20 @@ fn retry_time(wallpaper: &Wallpaper, rendered: Option<&Rendered>, now: Instant) 
 }
 
 fn to_composite(rendered: Rendered, width: u32, height: u32) -> Option<Composite> {
-    let Picture { raster, x, y } = rendered.into_picture();
-    let size = (raster.width, raster.height);
+    let Picture {
+        raster,
+        x,
+        y,
+        display,
+    } = rendered.into_picture();
     let buffer = image::RgbaImage::from_raw(raster.width, raster.height, raster.bgra)?;
     Some(Composite {
-        image: Arc::new(RenderImage::new(smallvec::SmallVec::from_buf([
+        image: Arc::new(RenderImage::new_releasable(smallvec::SmallVec::from_buf([
             image::Frame::new(buffer),
         ]))),
         area: (width, height),
         at: (x, y),
-        size,
+        size: display,
     })
 }
 
@@ -774,21 +849,37 @@ pub(super) fn wallpaper_layer(
             {
                 cx.notify(entity);
             }
-            Some((stage, found))
+            let single_window = cx.windows().len() <= 1;
+            Some((stage, found, single_window))
         },
         move |bounds, prepaint, window, _| {
-            let Some((stage, lookup)) = prepaint else {
+            let Some((stage, lookup, single_window)) = prepaint else {
                 return;
             };
             if let Some(composite) = &lookup.composite {
-                let _ = window.paint_image(
+                let image_bounds = composite.image_bounds(stage);
+                let visible = bounds.intersect(&image_bounds);
+                match window.paint_image(
                     bounds,
-                    composite.image_bounds(stage),
+                    image_bounds,
                     Corners::default(),
                     composite.image.clone(),
                     0,
                     false,
-                );
+                ) {
+                    Ok(()) => {
+                        if single_window
+                            && visible.size.width > Pixels::ZERO
+                            && visible.size.height > Pixels::ZERO
+                        {
+                            composite.image.release_pixels();
+                        }
+                    }
+                    Err(_) => {
+                        evict_key(lookup.key);
+                        window.request_animation_frame();
+                    }
+                }
             }
             if lookup.pending() {
                 window.request_animation_frame();
@@ -1321,5 +1412,46 @@ mod tests {
         for key in 6..=total {
             assert!(board.has_done(&key), "recent key {key} stayed");
         }
+    }
+
+    #[test]
+    fn board_trim_generation_increments_on_request() {
+        let mut board = Board::default();
+        assert_eq!(board.trim_generation(), 0);
+        board.request_trim();
+        assert_eq!(board.trim_generation(), 1);
+        board.request_trim();
+        assert_eq!(board.trim_generation(), 2);
+    }
+
+    #[test]
+    fn composite_image_bounds_stretches_display_size_to_fill_stage() {
+        use gpui_kit::{Bounds, point, px, size};
+        let composite = Composite {
+            image: Arc::new(RenderImage::new_releasable(smallvec::SmallVec::from_buf([
+                image::Frame::new(image::RgbaImage::new(516, 315)),
+            ]))),
+            area: (4610, 2814),
+            at: (0, 0),
+            size: (4610, 2814),
+        };
+        let stage = Bounds::new(point(px(0.), px(0.)), size(px(2305.), px(1407.)));
+        assert_eq!(composite.image_bounds(stage), stage);
+    }
+
+    #[test]
+    fn releasable_wallpaper_image_frees_cpu_bytes_while_keeping_size() {
+        let image = RenderImage::new_releasable(smallvec::SmallVec::from_buf([image::Frame::new(
+            image::RgbaImage::new(16, 8),
+        )]));
+        assert_eq!(image.frame_count(), 1);
+        assert_eq!(image.size(0).width.0, 16);
+        assert_eq!(image.size(0).height.0, 8);
+        assert_eq!(image.with_bytes(0, <[u8]>::len), Some(16 * 8 * 4));
+        image.release_pixels();
+        assert_eq!(image.with_bytes(0, <[u8]>::len), None);
+        assert_eq!(image.frame_count(), 1);
+        assert_eq!(image.size(0).width.0, 16);
+        assert_eq!(image.size(0).height.0, 8);
     }
 }

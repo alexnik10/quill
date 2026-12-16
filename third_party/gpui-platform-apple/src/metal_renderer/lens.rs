@@ -245,6 +245,11 @@ pub(super) struct LensState {
 }
 
 impl LensState {
+    #[cfg(test)]
+    pub(super) fn has_atlas(&self) -> bool {
+        self.atlas.is_some()
+    }
+
     /// Frees the atlas (the window went idle, or a frame drew no glass).
     pub(super) fn release(&mut self) {
         if self.atlas.take().is_some() {
@@ -281,7 +286,7 @@ impl LensState {
     }
 
     /// The atlas for `width` x `height`, and whether it was made now.
-    fn atlas(
+    pub(super) fn atlas(
         &mut self,
         device: &ProtocolObject<dyn MTLDevice>,
         format: MTLPixelFormat,
