@@ -409,6 +409,10 @@ pub(crate) enum CallBox {
     Invite,
     /// "Share Invite Link" box: asked for (it shows once both links are in).
     Share(ShareStage),
+    /// Leave or end confirmation box (`end` ticks "End video chat").
+    Leave {
+        end: bool,
+    },
     /// A box over the live stream window (`group_call_stream_boxes.rs`).
     Stream(super::group_call_stream_boxes::StreamOverlay),
 }
@@ -472,6 +476,13 @@ impl QuillApp {
 
     pub(super) fn settings_open(&self) -> bool {
         matches!(self.call_box(), Some(CallBox::Settings))
+    }
+
+    pub(super) fn leave_box_end(&self) -> Option<bool> {
+        match self.call_box() {
+            Some(CallBox::Leave { end }) => Some(*end),
+            _ => None,
+        }
     }
 
     pub(super) fn title_dialog(&self) -> Option<&GroupCallTitleDialog> {

@@ -45,8 +45,11 @@ fn sharable(handle: &MockEngine, driver: &mut ConnectDriver<Arc<RecordingSender>
 #[test]
 fn a_join_goes_out_when_its_payload_lands_with_the_mute_of_that_moment() {
     let (dir, mut driver, recorder, handle, _sink, _seq) = ready_group_call_driver();
+    driver.session.set_group_call_self_muted(false);
     handle.hold_group_offers();
-    let extra = driver.join_video_chat(555).expect("join tracked call");
+    let extra = driver
+        .join_video_chat_with(555, false)
+        .expect("join tracked call");
     assert_eq!(sent_count(&recorder, "joinVideoChat"), 0);
     assert!(!driver.pump_call_media(Instant::now()));
 
@@ -133,12 +136,26 @@ fn a_failed_payload_sends_no_join_and_the_button_starts_over() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn join_video_chat_defaults_to_muted() {
+    let (dir, mut driver, recorder, handle, _sink, _seq) = ready_group_call_driver();
+    assert!(tracked(&driver).is_muted_self);
+    handle.hold_group_offers();
+    driver.join_video_chat(555).expect("join starts");
+    assert!(land(&mut driver, &handle));
+    let join = sent_request(&recorder, "joinVideoChat");
+    assert_eq!(join["join_parameters"]["is_muted"], true);
+    assert!(tracked(&driver).is_muted_self);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Push-to-talk joins muted: the join carries it, the tracked mark follows
 /// once it goes out, and a join whose offer failed leaves the call unmuted
 /// for the next Join (sweep 17-005).
 #[test]
 fn a_muted_join_marks_the_call_only_once_it_goes_out() {
     let (dir, mut driver, recorder, handle, _sink, _seq) = ready_group_call_driver();
+    driver.session.set_group_call_self_muted(false);
     assert!(!tracked(&driver).is_muted_self);
     handle.fail_group_offer();
     driver

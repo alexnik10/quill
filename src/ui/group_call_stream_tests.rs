@@ -1050,3 +1050,32 @@ fn a_switch_to_another_stream_closes_the_boxes(cx: &mut TestAppContext) {
         "the other stream starts with no box and the key hidden"
     );
 }
+
+#[gpui_kit::test]
+fn stream_manager_kebab_menu_opens_populated(cx: &mut TestAppContext) {
+    let (app, _main, mut call) = open_stream(cx, StreamState::Live);
+    app.update(&mut call, |app, cx| {
+        if let Some(active) = app
+            .demo_session
+            .as_mut()
+            .and_then(|s| s.calls.active_group_call.as_mut())
+        {
+            active.can_be_managed = true;
+        }
+        app.group_call.stream.controls.show_now();
+        cx.notify();
+    });
+    frames(&mut call);
+    let menu_btn = find(&mut call, "group-call-stream-menu")
+        .expect("stream manager kebab menu button is rendered");
+    call.simulate_click(menu_btn.center(), Modifiers::default());
+    frames(&mut call);
+    let popup = call
+        .update(|window, _| gpui_kit::base::test_support::find(window, &[], &"popup-menu".into()))
+        .expect("clicking group-call-stream-menu opens popup-menu");
+    assert!(
+        popup.bounds().size.height > px(60.),
+        "stream kebab menu popup must be populated: {:?}",
+        popup.bounds()
+    );
+}

@@ -112,7 +112,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// (`CallsUnavailable`): a join would show you in the call while you
     /// hear and see nothing.
     pub fn join_video_chat(&mut self, group_call_id: i32) -> Result<RequestId, ConnectSendError> {
-        self.join_video_chat_with(group_call_id, false)
+        self.join_video_chat_with(group_call_id, true)
     }
 
     /// [`Self::join_video_chat`] with the microphone closed when `muted`

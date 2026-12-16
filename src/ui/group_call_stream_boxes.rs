@@ -105,6 +105,7 @@ impl QuillApp {
         let recording = facts.recording;
         Button::new("group-call-stream-menu")
             .custom(disc(cx))
+            .debug_selector(|| "group-call-stream-menu".into())
             .icon(Icon::new(IconName::EllipsisVertical).with_size(px(22.)))
             .rounded(px(22.))
             .size(px(44.))
@@ -505,11 +506,12 @@ impl QuillApp {
                                 this.close_call_box();
                                 leave_stream_full(window);
                                 // tdesktop `discard()`: ending the call
-                                // leaves it too.
+                                // leaves it too; do not also send leave.
                                 if end {
                                     this.end_active_group_call(cx);
+                                } else {
+                                    this.leave_active_group_call(cx);
                                 }
-                                this.leave_active_group_call(cx);
                             })),
                     ),
             )
