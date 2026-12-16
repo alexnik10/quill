@@ -297,16 +297,14 @@ impl AiComposeUi {
                 .placeholder(tr(keys::AI_COMPOSE_TONE_PROMPT_PLACEHOLDER))
                 .auto_grow(4, 10)
         });
-        cx.subscribe_in(
-            &language_search,
-            window,
-            |_, _, event: &InputEvent, _, cx| {
+        for field in [&language_search, &style_search] {
+            cx.subscribe_in(field, window, |_, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
                 }
-            },
-        )
-        .detach();
+            })
+            .detach();
+        }
         for (field, single_line) in [(&style_name, true), (&style_prompt, false)] {
             cx.subscribe_in(
                 field,

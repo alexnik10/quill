@@ -263,6 +263,7 @@ impl QuillApp {
 
     pub(super) fn apply_translated_rich_draft(
         &mut self,
+        source_chat_id: ChatId,
         translated: &RichMessageContent,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -270,7 +271,7 @@ impl QuillApp {
         let markup = RichDraft::from_message(&translated.blocks)
             .map(|draft| draft.markup())
             .unwrap_or_else(|| translated.copy_text());
-        if self.chat_ui.rich.editor_open() {
+        if self.chat_ui.rich.editor_open() && self.open_chat_id() == Some(source_chat_id) {
             self.set_composer_markup(&markup, window, cx);
             self.set_note(StatusNote::info(tr(keys::Q_TRANSLATE_RICH_UPDATED)));
         }
@@ -515,7 +516,11 @@ impl QuillApp {
             .filter(|_| !copy_blocked)
             .map(RichMessageContent::copy_text)
             .filter(|t| !t.trim().is_empty());
-        let apply_rich = if is_draft { done_rich.clone() } else { None };
+        let apply_rich = if is_draft {
+            done_rich.clone().map(|rich| (chat_id, rich))
+        } else {
+            None
+        };
         let heading = self.translate_heading(to, copy_text, apply_rich, primary, cx);
         let tone_row = h_flex()
             .id("translate-rich-tones")
@@ -633,7 +638,7 @@ impl QuillApp {
         &self,
         to: &'static str,
         copy_text: Option<String>,
-        apply_rich: Option<RichMessageContent>,
+        apply_rich: Option<(ChatId, RichMessageContent)>,
         primary: Hsla,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -653,7 +658,7 @@ impl QuillApp {
                 h_flex()
                     .items_center()
                     .gap_1()
-                    .when_some(apply_rich, |row, translated| {
+                    .when_some(apply_rich, |row, (source_chat_id, translated)| {
                         row.child(
                             Button::new("translate-apply-rich")
                                 .label(tr(keys::AI_COMPOSE_APPLY))
@@ -661,7 +666,12 @@ impl QuillApp {
                                 .small()
                                 .rounded(px(999.))
                                 .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.apply_translated_rich_draft(&translated, window, cx);
+                                    this.apply_translated_rich_draft(
+                                        source_chat_id,
+                                        &translated,
+                                        window,
+                                        cx,
+                                    );
                                 })),
                         )
                     })

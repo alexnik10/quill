@@ -243,3 +243,51 @@ fn rich_draft_translate_opens_and_applies_to_composer(cx: &mut TestAppContext) {
     assert!(closed);
     assert!(updated.contains("Hello friends"), "updated={updated}");
 }
+
+#[gpui_kit::test]
+fn rich_draft_translate_apply_skips_when_open_chat_changed(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx);
+    let other_chat = app.read_with(&vcx, |app, _| {
+        let s = app.session().expect("session");
+        s.histories
+            .keys()
+            .copied()
+            .find(|&id| id != CHANNEL.0)
+            .map(ChatId)
+            .expect("another demo chat")
+    });
+    app.update_in(&mut vcx, |app, window, cx| {
+        app.chat_ui.rich.set_editor(true);
+        app.set_composer_markup("# Titulo\nHola amigos", window, cx);
+        app.open_translate_rich_draft(window, cx);
+        let job = app.demo_session.as_mut().unwrap().begin_translation(
+            quill::state::TranslateTarget::RichDraft,
+            "en",
+            Some(CHANNEL),
+        );
+        app.demo_session.as_mut().unwrap().finish_translation(
+            job,
+            Translation::DoneRich(rich_content("Title\nTranslated from channel")),
+        );
+        if let Some(dialog) = app.translate.dialog.as_mut()
+            && let TranslateStage::Box(shown) = &mut dialog.stage
+        {
+            shown.ask = TranslateAsk::Job(job);
+        }
+        app.select_listed_chat(other_chat, window, cx);
+        app.chat_ui.rich.set_editor(true);
+        app.set_composer_markup("keep other chat draft", window, cx);
+        app.apply_translated_rich_draft(
+            CHANNEL,
+            &rich_content("Title\nTranslated from channel"),
+            window,
+            cx,
+        );
+    });
+    frames(&mut vcx);
+    let (closed, draft_in_other) = app.read_with(&vcx, |app, cx| {
+        (app.translate.dialog.is_none(), app.composer_markup(cx))
+    });
+    assert!(closed);
+    assert_eq!(draft_in_other, "keep other chat draft");
+}

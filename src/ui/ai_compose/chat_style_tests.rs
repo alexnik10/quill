@@ -5,7 +5,7 @@
 use super::chat_style::parse_style_query;
 use super::tests::{frames, open_main};
 use crate::ui::ai_compose::AutoRewriteStage;
-use crate::ui::ai_compose_state::AiComposeView;
+use crate::ui::ai_compose_state::{AiComposeView, PreviewStage};
 use crate::ui::app::QuillApp;
 use crate::ui::shell::DialogKind;
 use gpui_kit::test::TestWindowExt;
@@ -247,6 +247,60 @@ fn composer_chip_send_menu_and_auto_rewrite_lifecycle(cx: &mut gpui_kit::TestApp
             .cloned())),
         None
     );
+}
+
+#[gpui_kit::test]
+fn find_style_typing_enables_search_button_and_submits(cx: &mut gpui_kit::TestAppContext) {
+    let (app, mut main) = open_main(cx);
+
+    // Open Find Style with an empty field: Search starts disabled.
+    app.update_in(&mut main, |app, window, cx| {
+        app.ai_compose
+            .style_search
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        app.set_ai_compose_view(AiComposeView::FindStyle, cx);
+        app.ai_compose
+            .style_search
+            .update(cx, |input, cx| input.focus(window, cx));
+    });
+    frames(&mut main);
+    let initially_disabled = main.update(|window, _| {
+        window
+            .try_find("ai-style-find-submit")
+            .expect("find submit")
+            .disabled()
+    });
+    assert_eq!(initially_disabled, Some(true));
+
+    // Typing without a manual QuillApp::cx.notify() relies on style_search's
+    // InputEvent::Change subscription to re-render and enable Search.
+    main.simulate_keystrokes("pirate");
+    frames(&mut main);
+    let enabled_after_typing = main.update(|window, _| {
+        window
+            .try_find("ai-style-find-submit")
+            .expect("find submit")
+            .disabled()
+    });
+    assert_ne!(
+        enabled_after_typing,
+        Some(true),
+        "typing into style_search must enable Find Style Search"
+    );
+
+    click_control(&mut main, "ai-style-find-submit");
+    let preview = app.read_with(&main, |app, _| {
+        (
+            app.ai_compose.open.is_none(),
+            app.ai_compose.preview.as_ref().map(|p| {
+                (
+                    p.name.clone(),
+                    matches!(p.stage, PreviewStage::LookingUp { .. }),
+                )
+            }),
+        )
+    });
+    assert_eq!(preview, (true, Some(("pirate".into(), true))));
 }
 
 #[gpui_kit::test]
