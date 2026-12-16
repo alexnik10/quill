@@ -380,7 +380,8 @@ impl StickerDecoder {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(test)]
 mod load_slot_tests {
     use super::native::{LoadSlot, RETRY_AFTER};
     use crate::clock::Instant;
