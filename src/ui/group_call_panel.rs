@@ -945,6 +945,8 @@ mod tests {
         call.is_joined = true;
         assert!(mute_state(&call, false) == MuteButtonView::Connecting);
         call.participants = vec![me(false, true, false)].into();
+        assert!(mute_state(&call, false) == MuteButtonView::Muted);
+        call.is_muted_self = false;
         assert!(mute_state(&call, false) == MuteButtonView::Live);
         call.is_muted_self = true;
         assert!(mute_state(&call, false) == MuteButtonView::Muted);
