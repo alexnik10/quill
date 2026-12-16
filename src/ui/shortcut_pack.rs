@@ -111,6 +111,24 @@ pub(super) fn visible_pinned(visible: &[ChatId], pinned: &[i64]) -> Vec<ChatId> 
         .collect()
 }
 
+/// Whether a focused message composer consumes PageUp (`up == true`) or
+/// PageDown (`up == false`), matching Telegram Desktop's
+/// `InputField::keyPressEvent`: keep the key while the caret can move or a
+/// selection can collapse, and bubble to history scrolling only once empty or
+/// when a single collapsed caret already rests at the corresponding edge.
+pub(super) fn composer_consumes_page_key(
+    up: bool,
+    text_len: usize,
+    cursor: usize,
+    has_selection: bool,
+    multi_cursor: bool,
+) -> bool {
+    if has_selection || multi_cursor {
+        return true;
+    }
+    if up { cursor > 0 } else { cursor < text_len }
+}
+
 /// The history-scrolling keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::ui) enum HistoryKey {
@@ -136,6 +154,13 @@ impl QuillApp {
 
     fn composer_has_focus(&self, window: &Window, cx: &App) -> bool {
         self.composer.read(cx).focus_handle(cx).is_focused(window)
+    }
+
+    fn any_input_has_focus(window: &Window) -> bool {
+        window
+            .context_stack()
+            .iter()
+            .any(|ctx| ctx.contains("Input"))
     }
 
     fn composer_text_is_empty(&self, cx: &App) -> bool {
@@ -244,10 +269,12 @@ impl QuillApp {
         true
     }
 
-    /// PageUp / PageDown / Home / End. The composer keeps Home / End (they
-    /// never reach this handler: its own binding is deeper) and the page
-    /// keys for a draft of several lines; otherwise the page keys scroll
-    /// the history, as `InputField::_customUpDown` hands them over.
+    /// PageUp / PageDown / Home / End. Focused text inputs keep Home / End
+    /// unconditionally, and other focused inputs never scroll the chat history
+    /// on PageUp / PageDown. Inside the composer, PageUp / PageDown move within
+    /// the draft first and bubble to history only once the draft is empty or a
+    /// single collapsed caret already rests at the edge (matching Telegram
+    /// Desktop's `InputField::keyPressEvent` + `_customUpDown`).
     pub(super) fn scroll_history_by_key(
         &mut self,
         key: HistoryKey,
@@ -258,6 +285,27 @@ impl QuillApp {
             || self.session().and_then(|s| s.open_chat_id()).is_none()
         {
             return false;
+        }
+        if Self::any_input_has_focus(window) {
+            match key {
+                HistoryKey::Top | HistoryKey::Bottom => return false,
+                HistoryKey::PageUp | HistoryKey::PageDown => {
+                    if !self.composer_has_focus(window, cx) {
+                        return false;
+                    }
+                    let composer = self.composer.read(cx);
+                    let consumes = composer_consumes_page_key(
+                        key == HistoryKey::PageUp,
+                        composer.value().len(),
+                        composer.cursor(),
+                        !composer.selected_range().is_empty(),
+                        composer.selections().len() > 1,
+                    );
+                    if consumes {
+                        return false;
+                    }
+                }
+            }
         }
         self.end_landing();
         // A screen reader on the focused history: the keys move its focus.
@@ -274,12 +322,6 @@ impl QuillApp {
         };
         if let Some(handled) = self.history_a11y_key(a11y_key, false, window, cx) {
             return handled;
-        }
-        if self.composer_has_focus(window, cx)
-            && matches!(key, HistoryKey::PageUp | HistoryKey::PageDown)
-            && self.composer.read(cx).value().contains('\n')
-        {
-            return false;
         }
         match key {
             HistoryKey::Top => {
@@ -694,8 +736,8 @@ impl QuillApp {
 mod tests {
     // Explicit imports, not `use super::*`: see keybindings.rs.
     use super::{
-        PageTarget, ReplyNav, near_folder, page_down_target, page_up_target, reply_nav,
-        visible_pinned,
+        PageTarget, ReplyNav, composer_consumes_page_key, near_folder, page_down_target,
+        page_up_target, reply_nav, visible_pinned,
     };
     use quill::ids::ChatId;
 
@@ -763,4 +805,34 @@ mod tests {
         );
         assert!(visible_pinned(&visible, &[]).is_empty());
     }
+
+    #[test]
+    fn composer_page_keys_consume_until_collapsed_caret_reaches_edge() {
+        // Empty draft bubbles immediately.
+        assert!(!composer_consumes_page_key(true, 0, 0, false, false));
+        assert!(!composer_consumes_page_key(false, 0, 0, false, false));
+
+        // Single-line draft with caret mid-text consumes both directions.
+        assert!(composer_consumes_page_key(true, 10, 4, false, false));
+        assert!(composer_consumes_page_key(false, 10, 4, false, false));
+
+        // At top edge (0): PageUp bubbles, PageDown stays to move to end.
+        assert!(!composer_consumes_page_key(true, 10, 0, false, false));
+        assert!(composer_consumes_page_key(false, 10, 0, false, false));
+
+        // At bottom edge (len): PageUp stays to move to 0, PageDown bubbles.
+        assert!(composer_consumes_page_key(true, 10, 10, false, false));
+        assert!(!composer_consumes_page_key(false, 10, 10, false, false));
+
+        // Active selection or multi-cursor at an edge still stays in editor.
+        assert!(composer_consumes_page_key(true, 10, 0, true, false));
+        assert!(composer_consumes_page_key(false, 10, 10, true, false));
+        assert!(composer_consumes_page_key(true, 10, 0, false, true));
+        assert!(composer_consumes_page_key(false, 10, 10, false, true));
+    }
 }
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "editor_navigation_keys_tests.rs"]
+mod editor_navigation_keys_tests;

@@ -81,6 +81,12 @@ New in the 1.0.0 bump (Quill's own, not ports of the 0.13.0 patch):
   text view ones) step the wheel glide's frames; the mixed-direction half of
   `test_rtl_layout_keeps_arrows_logical_in_ltr_runs` is left out (Quill's
   carets step visually).
+- `src/input/base/movement.rs` and `src/input/base/state.rs`: added
+  `page_step_lines`, set `reach_document_edge = true` with a
+  `last_layout == None` edge fallback on `MovePageUp` / `MovePageDown` (so
+  single-line drafts and first/last rows in a textarea reach `0` or
+  `text.len()` on page navigation), and bound `shift-pageup` /
+  `shift-pagedown` to `SelectPageUp` / `SelectPageDown` on `Input` (`CONTEXT`).
 
 0.13.0 note: drops Quill's macOS `ctrl-f`/`ctrl-b`/`ctrl-h`/`ctrl-k` patch in
 `src/input/base/state.rs` (upstreamed in gpui-kit #4355), keeping `ctrl-n`/`ctrl-p`/`ctrl-d`

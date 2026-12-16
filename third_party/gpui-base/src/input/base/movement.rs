@@ -9,7 +9,7 @@ use crate::input::display_map::HorizontalStep;
 use crate::input::{
     InputBaseState, MoveDown, MoveEnd, MoveHome, MoveLeft, MovePageDown, MovePageUp, MoveRight,
     MoveToEnd, MoveToNextWord, MoveToPreviousWord, MoveToStart, MoveUp, RopeExt as _,
-    cursor::CursorSelection,
+    cursor::CursorSelection, layout::LastLayout,
 };
 
 /// Whether plain Up on the first visual row and Down on the last go to the start
@@ -624,17 +624,27 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.move_vertical(1, true, PLAIN_MOVE_REACHES_EDGE, window, cx);
     }
 
+    pub(super) fn page_step_lines(&self, last_layout: &LastLayout) -> isize {
+        let lines = self.input_bounds.size.height / last_layout.line_height;
+        if lines.is_finite() && lines >= 1.0 {
+            (lines as isize).max(1)
+        } else {
+            1
+        }
+    }
+
     pub(super) fn page_up(&mut self, _: &MovePageUp, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_single_line() {
             return;
         }
 
         let Some(last_layout) = &self.last_layout else {
+            self.move_all_cursors(|_, _| (0, None, false), Some(MoveDirection::Up), window, cx);
             return;
         };
 
-        let display_lines = (self.input_bounds.size.height / last_layout.line_height) as isize;
-        self.move_vertical(-display_lines, false, false, window, cx);
+        let display_lines = self.page_step_lines(last_layout);
+        self.move_vertical(-display_lines, false, true, window, cx);
     }
 
     pub(super) fn page_down(
@@ -648,11 +658,18 @@ impl<M: InputModeKind> InputBaseState<M> {
         }
 
         let Some(last_layout) = &self.last_layout else {
+            let end = self.text.len();
+            self.move_all_cursors(
+                move |_, _| (end, None, false),
+                Some(MoveDirection::Down),
+                window,
+                cx,
+            );
             return;
         };
 
-        let display_lines = (self.input_bounds.size.height / last_layout.line_height) as isize;
-        self.move_vertical(display_lines, false, false, window, cx);
+        let display_lines = self.page_step_lines(last_layout);
+        self.move_vertical(display_lines, false, true, window, cx);
     }
 
     pub(super) fn home(&mut self, _: &MoveHome, window: &mut Window, cx: &mut Context<Self>) {

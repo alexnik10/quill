@@ -43,7 +43,7 @@ use super::{
 };
 use crate::ScrollbarPlacement;
 use crate::Side;
-use crate::actions::{SelectDown, SelectLeft, SelectRight, SelectUp};
+use crate::actions::{SelectDown, SelectLeft, SelectPageDown, SelectPageUp, SelectRight, SelectUp};
 use crate::input::blink_cursor::CURSOR_WIDTH;
 use crate::input::movement::MoveDirection;
 use crate::input::rope_ext::{
@@ -250,6 +250,8 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("shift-right", SelectRight, Some(CONTEXT)),
         KeyBinding::new("shift-up", SelectUp, Some(CONTEXT)),
         KeyBinding::new("shift-down", SelectDown, Some(CONTEXT)),
+        KeyBinding::new("shift-pageup", SelectPageUp, Some(CONTEXT)),
+        KeyBinding::new("shift-pagedown", SelectPageDown, Some(CONTEXT)),
         #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
         KeyBinding::new("shift-alt-left", SelectLeft, Some(CONTEXT)),
         #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
@@ -2011,6 +2013,61 @@ impl<M: InputModeKind> InputBaseState<M> {
                     sel.column_anchor,
                     s.line_end_affinity_for(sel),
                     1,
+                )
+            },
+            true,
+            cx,
+        );
+    }
+
+    pub(super) fn select_page_up(
+        &mut self,
+        _: &SelectPageUp,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_single_line() {
+            return;
+        }
+        let Some(display_lines) = self.last_layout.as_ref().map(|l| self.page_step_lines(l)) else {
+            self.select_all_cursors_to_with_affinity(|_, _| (0, false), false, cx);
+            return;
+        };
+        self.select_all_cursors_to_with_affinity(
+            |s, sel| {
+                s.vertical_selection_target(
+                    sel.cursor_offset(),
+                    sel.column_anchor,
+                    s.line_end_affinity_for(sel),
+                    -display_lines,
+                )
+            },
+            true,
+            cx,
+        );
+    }
+
+    pub(super) fn select_page_down(
+        &mut self,
+        _: &SelectPageDown,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_single_line() {
+            return;
+        }
+        let Some(display_lines) = self.last_layout.as_ref().map(|l| self.page_step_lines(l)) else {
+            let end = self.text.len();
+            self.select_all_cursors_to_with_affinity(move |_, _| (end, false), false, cx);
+            return;
+        };
+        self.select_all_cursors_to_with_affinity(
+            |s, sel| {
+                s.vertical_selection_target(
+                    sel.cursor_offset(),
+                    sel.column_anchor,
+                    s.line_end_affinity_for(sel),
+                    display_lines,
                 )
             },
             true,
@@ -6467,6 +6524,8 @@ impl<M: InputModeKind> InputBaseState<M> {
                     .on_action(window.listener_for(&entity, InputBaseState::select_down))
                     .on_action(window.listener_for(&entity, InputBaseState::page_up))
                     .on_action(window.listener_for(&entity, InputBaseState::page_down))
+                    .on_action(window.listener_for(&entity, InputBaseState::select_page_up))
+                    .on_action(window.listener_for(&entity, InputBaseState::select_page_down))
                     .on_action(window.listener_for(&entity, InputBaseState::add_cursor_above))
                     .on_action(window.listener_for(&entity, InputBaseState::add_cursor_below))
             })
@@ -16038,6 +16097,76 @@ mod tests {
             !handle.is_open(),
             "first Escape on an empty input should close the dialog"
         );
+    }
+
+    #[gpui::test]
+    fn test_page_keys_reach_edges_and_select_in_textarea(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let view = multi_line(cx);
+        let mut vcx = VisualTestContext::from_window(view.window_handle.into(), cx);
+        let input = view.input.clone();
+
+        // Single-line draft in a multi-line textarea: PageUp reaches 0, PageDown reaches end,
+        // and Shift+PageUp/PageDown select to 0 and end.
+        vcx.update(|window, cx| {
+            input.update(cx, |state, cx| {
+                state.set_value("hello world", window, cx);
+                state.set_cursor_to(5);
+                state.focus(window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        vcx.simulate_keystrokes("pageup");
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), 0);
+
+        vcx.simulate_keystrokes("pagedown");
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), 11);
+
+        vcx.update(|_, cx| {
+            input.update(cx, |state, cx| {
+                state.set_cursor_to(5);
+                cx.notify();
+            });
+        });
+        vcx.simulate_keystrokes("shift-pageup");
+        assert_eq!(input.read_with(&vcx, |s, _| s.selected_range()), 0..5);
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), 0);
+
+        vcx.simulate_keystrokes("shift-pagedown");
+        assert_eq!(input.read_with(&vcx, |s, _| s.selected_range()), 5..11);
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), 11);
+
+        // Multi-line draft: PageUp/PageDown step across lines and reach 0 / text.len() at edges.
+        let lines: Vec<String> = (1..=30).map(|i| format!("line {i:02}")).collect();
+        let text = lines.join("\n");
+        let text_len = text.len();
+        let mid_offset = lines[..15].iter().map(|l| l.len() + 1).sum::<usize>() + 3;
+        vcx.update(|window, cx| {
+            input.update(cx, |state, cx| {
+                state.set_value(&text, window, cx);
+                state.set_cursor_to(mid_offset);
+                state.focus(window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        vcx.simulate_keystrokes("pageup");
+        let after_up = input.read_with(&vcx, |s, _| s.cursor());
+        assert!(after_up < mid_offset, "{after_up} < {mid_offset}");
+
+        for _ in 0..8 {
+            vcx.simulate_keystrokes("pageup");
+        }
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), 0);
+
+        vcx.simulate_keystrokes("shift-pagedown");
+        let selected = input.read_with(&vcx, |s, _| s.selected_range());
+        assert!(!selected.is_empty());
+        assert!(selected.start == 0 && selected.end <= text_len);
+
+        for _ in 0..8 {
+            vcx.simulate_keystrokes("pagedown");
+        }
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), text_len);
     }
 }
 
