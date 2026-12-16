@@ -22,7 +22,7 @@
 #endif
 
 /* Bumped whenever a struct or signature below changes. */
-#define QV_ABI_VERSION 4
+#define QV_ABI_VERSION 5
 
 typedef struct QvOptions {
   /* Scale video down (never up) to fit within this box, keeping the aspect
@@ -122,9 +122,23 @@ extern "C" {
 
 QV_API int32_t qv_abi_version(void);
 
+/* Custom stream I/O callbacks for progressive streaming (ABI 5). */
+#define QV_SEEK_SIZE 0x10000
+#define QV_STREAM_EOF (-1)
+#define QV_STREAM_ERR (-2)
+
+typedef int32_t (*QvStreamReadFn)(void *opaque, uint8_t *buf, int32_t buf_size);
+typedef int64_t (*QvStreamSeekFn)(void *opaque, int64_t offset, int32_t whence);
+
 /* Open a local file (UTF-8 path). NULL on failure, with a message in `err`. */
 QV_API void *qv_open(const char *path, const QvOptions *options, char *err,
                      int32_t err_len);
+
+/* Open a progressive stream via read/seek callbacks (ABI 5). `opaque` must
+ * remain valid until `qv_close` returns. */
+QV_API void *qv_open_stream(void *opaque, QvStreamReadFn read_fn,
+                            QvStreamSeekFn seek_fn, const QvOptions *options,
+                            char *err, int32_t err_len);
 
 QV_API void qv_info(void *ctx, QvInfo *out);
 

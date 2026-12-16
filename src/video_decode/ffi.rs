@@ -11,9 +11,13 @@ use super::nv12::{
     BufferPool, PixelOutput, Pixels, YuvColor, YuvMatrix, nv12_len, pack_nv12, plane_span,
 };
 use super::{AudioChunk, BgraPool, Demuxer, Item, MediaInfo, OpenOptions, VideoFrame, rotate_bgra};
+use crate::video_stream::StreamBuffer;
 
 /// `QV_ABI_VERSION` in `quillvideo.h`.
-const ABI_VERSION: i32 = 4;
+const ABI_VERSION: i32 = 5;
+const QV_SEEK_SIZE: i32 = 0x10000;
+const QV_STREAM_EOF: i32 = -1;
+const QV_STREAM_ERR: i32 = -2;
 /// Ends the reason a shim of another ABI was passed over.
 pub(super) const STALE_HINT: &str = "rebuild it with scripts/build-ffmpeg.sh";
 const ITEM_VIDEO: i32 = 1;
@@ -200,8 +204,18 @@ pub(super) fn picture_layout(
     }
 }
 
+type QvStreamReadFn = unsafe extern "C" fn(*mut c_void, *mut u8, i32) -> i32;
+type QvStreamSeekFn = unsafe extern "C" fn(*mut c_void, i64, i32) -> i64;
 type OpenFn =
     unsafe extern "C" fn(*const c_char, *const QvOptions, *mut c_char, i32) -> *mut c_void;
+type OpenStreamFn = unsafe extern "C" fn(
+    *mut c_void,
+    QvStreamReadFn,
+    QvStreamSeekFn,
+    *const QvOptions,
+    *mut c_char,
+    i32,
+) -> *mut c_void;
 type InfoFn = unsafe extern "C" fn(*mut c_void, *mut QvInfo);
 type NextFn = unsafe extern "C" fn(*mut c_void, *mut QvItem) -> i32;
 type SeekFn = unsafe extern "C" fn(*mut c_void, f64) -> i32;
@@ -211,6 +225,7 @@ type SetOutputFn = unsafe extern "C" fn(*mut c_void, i32) -> i32;
 struct Api {
     _library: libloading::Library,
     open: OpenFn,
+    open_stream: OpenStreamFn,
     info: InfoFn,
     next: NextFn,
     next_sound: NextFn,
@@ -336,6 +351,8 @@ impl Api {
                 }
                 let incompatible = |_| "incompatible quillvideo library".to_string();
                 let open: OpenFn = *library.get(b"qv_open\0").map_err(incompatible)?;
+                let open_stream: OpenStreamFn =
+                    *library.get(b"qv_open_stream\0").map_err(incompatible)?;
                 let info: InfoFn = *library.get(b"qv_info\0").map_err(incompatible)?;
                 let next: NextFn = *library.get(b"qv_next\0").map_err(incompatible)?;
                 let next_sound: NextFn = *library.get(b"qv_next_sound\0").map_err(incompatible)?;
@@ -345,6 +362,7 @@ impl Api {
                     *library.get(b"qv_set_output\0").map_err(incompatible)?;
                 return Ok(Self {
                     open,
+                    open_stream,
                     info,
                     next,
                     next_sound,
@@ -396,6 +414,68 @@ pub(super) fn availability() -> Result<(), &'static str> {
     api().map(|_| ())
 }
 
+struct StreamIoContext {
+    stream: Arc<StreamBuffer>,
+    cursor: u64,
+    cached_file: Option<(PathBuf, std::fs::File)>,
+}
+
+unsafe extern "C" fn stream_read_cb(opaque: *mut c_void, buf: *mut u8, buf_size: i32) -> i32 {
+    crate::thread_guard::ffi_boundary(QV_STREAM_ERR, || {
+        if opaque.is_null() || buf.is_null() || buf_size <= 0 {
+            return QV_STREAM_ERR;
+        }
+        // SAFETY: `opaque` is a live `StreamIoContext` owned by `FfiDemuxer`,
+        // and FFmpeg drives `AVIOContext` from one decode thread at a time.
+        let io = unsafe { &mut *opaque.cast::<StreamIoContext>() };
+        // SAFETY: FFmpeg provides a writable buffer of `buf_size` bytes.
+        let dst = unsafe { std::slice::from_raw_parts_mut(buf, buf_size as usize) };
+        match io.stream.read_blocking(io.cursor, dst, &mut io.cached_file) {
+            Ok(0) => QV_STREAM_EOF,
+            Ok(n) => {
+                io.cursor = io.cursor.saturating_add(n as u64);
+                i32::try_from(n).unwrap_or(i32::MAX)
+            }
+            Err(_) => QV_STREAM_ERR,
+        }
+    })
+}
+
+unsafe extern "C" fn stream_seek_cb(opaque: *mut c_void, offset: i64, whence: i32) -> i64 {
+    crate::thread_guard::ffi_boundary(-1, || {
+        if opaque.is_null() {
+            return -1;
+        }
+        // SAFETY: `opaque` is a live `StreamIoContext` owned by `FfiDemuxer`.
+        let io = unsafe { &mut *opaque.cast::<StreamIoContext>() };
+        let total = io.stream.total_size();
+        if whence == QV_SEEK_SIZE {
+            return i64::try_from(total).unwrap_or(-1);
+        }
+        let target: Option<i64> = match whence {
+            0 => Some(offset),
+            1 => i64::try_from(io.cursor)
+                .ok()
+                .and_then(|c| c.checked_add(offset)),
+            2 => i64::try_from(total)
+                .ok()
+                .and_then(|t| t.checked_add(offset)),
+            _ => None,
+        };
+        let Some(target) = target else {
+            return -1;
+        };
+        let Ok(target_u64) = u64::try_from(target) else {
+            return -1;
+        };
+        if target_u64 > total {
+            return -1;
+        }
+        io.cursor = target_u64;
+        target
+    })
+}
+
 /// One open file in the shim.
 pub(super) struct FfiDemuxer {
     api: &'static Api,
@@ -405,6 +485,9 @@ pub(super) struct FfiDemuxer {
     nv12_pool: BufferPool,
     /// Buffers BGRA pictures are turned upright into.
     bgra_pool: BgraPool,
+    /// Owned custom I/O state for progressive streaming (`open_stream`),
+    /// freed after `qv_close`.
+    stream_io: Option<*mut StreamIoContext>,
 }
 
 // SAFETY: a context is used by one thread at a time (the decode thread
@@ -420,6 +503,51 @@ impl FfiDemuxer {
     pub(super) fn open(path: &Path, options: &OpenOptions) -> Result<Self, String> {
         let hw = if options.hardware { HW_ALLOWED } else { HW_OFF };
         Self::open_with(path, options, hw)
+    }
+
+    pub(super) fn open_stream(
+        stream: Arc<StreamBuffer>,
+        options: &OpenOptions,
+    ) -> Result<Self, String> {
+        let api = api().map_err(str::to_string)?;
+        let hw = if options.hardware { HW_ALLOWED } else { HW_OFF };
+        let opts = QvOptions {
+            max_width: i32::try_from(options.max_width).unwrap_or(i32::MAX),
+            max_height: i32::try_from(options.max_height).unwrap_or(i32::MAX),
+            threads: i32::try_from(options.threads).unwrap_or(0),
+            want_audio: i32::from(options.want_audio),
+            hw,
+        };
+        let io_ptr = Box::into_raw(Box::new(StreamIoContext {
+            stream,
+            cursor: 0,
+            cached_file: None,
+        }));
+        let mut err = [0u8; 256];
+        // SAFETY: `io_ptr` remains valid until `qv_close` finishes (or is
+        // reclaimed immediately below if `qv_open_stream` returns null).
+        let ctx = unsafe {
+            (api.open_stream)(
+                io_ptr.cast(),
+                stream_read_cb,
+                stream_seek_cb,
+                &opts,
+                err.as_mut_ptr().cast(),
+                err.len() as i32,
+            )
+        };
+        if ctx.is_null() {
+            // SAFETY: `qv_open_stream` failed and no longer references `io_ptr`.
+            unsafe { drop(Box::from_raw(io_ptr)) };
+            let end = err.iter().position(|b| *b == 0).unwrap_or(err.len());
+            let message = String::from_utf8_lossy(err.get(..end).unwrap_or_default()).into_owned();
+            return Err(if message.is_empty() {
+                "This video can't be played.".into()
+            } else {
+                message
+            });
+        }
+        Ok(Self::finish_open(api, ctx, Some(io_ptr)))
     }
 
     #[cfg(test)]
@@ -466,6 +594,14 @@ impl FfiDemuxer {
                 message
             });
         }
+        Ok(Self::finish_open(api, ctx, None))
+    }
+
+    fn finish_open(
+        api: &'static Api,
+        ctx: *mut c_void,
+        stream_io: Option<*mut StreamIoContext>,
+    ) -> Self {
         let mut raw = QvInfo::empty();
         // SAFETY: `ctx` is a live context; `raw` is a valid out pointer.
         unsafe { (api.info)(ctx, &mut raw) };
@@ -493,13 +629,14 @@ impl FfiDemuxer {
             hardware: raw.hw != 0,
         };
         trace_decoder(&info, "opened");
-        Ok(Self {
+        Self {
             api,
             ctx,
             info,
             nv12_pool: BufferPool::default(),
             bgra_pool: BgraPool::default(),
-        })
+            stream_io,
+        }
     }
 
     /// Turn BGRA pictures into `pool`'s buffers.
@@ -700,8 +837,12 @@ impl FfiDemuxer {
 
 impl Drop for FfiDemuxer {
     fn drop(&mut self) {
-        // SAFETY: closes the context exactly once.
+        // SAFETY: closes the context exactly once before freeing `stream_io`.
         unsafe { (self.api.close)(self.ctx) };
+        if let Some(io_ptr) = self.stream_io.take() {
+            // SAFETY: `qv_close` has returned so FFmpeg no longer touches `io_ptr`.
+            unsafe { drop(Box::from_raw(io_ptr)) };
+        }
     }
 }
 

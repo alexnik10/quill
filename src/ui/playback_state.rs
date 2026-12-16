@@ -220,6 +220,9 @@ pub(crate) struct PlaybackUi {
     pub(super) autoplayed_gifs: std::collections::HashSet<ChatMessage>,
     /// A linked `?t=` media timestamp waiting for its message to load.
     pub(super) media_seek: MediaSeek,
+    /// Active progressive video streams across the viewer and PiP, fed by
+    /// `updateFile` and pruned automatically when their owners drop.
+    pub(super) active_streams: Vec<std::sync::Weak<quill::video_stream::StreamBuffer>>,
 }
 
 /// A linked media timestamp: none, or waiting for its message to load. The
@@ -405,6 +408,7 @@ impl PlaybackUi {
             animation: GifPlayback::Idle,
             autoplayed_gifs: Default::default(),
             media_seek: MediaSeek::Idle,
+            active_streams: Vec::new(),
         }
     }
 }

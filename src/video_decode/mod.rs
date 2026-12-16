@@ -33,7 +33,9 @@ mod ffi;
 mod ffi;
 mod nv12;
 mod present;
+mod probe_cli;
 mod reattach;
+pub use probe_cli::probe_cli;
 #[cfg(test)]
 mod test_clock;
 
@@ -97,70 +99,6 @@ pub fn unavailable_reason() -> Option<&'static str> {
 /// The shim's file name on this platform (packaging, diagnostics).
 pub fn library_name() -> &'static str {
     ffi::library_name()
-}
-
-/// `quill --video-probe <file>`: decode a whole file with the installed
-/// decoder and print what came out, with the mean and worst time spent
-/// turning a decoded picture into its pixels. The package smoke tests run
-/// it against the bundled libraries. `QUILL_VIDEO_PROBE_OUTPUT=nv12` asks
-/// for NV12 pictures, as the Linux and Windows player does. Returns the
-/// process exit code.
-pub fn probe_cli(path: Option<&str>) -> i32 {
-    let Some(path) = path else {
-        eprintln!("usage: quill --video-probe <file>");
-        return 2;
-    };
-    let options = OpenOptions {
-        hardware: true,
-        ..OpenOptions::viewer()
-    };
-    let pool = BgraPool::default();
-    let mut demuxer = match ffi::FfiDemuxer::open(Path::new(path), &options) {
-        Ok(demuxer) => demuxer.with_bgra_pool(pool.clone()),
-        Err(err) => {
-            eprintln!("video-probe: {err}");
-            return 1;
-        }
-    };
-    if std::env::var("QUILL_VIDEO_PROBE_OUTPUT").is_ok_and(|output| output == "nv12") {
-        demuxer.set_output(PixelOutput::Nv12);
-    }
-    let info = demuxer.info();
-    let (mut frames, mut samples) = (0usize, 0usize);
-    let mut size = (0, 0);
-    let (mut convert_total, mut convert_max, mut format) = (0u64, 0u32, "none");
-    loop {
-        match demuxer.next() {
-            Ok(Some(Item::Video(frame))) => {
-                frames += 1;
-                size = (frame.width, frame.height);
-                convert_total += u64::from(frame.convert_us);
-                convert_max = convert_max.max(frame.convert_us);
-                format = frame.pixels.trace_name();
-                // As the player's images do once they leave the screen.
-                if let Pixels::Bgra(bytes) = frame.pixels {
-                    pool.give(bytes);
-                }
-            }
-            Ok(Some(Item::Audio(chunk))) => samples += chunk.samples.len(),
-            Ok(None) => break,
-            Err(err) => {
-                eprintln!("video-probe: {err}");
-                return 1;
-            }
-        }
-    }
-    println!(
-        "video={} {}x{} frames={frames} audio={} samples={samples} hardware={} \
-         pixels={format} convert_us_mean={} convert_us_max={convert_max}",
-        info.video_codec,
-        size.0,
-        size.1,
-        info.audio_codec,
-        demuxer.info().hardware,
-        convert_total.checked_div(frames as u64).unwrap_or(0),
-    );
-    i32::from(info.has_video && frames == 0)
 }
 
 /// How a clip is opened.
@@ -670,6 +608,7 @@ pub struct Player {
     shared: Arc<Shared>,
     presenting: Presenting,
     bgra: BgraPool,
+    stream: Option<Arc<crate::video_stream::StreamBuffer>>,
     /// The decode thread. Dropping the player detaches it (it exits within
     /// one decode step); tests join it.
     #[cfg(test)]
@@ -730,18 +669,44 @@ impl Player {
             },
             options,
             bgra,
+            None,
+        )
+    }
+
+    /// Open a progressive [`StreamBuffer`](crate::video_stream::StreamBuffer)
+    /// via FFmpeg's custom `AVIOContext` on a new decode thread.
+    pub fn open_stream(
+        stream: Arc<crate::video_stream::StreamBuffer>,
+        options: OpenOptions,
+    ) -> Result<Self, String> {
+        if ffi::loaded() == Some(false) {
+            ffi::availability().map_err(str::to_string)?;
+        }
+        let stream_for_open = stream.clone();
+        let opts = options.clone();
+        let bgra = BgraPool::default();
+        let pool = bgra.clone();
+        Self::spawn(
+            move || {
+                ffi::FfiDemuxer::open_stream(stream_for_open, &opts)
+                    .map(|d| Box::new(d.with_bgra_pool(pool)) as Box<dyn Demuxer>)
+            },
+            options,
+            bgra,
+            Some(stream),
         )
     }
 
     /// Run a player over any demuxer (tests use scripted ones).
     pub fn with_demuxer(demuxer: Box<dyn Demuxer>, options: OpenOptions) -> Result<Self, String> {
-        Self::spawn(move || Ok(demuxer), options, BgraPool::default())
+        Self::spawn(move || Ok(demuxer), options, BgraPool::default(), None)
     }
 
     fn spawn(
         opener: impl FnOnce() -> Result<Box<dyn Demuxer>, String> + Send + 'static,
         options: OpenOptions,
         bgra: BgraPool,
+        stream: Option<Arc<crate::video_stream::StreamBuffer>>,
     ) -> Result<Self, String> {
         let shared = Arc::new(Shared::new(options.video_frames, options.output));
         let thread_shared = shared.clone();
@@ -765,6 +730,7 @@ impl Player {
             shared,
             presenting: Presenting::AwaitingFirst,
             bgra,
+            stream,
             #[cfg(test)]
             thread: Some(thread),
         })
@@ -981,6 +947,9 @@ impl Drop for Player {
             state.decoding.stop();
             state.tap.take()
         };
+        if let Some(stream) = &self.stream {
+            stream.cancel();
+        }
         // An untaken sound end goes too (its drop wakes the thread).
         drop(tap);
         // The thread exits within one decode step; don't block the UI on it.

@@ -27,9 +27,9 @@ use quill::media_viewer::{
     SwipeInput, VIEWER_SHOW_MS, VIEWER_TRACKPAD_GESTURE_GAP, VIEWER_WAIT_HIDE_MS,
     VIEWER_WHEEL_NOTCH_PX, ViewerKeyAction, ViewerKeyMods, ViewerOrientation, ViewerSource,
     ViewerVideoStart, ViewerZoom, WheelAction, WheelInput, WheelSource, ZoomLevels,
-    collect_media_items, controls_fade_ms, controls_should_hide, decide_viewer_video_start,
-    orient_rgba, pinch_zoom_factor, save_media_to_downloads, seek_target_secs, viewer_delete_gate,
-    viewer_key_action, wheel_zoom_factor,
+    collect_media_items, controls_fade_ms, controls_should_hide,
+    decide_viewer_video_start_with_stream, orient_rgba, pinch_zoom_factor, save_media_to_downloads,
+    seek_target_secs, viewer_delete_gate, viewer_key_action, wheel_zoom_factor,
 };
 use quill::settings::MediaPrefs;
 use quill::state::HistoryMessage;
@@ -51,6 +51,8 @@ mod cover;
 mod files;
 mod files_demo;
 mod fullscreen;
+#[cfg(feature = "demo-capture")]
+mod stream_demo;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 pub(in crate::ui) use fullscreen::VideoFullscreen;
@@ -65,6 +67,9 @@ mod playback;
 mod profile_photos;
 mod saved_toast;
 mod screen_cover;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod stream_ui_tests;
 mod swipe_indicator;
 mod ttl_ui;
 mod video;

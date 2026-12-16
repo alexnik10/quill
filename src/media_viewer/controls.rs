@@ -14,6 +14,9 @@ use super::*;
 pub enum ViewerVideoStart {
     /// Clip local: start playback immediately.
     PlayNow,
+    /// Clip not yet local, but `supports_streaming` and streamable: open
+    /// progressively and stream ranges on demand.
+    StreamNow,
     /// Clip not downloaded: park the request, download, resume later.
     ParkDownload,
     /// Not a video item, or no playable file: do nothing.
@@ -21,11 +24,21 @@ pub enum ViewerVideoStart {
 }
 
 pub fn decide_viewer_video_start(item: &MediaViewerItem, clip_local: bool) -> ViewerVideoStart {
+    decide_viewer_video_start_with_stream(item, clip_local, false)
+}
+
+pub fn decide_viewer_video_start_with_stream(
+    item: &MediaViewerItem,
+    clip_local: bool,
+    can_stream: bool,
+) -> ViewerVideoStart {
     if !item.plays_clip() || item.play_file_id.is_none() {
         return ViewerVideoStart::Nothing;
     }
     if clip_local {
         ViewerVideoStart::PlayNow
+    } else if can_stream && item.supports_streaming {
+        ViewerVideoStart::StreamNow
     } else {
         ViewerVideoStart::ParkDownload
     }
@@ -209,6 +222,25 @@ mod tests {
         let item = video_item_with_clip();
         assert_eq!(
             decide_viewer_video_start(&item, false),
+            ViewerVideoStart::ParkDownload
+        );
+    }
+
+    #[test]
+    fn decide_start_streamable_clip_streams_now_when_supported() {
+        let mut item = video_item_with_clip();
+        item.supports_streaming = true;
+        assert_eq!(
+            decide_viewer_video_start_with_stream(&item, false, true),
+            ViewerVideoStart::StreamNow
+        );
+        assert_eq!(
+            decide_viewer_video_start_with_stream(&item, false, false),
+            ViewerVideoStart::ParkDownload
+        );
+        item.supports_streaming = false;
+        assert_eq!(
+            decide_viewer_video_start_with_stream(&item, false, true),
             ViewerVideoStart::ParkDownload
         );
     }

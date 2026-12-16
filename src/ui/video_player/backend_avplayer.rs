@@ -12,6 +12,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::avplayer_open::OpenWatch;
+use super::avplayer_stream::StreamResourceLoader;
 use super::transport::{
     BackendStatus, Correction, Engine, EngineHealth, RATE_TOLERANCE, Want, reconcile,
 };
@@ -37,9 +38,9 @@ use objc2_core_video::{
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 use quill::clock::Instant;
 use quill::lang::{keys, tr};
+use quill::video_stream::StreamBuffer;
 use std::ops::Range;
 use std::path::Path;
-#[cfg(feature = "demo-capture")]
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -76,6 +77,9 @@ pub(super) struct AvPlayerBackend {
     /// The observer that says when the item left `unknown`, while it is
     /// registered.
     open_watch: Option<OpenWatch>,
+    /// Progressive stream loader when opened via [`Self::open_stream`].
+    _resource_loader: Option<StreamResourceLoader>,
+    stream: Option<Arc<StreamBuffer>>,
 }
 
 #[derive(Clone, Default)]
@@ -97,12 +101,35 @@ impl AvPlayerBackend {
             PlayerError::new(ErrorKind::Open, tr(keys::Q_AV_VIDEO_PATH_IS_NOT_VALID))
         })?;
         // SAFETY: plain AVFoundation object construction on the main thread
-        // (checked above); every argument is a valid, retained object, and
-        // the pixel format key is a CoreVideo constant (a CFString, which
-        // is toll-free bridged to NSString).
+        // (checked above); every argument is a valid, retained object.
         unsafe {
             let url = NSURL::fileURLWithPath(&NSString::from_str(path));
             let item = AVPlayerItem::playerItemWithURL(&url, mtm);
+            Self::finish_open(item, false, None, None, mtm)
+        }
+    }
+
+    pub(super) fn open_stream(stream: Arc<StreamBuffer>) -> Result<Self, PlayerError> {
+        let mtm = MainThreadMarker::new().ok_or_else(|| {
+            PlayerError::new(ErrorKind::Open, tr(keys::Q_AV_VIDEO_PLAYBACK_MUST_START_ON))
+        })?;
+        let (asset, loader) = StreamResourceLoader::attach(stream.clone(), mtm);
+        // SAFETY: plain AVFoundation object construction on the main thread.
+        unsafe {
+            let item = AVPlayerItem::playerItemWithAsset(&asset, mtm);
+            Self::finish_open(item, true, Some(loader), Some(stream), mtm)
+        }
+    }
+
+    unsafe fn finish_open(
+        item: Retained<AVPlayerItem>,
+        waits_to_minimize_stalling: bool,
+        resource_loader: Option<StreamResourceLoader>,
+        stream: Option<Arc<StreamBuffer>>,
+        mtm: MainThreadMarker,
+    ) -> Result<Self, PlayerError> {
+        // SAFETY: caller ensures main thread and valid `AVPlayerItem`.
+        unsafe {
             item.setPreferredForwardBufferDuration(BUFFER_AHEAD_SECS);
             // GPUI's Metal surface path draws bi-planar 4:2:0 YUV.
             let key: &NSString =
@@ -118,8 +145,7 @@ impl AvPlayerBackend {
             let default_pitch = item.audioTimePitchAlgorithm();
             let player = AVPlayer::playerWithPlayerItem(Some(&item), mtm);
             player.setActionAtItemEnd(AVPlayerActionAtItemEnd::Pause);
-            // A local file: start at once instead of waiting to buffer.
-            player.setAutomaticallyWaitsToMinimizeStalling(false);
+            player.setAutomaticallyWaitsToMinimizeStalling(waits_to_minimize_stalling);
             Ok(Self {
                 player,
                 item,
@@ -131,6 +157,8 @@ impl AvPlayerBackend {
                 last_present: None,
                 buffer: None,
                 open_watch: None,
+                _resource_loader: resource_loader,
+                stream,
             })
         }
     }
@@ -248,6 +276,14 @@ impl AvPlayerBackend {
     }
 
     fn buffered(&self) -> Vec<Range<f64>> {
+        if let Some(stream) = &self.stream
+            && let Some(duration) = self.duration()
+        {
+            let byte_ranges = stream.buffered_time_ranges(duration);
+            if !byte_ranges.is_empty() {
+                return byte_ranges;
+            }
+        }
         // SAFETY: `loadedTimeRanges` holds NSValues wrapping CMTimeRanges.
         let ranges = unsafe { self.item.loadedTimeRanges() };
         ranges

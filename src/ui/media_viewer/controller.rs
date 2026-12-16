@@ -24,7 +24,10 @@ impl QuillApp {
         docked: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        self.viewer_clip_path(item)?;
+        let has_player = self.viewer.clip.player().is_some();
+        if self.viewer_clip_path(item).is_none() && !has_player {
+            return None;
+        }
         if self.viewer.clip.error().is_some() && self.viewer.clip.player().is_none() {
             return None;
         }
@@ -112,7 +115,7 @@ impl QuillApp {
         if item.kind != MediaViewerKind::Video {
             return None;
         }
-        let local = self.viewer_clip_path(item).is_some();
+        let local = self.viewer_clip_path(item).is_some() || self.viewer.clip.player().is_some();
         let failed = self
             .viewer
             .clip

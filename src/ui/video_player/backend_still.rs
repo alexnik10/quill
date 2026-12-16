@@ -11,11 +11,13 @@ use super::{Backend, ErrorKind, Picture, PlayerError, Present, Pulled};
 use gpui_kit::RenderImage;
 use quill::clock::Instant;
 use quill::lang::{keys, tr};
+use quill::video_stream::StreamBuffer;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub(super) struct StillBackend {
     path: PathBuf,
+    stream: Option<Arc<StreamBuffer>>,
     picture: Option<Arc<RenderImage>>,
     duration: Option<f64>,
     position: f64,
@@ -32,11 +34,31 @@ impl StillBackend {
         })?;
         Ok(Self {
             path: path.to_path_buf(),
+            stream: None,
             picture: Some(picture),
             duration,
             position: 0.0,
             pending: None,
             fresh: true,
+        })
+    }
+
+    pub(super) fn open_stream(stream: Arc<StreamBuffer>) -> Result<Self, PlayerError> {
+        let path = stream.local_path().unwrap_or_default();
+        let (picture, duration) = if path.as_os_str().is_empty() {
+            (None, None)
+        } else {
+            still_picture(&path, 0.0).map_or((None, None), |(p, d)| (Some(p), d))
+        };
+        let fresh = picture.is_some();
+        Ok(Self {
+            path,
+            stream: Some(stream),
+            picture,
+            duration,
+            position: 0.0,
+            pending: None,
+            fresh,
         })
     }
 }
@@ -74,7 +96,11 @@ impl Backend for StillBackend {
             health: EngineHealth::Open(Flow::Steady),
             position: self.position,
             duration: self.duration,
-            buffered: self.duration.map(|end| vec![0.0..end]).unwrap_or_default(),
+            buffered: match (&self.stream, self.duration) {
+                (Some(stream), Some(end)) => stream.buffered_time_ranges(end),
+                (None, Some(end)) => vec![0.0..end],
+                (_, None) => Vec::new(),
+            },
             ..BackendStatus::default()
         }
     }

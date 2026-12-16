@@ -47,6 +47,18 @@ fn queue_backend(script: &Rc<RefCell<Script>>) {
     });
 }
 
+/// Queue a ready scripted backend for the next `VideoPlayer::open` or
+/// `VideoPlayer::open_stream` on this thread.
+#[cfg(feature = "demo-capture")]
+pub(crate) fn queue_scripted_ready() {
+    let script = Rc::new(RefCell::new(Script {
+        ready: true,
+        duration: Some(20.0),
+        ..Script::default()
+    }));
+    queue_backend(&script);
+}
+
 #[derive(Default)]
 struct Script {
     ready: bool,

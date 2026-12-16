@@ -34,6 +34,8 @@ pub(in crate::ui) struct PipLink {
     item: MediaViewerItem,
     /// The window the viewer was in, brought to the front on the way back.
     return_to: Option<AnyWindowHandle>,
+    /// Progressive stream kept alive while PiP plays an uncompleted clip.
+    stream: Option<crate::ui::viewer_parts::ActiveVideoStream>,
 }
 
 impl QuillApp {
@@ -61,7 +63,7 @@ impl QuillApp {
         if self.viewer.clip.video() != Some(item.message_id) || !self.viewer_may_pip(&item) {
             return;
         }
-        let Some(player) = self.viewer.clip.take_player() else {
+        let Some((player, stream)) = self.viewer.clip.take_player_and_stream() else {
             return;
         };
         // The viewer's media-session tick went with the player; the window
@@ -151,6 +153,7 @@ impl QuillApp {
                 clip,
                 item,
                 return_to: None,
+                stream,
             });
         });
         cx.notify();
@@ -253,7 +256,10 @@ impl QuillApp {
         &mut self,
         item: &MediaViewerItem,
         cx: &mut Context<Self>,
-    ) -> Option<VideoPlayer> {
+    ) -> Option<(
+        VideoPlayer,
+        Option<crate::ui::viewer_parts::ActiveVideoStream>,
+    )> {
         let link = self.viewer.pip.as_ref()?;
         let account = self.session().map(|session| session.account.clone());
         if !link.clip.is(item) || link.item.chat_id != item.chat_id || account != link.account {
@@ -262,14 +268,15 @@ impl QuillApp {
         let pip = link.window.window()?.clone();
         let view = pip.view.upgrade()?;
         let player = view.read(cx).player().cloned()?;
-        let link = self.viewer.pip.take()?;
+        let mut link = self.viewer.pip.take()?;
+        let stream = link.stream.take();
         let win = link.window.into_window()?;
         cx.defer(move |cx| {
             let _ = win.window.update(cx, |_, window, cx| {
                 view.update(cx, |pip, cx| pip.detach(window, cx));
             });
         });
-        Some(player)
+        Some((player, stream))
     }
 
     /// The viewer plays `player` (from Picture-in-Picture) as it is: no
@@ -278,6 +285,7 @@ impl QuillApp {
         &mut self,
         item: &MediaViewerItem,
         player: VideoPlayer,
+        stream: Option<crate::ui::viewer_parts::ActiveVideoStream>,
         cx: &mut Context<Self>,
     ) {
         let total = player.transport().total();
@@ -287,7 +295,9 @@ impl QuillApp {
             f64::from(item.duration_secs.unwrap_or(0).max(0))
         };
         player.clear_watchers();
-        self.viewer.clip.play(item.message_id, player);
+        self.viewer
+            .clip
+            .play_with_stream(item.message_id, player, stream);
         self.create_viewer_sliders(duration, cx);
         self.ensure_viewer_session_tick(cx);
         cx.notify();

@@ -36,10 +36,15 @@ pub(super) mod pacing;
 mod picture;
 mod rotate;
 pub(crate) mod surface;
+mod trace;
 mod transport;
+use trace::{picture_trace_line, trace_rate};
+pub(crate) use trace::{trace_line, trace_video};
 
 #[cfg(target_os = "macos")]
 mod avplayer_open;
+#[cfg(target_os = "macos")]
+mod avplayer_stream;
 #[cfg(target_os = "macos")]
 mod backend_avplayer;
 
@@ -47,7 +52,7 @@ mod backend_avplayer;
 #[cfg(feature = "demo-capture")]
 mod live_view_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use backend_live::STALL_AFTER;
 pub(crate) use decoder_load::{supported, warm_decoder};
@@ -290,6 +295,23 @@ impl VideoPlayer {
     ) -> Result<Self, PlayerError> {
         warm_decoder(cx);
         let player = Self::from_backend(open_backend(path, purpose)?, duration_hint);
+        let waiting = player.await_open(cx);
+        if let Ok(mut inner) = player.0.inner.try_borrow_mut() {
+            inner._waker = waiting;
+        }
+        Ok(player)
+    }
+
+    /// Open a progressive [`quill::video_stream::StreamBuffer`] for playback
+    /// before the full file has downloaded.
+    pub(crate) fn open_stream(
+        stream: Arc<quill::video_stream::StreamBuffer>,
+        purpose: Purpose,
+        duration_hint: Option<f64>,
+        cx: &mut App,
+    ) -> Result<Self, PlayerError> {
+        warm_decoder(cx);
+        let player = Self::from_backend(open_stream_backend(stream, purpose)?, duration_hint);
         let waiting = player.await_open(cx);
         if let Ok(mut inner) = player.0.inner.try_borrow_mut() {
             inner._waker = waiting;
@@ -907,6 +929,30 @@ fn open_backend(path: &Path, purpose: Purpose) -> Result<Box<dyn Backend>, Playe
     backend_ffmpeg::FfmpegBackend::open(path, purpose).map(|b| Box::new(b) as Box<dyn Backend>)
 }
 
+fn open_stream_backend(
+    stream: Arc<quill::video_stream::StreamBuffer>,
+    purpose: Purpose,
+) -> Result<Box<dyn Backend>, PlayerError> {
+    #[cfg(test)]
+    if let Some(backend) = tests::take_scripted_backend() {
+        return Ok(backend);
+    }
+    #[cfg(feature = "demo-capture")]
+    if std::env::var_os("QUILL_DEMO_CAPTURE").is_some()
+        && std::env::var_os("QUILL_DEMO_REAL_PLAYER").is_none()
+    {
+        return backend_still::StillBackend::open_stream(stream)
+            .map(|b| Box::new(b) as Box<dyn Backend>);
+    }
+    #[cfg(target_os = "macos")]
+    if !backend_ffmpeg::preferred_on_macos() {
+        return backend_avplayer::AvPlayerBackend::open_stream(stream)
+            .map(|b| Box::new(b) as Box<dyn Backend>);
+    }
+    backend_ffmpeg::FfmpegBackend::open_stream(stream, purpose)
+        .map(|b| Box::new(b) as Box<dyn Backend>)
+}
+
 /// Whether pictures are decoded in software into BGRA images in this
 /// process (FFmpeg): inline tiles then decode at their own size, leave
 /// clips above 1080p still and share a memory budget. AVPlayer decodes in
@@ -941,54 +987,4 @@ pub(crate) fn next_player_id() -> u64 {
         next.set(id.wrapping_add(1));
         id
     })
-}
-
-/// `QUILL_TRACE_VIDEO=1`: one CSV line per pull on stderr,
-/// `VT,<player>,<wall_us>,<item_ms>,<new 0/1>,<display_ms>,<rate>`: the
-/// wall time since the first traced pull, the item time asked for, whether
-/// a new picture came, its own time (-1000 when none) and the rate while
-/// playing (0 otherwise). `quill-tools` and the decision doc have the
-/// analysis script.
-pub(crate) fn trace_video() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("QUILL_TRACE_VIDEO").is_some())
-}
-
-/// The trace's rate column: the rate while playing, else 0.
-fn trace_rate(inner: &Inner) -> f64 {
-    if inner.machine.state().animates() {
-        inner.machine.rate()
-    } else {
-        0.0
-    }
-}
-
-/// One `QUILL_TRACE_VIDEO` line (shared with the legacy inline player).
-pub(crate) fn trace_line(
-    player: u64,
-    now: Instant,
-    item_secs: f64,
-    fresh: bool,
-    display_secs: Option<f64>,
-    rate: f64,
-) -> String {
-    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    let epoch = *EPOCH.get_or_init(|| now);
-    let wall_us = now.saturating_duration_since(epoch).as_micros();
-    format!(
-        "VT,{player},{wall_us},{:.3},{},{:.3},{rate:.2}",
-        item_secs * 1000.0,
-        u8::from(fresh),
-        display_secs.map_or(-1000.0, |secs| secs * 1000.0),
-    )
-}
-
-/// One `QUILL_TRACE_VIDEO` picture line, printed after the `VT` line of
-/// the pull that took a new decoded picture:
-/// `VF,<player>,<format>,<width>,<height>,<bytes>,<convert_us>`.
-pub(super) fn picture_trace_line(player: u64, stats: &PictureStats) -> String {
-    format!(
-        "VF,{player},{},{},{},{},{}",
-        stats.format, stats.width, stats.height, stats.bytes, stats.convert_us
-    )
 }

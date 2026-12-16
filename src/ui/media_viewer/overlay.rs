@@ -63,6 +63,7 @@ impl QuillApp {
                 caption: String::new(),
                 caption_entities: Vec::new(),
                 duration_label: None,
+                supports_streaming: false,
                 natural_size: None,
                 quality_options: Vec::new(),
             });
