@@ -25,6 +25,10 @@ Rules every person and coding agent follows in this repository.
   tests; use the manual clocks and fakes.
 - **Verify UI changes in the real app** with the offline screenshot demos
   (.claude/skills/verify).
+- **Credit contributors in release notes.** Every item in
+  `release-notes/vX.Y.Z.md` that a community contributor worked on ends
+  with `Thanks to <login>.`, written without `@`. Details in
+  release-notes/README.md.
 - **Delete branches after merge.** GitHub deletes a PR's head branch
   when the PR merges; delete closed-PR branches and local branches and
   worktrees for merged work yourself. Long-lived branches are `main`,

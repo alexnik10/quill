@@ -159,6 +159,8 @@ def human(size: int) -> str:
 MENTION = re.compile(r"(?<![\w@/.`-])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)(?![\w-])")
 # GitHub's generated changelog credits authors as "by @login in https://...": keep those.
 CREDIT = re.compile(r" by @[A-Za-z0-9-]+ in https://\S+$")
+# The owner's own PRs need no credit in the list; contributors keep theirs.
+OWNER_CREDIT = re.compile(r" by @shinycake(?= in https://\S+$)", flags=re.M)
 FIRST_CONTRIBUTION = re.compile(r"^\* @[A-Za-z0-9-]+ made their first contribution in https://\S+$")
 
 
@@ -188,6 +190,7 @@ def changes_section(changes: str, previous_tag: str | None) -> str:
     text = changes.strip()
     # GitHub's generated notes start with "## What's Changed"; we supply our own heading.
     text = re.sub(r"^##\s+What's Changed\s*\n", "", text)
+    text = OWNER_CREDIT.sub("", text)
     if not text:
         text = "No merged pull requests since the previous release."
     if previous_tag is None:

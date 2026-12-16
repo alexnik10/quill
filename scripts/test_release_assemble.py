@@ -37,5 +37,23 @@ class DefuseMentions(unittest.TestCase):
         self.assertEqual(ra.defuse_mentions(first), first)
 
 
+class ChangesSection(unittest.TestCase):
+    def test_drops_owner_credit_and_keeps_contributors(self):
+        changes = (
+            "## What's Changed\n"
+            "* Story editor by @shinycake in https://github.com/shinycake/quill/pull/1532\n"
+            "* Add *BSDs support by @twiligion in https://github.com/shinycake/quill/pull/1552\n"
+            "\n## New Contributors\n"
+            "* @twiligion made their first contribution in https://github.com/shinycake/quill/pull/1552"
+        )
+        self.assertEqual(
+            ra.changes_section(changes, "v1"),
+            "* Story editor in https://github.com/shinycake/quill/pull/1532\n"
+            "* Add *BSDs support by @twiligion in https://github.com/shinycake/quill/pull/1552\n"
+            "\n## New Contributors\n"
+            "* @twiligion made their first contribution in https://github.com/shinycake/quill/pull/1552",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
