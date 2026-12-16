@@ -346,7 +346,10 @@ impl Session {
                     self.fail_summary(request, premium);
                 }
             }
-            Some(RequestPurpose::Messages(MessagesPurpose::TranslateJob)) => {
+            Some(
+                RequestPurpose::Messages(MessagesPurpose::TranslateJob)
+                | RequestPurpose::Messages(MessagesPurpose::TranslateRichJob),
+            ) => {
                 if let Some(request) = pending.map(|p| p.id) {
                     self.finish_translation(request, Translation::failed(error_reason(err)));
                 }
@@ -414,7 +417,11 @@ impl Session {
                         request: pending.id,
                         window: pending.asked_in.chat(),
                         chat,
-                        result: AiResult::Failed,
+                        result: if err.class == ErrorClass::AiComposeFloodPremium {
+                            super::AiResult::FloodPremium
+                        } else {
+                            super::AiResult::Failed
+                        },
                     });
                 }
                 self.messages.ai_error.push(match err.class {

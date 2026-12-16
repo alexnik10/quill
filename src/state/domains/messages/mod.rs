@@ -8,6 +8,7 @@ mod notes;
 mod pinned;
 mod purpose;
 mod scheduled;
+mod speech_ai;
 mod state;
 
 pub use ai_answer::*;
@@ -17,5 +18,6 @@ pub use notes::*;
 pub use pinned::*;
 pub use purpose::*;
 pub use scheduled::*;
+pub use speech_ai::*;
 
 pub use state::*;

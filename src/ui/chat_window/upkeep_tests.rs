@@ -308,6 +308,7 @@ fn a_send_that_waited_keeps_its_one_time_options(cx: &mut TestAppContext) {
     let once = crate::ui::composer_sends::SendOnce {
         silent: true,
         effect: 7,
+        ..Default::default()
     };
     let (inside, after) = read(&h, None, cx, |app, _| {
         let options = app.composer_send_options(once);

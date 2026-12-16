@@ -141,6 +141,10 @@ pub enum ChatsPayload {
         /// translation of the chat's messages must be suggested.
         /// Refreshed by `updateChatIsTranslatable` (line 10585).
         is_translatable: bool,
+        /// `chat.text_composition_parameters` (`schema/td_api.tl:4544`):
+        /// per-chat default AI text composition parameters; refreshed by
+        /// `updateChatTextCompositionParameters`.
+        text_composition_parameters: Option<crate::ai_compose::TextCompositionParameters>,
         /// `chat.view_as_topics` (schema 1.8.67, line 3627); `None` when the
         /// field is absent. Refreshed by `updateChatViewAsTopics`.
         view_as_topics: Option<bool>,

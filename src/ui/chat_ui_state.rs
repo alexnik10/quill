@@ -275,6 +275,9 @@ pub(crate) struct ChatUi {
     pub(super) sent_text: super::composer::SentText,
     /// The draft the last AI composer action was asked about.
     pub(super) ai_ask: super::composer::AiAsk,
+    /// Pending send-time auto-rewrite for chats with active
+    /// `TextCompositionParameters`.
+    pub(super) ai_auto_rewrite: super::ai_compose::AutoRewriteStage,
     /// The composer's link dialog (Cmd/Ctrl+K on a selection). It holds a
     /// byte range of this chat's draft, so a chat change replaces it.
     pub(super) link_dialog: Option<super::composer_shortcuts::ComposerLinkDialog>,

@@ -6,8 +6,10 @@
 
 mod about;
 mod apply_in_place;
+mod auto_rewrite;
 mod button;
 mod card;
+mod chat_style;
 mod demo;
 mod dialog;
 mod languages;
@@ -29,10 +31,16 @@ mod tests;
 #[path = "style_tests.rs"]
 mod style_tests;
 
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "chat_style_tests.rs"]
+mod chat_style_tests;
+
 use super::ai_compose_state::{AiComposeOpen, AiComposeView};
 use super::app::QuillApp;
 use super::status_note::StatusNote;
 use crate::ui::composer_sends::SendOnce;
+pub(super) use auto_rewrite::AutoRewriteStage;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::ButtonCustomVariant;
 use gpui_kit::*;
@@ -128,10 +136,37 @@ impl QuillApp {
             quill::translate::detect_language(&plain),
             &self.translate_ui_language(),
         );
-        let send = ai.start();
-        // The language picker opens unfiltered, whatever was typed last time.
+        let saved_params = self.session().and_then(|s| {
+            s.messages
+                .ai_compose
+                .chat_text_composition_parameters(chat_id)
+                .cloned()
+        });
+        let missing_custom = saved_params.as_ref().and_then(|params| {
+            let name = params.style_name.trim();
+            if name.is_empty() {
+                return None;
+            }
+            let known = self
+                .session()
+                .is_some_and(|s| s.messages.ai_compose.styles.find(name).is_some());
+            (!known).then(|| name.to_string())
+        });
+        if let Some(style_name) = missing_custom
+            && let Some(live) = self.live.as_mut()
+        {
+            let _ = live.driver.search_text_composition_style(&style_name);
+        }
+        let send = match saved_params.as_ref() {
+            Some(params) => ai.apply_chat_params(params),
+            None => ai.start(),
+        };
+        // The language picker and style finder open unfiltered, whatever was typed last time.
         self.ai_compose
             .language_search
+            .update(cx, |search, cx| search.set_value("", window, cx));
+        self.ai_compose
+            .style_search
             .update(cx, |search, cx| search.set_value("", window, cx));
         self.ai_compose.open = Some(AiComposeOpen {
             conversation,
@@ -160,6 +195,7 @@ impl QuillApp {
         };
         let send = change(&mut open.ai);
         self.ai_compose_dispatch(send, window, cx);
+        self.sync_active_chat_ai_style(cx);
     }
 
     pub(super) fn set_ai_compose_view(&mut self, view: AiComposeView, cx: &mut Context<Self>) {
@@ -250,7 +286,14 @@ impl QuillApp {
             .map(|open| open.conversation.clone());
         self.apply_ai_compose(window, cx);
         if asked.is_some() && self.open_conversation() == asked {
-            self.submit_from_send_button(SendOnce::default(), window, cx);
+            self.submit_from_send_button(
+                SendOnce {
+                    rewrite: crate::ui::composer_sends::RewritePolicy::Bypass,
+                    ..Default::default()
+                },
+                window,
+                cx,
+            );
         }
     }
 

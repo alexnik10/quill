@@ -311,22 +311,7 @@ impl QuillApp {
                 }
             );
         }
-        let already_translated = self.session().is_some_and(|s| {
-            s.chat_translated_to(chat_id).is_some_and(|to| {
-                matches!(
-                    s.message_translation(chat_id, message_id, to),
-                    Some(quill::state::Translation::Done { .. })
-                )
-            })
-        });
-        if !already_translated
-            && message_id.0 > 0
-            && quill::translate::translatable_content(effective_content(
-                &message.content,
-                message.ephemeral.as_ref(),
-            ))
-            .is_some_and(|(text, _)| self.translate_menu_offered(chat_id, text))
-        {
+        if self.message_can_translate(chat_id, &message) {
             item!(
                 order::TRANSLATE,
                 gpui_kit::assets::IconName::Languages,

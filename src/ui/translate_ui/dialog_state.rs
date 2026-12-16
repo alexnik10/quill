@@ -6,6 +6,7 @@ use super::TranslateSource;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::{Entity, Subscription};
 use quill::ids::RequestId;
+use quill::translate::TranslationTone;
 
 /// Where the box's request stands. `Refused`: it could not be sent
 /// (offline, a closed client), so the box says it failed instead of
@@ -26,6 +27,7 @@ pub(super) enum TranslateAsk {
 #[derive(Clone, Debug)]
 pub(super) struct TranslateBox {
     pub(super) source: TranslateSource,
+    pub(super) tone: TranslationTone,
     pub(super) ask: TranslateAsk,
     pub(super) expanded: bool,
 }
@@ -34,6 +36,7 @@ impl TranslateBox {
     pub(super) fn new(source: TranslateSource) -> Self {
         Self {
             source,
+            tone: TranslationTone::Neutral,
             ask: TranslateAsk::Idle,
             expanded: false,
         }

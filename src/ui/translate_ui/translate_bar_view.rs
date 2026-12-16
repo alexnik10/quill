@@ -3,6 +3,7 @@
 use super::pump_scan::PumpKey;
 use super::*;
 use crate::ui::settings_window::rows::{group, link_row, switch_row};
+use quill::ids::RequestId;
 use quill::lang::{keys, tr, tr_with, trn};
 
 impl QuillApp {
@@ -337,10 +338,14 @@ impl QuillApp {
             let Some(to) = to.filter(|_| automatic || !message.is_outgoing) else {
                 continue;
             };
-            if let Some(Translation::Done { text, entities }) =
-                session.message_translation(chat_id, message.id, to)
-            {
-                replace_content_text(&mut message.content, text, entities);
+            match session.message_translation(chat_id, message.id, to) {
+                Some(Translation::Done { text, entities }) => {
+                    replace_content_text(&mut message.content, text, entities);
+                }
+                Some(Translation::DoneRich(rich)) => {
+                    replace_content_rich(&mut message.content, rich.clone());
+                }
+                _ => {}
             }
         }
     }
@@ -353,6 +358,7 @@ impl QuillApp {
                 .translate
                 .revision
                 .wrapping_add(s.messages.summaries.revision)
+                .wrapping_add(s.messages.ai_compose.transcript_revision)
         })
     }
 
@@ -490,7 +496,7 @@ impl QuillApp {
             && self
                 .session_mut()
                 .is_some_and(|session| session.retry_failed_translations(chat_id));
-        let wanted: Vec<MessageId> = {
+        let wanted: Vec<(MessageId, bool)> = {
             let Some(session) = self.session() else {
                 self.translate.pump.insert(chat_id.0, scan);
                 return followed || retried;
@@ -509,7 +515,7 @@ impl QuillApp {
             let revision = history.messages.revision();
             // Only the messages that wanted a translation, or were stored
             // or changed since the last pass (`pump_scan`).
-            let found: Vec<MessageId> = scan
+            let found: Vec<(MessageId, bool)> = scan
                 .candidates(
                     &key,
                     || history.messages.keys().rev().copied().collect(),
@@ -519,21 +525,21 @@ impl QuillApp {
                 .filter_map(|id| history.messages.get(&id))
                 .filter(|m| (model.automatic || !m.is_outgoing) && !m.pending() && m.id.0 > 0)
                 .filter(|m| {
-                    translatable_content(&m.content).is_some_and(|(text, _)| {
-                        detect_language(text)
+                    translatable_message_text(&m.content).is_some_and(|text| {
+                        detect_language(&text)
                             .is_none_or(|lang| lang != model.to && !skip.contains(&lang))
                             && text.chars().any(char::is_alphabetic)
                     })
                 })
                 .filter(|m| session.translation_unsettled(chat_id, m.id, model.to))
-                .map(|m| m.id)
+                .map(|m| (m.id, matches!(m.content, MessageContent::RichMessage(_))))
                 .collect();
             // The scan keeps every unsettled message, failed ones that ran
             // out of attempts included: a reconnect gives them back.
-            scan.record(key, revision, found.iter().map(|id| id.0).collect());
+            scan.record(key, revision, found.iter().map(|(id, _)| id.0).collect());
             found
                 .into_iter()
-                .filter(|id| session.needs_translation(chat_id, *id, model.to))
+                .filter(|(id, _)| session.needs_translation(chat_id, *id, model.to))
                 .take(room)
                 .collect()
         };
@@ -542,12 +548,19 @@ impl QuillApp {
             #[cfg(test)]
             self.translate
                 .asked
-                .extend(wanted.into_iter().map(|id| (id, model.to)));
+                .extend(wanted.into_iter().map(|(id, _)| (id, model.to)));
             return followed || retried;
         };
         let mut sent = false;
-        for id in wanted {
-            sent |= live.driver.translate_message(chat_id, id, model.to).is_ok();
+        for (id, is_rich) in wanted {
+            if is_rich {
+                sent |= live
+                    .driver
+                    .translate_message_rich_message(chat_id, id, model.to, TranslationTone::Neutral)
+                    .is_ok();
+            } else {
+                sent |= live.driver.translate_message(chat_id, id, model.to).is_ok();
+            }
         }
         followed || sent || retried
     }

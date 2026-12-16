@@ -6,11 +6,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::message_text::rich_text_line;
 use super::shell::{DialogKind, QuillShell};
 use super::*;
 use crate::ui::status_note::StatusNote;
-use crate::ui::user_error::user_error_for;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -18,20 +16,22 @@ use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use quill::ids::{ChatId, MessageId, RequestId};
+use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr, tr_with};
 use quill::state::{HistoryMessage, Session, Translation};
-use quill::telegram::envelope::ChatKind;
+use quill::telegram::envelope::{ChatKind, MessageContent, RichMessageContent};
 use quill::text::TextEntity;
 use quill::translate::{
-    TranslatePrefs, bar_label_for, choose_translate_to, detect_language, language_name,
-    offer_language, replace_content_text, search_languages, tracking_enabled, translatable_content,
+    TranslatePrefs, TranslationTone, bar_label_for, choose_translate_to, detect_language,
+    language_name, offer_language, replace_content_rich, replace_content_text, search_languages,
+    tracking_enabled, translatable_message_text,
 };
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use dialog_state::{TranslateAsk, TranslateBox, TranslateDialog, TranslateStage};
+use dialog_state::{TranslateBox, TranslateDialog, TranslateStage};
 
 /// Messages with a translation request in flight at once (tdesktop sends
 /// batches of 20).
@@ -55,6 +55,17 @@ pub(super) enum TranslateSource {
     },
     /// Selected text (`translateText`).
     Selection { chat_id: ChatId, text: String },
+    /// A rich message (`translateMessageRichMessage`).
+    RichMessage {
+        chat_id: ChatId,
+        message_id: MessageId,
+        rich: RichMessageContent,
+    },
+    /// Rich editor draft (`translateRichMessage`).
+    RichDraft {
+        chat_id: ChatId,
+        rich: RichMessageContent,
+    },
 }
 
 /// A line under the bar with one action ("Undo", "Settings").
@@ -214,14 +225,14 @@ impl QuillApp {
         {
             return *value;
         }
-        let texts: Vec<&str> = history
+        let texts: Vec<Cow<'_, str>> = history
             .ordered()
             .into_iter()
             .rev()
             .filter(|message| !message.is_outgoing || session.chat_auto_translate(chat_id))
-            .filter_map(|message| translatable_content(&message.content).map(|(text, _)| text))
+            .filter_map(|message| translatable_message_text(&message.content))
             .collect();
-        let value = offer_language(texts, skip);
+        let value = offer_language(texts.iter().map(Cow::as_ref), skip);
         // A re-entrant call skips caching: the value is recomputed next time.
         if let Ok(mut offers) = self.translate.offer.try_borrow_mut() {
             // A chat per window is a handful; a long session of chats is not
@@ -335,41 +346,7 @@ impl QuillApp {
     // Opening
     // ---------------------------------------------------------------------
 
-    /// Message menu → Translate: the whole message.
-    pub(super) fn open_translate_message(
-        &mut self,
-        chat_id: ChatId,
-        message_id: MessageId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let content = self
-            .session()
-            .and_then(|s| s.histories.get(&chat_id.0))
-            .and_then(|h| h.messages.get(&message_id.0))
-            .and_then(|m| {
-                translatable_content(&m.content)
-                    .map(|(text, entities)| (text.to_string(), entities.to_vec()))
-            });
-        let Some((text, entities)) = content else {
-            return;
-        };
-        let to = self.translate_target(chat_id);
-        self.new_translate_dialog(
-            TranslateStage::Box(TranslateBox::new(TranslateSource::Message {
-                chat_id,
-                message_id,
-                text,
-                entities,
-            })),
-            to,
-            window,
-            cx,
-        );
-        self.request_dialog_translation(cx);
-        cx.notify();
-    }
-
+    // Opening, request, and body rendering live in `rich_box.rs`.
     /// Message menu → Translate Selected Text.
     pub(super) fn open_translate_selection(
         &mut self,
@@ -451,55 +428,6 @@ impl QuillApp {
     pub(super) fn close_translate_dialog(&mut self, cx: &mut Context<Self>) {
         self.release_dialog_job();
         self.translate.dialog = None;
-        cx.notify();
-    }
-
-    /// Ask TDLib to translate what the box shows into its language.
-    fn request_dialog_translation(&mut self, cx: &mut Context<Self>) {
-        // The screen's fields by name: the dialog stays borrowed beside
-        // `live` and the note.
-        let Some(dialog) = self.screen.translate.dialog.as_mut() else {
-            return;
-        };
-        let to = dialog.to;
-        let Some(shown) = dialog.current_box_mut() else {
-            return;
-        };
-        match shown.source.clone() {
-            TranslateSource::Message {
-                chat_id,
-                message_id,
-                ..
-            } => {
-                shown.ask = TranslateAsk::Idle;
-                if let Some(live) = self.live.as_mut()
-                    && let Err(err) = live.driver.translate_message(chat_id, message_id, to)
-                {
-                    shown.ask = TranslateAsk::Refused;
-                    self.set_note(StatusNote::error(user_error_for(
-                        keys::Q_NOTES_FAILED_TRANSLATE,
-                        &err,
-                    )));
-                }
-            }
-            TranslateSource::Selection { text, .. } => {
-                if let Some(live) = self.live.as_mut() {
-                    if let TranslateAsk::Job(old) = shown.ask {
-                        live.driver.session.drop_text_translation(old);
-                    }
-                    match live.driver.translate_selection(&text, to) {
-                        Ok(job) => shown.ask = TranslateAsk::Job(job),
-                        Err(err) => {
-                            shown.ask = TranslateAsk::Refused;
-                            self.set_note(StatusNote::error(user_error_for(
-                                keys::Q_NOTES_FAILED_TRANSLATE,
-                                &err,
-                            )));
-                        }
-                    }
-                }
-            }
-        }
         cx.notify();
     }
 
@@ -630,188 +558,6 @@ impl QuillApp {
                         this.close_kit_dialog_if_done(DialogKind::Translate, window, cx);
                     })),
             )
-            .into_any_element()
-    }
-
-    /// The translation the box shows right now.
-    fn dialog_translation(&self) -> Option<Translation> {
-        let dialog = self.translate.dialog.as_ref()?;
-        let session = self.session()?;
-        let shown = dialog.current_box()?;
-        // The request never went out: failed, not pending.
-        if shown.ask == TranslateAsk::Refused {
-            return Some(Translation::failed(String::new()));
-        }
-        match &shown.source {
-            TranslateSource::Message {
-                chat_id,
-                message_id,
-                ..
-            } => session
-                .message_translation(*chat_id, *message_id, dialog.to)
-                .cloned(),
-            TranslateSource::Selection { .. } => match shown.ask {
-                TranslateAsk::Job(job) => session.text_translation(job).cloned(),
-                TranslateAsk::Idle | TranslateAsk::Refused => None,
-            },
-        }
-    }
-
-    fn translate_box_body(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(dialog) = self.translate.dialog.as_ref() else {
-            return div().into_any_element();
-        };
-        let TranslateStage::Box(shown) = &dialog.stage else {
-            return div().into_any_element();
-        };
-        let (chat_id, original, entities): (ChatId, String, Vec<TextEntity>) = match &shown.source {
-            TranslateSource::Message {
-                chat_id,
-                text,
-                entities,
-                ..
-            } => (*chat_id, text.clone(), entities.clone()),
-            TranslateSource::Selection { chat_id, text } => (*chat_id, text.clone(), Vec::new()),
-        };
-        let font = self.msg_font();
-        let theme = cx.theme();
-        let (muted, border) = (theme.muted_foreground, theme.border);
-        let copy_blocked = self
-            .session()
-            .is_some_and(|s| s.chat_has_protected_content(chat_id));
-        let long = original.chars().count() > LONG_ORIGINAL || original.contains('\n');
-        let collapsed = long && !shown.expanded;
-        let seen = crate::ui::message_text::revealed::Revealed::default();
-        let no_emoji = HashMap::new();
-
-        let mut original_box =
-            div()
-                .id("translate-original")
-                .w_full()
-                .min_w_0()
-                .child(rich_text_line(
-                    &original,
-                    &entities,
-                    (0, 1),
-                    false,
-                    &seen,
-                    font,
-                    &no_emoji,
-                    cx,
-                ));
-        if collapsed {
-            original_box = original_box
-                .max_h(font * (ORIGINAL_LINES * 1.5))
-                .overflow_hidden();
-        }
-        let original_row = div()
-            .flex()
-            .items_start()
-            .gap_2()
-            .child(div().flex_1().min_w_0().child(original_box))
-            .when(collapsed, |row| {
-                row.child(
-                    Button::new("translate-show-original")
-                        .label(tr(keys::Q_MISC_SHOW))
-                        .ghost()
-                        .small()
-                        .text_color(accent())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(dialog) = this.translate.dialog.as_mut()
-                                && let TranslateStage::Box(shown) = &mut dialog.stage
-                            {
-                                shown.expanded = true;
-                            }
-                            cx.notify();
-                        })),
-                )
-            });
-
-        let translation = self.dialog_translation();
-        let copy_text = match &translation {
-            Some(Translation::Done { text, .. }) if !copy_blocked => Some(text.clone()),
-            _ => None,
-        };
-        let heading = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_2()
-            .child(
-                div()
-                    .font_semibold()
-                    .text_sm()
-                    .text_color(accent())
-                    .child(language_name(dialog.to)),
-            )
-            .when_some(copy_text, |row, text| {
-                row.child(
-                    Button::new("translate-copy")
-                        .icon(gpui_kit::assets::IconName::Copy)
-                        .ghost()
-                        .small()
-                        .accessibility_label(tr(keys::Q_MISC_COPY_TRANSLATION))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-                            this.set_note(StatusNote::info(tr(keys::Q_MISC_TRANSLATION_COPIED)));
-                            cx.notify();
-                        })),
-                )
-            });
-        let result: AnyElement = match translation {
-            Some(Translation::Done { text, entities }) => div()
-                .id("translate-result")
-                .w_full()
-                .min_w_0()
-                .child(rich_text_line(
-                    &text,
-                    &entities,
-                    (0, 2),
-                    false,
-                    &seen,
-                    font,
-                    &no_emoji,
-                    cx,
-                ))
-                .into_any_element(),
-            Some(Translation::Failed { .. }) => div()
-                .id("translate-failed")
-                .italic()
-                .text_sm()
-                .text_color(muted)
-                .child(tr(keys::TRANSLATE_BOX_ERROR))
-                .into_any_element(),
-            // Pending, or the request could not be sent (demo, offline):
-            // tdesktop's placeholder is a few grey lines.
-            Some(Translation::Pending { .. }) | None => {
-                let lines = (original.chars().count() / 40 + 1).clamp(1, 3);
-                div()
-                    .id("translate-loading")
-                    .flex()
-                    .flex_col()
-                    .gap_1p5()
-                    .children((0..lines).map(|line| {
-                        div()
-                            .h(px(10.))
-                            .w(relative(if line + 1 == lines && lines > 1 {
-                                0.55
-                            } else {
-                                1.
-                            }))
-                            .rounded_md()
-                            .bg(border)
-                    }))
-                    .into_any_element()
-            }
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(original_row)
-            .child(div().h(px(1.)).w_full().bg(border))
-            .child(heading)
-            .child(result)
             .into_any_element()
     }
 
@@ -982,9 +728,15 @@ crate::ui::shell::register_dialogs! {
 mod demo;
 mod dialog_state;
 mod pump_scan;
+mod rich_box;
 mod translate_bar_view;
 
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 #[path = "pump_tests.rs"]
 mod pump_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "rich_box_tests.rs"]
+mod rich_box_tests;

@@ -262,6 +262,10 @@ pub enum MessagesPurpose {
     /// is `formattedText`; the request's id finds the translation it asked
     /// for (`Translation::Pending`).
     TranslateJob,
+    /// `translateRichMessage` / `translateMessageRichMessage` (TDLib
+    /// 1.8.71/72). Response is `richMessage`; settled strictly by
+    /// `RequestId` into `Translation::DoneRich`.
+    TranslateRichJob,
     /// `summarizeMessage`. Response is `formattedText`; the request's id
     /// finds the summary it asked for (`MessageSummary::Asking`).
     SummarizeMessage,

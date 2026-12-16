@@ -30,6 +30,8 @@ pub(crate) enum AiComposeView {
     StyleEditor(StyleEditor),
     /// The editor's icon picker, over the same editor.
     StyleIcon(StyleEditor),
+    /// Lookup a shared custom style by name or `t.me/addstyle/<slug>` link.
+    FindStyle,
 }
 
 impl AiComposeView {
@@ -37,14 +39,14 @@ impl AiComposeView {
     pub(super) fn editor(&self) -> Option<&StyleEditor> {
         match self {
             Self::StyleEditor(editor) | Self::StyleIcon(editor) => Some(editor),
-            Self::Card { .. } | Self::Languages | Self::About => None,
+            Self::Card { .. } | Self::Languages | Self::About | Self::FindStyle => None,
         }
     }
 
     pub(super) fn editor_mut(&mut self) -> Option<&mut StyleEditor> {
         match self {
             Self::StyleEditor(editor) | Self::StyleIcon(editor) => Some(editor),
-            Self::Card { .. } | Self::Languages | Self::About => None,
+            Self::Card { .. } | Self::Languages | Self::About | Self::FindStyle => None,
         }
     }
 
@@ -263,10 +265,12 @@ pub(crate) struct AiComposeOpen {
 pub(crate) struct AiComposeUi {
     pub(super) open: Option<AiComposeOpen>,
     pub(super) language_search: Entity<TextareaState>,
+    pub(super) style_search: Entity<TextareaState>,
     pub(super) style_name: Entity<TextareaState>,
     pub(super) style_prompt: Entity<TextareaState>,
     pub(super) preview: Option<AiStylePreview>,
     pub(super) apply_in_place: Option<ApplyInPlace>,
+    pub(super) chat_params_write: Option<RequestId>,
 }
 
 impl crate::ui::on_screen::Farewell for AiComposeUi {}
@@ -276,6 +280,11 @@ impl AiComposeUi {
         let language_search = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .placeholder(tr(keys::Q_MISC_SEARCH_LANGUAGES))
+                .auto_grow(1, 1)
+        });
+        let style_search = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(tr(keys::Q_AI_COMPOSE_FIND_STYLE_PLACEHOLDER))
                 .auto_grow(1, 1)
         });
         let style_name = cx.new(|cx| {
@@ -314,10 +323,12 @@ impl AiComposeUi {
         Self {
             open: None,
             language_search,
+            style_search,
             style_name,
             style_prompt,
             preview: None,
             apply_in_place: None,
+            chat_params_write: None,
         }
     }
 }

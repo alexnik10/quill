@@ -12,9 +12,30 @@ pub(in crate::ui) struct SendOptionsState {
     preview_off: bool,
     scheduled: bool,
     kind: quill::schedule::ScheduleKind,
+    pub(in crate::ui) has_ai_chat_style: bool,
+    pub(in crate::ui) ai_compose_available: bool,
 }
 
 impl QuillApp {
+    /// Slice parity:platform-offline-errors — use the submitted schedule,
+    /// before the composer resets its one-shot scheduling choice.
+    pub(in crate::ui) fn send_started_note(
+        &self,
+        scheduling: ComposerScheduling,
+        online_note: &str,
+    ) -> StatusNote {
+        let offline = self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.driver.session.is_offline());
+        let note = quill::composer::send_started_note(offline, scheduling, online_note);
+        if offline {
+            StatusNote::info(note)
+        } else {
+            StatusNote::silent(note)
+        }
+    }
+
     /// M1: the composer's `messageSendOptions` for the next send.
     pub(in crate::ui) fn composer_send_options(&self, once: SendOnce) -> SendOptions {
         let send = self.pending_send();
@@ -245,16 +266,36 @@ impl QuillApp {
     /// and the schedule kind. Read before the menu is built, since it is
     /// built while the app is being updated.
     pub(in crate::ui) fn send_options_state(&self) -> SendOptionsState {
+        let chat_id = self.open_chat_id();
+        let secret = self.open_chat_is_secret();
+        let has_ai_chat_style = !secret
+            && chat_id.is_some_and(|id| {
+                self.session().is_some_and(|s| {
+                    s.messages
+                        .ai_compose
+                        .chat_text_composition_parameters(id)
+                        .is_some()
+                })
+            });
+        let ai_compose_available = !secret
+            && !self.chat_ui.rich.editor_open()
+            && chat_id.is_some()
+            && self
+                .session()
+                .is_some_and(|s| !s.messages.ai_compose.styles.is_empty());
         SendOptionsState {
             silent: self.composer_effective_silent(),
             preview_off: self.pending_send().preview.disabled,
             scheduled: !matches!(self.pending_send().scheduling, ComposerScheduling::None),
             kind: self.schedule_kind(),
+            has_ai_chat_style,
+            ai_compose_available,
         }
     }
 
     /// Send options for the next message (right-click on Send, like the
-    /// official desktop client): silent send, scheduling, link previews.
+    /// official desktop client): silent send, scheduling, link previews,
+    /// and AI rewrite options.
     pub(in crate::ui) fn send_options_menu(
         owner: WeakEntity<Self>,
         state: SendOptionsState,
@@ -265,39 +306,69 @@ impl QuillApp {
             preview_off,
             scheduled,
             kind,
+            has_ai_chat_style,
+            ai_compose_available,
         } = state;
         let toggle_silent = owner.clone();
         let schedule = owner.clone();
-        let toggle_preview = owner;
-        menu.item(
-            PopupMenuItem::new(tr(keys::SEND_SILENT_MESSAGE))
-                .checked(silent)
-                .on_click(move |_, _, cx| {
-                    let _ = toggle_silent.update(cx, |this, cx| {
-                        this.toggle_composer_silent();
-                        cx.notify();
-                    });
-                }),
-        )
-        .item(
-            PopupMenuItem::new(kind.menu_label(scheduled)).on_click(move |_, window, cx| {
-                let _ = schedule.update(cx, |this, cx| {
-                    this.open_schedule_picker(ScheduleTarget::Composer, window, cx);
-                });
-            }),
-        )
-        .item(
-            PopupMenuItem::new(tr(keys::Q_CHAT_LINK_PREVIEW))
-                .checked(!preview_off)
-                .on_click(move |_, _, cx| {
-                    let _ = toggle_preview.update(cx, |this, cx| {
-                        this.update_pending_send(|send| {
-                            send.preview.disabled = !send.preview.disabled
+        let toggle_preview = owner.clone();
+        let turn_off_ai = owner.clone();
+        let open_ai = owner;
+        let mut menu = menu
+            .item(
+                PopupMenuItem::new(tr(keys::SEND_SILENT_MESSAGE))
+                    .checked(silent)
+                    .on_click(move |_, _, cx| {
+                        let _ = toggle_silent.update(cx, |this, cx| {
+                            this.toggle_composer_silent();
+                            cx.notify();
                         });
-                        cx.notify();
+                    }),
+            )
+            .item(
+                PopupMenuItem::new(kind.menu_label(scheduled)).on_click(move |_, window, cx| {
+                    let _ = schedule.update(cx, |this, cx| {
+                        this.open_schedule_picker(ScheduleTarget::Composer, window, cx);
                     });
                 }),
-        )
+            )
+            .item(
+                PopupMenuItem::new(tr(keys::Q_CHAT_LINK_PREVIEW))
+                    .checked(!preview_off)
+                    .on_click(move |_, _, cx| {
+                        let _ = toggle_preview.update(cx, |this, cx| {
+                            this.update_pending_send(|send| {
+                                send.preview.disabled = !send.preview.disabled
+                            });
+                            cx.notify();
+                        });
+                    }),
+            );
+        if has_ai_chat_style {
+            menu = menu.separator().item(
+                PopupMenuItem::new(tr(keys::AI_COMPOSE_AUTO_REWRITE_TURN_OFF)).on_click(
+                    move |_, _, cx| {
+                        let _ = turn_off_ai.update(cx, |this, cx| {
+                            if let Some(chat_id) = this.open_chat_id() {
+                                this.clear_chat_ai_style(chat_id, cx);
+                            }
+                        });
+                    },
+                ),
+            );
+        }
+        if ai_compose_available {
+            menu = menu.item(
+                PopupMenuItem::new(tr(keys::AI_COMPOSE_REWRITE_WITH_AI)).on_click(
+                    move |_, window, cx| {
+                        let _ = open_ai.update(cx, |this, cx| {
+                            this.open_ai_compose(window, cx);
+                        });
+                    },
+                ),
+            );
+        }
+        menu
     }
 
     /// Chips for send options that differ from the default (silent,
@@ -312,6 +383,7 @@ impl QuillApp {
             self.silent_option_chip(cx),
             self.schedule_option_chip(cx),
             self.preview_option_chip(cx),
+            self.ai_chat_style_option_chip(cx),
             self.rich_editor_entry(cx),
         ]
         .into_iter()
@@ -615,6 +687,33 @@ impl QuillApp {
                     );
                 })),
         );
+        if !self.open_chat_is_secret() {
+            buttons = buttons
+                .child(
+                    Button::new("rich-ai-fix-speech")
+                        .label(tr(keys::Q_AI_COMPOSE_FIX_SPEECH_RICH))
+                        .ghost()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.run_ai_composer_action(
+                                cx,
+                                tr(keys::Q_AI_COMPOSE_AI_CLEANING_SPEECH),
+                                |live, chat_id, text| {
+                                    let blocks = quill::rich::preview_blocks(text);
+                                    live.driver
+                                        .fix_recognized_rich_message_with_ai(chat_id, &blocks)
+                                },
+                            );
+                        })),
+                )
+                .child(
+                    Button::new("rich-translate")
+                        .label(tr(keys::CONTEXT_TRANSLATE))
+                        .ghost()
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_translate_rich_draft(window, cx);
+                        })),
+                );
+        }
         buttons = buttons.child(
             Button::new("rich-editor-close")
                 .label("\u{2715}")
@@ -738,7 +837,11 @@ impl QuillApp {
 }
 
 /// A send-option chip of the composer's option row.
-fn option_chip(id: &'static str, label: String, cx: &mut Context<QuillApp>) -> Stateful<Div> {
+pub(in crate::ui) fn option_chip(
+    id: &'static str,
+    label: String,
+    cx: &mut Context<QuillApp>,
+) -> Stateful<Div> {
     div()
         .id(id)
         .flex()

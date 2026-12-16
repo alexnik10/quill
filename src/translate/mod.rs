@@ -14,9 +14,10 @@
 #![deny(clippy::indexing_slicing)]
 
 use crate::ids::AccountKey;
-use crate::telegram::envelope::MessageContent;
+use crate::telegram::envelope::{MessageContent, RichMessageContent};
 use crate::text::TextEntity;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 /// Languages `translateText.to_language_code` accepts, as
 /// `(code, English name, native name)`. A subset of the schema's list
@@ -820,6 +821,37 @@ pub fn offer_language<'a>(
     tally.into_iter().max_by_key(|(_, n)| *n).map(|(c, _)| c)
 }
 
+/// Tone passed to `translateRichMessage` and `translateMessageRichMessage`
+/// (`schema/td_api.tl:13938-13961`). TDLib accepts `"formal"`, `"neutral"`,
+/// `"casual"`, or `""` (equivalent to `"neutral"`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum TranslationTone {
+    #[default]
+    Neutral,
+    Formal,
+    Casual,
+}
+
+impl TranslationTone {
+    pub const ALL: [Self; 3] = [Self::Neutral, Self::Formal, Self::Casual];
+
+    pub fn as_tdlib(self) -> &'static str {
+        match self {
+            Self::Neutral => "neutral",
+            Self::Formal => "formal",
+            Self::Casual => "casual",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "formal" => Self::Formal,
+            "casual" => Self::Casual,
+            _ => Self::Neutral,
+        }
+    }
+}
+
 /// The text (or caption) a translation of `content` applies to, with its
 /// entities; `None` for content with no text.
 pub fn translatable_content(content: &MessageContent) -> Option<(&str, &[TextEntity])> {
@@ -834,6 +866,30 @@ pub fn translatable_content(content: &MessageContent) -> Option<(&str, &[TextEnt
         _ => return None,
     };
     (!text.is_empty()).then_some((text, entities))
+}
+
+/// Plain text for language detection and menu/bar gating, covering both
+/// text/caption messages and `MessageContent::RichMessage`.
+pub fn translatable_message_text(content: &MessageContent) -> Option<Cow<'_, str>> {
+    if let Some((text, _)) = translatable_content(content) {
+        return Some(Cow::Borrowed(text));
+    }
+    if let MessageContent::RichMessage(rich) = content {
+        let text = rich.copy_text();
+        if !text.trim().is_empty() {
+            return Some(Cow::Owned(text));
+        }
+    }
+    None
+}
+
+/// Replace a `MessageContent::RichMessage` with its translated blocks.
+pub fn replace_content_rich(content: &mut MessageContent, rich: RichMessageContent) -> bool {
+    let MessageContent::RichMessage(slot) = content else {
+        return false;
+    };
+    *slot = rich;
+    true
 }
 
 /// Replace the text (or caption) of `content` with a translation. Returns

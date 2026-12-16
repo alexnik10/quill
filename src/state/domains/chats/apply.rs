@@ -102,6 +102,7 @@ impl Session {
                 has_scheduled_messages,
                 message_sender,
                 is_translatable,
+                text_composition_parameters,
                 view_as_topics,
                 default_disable_notification,
                 background,
@@ -128,6 +129,9 @@ impl Session {
                 self.set_chat_background(chat_id.0, background);
                 self.set_chat_theme(chat_id.0, theme);
                 self.set_chat_protected(chat_id.0, has_protected_content);
+                self.messages
+                    .ai_compose
+                    .apply_chat_params_update(chat_id.0, text_composition_parameters);
                 if let Some(setting) = available_reactions {
                     self.chats_state
                         .chat_available_reactions

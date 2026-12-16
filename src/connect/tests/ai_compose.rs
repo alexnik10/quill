@@ -646,3 +646,276 @@ fn undrained_style_notices_stay_bounded() {
     assert!(h.ai_mut().take_style_notices().len() <= 8);
     assert!(h.ai_mut().take_style_op_failures().len() <= 8);
 }
+
+fn seed_secret_chat(h: &mut Harness, id: i64) {
+    h.feed(json!({
+        "@type": "updateNewChat",
+        "chat": {
+            "id": id,
+            "title": "Secret",
+            "type": {"@type": "chatTypeSecret", "secret_chat_id": id, "user_id": 7},
+            "unread_count": 0
+        }
+    }));
+}
+
+#[test]
+fn chat_text_composition_parameters_set_reset_rollback_and_updates() {
+    use crate::ai_compose::TextCompositionParameters;
+    use crate::state::ChatParamsOutcome;
+
+    let mut h = Harness::new();
+    let params = TextCompositionParameters {
+        translate_to_language_code: "es".into(),
+        style_name: "pirate".into(),
+        add_emojis: true,
+        fix_text: false,
+    };
+
+    // Optimistic set + ok commit settled by RequestId.
+    let req = h
+        .driver
+        .set_chat_text_composition_parameters(ChatId(7), Some(&params))
+        .expect("send setChatTextCompositionParameters");
+    assert_eq!(
+        h.ai().chat_text_composition_parameters(ChatId(7)),
+        Some(&params)
+    );
+    let wire = h.sent("setChatTextCompositionParameters");
+    assert_eq!(wire["chat_id"], 7);
+    assert_eq!(wire["text_composition_parameters"]["style_name"], "pirate");
+    h.answer(req, json!({"@type": "ok"}));
+    assert_eq!(
+        h.ai_mut().chat_params_answers.take(req),
+        Some(ChatParamsOutcome::Saved(Some(params.clone())))
+    );
+    assert_eq!(
+        h.ai().chat_text_composition_parameters(ChatId(7)),
+        Some(&params)
+    );
+
+    // Error on reset rolls back to server-confirmed active params.
+    let reset_req = h
+        .driver
+        .set_chat_text_composition_parameters(ChatId(7), None)
+        .expect("send reset");
+    assert_eq!(
+        h.sent("setChatTextCompositionParameters")["text_composition_parameters"],
+        Value::Null
+    );
+    assert_eq!(h.ai().chat_text_composition_parameters(ChatId(7)), None);
+    h.fail(reset_req, "RIGHTS_MISSING");
+    assert!(matches!(
+        h.ai_mut().chat_params_answers.take(reset_req),
+        Some(ChatParamsOutcome::Failed(_))
+    ));
+    assert_eq!(
+        h.ai().chat_text_composition_parameters(ChatId(7)),
+        Some(&params)
+    );
+
+    // Update push + updateNewChat.text_composition_parameters.
+    h.feed(json!({
+        "@type": "updateChatTextCompositionParameters",
+        "chat_id": 7,
+        "text_composition_parameters": null
+    }));
+    assert_eq!(h.ai().chat_text_composition_parameters(ChatId(7)), None);
+
+    h.feed(json!({
+        "@type": "updateNewChat",
+        "chat": {
+            "id": 9,
+            "title": "Styled Chat",
+            "type": {"@type": "chatTypePrivate", "user_id": 9},
+            "unread_count": 0,
+            "text_composition_parameters": {
+                "@type": "textCompositionParameters",
+                "translate_to_language_code": "",
+                "style_name": "",
+                "add_emojis": false,
+                "fix_text": true
+            }
+        }
+    }));
+    assert!(
+        h.ai()
+            .chat_text_composition_parameters(ChatId(9))
+            .is_some_and(|p| p.fix_text)
+    );
+
+    // Secret chats strictly refused without touching wire.
+    seed_secret_chat(&mut h, 31);
+    assert_invalid(
+        h.driver
+            .set_chat_text_composition_parameters(ChatId(31), Some(&params)),
+    );
+}
+
+#[test]
+fn ai_auto_rewrite_handles_compose_fix_flood_and_secret_chat() {
+    let mut h = Harness::new();
+    let req = h
+        .driver
+        .ai_auto_rewrite_request(ChatId(7), &compose("hello", "es", "formal", false))
+        .expect("compose rewrite");
+    h.answer(
+        req,
+        json!({"@type": "formattedText", "text": "Hola", "entities": []}),
+    );
+    let ok = h.ai_mut().auto_rewrite_answers.take(req).expect("answered");
+    assert_eq!(ok.expect("ok").text, "Hola");
+
+    let fix_req = h
+        .driver
+        .ai_auto_rewrite_request(
+            ChatId(7),
+            &AiRequest::Fix {
+                text: "helo".into(),
+            },
+        )
+        .expect("fix rewrite");
+    h.fail(fix_req, "AICOMPOSE_FLOOD_PREMIUM");
+    assert_eq!(
+        h.ai_mut().auto_rewrite_answers.take(fix_req),
+        Some(Err(AiBoxError::FloodPremium))
+    );
+
+    seed_secret_chat(&mut h, 31);
+    assert_invalid(
+        h.driver
+            .ai_auto_rewrite_request(ChatId(31), &compose("hi", "", "pirate", false)),
+    );
+}
+
+#[test]
+fn fix_recognized_text_with_ai_settles_keeps_literal_markup_and_handles_flood() {
+    use crate::ids::MessageId;
+    use crate::state::{TranscriptFixStage, TranscriptView};
+
+    let mut h = Harness::new();
+    let raw = "uh *literal* asterisks wait";
+    let first = h
+        .driver
+        .fix_recognized_text_with_ai(ChatId(7), MessageId(50), raw)
+        .expect("send fixRecognizedTextWithAi");
+    let wire = h.sent("fixRecognizedTextWithAi");
+    assert_eq!(wire["text"]["text"], raw);
+    assert_eq!(wire["text"]["entities"], json!([]));
+
+    // A newer request supersedes `first`; answering `first` later must not overwrite.
+    let second = h
+        .driver
+        .fix_recognized_text_with_ai(ChatId(7), MessageId(50), raw)
+        .expect("newer fix request");
+    h.answer(
+        first,
+        json!({"@type": "formattedText", "text": "Stale answer.", "entities": []}),
+    );
+    assert!(matches!(
+        h.ai().transcript_fix(ChatId(7), MessageId(50)),
+        Some(TranscriptFixStage::Fixing { request, .. }) if *request == second
+    ));
+
+    h.answer(
+        second,
+        json!({"@type": "formattedText", "text": "Clean *literal* asterisks.", "entities": []}),
+    );
+    assert_eq!(
+        h.ai().transcript_fix(ChatId(7), MessageId(50)),
+        Some(&TranscriptFixStage::Fixed {
+            original: raw.into(),
+            cleaned: "Clean *literal* asterisks.".into(),
+            entities: Vec::new(),
+            view: TranscriptView::Cleaned,
+        })
+    );
+    h.ai_mut()
+        .toggle_transcript_fix_view(ChatId(7), MessageId(50));
+    assert!(matches!(
+        h.ai().transcript_fix(ChatId(7), MessageId(50)),
+        Some(TranscriptFixStage::Fixed {
+            view: TranscriptView::Original,
+            ..
+        })
+    ));
+
+    // AICOMPOSE_FLOOD_PREMIUM preserves original transcript and emits a notice.
+    let flood_req = h
+        .driver
+        .fix_recognized_text_with_ai(ChatId(7), MessageId(51), "original words")
+        .expect("send flood test");
+    h.fail(flood_req, "AICOMPOSE_FLOOD_PREMIUM");
+    assert_eq!(
+        h.ai().transcript_fix(ChatId(7), MessageId(51)),
+        Some(&TranscriptFixStage::Failed {
+            original: "original words".into(),
+            error: AiBoxError::FloodPremium,
+        })
+    );
+    let notices = h.ai_mut().take_transcript_notices();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].error, AiBoxError::FloodPremium);
+
+    seed_secret_chat(&mut h, 31);
+    assert_invalid(
+        h.driver
+            .fix_recognized_text_with_ai(ChatId(31), MessageId(1), "hi"),
+    );
+}
+
+#[test]
+fn fix_recognized_rich_message_with_ai_settles_blocks_and_flood_premium() {
+    use crate::rich::RichBlock;
+    use crate::state::AiResult;
+
+    let mut h = Harness::new();
+    let blocks = vec![RichBlock::Paragraph {
+        text: "um hello world".into(),
+        entities: Vec::new(),
+        buttons: Vec::new(),
+    }];
+    let req = h
+        .driver
+        .fix_recognized_rich_message_with_ai(ChatId(7), &blocks)
+        .expect("send fixRecognizedRichMessageWithAi");
+    assert_eq!(
+        h.sent("fixRecognizedRichMessageWithAi")["@type"],
+        "fixRecognizedRichMessageWithAi"
+    );
+    h.answer(
+        req,
+        json!({
+            "@type": "richMessage",
+            "blocks": [{"@type": "pageBlockParagraph", "text": {"@type": "richTextPlain", "text": "Hello, world."}}],
+            "is_full": true
+        }),
+    );
+    assert_eq!(h.driver.session.messages.ai_answers.len(), 1);
+    assert!(matches!(
+        &h.driver.session.messages.ai_answers[0].result,
+        AiResult::Blocks(rich, _) if rich.copy_text() == "Hello, world."
+    ));
+    h.driver.session.messages.ai_answers.clear();
+
+    let flood = h
+        .driver
+        .fix_recognized_rich_message_with_ai(ChatId(7), &blocks)
+        .expect("send rich flood");
+    h.fail(flood, "AICOMPOSE_FLOOD_PREMIUM");
+    assert!(matches!(
+        h.driver
+            .session
+            .messages
+            .ai_answers
+            .first()
+            .map(|a| &a.result),
+        Some(AiResult::FloodPremium)
+    ));
+
+    seed_secret_chat(&mut h, 31);
+    assert_invalid(
+        h.driver
+            .fix_recognized_rich_message_with_ai(ChatId(31), &blocks),
+    );
+}

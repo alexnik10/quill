@@ -61,7 +61,36 @@ const POSTS: [(&str, &str); 8] = [
 ];
 
 impl QuillApp {
+    fn apply_translate_demo_appearance(&mut self, cx: &mut Context<Self>) {
+        let theme_override = match std::env::var("QUILL_DEMO_THEME").as_deref() {
+            Ok("light") => Some(quill::settings::ThemeChoice::Light),
+            Ok("dark") => Some(quill::settings::ThemeChoice::Dark),
+            _ => None,
+        };
+        let glass_on =
+            std::env::var("QUILL_DEMO_GLASSINESS").is_ok_and(|v| !v.is_empty() && v != "off");
+        let compact = std::env::var("QUILL_DEMO_DENSITY").as_deref() == Ok("compact");
+        let left_rail = std::env::var("QUILL_DEMO_FOLDER_RAIL").as_deref() == Ok("left");
+        if theme_override.is_some() || glass_on || compact || left_rail {
+            self.set_appearance(cx, |a| {
+                if let Some(theme) = theme_override {
+                    a.theme = theme;
+                }
+                if glass_on {
+                    a.material = quill::glass::Material::Glass;
+                }
+                if compact {
+                    a.density = quill::density::Density::Compact;
+                }
+                if left_rail {
+                    a.folder_tabs_view = quill::folder_icons::FolderTabsView::Left;
+                }
+            });
+        }
+    }
+
     fn demo_chat_translate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_translate_demo_appearance(cx);
         let mode = std::env::var("QUILL_DEMO_TRANSLATE").unwrap_or_default();
         let hidden = mode == "hidden";
         let dyn_sink: Arc<dyn DiagnosticSink> = self.demo_ui.sink.clone();
@@ -96,10 +125,57 @@ impl QuillApp {
                 },
             );
         }
+        if matches!(mode.as_str(), "rich" | "rich-box") {
+            let rich_post = serde_json::json!({
+                "@type": "updateNewMessage",
+                "message": {
+                    "id": 210,
+                    "chat_id": CHANNEL,
+                    "is_outgoing": false,
+                    "is_channel_post": true,
+                    "date": 1_790_645_000,
+                    "content": {
+                        "@type": "messageRichMessage",
+                        "message": {
+                            "@type": "richMessage",
+                            "blocks": [
+                                {"@type": "pageBlockSectionHeading", "size": 2, "text": {"@type": "richTextPlain", "text": "Запуск Quill 1.8.72"}},
+                                {"@type": "pageBlockParagraph", "text": {"@type": "richTextPlain", "text": "Новый релиз добавляет стили ИИ, очистку расшифровки речи и перевод форматированных сообщений."}}
+                            ],
+                            "is_full": true
+                        }
+                    }
+                }
+            })
+            .to_string();
+            if let Some(owned) = copy_and_parse(&rich_post, &self.demo_ui.seq, &dyn_sink) {
+                session.apply(owned);
+            }
+            let en_rich = serde_json::json!({
+                "@type": "richMessage",
+                "blocks": [
+                    {"@type": "pageBlockSectionHeading", "size": 2, "text": {"@type": "richTextPlain", "text": "Quill 1.8.72 Release"}},
+                    {"@type": "pageBlockParagraph", "text": {"@type": "richTextPlain", "text": "This release brings custom AI styles, speech transcript cleanup, and rich message translation with tone selection."}}
+                ],
+                "is_full": true
+            });
+            let (blocks, is_full) = quill::rich::parse_rich_message(&en_rich);
+            session.messages.translate.messages.insert(
+                (CHANNEL, 210, "en".to_string()),
+                Translation::DoneRich(quill::telegram::envelope::RichMessageContent {
+                    blocks,
+                    is_full,
+                    quote_texts: Default::default(),
+                }),
+            );
+        }
         session.open_chat(ChatId(CHANNEL));
         let translate = &mut session.messages.translate;
         translate.translatable_chats.insert(CHANNEL);
         translate.revision += 1;
+        if mode == "rich" {
+            session.set_chat_translated_to(ChatId(CHANNEL), Some("en"));
+        }
         if hidden {
             self.preferences.translate.prefs.set_bar_hidden(
                 &quill::ids::AccountKey::primary(),
@@ -110,6 +186,8 @@ impl QuillApp {
         // `box`: the translate box of the first post, as from its menu.
         if mode == "box" {
             self.open_translate_message(ChatId(CHANNEL), quill::ids::MessageId(201), window, cx);
+        } else if mode == "rich-box" {
+            self.open_translate_message(ChatId(CHANNEL), quill::ids::MessageId(210), window, cx);
         }
         cx.notify();
     }

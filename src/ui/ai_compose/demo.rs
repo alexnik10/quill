@@ -144,15 +144,51 @@ impl QuillApp {
         }
     }
 
+    fn apply_ai_demo_appearance(&mut self, cx: &mut Context<Self>) {
+        let theme_override = match std::env::var("QUILL_DEMO_THEME").as_deref() {
+            Ok("light") => Some(quill::settings::ThemeChoice::Light),
+            Ok("dark") => Some(quill::settings::ThemeChoice::Dark),
+            _ => None,
+        };
+        let glass_on =
+            std::env::var("QUILL_DEMO_GLASSINESS").is_ok_and(|v| !v.is_empty() && v != "off");
+        let compact = std::env::var("QUILL_DEMO_DENSITY").as_deref() == Ok("compact");
+        let left_rail = std::env::var("QUILL_DEMO_FOLDER_RAIL").as_deref() == Ok("left");
+        if theme_override.is_some() || glass_on || compact || left_rail {
+            self.set_appearance(cx, |a| {
+                if let Some(theme) = theme_override {
+                    a.theme = theme;
+                }
+                if glass_on {
+                    a.material = quill::glass::Material::Glass;
+                }
+                if compact {
+                    a.density = quill::density::Density::Compact;
+                }
+                if left_rail {
+                    a.folder_tabs_view = quill::folder_icons::FolderTabsView::Left;
+                }
+            });
+        }
+    }
+
     fn demo_ai_compose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_ai_demo_appearance(cx);
         let variant = std::env::var("QUILL_DEMO_AI").unwrap_or_default();
         if let Some(session) = self.demo_session.as_mut() {
             self.demo_ui.seq.store(session.last_seq, Ordering::SeqCst);
             seed_ai_compose(session, &self.demo_ui.seq, &self.demo_ui.sink);
+            if matches!(
+                variant.as_str(),
+                "chat-style" | "chat-style-find" | "chat-style-composer"
+            ) {
+                session.payments.premium_option = Some(true);
+            }
         }
         let draft = match variant.as_str() {
             "fix" | "loading" => TYPO_DRAFT,
-            "style" | "waiting" | "about" | "button" => DRAFT,
+            "style" | "waiting" | "about" | "button" | "chat-style" | "chat-style-find" => DRAFT,
+            "chat-style-composer" => "Let's ship the release build tonight!",
             _ => SPANISH_DRAFT,
         };
         self.set_composer_markup(draft, window, cx);
@@ -160,10 +196,45 @@ impl QuillApp {
             prefs.tooltip_hidden = variant != "button";
             prefs.style_tooltip_hidden = variant != "waiting";
         });
+        if variant == "chat-style-composer" {
+            self.demo_ai_chat_style_composer(cx);
+            return;
+        }
         if self.demo_ai_styles(&variant, window, cx) {
             return;
         }
         if variant == "button" {
+            cx.notify();
+            return;
+        }
+        if variant == "chat-style" {
+            if let Some(session) = self.demo_session.as_mut()
+                && let Some(chat_id) = session.open_chat_id()
+            {
+                session.messages.ai_compose.apply_chat_params_update(
+                    chat_id.0,
+                    Some(quill::ai_compose::TextCompositionParameters {
+                        translate_to_language_code: String::new(),
+                        style_name: "pirate".into(),
+                        add_emojis: true,
+                        fix_text: false,
+                    }),
+                );
+            }
+            self.open_ai_compose(window, cx);
+            self.demo_ai_answer(Ok(text_result(
+                "Ahoy crew! \u{26F5} Let's hoist sails for Thursday's launch — shout if anything blocks the deck!",
+                None,
+            )));
+            cx.notify();
+            return;
+        }
+        if variant == "chat-style-find" {
+            self.open_ai_compose(window, cx);
+            self.set_ai_compose_view(AiComposeView::FindStyle, cx);
+            self.ai_compose.style_search.update(cx, |input, cx| {
+                input.set_value("https://t.me/addstyle/pirate", window, cx);
+            });
             cx.notify();
             return;
         }
@@ -201,6 +272,101 @@ impl QuillApp {
                 }
             }
         }
+        cx.notify();
+    }
+
+    fn demo_ai_chat_style_composer(&mut self, cx: &mut Context<Self>) {
+        let dyn_sink: Arc<dyn DiagnosticSink> = self.demo_ui.sink.clone();
+        if let Some(session) = self.demo_session.as_mut()
+            && let Some(chat_id) = session.open_chat_id()
+        {
+            session.messages.ai_compose.apply_chat_params_update(
+                chat_id.0,
+                Some(quill::ai_compose::TextCompositionParameters {
+                    translate_to_language_code: String::new(),
+                    style_name: "pirate".into(),
+                    add_emojis: true,
+                    fix_text: false,
+                }),
+            );
+            const CLEAN_TRANSCRIPT: &str =
+                "also i reviewed the diff and left two notes on chat params";
+            const FLOOD_TRANSCRIPT: &str = "yeah lets sync right after the wasm build passes";
+            let samples = [
+                (9001i64, "uh hey team should we push the launch to three pm"),
+                (9002i64, CLEAN_TRANSCRIPT),
+                (9003i64, FLOOD_TRANSCRIPT),
+            ];
+            for (id, transcript) in samples {
+                let msg = serde_json::json!({
+                    "@type": "updateNewMessage",
+                    "message": {
+                        "id": id,
+                        "chat_id": chat_id.0,
+                        "is_outgoing": false,
+                        "date": 1_799_000_000 + id,
+                        "content": {
+                            "@type": "messageVoiceNote",
+                            "voice_note": {
+                                "@type": "voiceNote",
+                                "duration": 9,
+                                "waveform": "AAAAAA==",
+                                "mime_type": "audio/ogg",
+                                "speech_recognition_result": {
+                                    "@type": "speechRecognitionResultText",
+                                    "text": transcript
+                                },
+                                "voice": {
+                                    "@type": "file",
+                                    "id": id,
+                                    "size": 120,
+                                    "expected_size": 120,
+                                    "local": {"@type": "localFile", "path": "", "can_be_downloaded": true, "can_be_deleted": false, "is_downloading_active": false, "is_downloading_completed": false, "download_offset": 0, "downloaded_prefix_size": 0, "downloaded_size": 0},
+                                    "remote": {"@type": "remoteFile", "id": "R", "unique_id": "u", "is_uploading_active": false, "is_uploading_completed": true, "uploaded_size": 120}
+                                }
+                            },
+                            "caption": {"@type": "formattedText", "text": "", "entities": []},
+                            "is_listened": false
+                        }
+                    }
+                })
+                .to_string();
+                if let Some(owned) =
+                    quill::telegram::client::copy_and_parse(&msg, &self.demo_ui.seq, &dyn_sink)
+                {
+                    session.apply(owned);
+                }
+            }
+            let r_clean = quill::ids::RequestId(7002);
+            session.messages.ai_compose.begin_transcript_fix(
+                chat_id,
+                quill::ids::MessageId(9002),
+                r_clean,
+                CLEAN_TRANSCRIPT.to_string(),
+            );
+            session.messages.ai_compose.finish_transcript_fix(
+                chat_id,
+                quill::ids::MessageId(9002),
+                r_clean,
+                "Also, I reviewed the diff and left two notes on chat params.".into(),
+                Vec::new(),
+            );
+            let r_flood = quill::ids::RequestId(7003);
+            session.messages.ai_compose.begin_transcript_fix(
+                chat_id,
+                quill::ids::MessageId(9003),
+                r_flood,
+                FLOOD_TRANSCRIPT.to_string(),
+            );
+            session.messages.ai_compose.fail_transcript_fix(
+                chat_id,
+                quill::ids::MessageId(9003),
+                r_flood,
+                AiBoxError::FloodPremium,
+            );
+            let _ = session.messages.ai_compose.take_transcript_notices();
+        }
+        self.jump_to_latest_messages(cx);
         cx.notify();
     }
 }

@@ -1,11 +1,14 @@
 //! Connect driver: the AI compose box, the apply-in-place shortcut and the
 //! text composition style requests (TDLib 1.8.69).
 use super::*;
-use crate::ai_compose::AiRequest;
+use crate::ai_compose::{AiRequest, TextCompositionParameters};
+use crate::rich::RichBlock;
 use crate::state::{AiComposePurpose, ExampleAnswer, StyleLookup, StyleReply};
 use crate::telegram::requests::{
     StyleByName, create_text_composition_style, edit_text_composition_style,
-    get_text_composition_style_example, text_composition_style_by_name,
+    fix_recognized_rich_message_with_ai, fix_recognized_text_with_ai,
+    get_text_composition_style_example, set_chat_text_composition_parameters,
+    text_composition_style_by_name,
 };
 
 /// Non-blank and, when TDLib sent the option, at most `max` characters.
@@ -211,5 +214,105 @@ impl<S: JsonSender> ConnectDriver<S> {
             outcome: StyleReply::Running { request: extra },
         });
         Ok(extra)
+    }
+
+    /// `setChatTextCompositionParameters` (`schema/td_api.tl:15498`): sets
+    /// or resets (`None`) per-chat default AI text composition parameters.
+    /// Secret chats are strictly refused.
+    pub fn set_chat_text_composition_parameters(
+        &mut self,
+        chat_id: ChatId,
+        parameters: Option<&TextCompositionParameters>,
+    ) -> Result<RequestId, ConnectSendError> {
+        self.ai_compose_guard(chat_id)?;
+        let target = parameters.and_then(TextCompositionParameters::normalized);
+        let extra = self.send_ai_compose(
+            AiComposePurpose::SetChatParameters { chat_id },
+            Some(chat_id),
+            |extra| set_chat_text_composition_parameters(extra, chat_id, target.as_ref()),
+        )?;
+        self.session
+            .messages
+            .ai_compose
+            .begin_chat_params_write(chat_id, extra, target);
+        Ok(extra)
+    }
+
+    /// Send-time auto-rewrite using a chat's active
+    /// `TextCompositionParameters`. Answers settle into
+    /// `AiComposeState::auto_rewrite_answers` under the returned `RequestId`.
+    pub fn ai_auto_rewrite_request(
+        &mut self,
+        chat_id: ChatId,
+        request: &AiRequest,
+    ) -> Result<RequestId, ConnectSendError> {
+        let text = match request {
+            AiRequest::Compose { text, .. } | AiRequest::Fix { text } => text,
+        };
+        if text.trim().is_empty() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        self.ai_compose_guard(chat_id)?;
+        self.send_ai_compose(
+            AiComposePurpose::AutoRewrite { chat_id },
+            Some(chat_id),
+            |extra| match request {
+                AiRequest::Compose {
+                    text,
+                    translate_to,
+                    style_name,
+                    add_emojis,
+                } => compose_text_with_ai(extra, text, translate_to, style_name, *add_emojis),
+                AiRequest::Fix { text } => fix_text_with_ai(extra, text),
+            },
+        )
+    }
+
+    /// `fixRecognizedTextWithAi` (`schema/td_api.tl:14005`): cleans up and
+    /// punctuates a voice/video note speech transcript. Refuses secret chats
+    /// and never runs markup parsing on raw speech text.
+    pub fn fix_recognized_text_with_ai(
+        &mut self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        text: &str,
+    ) -> Result<RequestId, ConnectSendError> {
+        if message_id.0 <= 0 || text.trim().is_empty() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        self.ai_compose_guard(chat_id)?;
+        let extra = self.send_ai_compose(
+            AiComposePurpose::FixRecognizedText {
+                chat_id,
+                message_id,
+            },
+            Some(chat_id),
+            |extra| fix_recognized_text_with_ai(extra, text, &[]),
+        )?;
+        self.session.messages.ai_compose.begin_transcript_fix(
+            chat_id,
+            message_id,
+            extra,
+            text.to_string(),
+        );
+        Ok(extra)
+    }
+
+    /// `fixRecognizedRichMessageWithAi` (`schema/td_api.tl:14011`): cleans
+    /// up speech recognition blocks in a rich message draft. Refuses secret
+    /// chats.
+    pub fn fix_recognized_rich_message_with_ai(
+        &mut self,
+        chat_id: ChatId,
+        blocks: &[RichBlock],
+    ) -> Result<RequestId, ConnectSendError> {
+        let message =
+            crate::rich::input_rich_message(blocks).ok_or(ConnectSendError::InvalidRequest)?;
+        self.ai_compose_guard(chat_id)?;
+        self.send_ai_compose(
+            AiComposePurpose::FixRecognizedRichMessage,
+            Some(chat_id),
+            |extra| fix_recognized_rich_message_with_ai(extra, &message),
+        )
     }
 }

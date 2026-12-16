@@ -1,3 +1,4 @@
+use super::dialog_state::TranslateAsk;
 use crate::ui::app::QuillApp;
 use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::QuillShell;
@@ -117,7 +118,7 @@ fn a_refused_selection_translation_shows_failed_not_loading(cx: &mut TestAppCont
             .as_mut()
             .and_then(|dialog| dialog.current_box_mut())
         {
-            shown.ask = super::TranslateAsk::Refused;
+            shown.ask = TranslateAsk::Refused;
         }
         assert!(matches!(
             app.dialog_translation(),

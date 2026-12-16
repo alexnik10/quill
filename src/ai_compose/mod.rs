@@ -11,6 +11,7 @@
 #![deny(clippy::indexing_slicing)]
 
 mod box_state;
+mod chat_params;
 mod diff;
 mod limit;
 pub mod prefs;
@@ -18,6 +19,7 @@ mod preview;
 mod style;
 
 pub use box_state::*;
+pub use chat_params::*;
 pub use diff::*;
 pub use limit::*;
 pub use preview::*;

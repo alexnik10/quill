@@ -43,25 +43,6 @@ pub(super) fn apply_ready_reply(session: &mut Session, sink: &Arc<MemorySink>, s
 }
 
 impl QuillApp {
-    /// Slice parity:platform-offline-errors — use the submitted schedule,
-    /// before the composer resets its one-shot scheduling choice.
-    pub(in crate::ui) fn send_started_note(
-        &self,
-        scheduling: ComposerScheduling,
-        online_note: &str,
-    ) -> StatusNote {
-        let offline = self
-            .live
-            .as_ref()
-            .is_some_and(|live| live.driver.session.is_offline());
-        let note = quill::composer::send_started_note(offline, scheduling, online_note);
-        if offline {
-            StatusNote::info(note)
-        } else {
-            StatusNote::silent(note)
-        }
-    }
-
     /// A message passed every refusal and is on its way: sending returns
     /// the reader to the latest messages (the position left behind is not
     /// where the chat reopens) and its hashtags join the recent ones. A
@@ -72,7 +53,7 @@ impl QuillApp {
         self.remember_sent_hashtags(text);
     }
 
-    pub(super) fn submit_composer_agreed(
+    pub(in crate::ui) fn submit_composer_agreed(
         &mut self,
         text: String,
         once: crate::ui::composer_sends::SendOnce,
@@ -194,22 +175,22 @@ impl QuillApp {
                     }
                     let text_for_memory = text.clone();
                     let attachments = self.pending_attachments().to_vec();
-                    // The viewer's own rights in a group: text needs the
-                    // basic right, each attachment its media right.
                     if attachments.is_empty() {
                         if !text.trim().is_empty() && self.deny_send(SendKind::Message, cx) {
+                            return;
+                        }
+                        if self
+                            .maybe_start_ai_auto_rewrite(chat_id, &text, once, agreed, window, cx)
+                        {
                             return;
                         }
                     } else if self.deny_attachments(attachments.iter().map(|a| a.kind), cx) {
                         return;
                     }
-                    // A file over the upload limit opens the file size box.
+                    // Over-limit files open the file size box.
                     if self.deny_oversized_attachments(&attachments, cx) {
                         return;
                     }
-                    // Phase B3: self-destruct only leaves the composer on
-                    // photo/video attachments; the driver additionally
-                    // strips it for non-private chats (TDLib's 400 gate).
                     let self_destruct = attachments
                         .iter()
                         .all(|att| {
@@ -391,6 +372,13 @@ impl QuillApp {
                         return;
                     }
                     let attachments = self.pending_attachments().to_vec();
+                    if attachments.is_empty()
+                        && let Some(chat_id) = demo_chat
+                        && self
+                            .maybe_start_ai_auto_rewrite(chat_id, &text, once, agreed, window, cx)
+                    {
+                        return;
+                    }
                     self.note_message_leaving(&text);
                     if attachments.iter().any(|att| {
                         att.kind == AttachmentKind::VideoNote
@@ -998,3 +986,4 @@ pub(in crate::ui) use sent_text::{AiAsk, LeftSend, SentText};
 #[cfg(feature = "demo-capture")]
 mod send_options_to_tests;
 mod toggle_composer_silent;
+pub(in crate::ui) use toggle_composer_silent::option_chip;

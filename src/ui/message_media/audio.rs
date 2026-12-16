@@ -4,7 +4,11 @@
 use super::scrubber::waveform_canvas;
 use super::*;
 use crate::ui::playback_state::SeekSite;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::spinner::Spinner;
+use quill::ai_compose::AiBoxError;
 use quill::lang::{keys, tr, tr_with};
+use quill::state::{TranscriptFixStage, TranscriptView};
 
 /// Round video note. tdesktop paints `history/view/media` round video as a
 /// circle (JPEG thumb, duration, play). Quill uses the same ffmpeg frames as
@@ -18,6 +22,8 @@ pub(in crate::ui) fn transcription_row(
     chat_id: ChatId,
     message_id: MessageId,
     transcription: &Option<SpeechRecognition>,
+    transcript_fix: Option<&TranscriptFixStage>,
+    is_secret: bool,
     accent: Hsla,
     // The row already carries a [`transcribe_button`]: nothing to offer
     // until there is text or an error.
@@ -64,10 +70,218 @@ pub(in crate::ui) fn transcription_row(
                 )
             })
             .into_any_element(),
-        Some(SpeechRecognition::Text { text }) => div()
-            .text_sm()
-            .child(format!("“{text}”"))
-            .into_any_element(),
+        Some(SpeechRecognition::Text { text }) => {
+            if is_secret {
+                return div()
+                    .text_sm()
+                    .child(format!("“{text}”"))
+                    .into_any_element();
+            }
+            match transcript_fix {
+                None => {
+                    let original = text.clone();
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap_1()
+                        .child(div().text_sm().child(format!("“{text}”")))
+                        .child(
+                            div()
+                                .id(("transcript-ai-fix", row))
+                                .debug_selector(move || format!("transcript-ai-fix-{row}"))
+                                .w_full()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .cursor_pointer()
+                                .role(gpui_kit::Role::Button)
+                                .aria_label(tr(keys::Q_AI_COMPOSE_SPEECH_CLEANUP))
+                                .tab_index(0)
+                                .text_xs()
+                                .font_medium()
+                                .text_color(accent)
+                                .hover(|style| style.underline())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.request_transcript_ai_fix(
+                                        chat_id,
+                                        message_id,
+                                        original.clone(),
+                                        cx,
+                                    );
+                                }))
+                                .child(
+                                    div().flex_none().child(
+                                        Icon::new(IconName::Sparkles)
+                                            .size(px(12.))
+                                            .text_color(accent),
+                                    ),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(tr(keys::Q_AI_COMPOSE_SPEECH_CLEANUP)),
+                                ),
+                        )
+                        .into_any_element()
+                }
+                Some(TranscriptFixStage::Fixing { original, .. }) => div()
+                    .w_full()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_1()
+                    .child(div().text_sm().child(format!("“{original}”")))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .text_xs()
+                            .opacity(0.75)
+                            .child(Spinner::new().xsmall().color(accent))
+                            .child(tr(keys::Q_AI_COMPOSE_SPEECH_CLEANING)),
+                    )
+                    .into_any_element(),
+                Some(TranscriptFixStage::Fixed {
+                    original,
+                    cleaned,
+                    entities,
+                    view,
+                }) => {
+                    let body = match view {
+                        TranscriptView::Cleaned => {
+                            if entities.is_empty() {
+                                div()
+                                    .text_sm()
+                                    .child(format!("“{cleaned}”"))
+                                    .into_any_element()
+                            } else {
+                                let revealed =
+                                    crate::ui::message_text::revealed::Revealed::default();
+                                let no_emoji = std::collections::HashMap::new();
+                                crate::ui::message_text::rich_text_line(
+                                    cleaned,
+                                    entities,
+                                    (chat_id.0, row),
+                                    false,
+                                    &revealed,
+                                    px(13.5),
+                                    &no_emoji,
+                                    cx,
+                                )
+                            }
+                        }
+                        TranscriptView::Original => div()
+                            .text_sm()
+                            .child(format!("“{original}”"))
+                            .into_any_element(),
+                    };
+                    let toggle_label = match view {
+                        TranscriptView::Cleaned => tr(keys::Q_AI_COMPOSE_SPEECH_SHOW_ORIGINAL),
+                        TranscriptView::Original => tr(keys::Q_AI_COMPOSE_SPEECH_SHOW_CLEANED),
+                    };
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap_1()
+                        .child(body)
+                        .child(
+                            inline_link(("transcript-ai-toggle", row), toggle_label, accent)
+                                .debug_selector(move || format!("transcript-ai-toggle-{row}"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.toggle_transcript_ai_view(chat_id, message_id, cx);
+                                })),
+                        )
+                        .into_any_element()
+                }
+                Some(TranscriptFixStage::Failed { original, error }) => {
+                    let retry_text = original.clone();
+                    let notice =
+                        match error {
+                            AiBoxError::FloodPremium => div()
+                                .id(("transcript-ai-premium", row))
+                                .debug_selector(move || format!("transcript-ai-premium-{row}"))
+                                .w_full()
+                                .min_w_0()
+                                .flex()
+                                .items_start()
+                                .gap_1()
+                                .cursor_pointer()
+                                .role(gpui_kit::Role::Button)
+                                .aria_label(tr(keys::Q_AI_COMPOSE_SPEECH_FLOOD_PREMIUM))
+                                .tab_index(0)
+                                .text_xs()
+                                .font_medium()
+                                .text_color(accent)
+                                .hover(|style| style.underline())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open_premium_at(
+                                        quill::premium_hub::PremiumFeature::TextComposition,
+                                        cx,
+                                    );
+                                }))
+                                .child(div().pt(px(2.)).flex_none().child(
+                                    Icon::new(IconName::Star).size(px(12.)).text_color(accent),
+                                ))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(tr(keys::Q_AI_COMPOSE_SPEECH_FLOOD_PREMIUM)),
+                                )
+                                .into_any_element(),
+                            _ => div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .text_xs()
+                                .child(
+                                    div()
+                                        .opacity(0.7)
+                                        .child(tr(keys::Q_AI_COMPOSE_SPEECH_CLEANUP_FAILED)),
+                                )
+                                .child(
+                                    inline_link(
+                                        ("transcript-ai-retry", row),
+                                        tr(keys::Q_AV_RETRY),
+                                        accent,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.request_transcript_ai_fix(
+                                                chat_id,
+                                                message_id,
+                                                retry_text.clone(),
+                                                cx,
+                                            );
+                                        },
+                                    )),
+                                )
+                                .into_any_element(),
+                        };
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .items_start()
+                        .gap_1()
+                        .child(div().text_sm().child(format!("“{original}”")))
+                        .child(notice)
+                        .into_any_element()
+                }
+            }
+        }
         // A column, so a long error wraps inside the bubble instead of
         // running past its edge.
         Some(SpeechRecognition::Error { message }) => div()
@@ -197,11 +411,14 @@ pub(in crate::ui) fn waveform_row(
     row
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::ui) fn voice_note_row(
     chat_id: ChatId,
     message_id: MessageId,
     outgoing: bool,
+    is_secret: bool,
     note: &quill::telegram::envelope::VoiceNoteContent,
+    transcript_fix: Option<&TranscriptFixStage>,
     files: &quill::state::FileMap,
     downloading: &quill::state::DownloadIntents,
     seek: &SeekBarView,
@@ -356,6 +573,8 @@ pub(in crate::ui) fn voice_note_row(
             chat_id,
             message_id,
             &note.transcription,
+            transcript_fix,
+            is_secret,
             accent,
             true,
             cx,
