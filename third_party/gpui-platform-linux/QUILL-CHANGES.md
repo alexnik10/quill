@@ -316,7 +316,16 @@ Changed by the Quill project in 2026 (`src/linux/platform.rs`,
   the window as `PlatformInput::Touch`, so gpui's touch gesture recognizer
   scrolls with momentum, taps and long-presses instead of the compositor's
   emulated pointer drags.
-- Motions are sent once per `wl_touch` frame (a pending motion is sent
-  before its release), with `TouchEvent::timestamp` mapped from the event's
-  `time` by `touch_instant`: fling velocity follows when the compositor saw
-  the finger, not when a busy main thread handled it.
+- `src/linux/wayland/touch.rs`: `TouchTracker`, the contact bookkeeping,
+  free of Wayland objects and of the clock so it is unit tested. Motions
+  are sent once per `wl_touch` frame, oldest first (a motion not yet sent
+  goes out before its release), with `TouchEvent::timestamp` mapped from
+  the event's `time` by `touch_instant`: fling velocity follows when the
+  compositor saw the finger, not when a busy main thread handled it. A
+  mapped time is never later than now, and a time that goes back within a
+  gesture (including the `u32` millisecond clock wrapping) maps to `None`.
+- A touch down reusing the id of a contact in progress cancels that
+  contact, even when the new one is on a surface that is not ours. A
+  `wl_touch` cancel, and the seat losing its touch capability, cancel every
+  contact, so gpui's recognizer is never left waiting for a release.
+- Tests: `wayland::touch::tests` (run by CI's vendored Linux backend step).

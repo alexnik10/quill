@@ -128,7 +128,7 @@ jobs:
       - name: tests (UI library, vendored Linux backend)
         run: >-
           cargo test -p gpui_platform_linux -p quill --lib --features quill/demo-capture --locked --
-          battery_signal tray_sni present_retry recovery_timers wayland::client::tests wayland::clipboard::tests
+          battery_signal tray_sni present_retry recovery_timers wayland::client::tests wayland::clipboard::tests wayland::touch::tests
       # Right-to-left text on this OS's real text engine
       # (docs/decisions/rtl-sweep.md): one contract checked against CoreText,
       # DirectWrite and cosmic-text alike, and the input engine's own suite,
