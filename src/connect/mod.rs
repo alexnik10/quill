@@ -70,6 +70,7 @@ mod message_menu;
 mod messages;
 mod moderation;
 mod newsfeed;
+mod oauth;
 mod paid_messages;
 mod paid_reaction;
 pub use paid_reaction::PaidAddError;

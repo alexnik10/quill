@@ -42,6 +42,7 @@ LocationPicker | close_location_picker | `location.picker`
 MaskSets | close_mask_sets | `stickers.masks.open`
 MessageReport | close_message_report | `messages.message_report`
 Money | close_money | `ton_wallet.money.open`
+OauthApproval | close_oauth_dialog | `auth_state.oauth`
 PaidSendConfirm | cancel_paid_confirm | `paid_messages.confirm` (screen) or the driver's held paid send
 PaymentForm | close_payment_dialog | `payments.dialog` (screen) over the session's form
 PaymentReceipt | close_payment_receipt | `payments.receipt` (`ReceiptStage::Open`)

@@ -906,6 +906,36 @@ impl Session {
         }) {
             self.auth_state.password_recovery = PasswordRecovery::CodeSent;
         }
+        if matches!(
+            pending.map(|p| p.purpose),
+            Some(RequestPurpose::CheckAuthenticationPasswordRecoveryCode)
+        ) && extra.is_some_and(|extra| {
+            self.auth_state.password_recovery == PasswordRecovery::CheckingCode(extra)
+        }) {
+            self.auth_state.password_recovery = PasswordRecovery::CodeVerified;
+        }
+        if matches!(
+            pending.map(|p| p.purpose),
+            Some(RequestPurpose::IsLoginEmailAddressRequired)
+        ) && extra.is_some_and(|extra| {
+            self.auth_state.login_email_requirement == LoginEmailRequirement::Checking(extra)
+        }) {
+            self.auth_state.login_email_requirement = LoginEmailRequirement::Required;
+        }
+        if matches!(
+            pending.map(|p| p.purpose),
+            Some(RequestPurpose::CheckOauthRequestMatchCode)
+        ) && let Some(id) = extra
+        {
+            self.auth_state.oauth.match_code_ok(id);
+        }
+        if matches!(
+            pending.map(|p| p.purpose),
+            Some(RequestPurpose::DeclineOauthRequest)
+        ) && let Some(id) = extra
+        {
+            self.auth_state.oauth.decline_ok(id);
+        }
         if let Some(RequestPurpose::Settings(SettingsPurpose::ClearAllDraftMessages {
             exclude_secret_chats,
         })) = pending.map(|p| p.purpose)

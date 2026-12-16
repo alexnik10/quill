@@ -986,3 +986,104 @@ fn terms_accept_that_cannot_be_sent_says_so() {
     drop(driver);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn settings_twofa_recovery_code_check_and_login_email_required_work() {
+    use crate::chatlist_suggestions::{ACTION_SET_LOGIN_EMAIL, Suggestion};
+    use crate::state::LoginEmailRequirement;
+    let mut f = fixture();
+    seed_password_state(&mut f, PASSWORD_STATE_ON);
+
+    // Settings 2FA recovery step 1: requestPasswordRecovery -> checkPasswordRecoveryCode -> RecoveryCodeVerified.
+    f.1.request_twofa_recovery_code().unwrap();
+    let req = last_request(&f.2);
+    let extra = req["@extra"].as_str().unwrap().to_string();
+    ingest(
+        &mut f.1,
+        &f.4,
+        &f.3,
+        &format!(
+            r#"{{"@type":"emailAddressAuthenticationCodeInfo","email_address_pattern":"i***@example.com","length":6,"@extra":"{extra}"}}"#
+        ),
+    );
+    assert_eq!(
+        f.1.session.auth_state.twofa_flow.recovery(),
+        Some("i***@example.com")
+    );
+    assert!(
+        f.1.session
+            .auth_state
+            .twofa_flow
+            .recovery_verified()
+            .is_none()
+    );
+
+    f.1.check_twofa_recovery_code("731904").unwrap();
+    let req = last_request(&f.2);
+    assert_eq!(req["@type"], "checkPasswordRecoveryCode");
+    assert_eq!(req["recovery_code"], "731904");
+    let extra = req["@extra"].as_str().unwrap().to_string();
+    ingest(
+        &mut f.1,
+        &f.4,
+        &f.3,
+        &format!(r#"{{"@type":"ok","@extra":"{extra}"}}"#),
+    );
+    assert_eq!(
+        f.1.session.auth_state.twofa_flow.recovery_verified(),
+        Some("i***@example.com")
+    );
+
+    // UpdateSuggestedActions with suggestedActionSetLoginEmailAddress auto-checks isLoginEmailAddressRequired.
+    ingest(
+        &mut f.1,
+        &f.4,
+        &f.3,
+        r#"{"@type":"updateSuggestedActions","added_actions":[{"@type":"suggestedActionSetLoginEmailAddress","can_be_hidden":false}],"removed_actions":[]}"#,
+    );
+    let req = last_request(&f.2);
+    assert_eq!(req["@type"], "isLoginEmailAddressRequired");
+    let extra = req["@extra"].as_str().unwrap().to_string();
+    ingest(
+        &mut f.1,
+        &f.4,
+        &f.3,
+        &format!(r#"{{"@type":"ok","@extra":"{extra}"}}"#),
+    );
+    assert_eq!(
+        f.1.session.auth_state.login_email_requirement,
+        LoginEmailRequirement::Required
+    );
+    assert!(f.1.session.login_email_required());
+    assert!(
+        f.1.session
+            .chat_list
+            .suggestions
+            .has_action(ACTION_SET_LOGIN_EMAIL)
+    );
+    assert!(!f.1.session.chat_list.suggestions.login_email_can_be_hidden);
+    assert_eq!(
+        crate::chatlist_suggestions::pick(&f.1.session.chat_list.suggestions, 3, 14, true, false),
+        Some(Suggestion::SetLoginEmail {
+            can_be_hidden: false
+        })
+    );
+
+    // If TDLib responds with Error to a later check, requirement settles to NotRequired.
+    let err_id = f.1.check_login_email_required().unwrap().unwrap();
+    ingest(
+        &mut f.1,
+        &f.4,
+        &f.3,
+        &format!(
+            r#"{{"@type":"error","@extra":"{}","code":400,"message":"NOT_REQUIRED"}}"#,
+            err_id.as_extra()
+        ),
+    );
+    assert_eq!(
+        f.1.session.auth_state.login_email_requirement,
+        LoginEmailRequirement::NotRequired
+    );
+    assert!(!f.1.session.login_email_required());
+    cleanup(f);
+}

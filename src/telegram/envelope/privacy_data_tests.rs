@@ -71,7 +71,9 @@ fn b13_answers_parse() {
     .unwrap()
     .payload
     {
-        EnvelopePayload::Settings(SettingsPayload::UpdateSuggestedActions { added, removed }) => {
+        EnvelopePayload::Settings(SettingsPayload::UpdateSuggestedActions {
+            added, removed, ..
+        }) => {
             assert_eq!(
                 added,
                 ["suggestedActionCheckPassword", "suggestedActionUpgradePremium"]

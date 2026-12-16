@@ -272,15 +272,25 @@ impl ChatsState {
     /// The flow moves to `stage`, keeping who started it. With no flow in
     /// progress it starts one from the user.
     pub fn enter_deep_link_stage(&mut self, stage: DeepLinkState) {
-        let (from_agent, window) = self
+        let (from_agent, from_outside, window) = self
             .deep_link
             .as_ref()
-            .map_or((false, None), |flow| (flow.from_agent, flow.window));
+            .map_or((false, false, None), |flow| {
+                (flow.from_agent, flow.from_outside, flow.window)
+            });
         self.deep_link = Some(DeepLinkFlow {
             stage,
             from_agent,
+            from_outside,
             window,
         });
+    }
+
+    /// Marks whether the flow in progress came from outside the application.
+    pub fn set_deep_link_outside(&mut self, from_outside: bool) {
+        if let Some(flow) = self.deep_link.as_mut() {
+            flow.from_outside = from_outside;
+        }
     }
 
     /// The flow in progress was asked from `window` (`None`: the main
@@ -297,6 +307,7 @@ impl ChatsState {
         self.deep_link = Some(DeepLinkFlow {
             stage,
             from_agent,
+            from_outside: false,
             window: None,
         });
     }

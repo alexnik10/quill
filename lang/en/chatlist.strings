@@ -254,3 +254,6 @@
 "qll_chatlist_suggestion_premium_about" = "Switch from monthly to annual payments for Telegram Premium.";
 "lng_archived_last#one" = "{chats} and {count} more chat";
 "lng_archived_last#other" = "{chats} and {count} more chats";
+"qll_chatlist_suggestion_login_email_title" = "Set a login email";
+"qll_chatlist_suggestion_login_email_about" = "Receive login codes securely by email when signing in on new devices.";
+"qll_chatlist_suggestion_login_email_cta" = "Set up";

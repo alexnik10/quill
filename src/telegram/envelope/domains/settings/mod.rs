@@ -118,6 +118,7 @@ pub enum SettingsPayload {
     UpdateSuggestedActions {
         added: Vec<String>,
         removed: Vec<String>,
+        login_email_can_be_hidden: Option<bool>,
     },
     /// `updateContactCloseBirthdays` (schema 1.8.67): contacts whose
     /// birthday is yesterday, today or tomorrow.

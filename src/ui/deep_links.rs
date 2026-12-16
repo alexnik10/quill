@@ -119,6 +119,7 @@ impl QuillApp {
             // taken from its slot, and nothing else would say it did not go
             // out. A send that failed into the flow's own "Couldn't reach
             // Telegram" box already said it.
+            let from_outside = queued.is_outside();
             let sent = live
                 .driver
                 .request_deep_link_info_from(&queued.link, queued.by_agent);
@@ -132,6 +133,10 @@ impl QuillApp {
                 .session
                 .chats_state
                 .set_deep_link_window(queued.window);
+            live.driver
+                .session
+                .chats_state
+                .set_deep_link_outside(from_outside);
         }
         // Consume terminal states once, retaining the invite preview until a
         // decision. The flow carries its origin window, so every terminal
@@ -151,6 +156,7 @@ impl QuillApp {
         let Some(DeepLinkFlow {
             stage,
             from_agent,
+            from_outside,
             window: from_window,
         }) = live.driver.session.chats_state.take_deep_link_step()
         else {
@@ -232,6 +238,10 @@ impl QuillApp {
                 self.cancel_inline_opening();
                 if from_agent {
                     guard::refuse_typed_link();
+                } else if matches!(ui, quill::deep_link_types::DeepLinkUi::Oauth { .. })
+                    && !from_outside
+                {
+                    self.set_note(StatusNote::silent(tr(keys::Q_OAUTH_OUTSIDE_ONLY)));
                 } else {
                     self.hold_resolved_link(ResolvedStep::Ui(ui), from_window, cx);
                 }

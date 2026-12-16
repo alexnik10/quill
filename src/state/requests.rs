@@ -32,6 +32,8 @@ pub enum PasswordOp {
     /// Batch 6: `requestPasswordRecovery` ("Forgot password?"). Answers
     /// `emailAddressAuthenticationCodeInfo`.
     RequestRecoveryCode,
+    /// `checkPasswordRecoveryCode`: verify emailed code before `recoverPassword`.
+    CheckRecoveryCode,
     /// Batch 6: `recoverPassword` with the emailed recovery code.
     RecoverPassword,
     /// Batch 6: `resetPassword` (7-day wait). Answers
@@ -72,6 +74,9 @@ impl PasswordOp {
             }
             PasswordOp::RequestRecoveryCode => {
                 crate::lang::tr(crate::lang::keys::Q_OPS_ERR_ACTION_REQUEST_RECOVERY_CODE)
+            }
+            PasswordOp::CheckRecoveryCode => {
+                crate::lang::tr(crate::lang::keys::Q_OPS_ERR_ACTION_CHECK_RECOVERY_CODE)
             }
             PasswordOp::RecoverPassword => {
                 crate::lang::tr(crate::lang::keys::Q_OPS_ERR_ACTION_RECOVER_PASSWORD)
@@ -188,6 +193,7 @@ pub fn is_auth_submit(purpose: RequestPurpose) -> bool {
             | RequestPurpose::CheckAuthenticationPassword
             | RequestPurpose::ResendAuthenticationCode
             | RequestPurpose::RequestAuthenticationPasswordRecovery
+            | RequestPurpose::CheckAuthenticationPasswordRecoveryCode
             | RequestPurpose::RecoverAuthenticationPassword
             | RequestPurpose::RequestQrCodeAuthentication
             | RequestPurpose::ResetAuthenticationEmail
@@ -280,12 +286,16 @@ impl AuthRequestError {
             (RequestPurpose::RequestAuthenticationPasswordRecovery, ErrorClass::Flood) => {
                 "too many recovery requests — wait and try again"
             }
-            (RequestPurpose::RecoverAuthenticationPassword, ErrorClass::Invalid) => {
-                "recovery code not accepted"
-            }
-            (RequestPurpose::RecoverAuthenticationPassword, ErrorClass::Flood) => {
-                "too many recovery attempts — wait and try again"
-            }
+            (
+                RequestPurpose::RecoverAuthenticationPassword
+                | RequestPurpose::CheckAuthenticationPasswordRecoveryCode,
+                ErrorClass::Invalid,
+            ) => "recovery code not accepted",
+            (
+                RequestPurpose::RecoverAuthenticationPassword
+                | RequestPurpose::CheckAuthenticationPasswordRecoveryCode,
+                ErrorClass::Flood,
+            ) => "too many recovery attempts — wait and try again",
             (_, ErrorClass::Unauthorized) => "session is no longer authorized",
             _ => "Telegram rejected the request",
         }

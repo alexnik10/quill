@@ -1271,3 +1271,8 @@
 "qll_ops_quick_replies_typing_hint" = "You can access Quick Replies in any chat with a person by typing /.";
 "qll_ops_quick_look" = "Quick Look";
 "qll_ops_could_not_preview_the_file" = "Couldn't preview the file";
+"qll_ops_err_action_check_recovery_code" = "verify the recovery code";
+"qll_ops_err_action_oauth_info" = "load the login request";
+"qll_ops_err_action_oauth_match" = "verify the match code";
+"qll_ops_err_action_oauth_accept" = "approve the login request";
+"qll_ops_err_action_oauth_decline" = "decline the login request";

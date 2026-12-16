@@ -66,6 +66,12 @@ pub(crate) fn parse_auth_payload(
                 timeout,
             }))
         }
+        "updateNewOauthRequest" => crate::oauth::parse_update_new_oauth_request(value)
+            .map(|notice| EnvelopePayload::Auth(AuthPayload::UpdateNewOauthRequest(notice)))
+            .ok_or(ParseError::MissingField),
+        "oauthLinkInfo" => Ok(EnvelopePayload::Auth(AuthPayload::OauthLinkInfo(Box::new(
+            crate::oauth::parse_oauth_link_info(value),
+        )))),
         _ => return Ok(None),
     };
     payload.map(Some)

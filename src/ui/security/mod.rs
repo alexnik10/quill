@@ -514,6 +514,36 @@ impl QuillApp {
         }
         if let Some(live) = self.live.as_mut() {
             let _ = live.driver.fetch_password_state();
+            let _ = live.driver.check_login_email_required();
+        }
+        cx.notify();
+    }
+
+    pub(in crate::ui) fn check_login_email_required(&mut self) {
+        if let Some(live) = self.live.as_mut() {
+            let _ = live.driver.check_login_email_required();
+        }
+    }
+
+    /// Opens the Two-Step Verification dialog straight onto the Login Email
+    /// setup / change view (from `login_email_required_card`, suggestion card,
+    /// or `privacy/login-email` deep link).
+    pub(in crate::ui) fn open_twofa_login_email(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if quill::agent::ui_driver::guard::refuse_hard_if_injecting(
+            quill::agent::ui_driver::guard::HardSurface::Security,
+        ) {
+            return;
+        }
+        self.open_box(DialogKind::TwoFa);
+        self.twofa_open();
+        self.goto_twofa_view(TwofaView::LoginEmail, window, cx);
+        if let Some(live) = self.live.as_mut() {
+            let _ = live.driver.fetch_password_state();
+            let _ = live.driver.check_login_email_required();
         }
         cx.notify();
     }
@@ -800,6 +830,7 @@ crate::ui::shell::register_dialogs! {
     .close(|app, window, cx| app.close_twofa(window, cx)),
 }
 
+mod oauth;
 mod passkey_ceremony;
 mod twofa_form;
 use twofa_form::{FormInputs, PasswordForm};

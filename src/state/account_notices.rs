@@ -266,6 +266,9 @@ pub enum TwofaFlow {
     /// `requestPasswordRecovery` answered: the emailed code the step awaits
     /// went to this address pattern.
     RecoveryCode(String),
+    /// `checkPasswordRecoveryCode` confirmed the emailed code; the user can
+    /// now save the new password (or remove it) via `recoverPassword`.
+    RecoveryCodeVerified(String),
     /// `setLoginEmailAddress` answered: the code went to this pattern.
     LoginEmailCode(String),
     /// A finished step the dialog reports until it moves on.
@@ -273,11 +276,26 @@ pub enum TwofaFlow {
 }
 
 impl TwofaFlow {
-    /// Where the recovery code went, while it is awaited.
+    /// Where the recovery code went, while it is awaited or verified.
     pub fn recovery(&self) -> Option<&str> {
         match self {
-            Self::RecoveryCode(to) => Some(to),
+            Self::RecoveryCode(to) | Self::RecoveryCodeVerified(to) => Some(to),
             _ => None,
+        }
+    }
+
+    /// Whether the recovery code has passed `checkPasswordRecoveryCode`.
+    pub fn recovery_verified(&self) -> Option<&str> {
+        match self {
+            Self::RecoveryCodeVerified(to) => Some(to),
+            _ => None,
+        }
+    }
+
+    /// Promotes `RecoveryCode` to `RecoveryCodeVerified`.
+    pub fn mark_recovery_verified(&mut self) {
+        if let Self::RecoveryCode(to) = std::mem::take(self) {
+            *self = Self::RecoveryCodeVerified(to);
         }
     }
 
@@ -299,7 +317,7 @@ impl TwofaFlow {
 
     /// The recovery step is over; another step's wait stays.
     pub fn end_recovery(&mut self) {
-        if matches!(self, Self::RecoveryCode(_)) {
+        if matches!(self, Self::RecoveryCode(_) | Self::RecoveryCodeVerified(_)) {
             *self = Self::Idle;
         }
     }
@@ -590,14 +608,26 @@ impl Session {
                     .finish(TwofaNotice::ResetCancelled);
                 self.auth_state.password_state.mark_outdated();
             }
+            PasswordOp::CheckRecoveryCode => {
+                self.auth_state.twofa_flow.mark_recovery_verified();
+            }
             PasswordOp::CheckLoginEmailCode => {
                 self.auth_state
                     .twofa_flow
                     .finish(TwofaNotice::LoginEmailChanged);
                 self.auth_state.password_state.mark_outdated();
+                self.auth_state.login_email_requirement = LoginEmailRequirement::NotRequired;
+                self.chat_list
+                    .suggestions
+                    .remove_action(crate::chatlist_suggestions::ACTION_SET_LOGIN_EMAIL);
             }
             _ => {}
         }
+    }
+
+    /// Whether the server requires this account to verify a login email address.
+    pub fn login_email_required(&self) -> bool {
+        self.auth_state.login_email_requirement == LoginEmailRequirement::Required
     }
 }
 

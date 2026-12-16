@@ -34,4 +34,8 @@ pub enum AuthPayload {
     Countries {
         countries: Vec<crate::phone::Country>,
     },
+    /// `updateNewOauthRequest` — incoming Telegram OAuth login approval request.
+    UpdateNewOauthRequest(crate::oauth::OauthRequestNotice),
+    /// `oauthLinkInfo` — `getOauthLinkInfo` answer.
+    OauthLinkInfo(Box<crate::oauth::OauthLinkInfo>),
 }

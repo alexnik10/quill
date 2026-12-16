@@ -967,6 +967,9 @@ pub enum DeepLinkState {
 pub struct DeepLinkFlow {
     pub stage: DeepLinkState,
     pub from_agent: bool,
+    /// True when the link entered from the OS / launch args rather than
+    /// inside an in-app chat (`internalLinkTypeOauth` requires this).
+    pub from_outside: bool,
     /// The chat window the link was clicked in, whose boxes and chat open
     /// it takes (`None`: the main window). It lives and dies with the flow:
     /// every terminal state consumes the flow with it.

@@ -72,6 +72,16 @@ impl Session {
                     }
                 }
             }
+            AuthPayload::UpdateNewOauthRequest(notice) => {
+                self.auth_state.incoming_oauth = Some(notice);
+            }
+            AuthPayload::OauthLinkInfo(info) => {
+                if pending.map(|p| p.purpose) == Some(RequestPurpose::GetOauthLinkInfo) {
+                    self.auth_state
+                        .oauth
+                        .info_received(pending.map(|p| p.id), *info);
+                }
+            }
         }
     }
 }

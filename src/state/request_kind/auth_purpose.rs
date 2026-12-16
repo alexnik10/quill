@@ -14,18 +14,24 @@ impl AuthPurpose {
             | Self::CheckAuthenticationPassword
             | Self::ResendAuthenticationCode
             | Self::RequestAuthenticationPasswordRecovery
+            | Self::CheckAuthenticationPasswordRecoveryCode
             | Self::RecoverAuthenticationPassword
             | Self::RequestQrCodeAuthentication
             | Self::ResetAuthenticationEmail => RequestKind::Auth,
-            Self::GetAuthorizationState | Self::GetCountries | Self::GetCountryCode => {
-                RequestKind::Lookup
-            }
+            Self::GetAuthorizationState
+            | Self::GetCountries
+            | Self::GetCountryCode
+            | Self::IsLoginEmailAddressRequired
+            | Self::GetOauthLinkInfo => RequestKind::Lookup,
             Self::SetParameters
             | Self::SetNetworkType
             | Self::PasswordStateOp { .. }
             | Self::SendPhoneNumberCode
             | Self::ResendPhoneNumberCode
             | Self::CheckPhoneNumberCode
+            | Self::CheckOauthRequestMatchCode
+            | Self::AcceptOauthRequest
+            | Self::DeclineOauthRequest
             | Self::Close
             | Self::LogOut => RequestKind::UserAction,
         }

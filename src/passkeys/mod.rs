@@ -101,9 +101,15 @@ impl Passkey {
             format!("{} at {}", day_label(&date, now), hhmm(&date))
         };
         if self.last_usage_date > 0 {
-            format!("Last used {}", stamp(self.last_usage_date))
+            crate::lang::tr_with(
+                crate::lang::keys::SETTINGS_PASSKEYS_LAST_USED,
+                &[("date", &stamp(self.last_usage_date))],
+            )
         } else {
-            format!("Created {}", stamp(self.addition_date))
+            crate::lang::tr_with(
+                crate::lang::keys::SETTINGS_PASSKEYS_CREATED,
+                &[("date", &stamp(self.addition_date))],
+            )
         }
     }
 }

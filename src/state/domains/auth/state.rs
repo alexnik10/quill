@@ -13,6 +13,19 @@ pub enum PasswordRecovery {
     Idle,
     Requested(RequestId),
     CodeSent,
+    CheckingCode(RequestId),
+    CodeVerified,
+}
+
+/// Whether TDLib reported via `isLoginEmailAddressRequired` that the account
+/// must configure a verified login email address (`Ok` = Required, `Error` = NotRequired).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LoginEmailRequirement {
+    #[default]
+    Unknown,
+    Checking(RequestId),
+    Required,
+    NotRequired,
 }
 
 impl AuthState {
@@ -26,6 +39,12 @@ impl AuthState {
 pub struct AuthState {
     /// See [`PasswordRecovery`].
     pub password_recovery: PasswordRecovery,
+    /// `isLoginEmailAddressRequired` stage for this account.
+    pub login_email_requirement: LoginEmailRequirement,
+    /// Incoming `updateNewOauthRequest` notice queued for the driver to fetch `getOauthLinkInfo`.
+    pub incoming_oauth: Option<crate::oauth::OauthRequestNotice>,
+    /// Active Telegram OAuth login approval flow.
+    pub oauth: crate::oauth::OauthState,
     /// Last classified error for phone / code / password submit. Never a secret.
     pub last_auth_error: Option<AuthRequestError>,
     /// `getCountries` rows for the sign-in picker and the country boxes:
@@ -62,6 +81,9 @@ impl AuthState {
     pub(crate) fn new() -> Self {
         Self {
             password_recovery: PasswordRecovery::Idle,
+            login_email_requirement: LoginEmailRequirement::Unknown,
+            incoming_oauth: None,
+            oauth: crate::oauth::OauthState::default(),
             last_auth_error: None,
             countries: crate::state::fetch::Fetch::Idle,
             guessed_country: crate::state::fetch::Fetch::Idle,

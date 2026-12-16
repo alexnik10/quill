@@ -192,3 +192,28 @@ fn the_privacy_row_without_passkeys_follows_webauthn(cx: &mut TestAppContext) {
     let shown = quill::passkeys::webauthn_supported();
     vcx.update(|window, _| assert_eq!(window.try_find("setting-Passkeys").is_some(), shown));
 }
+
+#[gpui_kit::test]
+fn empty_passkeys_dialog_shows_empty_state_and_honest_unsupported_note(cx: &mut TestAppContext) {
+    let (app, shell, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    assert_eq!(shown_dialog(&shell, vcx), Some(DialogKind::Passkeys));
+    app.update_in(vcx, |app, _, cx| {
+        if let Some(session) = app.demo_session.as_mut() {
+            let passkeys = &mut session.settings.passkeys;
+            let ask = quill::ids::RequestId(0);
+            passkeys.list_asked(ask, quill::clock::Instant::now());
+            passkeys.accept_list(ask, Vec::new());
+        }
+        cx.notify();
+    });
+    assert_eq!(shown_dialog(&shell, vcx), Some(DialogKind::Passkeys));
+    let can_reg = quill::passkeys::webauthn_supported();
+    vcx.update(|window, _| {
+        assert!(window.find("passkeys-empty-state").visible());
+        assert_eq!(
+            window.try_find("passkeys-unsupported-note").is_some(),
+            !can_reg
+        );
+    });
+}

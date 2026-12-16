@@ -31,6 +31,9 @@ impl QuillApp {
     /// was drained (the poll redraws at once).
     pub(super) fn poll_drains(&mut self, cx: &mut Context<Self>) -> bool {
         let mut progressed = self.drain_twofa_step();
+        if self.drain_oauth(cx) {
+            progressed = true;
+        }
         if let Some(result) = self
             .live
             .as_mut()

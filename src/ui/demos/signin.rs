@@ -81,6 +81,29 @@ register_demos![
             "screenshot demo — WaitPremiumPurchase (injected auth, no live Telegram)".into(),
         )
     }),
+    DemoSpec::signed_out("wait-password-recovery-verified", || {
+        (
+            ConnectStage::Shown(AuthorizationState::WaitPassword {
+                has_recovery_email: true,
+            }),
+            "screenshot demo — login 2FA recovery verified step".into(),
+        )
+    })
+    .setup(|app, window, cx| {
+        let mut session = quill::state::Session::new(
+            quill::ids::AccountKey::primary(),
+            std::sync::Arc::new(quill::diagnostics::MemorySink::new()),
+        );
+        session.auth = AuthorizationState::WaitPassword {
+            has_recovery_email: true,
+        };
+        session.auth_state.password_recovery = quill::state::PasswordRecovery::CodeVerified;
+        app.demo_session = Some(Box::new(session));
+        app.screen
+            .auth_ui
+            .recovery_code_input
+            .update(cx, |input, cx| input.set_value("482910", window, cx));
+    }),
 ];
 
 impl QuillApp {

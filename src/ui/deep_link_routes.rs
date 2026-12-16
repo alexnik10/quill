@@ -47,6 +47,9 @@ fn settings_action(target: SettingsTarget) -> Option<NavigationAction> {
         SettingsTarget::PeerColor(_)
         | SettingsTarget::QrCode
         | SettingsTarget::ChangePhone
+        | SettingsTarget::Passkeys
+        | SettingsTarget::TwoStepVerification
+        | SettingsTarget::LoginEmail
         | SettingsTarget::Root
         | SettingsTarget::Unsupported
         | SettingsTarget::PrivacyPolicy => None,
@@ -58,14 +61,17 @@ fn settings_action(target: SettingsTarget) -> Option<NavigationAction> {
 /// (the QR code, the phone change, the name color) show where it was
 /// clicked.
 pub(super) fn opens_in_main_window(ui: &DeepLinkUi) -> bool {
-    matches!(
-        ui,
-        DeepLinkUi::Settings(target)
-            if !matches!(
-                target,
-                SettingsTarget::ChangePhone | SettingsTarget::QrCode | SettingsTarget::PeerColor(_)
-            )
-    )
+    matches!(ui, DeepLinkUi::Oauth { .. })
+        || matches!(
+            ui,
+            DeepLinkUi::Settings(target)
+                if !matches!(
+                    target,
+                    SettingsTarget::ChangePhone
+                        | SettingsTarget::QrCode
+                        | SettingsTarget::PeerColor(_)
+                )
+        )
 }
 
 impl QuillApp {
@@ -115,6 +121,21 @@ impl QuillApp {
             // Straight to the browser: `open_link` would route it back here.
             DeepLinkUi::Browser { url } => {
                 self.open_web_link(&url, tr(keys::Q_CHAT_COULD_NOT_OPEN_LINK), cx);
+            }
+            DeepLinkUi::Oauth { url } => {
+                self.open_oauth_url(&url, cx);
+            }
+            DeepLinkUi::Settings(SettingsTarget::Passkeys) => {
+                self.open_settings(Some(quill::settings_catalog::Page::Privacy), cx);
+                self.open_passkeys(cx);
+            }
+            DeepLinkUi::Settings(SettingsTarget::TwoStepVerification) => {
+                self.open_settings(Some(quill::settings_catalog::Page::Privacy), cx);
+                self.open_twofa(cx);
+            }
+            DeepLinkUi::Settings(SettingsTarget::LoginEmail) => {
+                self.open_settings(Some(quill::settings_catalog::Page::Privacy), cx);
+                self.open_twofa_login_email(window, cx);
             }
             DeepLinkUi::Settings(SettingsTarget::ChangePhone) => self.open_change_phone_dialog(cx),
             DeepLinkUi::Settings(SettingsTarget::QrCode) => self.open_own_qr_box(cx),
