@@ -264,232 +264,38 @@ function rovingTabs(tabs, onSelect, vertical) {
   return select;
 }
 
-// The window looks (Settings → Appearance). A look's screenshots are
-// img/look-<id>-<light|dark>.webp, 2000 × 1286. Until a look's pair is in
-// place, mark it `ready: false`: the panel then shows the Classic shot of
-// the same theme and says so, instead of a picture of another look.
-const LOOKS = {
-  classic: {
-    ready: true, classic: true, name: "Classic",
-    desc: "Panels divided by thin lines. This is the default.",
-    setting: "Settings → Appearance → Layout → Classic",
-    alt: "Quill's Classic layout: the chat list, a group chat and the composer, divided by thin lines",
-  },
-  floating: {
-    ready: true, name: "Floating",
-    desc: "The chat list, the chat header and the composer become rounded cards and pills over the chat's wallpaper.",
-    setting: "Settings → Appearance → Layout → Floating",
-    alt: "Quill's Floating layout: rounded cards and pills over the chat wallpaper",
-  },
-  glass: {
-    ready: true, name: "Liquid Glass",
-    desc: "Floating surfaces such as menus, bars and the composer are drawn as clear glass over what's behind them. Experimental: so far tried on real hardware only on a Mac. It pauses while Reduce Transparency, high contrast or battery saving is on.",
-    setting: "Settings → Appearance → Glass effects (Experimental)",
-    alt: "Quill with Glass effects on: menus, bars and the composer drawn as clear glass",
-  },
-  compact: {
-    ready: true, name: "Compact",
-    desc: "Smaller controls and tighter rows and bars, so more of the chat list and the chat fit on screen.",
-    setting: "Settings → Appearance → Compact mode",
-    alt: "Quill in Compact mode, with smaller controls and tighter rows",
-  },
-  "floating-glass": {
-    ready: true, name: "Floating + Glass",
-    desc: "The Floating layout with Glass effects: the cards and pills over the wallpaper are drawn as glass.",
-    setting: "Settings → Appearance → Layout → Floating, and Glass effects on",
-    alt: "Quill's Floating layout with Glass effects: glass cards and pills over the chat wallpaper",
-  },
-  "floating-glass-compact": {
-    ready: true, name: "Floating + Glass + Compact",
-    desc: "All three together: glass cards over the wallpaper, with Compact mode's smaller controls and tighter rows.",
-    setting: "Settings → Appearance → Layout → Floating, Glass effects on, Compact mode on",
-    alt: "Quill with the Floating layout, Glass effects and Compact mode all on",
-  },
-};
-
+// Highly customizable UI: featured screenshot stage switched by 3 visual cards.
 function setupLooks() {
-  const bar = document.getElementById("looks-bar");
-  if (!bar) return;
-  const tabs = [...bar.querySelectorAll("[role=tab]")];
-  const themes = [...bar.querySelectorAll("[data-theme-pick]")];
+  const list = document.getElementById("look-cards");
   const panel = document.getElementById("look-panel");
   const img = document.getElementById("look-img");
-  const note = document.getElementById("look-note");
+  if (!list || !panel || !img) return;
+  const tabs = [...list.querySelectorAll("[role=tab]")];
+  if (!tabs.length) return;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let theme = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-  let current = tabs[0];
+  let swapTimer = null;
 
-  function show() {
-    const id = current.dataset.look;
-    const look = LOOKS[id];
-    const real = look.ready;
-    const src = real ? `img/look-${id}-${theme}.webp` : `img/shot-chat-${theme}.webp`;
-    const themeName = theme === "light" ? "light" : "dark";
-    document.getElementById("look-name").textContent = look.name;
-    document.getElementById("look-desc").textContent = look.desc;
-    document.getElementById("look-setting").textContent = look.setting;
-    panel.setAttribute("aria-labelledby", current.id);
-    const placeholder = !real && !look.classic;
-    note.hidden = !placeholder;
-    note.textContent = placeholder ? `A screenshot of this look is on its way. Until then this is the Classic layout in the ${themeName} theme.` : "";
-    const alt = placeholder || !real ? `${LOOKS.classic.alt}, in the ${themeName} theme` : `${look.alt}, in the ${themeName} theme`;
+  rovingTabs(tabs, (tab) => {
+    const src = tab.dataset.src;
+    const alt = tab.dataset.alt || "";
+    panel.setAttribute("aria-labelledby", tab.id);
+    if (img.getAttribute("src") === src) {
+      img.alt = alt;
+      return;
+    }
+    clearTimeout(swapTimer);
     const swap = () => {
-      img.onerror = real ? () => { img.onerror = null; img.src = `img/shot-chat-${theme}.webp`; } : null;
       img.src = src;
       img.alt = alt;
       img.classList.remove("fading");
     };
-    if (img.getAttribute("src") === src) { img.alt = alt; return; }
-    if (reduce) swap();
-    else {
+    if (reduce) {
+      swap();
+    } else {
       img.classList.add("fading");
-      setTimeout(swap, 160);
+      swapTimer = setTimeout(swap, 150);
     }
-  }
-  rovingTabs(tabs, (tab) => { current = tab; show(); }, false)(tabs[0], false);
-  for (const b of themes) {
-    b.addEventListener("click", () => {
-      theme = b.dataset.themePick;
-      for (const o of themes) o.setAttribute("aria-pressed", String(o === b));
-      show();
-    });
-    b.setAttribute("aria-pressed", String(b.dataset.themePick === theme));
-  }
-  panel.setAttribute("role", "tabpanel");
-  bar.hidden = false;
-  show();
-}
-
-// TDLib compatibility, from data/tdlib-compat.json (written at deploy by
-// scripts/tdlib_compat.py). Without it the hero pill keeps its static text
-// and the section shows the SVG card.
-const REPO = "https://github.com/shinycake/quill";
-
-function meter(used, total, label) {
-  const m = el("span", label ? { class: "meter", role: "img", "aria-label": label } : { class: "meter", "aria-hidden": "true" });
-  const fill = el("span", { class: "meter-fill" });
-  fill.style.width = `${total ? (100 * used) / total : 0}%`;
-  m.append(fill);
-  return m;
-}
-
-function percentText(used, total) {
-  return total ? `${Math.round((100 * used) / total)}%` : "–";
-}
-
-function nameList(names, cls) {
-  const ul = el("ul", { class: `names ${cls || ""}`.trim() });
-  for (const n of names) ul.append(el("li", {}, el("code", {}, n)));
-  return ul;
-}
-
-function domainPanel(d, data) {
-  const m = d.methods;
-  const u = d.updates;
-  const ver = data.tdlib.version;
-  const parts = [
-    el("div", { class: "cp-head" },
-      el("h3", {}, d.label),
-      el("p", { class: "cp-pct" }, percentText(m.used, m.total), el("span", {}, " of methods used"))),
-    meter(m.used, m.total, `${m.used} of ${m.total} methods used`),
-    el("p", { class: "cp-counts" }, `${m.used} of ${m.total} methods sent · ${u.handled} of ${u.total} updates read`),
-    el("p", { class: "cp-blurb" }, d.blurb),
-  ];
-  if (d.highlights.length) {
-    const ul = el("ul", { class: "cp-highlights" });
-    for (const h of d.highlights) ul.append(el("li", {}, h));
-    parts.push(el("h4", {}, "What works"), ul);
-  }
-  if (d.recent.length) {
-    const ul = el("ul", { class: "recent" });
-    for (const r of d.recent) {
-      ul.append(el("li", { class: r.used ? "on" : "off" },
-        el("code", {}, r.name),
-        el("span", { class: "state" }, r.used ? "used" : "not yet")));
-    }
-    parts.push(el("h4", {}, `New in TDLib ${ver}`), ul);
-  }
-  const gaps = d.gaps.unused_methods.length + d.gaps.unhandled_updates.length;
-  if (gaps) {
-    const det = el("details", { class: "cp-gaps" },
-      el("summary", {}, `Not used yet (${gaps})`));
-    if (d.gaps.unused_methods.length) det.append(el("p", {}, "Methods"), nameList(d.gaps.unused_methods));
-    if (d.gaps.unhandled_updates.length) det.append(el("p", {}, "Updates"), nameList(d.gaps.unhandled_updates));
-    parts.push(det);
-  }
-  parts.push(el("p", { class: "cp-source" }, "Matched by name: ",
-    el("code", {}, d.provenance.patterns.join(" | "))));
-  return parts;
-}
-
-function excludedPanel(data) {
-  const parts = [
-    el("div", { class: "cp-head" }, el("h3", {}, "Excluded by design")),
-    el("p", { class: "cp-blurb" }, "Left out on purpose, and kept out of every total above."),
-  ];
-  for (const e of data.excluded) {
-    const count = ` · ${e.methods} methods, ${e.updates} updates`;
-    const block = el("div", { class: "cp-excluded" },
-      el("h4", {}, e.label, el("span", {}, count)),
-      el("p", {}, e.reason));
-    if (e.examples.length) block.append(nameList(e.examples, "compact"));
-    parts.push(block);
-  }
-  return parts;
-}
-
-async function renderCompat() {
-  let data;
-  try {
-    data = await loadJSON("data/tdlib-compat.json");
-  } catch {
-    return;
-  }
-  if (!data || data.schema_version !== 1) return;
-  const t = data.tdlib;
-  const s = data.summary;
-  document.getElementById("tdlib-pill-text").textContent = `TDLib ${t.version} · Layer ${t.mtproto_layer}`;
-
-  const recent = data.domains.flatMap((d) => d.recent);
-  const stats = document.getElementById("compat-stats");
-  stats.replaceChildren(
-    ...[
-      ["TDLib", t.version],
-      ["MTProto layer", String(t.mtproto_layer)],
-      ["Client methods used", `${s.methods_used.toLocaleString("en")} of ${s.client_methods.toLocaleString("en")}`],
-      ["Updates read", `${s.updates_handled} of ${s.client_updates}`],
-      [`New in ${t.version}, used`, `${recent.filter((r) => r.used).length} of ${recent.length}`],
-    ].map(([k, v]) => el("div", {}, el("dt", {}, k), el("dd", {}, v))),
-  );
-
-  const list = document.getElementById("compat-tabs");
-  const panel = document.getElementById("compat-panel");
-  const entries = data.domains.map((d) => ({ id: d.id, label: d.label, used: d.methods.used, total: d.methods.total, render: () => domainPanel(d, data) }));
-  entries.push({ id: "excluded", label: "Excluded by design", excluded: true, render: () => excludedPanel(data) });
-  const tabs = entries.map((e) => {
-    const tab = el("button", { type: "button", role: "tab", id: `compat-tab-${e.id}`, "aria-controls": "compat-panel", class: e.excluded ? "excluded" : "" },
-      el("span", { class: "ct-label" }, e.label));
-    if (!e.excluded) {
-      tab.append(el("span", { class: "ct-num" }, `${e.used}/${e.total}`), meter(e.used, e.total));
-    }
-    tab.entry = e;
-    list.append(tab);
-    return tab;
-  });
-  const select = rovingTabs(tabs, (tab) => {
-    panel.replaceChildren(...tab.entry.render());
-    panel.setAttribute("aria-labelledby", tab.id);
-  }, true);
-  select(tabs[0], false);
-
-  const commit = (data.source.commit || "").slice(0, 7);
-  const when = data.generated_at ? formatDate(data.generated_at) : "";
-  const method = document.getElementById("compat-method");
-  if (commit) {
-    method.append(" Measured at ", el("a", { href: `${REPO}/commit/${data.source.commit}` }, el("code", {}, commit)), when ? `, ${when}.` : ".");
-  }
-  document.getElementById("compat-card").hidden = true;
-  document.getElementById("compat-explorer").hidden = false;
+  }, false)(tabs[0], false);
 }
 
 setupCopy();
@@ -498,7 +304,6 @@ setupOsTabs(document.getElementById("agents"));
 setupHeroVideo();
 setupGallery();
 setupLooks();
-renderCompat();
 // The release cards and notes arrive late and push the install
 // panels down, so a link straight to one scrolls again once they're in,
 // unless the visitor has started scrolling on their own.

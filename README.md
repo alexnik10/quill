@@ -4,11 +4,6 @@
 ![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-<a href="https://shinycake.github.io/quill/#compatibility"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://shinycake.github.io/quill/data/tdlib-compat-dark.svg">
-  <img src="https://shinycake.github.io/quill/data/tdlib-compat-light.svg" width="820" alt="Quill's TDLib compatibility, measured from its code: the pinned TDLib version and MTProto layer, and how many of TDLib's client methods Quill uses in each area">
-</picture></a>
-
 Quill is a free, open-source Telegram desktop client written from scratch in Rust. You sign in with your normal Telegram account and get your real chats, groups, channels and calls. It talks to Telegram through [TDLib](https://core.telegram.org/tdlib), Telegram's own client library, and draws its whole interface on the GPU with [GPUI](https://www.gpui.rs), the UI framework from the Zed editor. There's no browser engine or web view inside.
 
 On the same Mac, Quill used about a third of Telegram Desktop's memory and put its window on screen about four times faster on a warm launch ([numbers below](#how-it-compares-with-telegram-desktop)).
@@ -75,7 +70,7 @@ Prefer a package manager? On a Mac, `brew install --cask shinycake/tap/quill-app
 - **Privacy and accounts:** secret chats, a local passcode lock, active-session management, two-step verification and a spam bar for chats from strangers. Sign in with a phone code, a QR code or a password, and switch between several accounts.
 - **Your setup:** the Classic layout or the Floating one, with rounded cards over the chat wallpaper; Compact mode; and Glass effects (experimental, so far tried on real hardware only on a Mac). Light and dark themes with automatic night mode, accent colors, chat wallpapers, text size, and bubble or plain message layouts. `tg://` and `t.me` links, a tray menu and unread badges.
 
-[STATUS.md](STATUS.md) lists every feature one by one, and the [progress dashboard](https://shinycake.github.io/quill-dashboard) charts it over time. The [compatibility page](https://shinycake.github.io/quill/#compatibility) shows, area by area, which TDLib methods Quill uses, which it doesn't yet, and what it leaves out on purpose: the TON wallet and TON Connect, and the API that only bots can call.
+[STATUS.md](STATUS.md) lists every feature one by one, and the [progress dashboard](https://shinycake.github.io/quill-dashboard) charts it over time.
 
 ## How it compares with Telegram Desktop
 
@@ -154,7 +149,7 @@ Without credentials, `cargo run --features ui` opens a synthetic demo chat. To s
 
 On Linux, building the UI also needs the GTK 3 and ALSA development packages (`libgtk-3-dev` and `libasound2-dev` on Debian and Ubuntu).
 
-Toolchain: Rust 1.100.1, pinned in `rust-toolchain.toml` (also the minimum supported version). UI: gpui-kit 1.0.0 on the standalone gpui 0.3.0 crates. TDLib: 1.8.72 (commit `ba53e6ae`, MTProto layer 236), pinned in `src/pins.rs`.
+Toolchain: Rust 1.100.1, pinned in `rust-toolchain.toml` (also the minimum supported version). UI: gpui-kit 1.0.0 on the standalone gpui 0.3.0 crates. TDLib: 1.8.72 (commit `ba53e6ae`), pinned in `src/pins.rs`.
 
 ## Questions
 

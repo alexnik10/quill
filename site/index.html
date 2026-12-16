@@ -116,7 +116,6 @@
         <a href="#features">Features</a>
         <a href="#looks">Looks</a>
         <a href="#screens">Screenshots</a>
-        <a href="#compatibility">Compatibility</a>
         <a href="#agents">Agents</a>
         <a href="#download">Install</a>
         <a href="#faq">Questions</a>
@@ -131,7 +130,6 @@
     <section class="hero">
       <div class="glow" aria-hidden="true"></div>
       <div class="wrap hero-inner">
-        <a class="pill" id="tdlib-pill" href="#compatibility"><span class="pill-dot" aria-hidden="true"></span><span id="tdlib-pill-text">TDLib 1.8.72 · Layer 236</span><span class="visually-hidden">: what Quill supports</span></a>
         <h1 id="hero-title">A native Telegram client for your desktop, <span class="accent">lighter and faster than the official app.</span></h1>
         <svg class="quill-pen" id="quill-pen" viewBox="-32 -132 64 136" width="56" height="119" aria-hidden="true" focusable="false">
           <defs>
@@ -253,33 +251,38 @@
     </section>
 
     <section class="looks wrap" id="looks" aria-labelledby="looks-title">
-      <h2 class="section-title" id="looks-title">Pick a look</h2>
-      <p class="section-lede">Three switches in Settings → Appearance change the whole window: the layout, Compact mode and Glass effects. Each works on its own, and they combine.</p>
-      <div class="looks-bar" id="looks-bar" hidden>
-        <div class="tabs looks-tabs" role="tablist" aria-label="Window looks">
-          <button type="button" role="tab" id="look-tab-classic" aria-controls="look-panel" data-look="classic">Classic</button>
-          <button type="button" role="tab" id="look-tab-floating" aria-controls="look-panel" data-look="floating">Floating</button>
-          <button type="button" role="tab" id="look-tab-glass" aria-controls="look-panel" data-look="glass">Liquid Glass</button>
-          <button type="button" role="tab" id="look-tab-compact" aria-controls="look-panel" data-look="compact">Compact</button>
-          <button type="button" role="tab" id="look-tab-floating-glass" aria-controls="look-panel" data-look="floating-glass">Floating + Glass</button>
-          <button type="button" role="tab" id="look-tab-floating-glass-compact" aria-controls="look-panel" data-look="floating-glass-compact">Floating + Glass + Compact</button>
-        </div>
-        <div class="theme-pick" role="group" aria-label="Theme of the screenshot">
-          <button type="button" data-theme-pick="light" aria-pressed="false">Light</button>
-          <button type="button" data-theme-pick="dark" aria-pressed="true">Dark</button>
-        </div>
-      </div>
-      <div class="look-panel" id="look-panel" aria-labelledby="look-tab-classic">
-        <figure class="shot look-shot">
-          <img id="look-img" src="img/shot-chat-dark.webp" width="2000" height="1286" loading="lazy" alt="Quill's Classic layout in the dark theme: the chat list, a group chat and the composer, divided by thin lines">
+      <h2 class="section-title" id="looks-title">Highly customizable UI</h2>
+      <p class="section-lede">Classic or floating layouts, real Liquid Glass, compact density, custom themes and chat wallpapers. Shape Quill to look and feel the way you want.</p>
+      <div class="looks-stage">
+        <figure class="shot look-shot" id="look-panel" role="tabpanel" aria-labelledby="look-tab-glass" tabindex="0">
+          <img id="look-img" src="img/look-floating-glass-light.webp" width="2000" height="1286" loading="lazy" alt="Quill in the light theme with the Floating layout and Liquid Glass: frosted glass sidebar with specular rims, translucent header refracting a sunset photo, and glass composer over a lavender-blue wallpaper">
         </figure>
-        <div class="look-info">
-          <h3 id="look-name">Classic</h3>
-          <p id="look-desc">Panels divided by thin lines. This is the default.</p>
-          <p class="look-setting" id="look-setting">Settings → Appearance → Layout → Classic</p>
-          <p class="look-note" id="look-note" hidden></p>
-          <noscript><p class="look-setting">The other looks: Floating (Layout → Floating) turns the chat list, header and composer into rounded cards over the chat wallpaper. Glass effects (experimental) draws floating surfaces as clear glass. Compact mode uses smaller controls and tighter rows.</p></noscript>
+        <div class="look-cards" id="look-cards" role="tablist" aria-label="Interface looks">
+          <button type="button" class="look-card" role="tab" id="look-tab-glass" aria-selected="true" tabindex="0" data-src="img/look-floating-glass-light.webp" data-alt="Quill in the light theme with the Floating layout and Liquid Glass: frosted glass sidebar with specular rims, translucent header refracting a sunset photo, and glass composer over a lavender-blue wallpaper">
+            <span class="look-thumb"><img src="img/look-floating-glass-light.webp" width="2000" height="1286" loading="lazy" alt=""></span>
+            <span class="look-card-label">Liquid Glass</span>
+          </button>
+          <button type="button" class="look-card" role="tab" id="look-tab-compact-dark" aria-selected="false" tabindex="-1" data-src="img/look-floating-glass-compact-dark.webp" data-alt="Quill in the dark theme with Compact mode and Liquid Glass: dense chat list in a frosted dark glass sidebar, translucent header refracting a sunset photo, and dark glass composer over a deep teal wallpaper">
+            <span class="look-thumb"><img src="img/look-floating-glass-compact-dark.webp" width="2000" height="1286" loading="lazy" alt=""></span>
+            <span class="look-card-label">Compact Dark</span>
+          </button>
+          <button type="button" class="look-card" role="tab" id="look-tab-classic" aria-selected="false" tabindex="-1" data-src="img/look-classic-dark.webp" data-alt="Quill's Classic split-pane desktop layout in the dark theme over a deep midnight wallpaper">
+            <span class="look-thumb"><img src="img/look-classic-dark.webp" width="2000" height="1286" loading="lazy" alt=""></span>
+            <span class="look-card-label">Classic</span>
+          </button>
         </div>
+        <noscript>
+          <div class="look-noscript">
+            <figure class="shot">
+              <img src="img/look-floating-glass-compact-dark.webp" width="2000" height="1286" loading="lazy" alt="Quill in the dark theme with Compact mode and Liquid Glass: dense chat list in a frosted dark glass sidebar, translucent header refracting a sunset photo, and dark glass composer over a deep teal wallpaper">
+              <figcaption>Compact Dark</figcaption>
+            </figure>
+            <figure class="shot">
+              <img src="img/look-classic-dark.webp" width="2000" height="1286" loading="lazy" alt="Quill's Classic split-pane desktop layout in the dark theme over a deep midnight wallpaper">
+              <figcaption>Classic</figcaption>
+            </figure>
+          </div>
+        </noscript>
       </div>
     </section>
 
@@ -479,26 +482,6 @@
           <p>The source is on GitHub under the MIT license. The repository lists every third-party component and its license, and so does the app, under Settings → Appearance → About Quill.</p>
         </div>
       </div>
-    </section>
-
-    <section class="compat wrap" id="compatibility" aria-labelledby="compat-title">
-      <h2 class="section-title" id="compat-title">TDLib compatibility</h2>
-      <p class="section-lede">How much of TDLib's API Quill uses, area by area. The numbers are measured from Quill's code each time the site is published: a method counts once Quill sends it, and an update counts once Quill reads it. API that a person's app can't or shouldn't use is listed apart, under Excluded by design, and left out of the totals.</p>
-      <dl class="compat-stats" id="compat-stats">
-        <div><dt>TDLib</dt><dd id="compat-version">1.8.72</dd></div>
-        <div><dt>MTProto layer</dt><dd id="compat-layer">236</dd></div>
-      </dl>
-      <div class="compat-explorer" id="compat-explorer" hidden>
-        <div class="compat-tabs" id="compat-tabs" role="tablist" aria-label="Areas of the TDLib API" aria-orientation="vertical"></div>
-        <div class="compat-panel" id="compat-panel" role="tabpanel" tabindex="0"></div>
-      </div>
-      <figure class="compat-card" id="compat-card">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="data/tdlib-compat-dark.svg">
-          <img src="data/tdlib-compat-light.svg" width="820" height="266" loading="lazy" alt="Quill's TDLib compatibility card: the TDLib version and MTProto layer, and how many client methods Quill uses in each area">
-        </picture>
-      </figure>
-      <p class="method" id="compat-method">Measured by <a href="https://github.com/shinycake/quill/blob/main/scripts/tdlib_compat.py">scripts/tdlib_compat.py</a> from <code>src/pins.rs</code>, the vendored <code>schema/td_api.tl</code> and the Rust code under <code>src/</code>, leaving out tests and demos. Which area a method belongs to is set in <a href="https://github.com/shinycake/quill/blob/main/scripts/tdlib-compat-domains.json">one checked-in map</a>. The <a href="data/tdlib-compat.json">raw data</a> lists every method that isn't used yet.</p>
     </section>
 
     <section class="download wrap" id="download" aria-labelledby="download-title">
@@ -744,10 +727,6 @@
       <details>
         <summary>Does Quill see my messages?</summary>
         <p>No. Quill runs on your computer and keeps its data there, encrypted with a key held in the macOS keychain, sealed with Windows DPAPI, or in a file only your user can read on Linux. Quill has no server and the app collects no analytics. Besides Telegram, it only contacts GitHub to check for updates, and you can turn that off. This website counts visits with <a href="https://www.goatcounter.com">GoatCounter</a>, which sets no cookies and records no personal data.</p>
-      </details>
-      <details>
-        <summary>Does Quill do everything Telegram Desktop does?</summary>
-        <p>Not yet. Most everyday features work, and <a href="#compatibility">the compatibility section</a> shows which parts of TDLib's API Quill uses and which it doesn't yet, measured from the code. Some things are left out on purpose: the TON wallet and TON Connect, and the API only bots can call. <a href="https://github.com/shinycake/quill/blob/main/STATUS.md">STATUS.md</a> lists every feature one by one.</p>
       </details>
       <details>
         <summary>Is Quill free?</summary>
