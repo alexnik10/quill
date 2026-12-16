@@ -732,3 +732,70 @@ fn a_target_needs_a_user_download_that_is_out() {
     session.upsert_file(doc_file(66, false, true), true);
     assert!(!session.media.folder_saves.has_due());
 }
+
+#[test]
+fn download_queue_pause_all_and_clear_scopes() {
+    use crate::state::{DownloadClearScope, DownloadStatusView};
+    let (mut session, _sink) = session();
+    session.upsert_file(doc_file(70, true, false), true);
+    session.upsert_file(doc_file(71, true, false), true);
+    session.upsert_file(doc_file(72, false, true), true);
+    session.begin_user_download(FileId(70));
+    session.begin_user_download(FileId(71));
+    session.media.downloads.set_paused(70, true);
+    session.media.downloads.record_finished(72);
+
+    assert!(session.media.downloads.has_pauseable(&session.media.files));
+    assert!(
+        !session
+            .media
+            .downloads
+            .all_user_paused(&session.media.files)
+    );
+
+    session
+        .media
+        .downloads
+        .set_all_user_paused(&session.media.files, true);
+    assert!(
+        session
+            .media
+            .downloads
+            .all_user_paused(&session.media.files)
+    );
+    assert_eq!(
+        session.media.downloads.status(71, &session.media.files),
+        DownloadStatusView::Paused
+    );
+
+    session
+        .media
+        .downloads
+        .set_all_user_paused(&session.media.files, false);
+    assert!(
+        !session
+            .media
+            .downloads
+            .all_user_paused(&session.media.files)
+    );
+
+    // OnlyCompleted clears finished (72) and leaves active (70, 71).
+    let cleared_done = session
+        .media
+        .downloads
+        .clear_listed(DownloadClearScope::OnlyCompleted);
+    assert_eq!(cleared_done, vec![72]);
+    assert_eq!(session.media.downloads.user_count(), 2);
+    assert_eq!(
+        session.media.downloads.recent(&session.media.files).count(),
+        0
+    );
+
+    // OnlyActive clears remaining active/failed downloads.
+    let cleared_active = session
+        .media
+        .downloads
+        .clear_listed(DownloadClearScope::OnlyActive);
+    assert_eq!(cleared_active, vec![70, 71]);
+    assert_eq!(session.media.downloads.user_count(), 0);
+}

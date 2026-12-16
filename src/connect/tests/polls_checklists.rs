@@ -2,7 +2,7 @@
 //! unread poll votes, creation flags) and checklists.
 use super::super::*;
 use super::*;
-use crate::checklist::ChecklistDraft;
+use crate::checklist::{ChecklistDraft, ChecklistEditDraft, ChecklistTaskDraft};
 use crate::diagnostics::DiagnosticSink;
 use crate::ids::{ChatId, MessageId};
 use crate::poll::PollDraft;
@@ -353,5 +353,93 @@ fn send_checklist_draft_is_premium_gated() {
     assert_eq!(list["tasks"][1]["text"]["text"], "Hotel");
     assert_eq!(list["others_can_add_tasks"], true);
     assert_eq!(list["others_can_mark_tasks_as_done"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn edit_message_checklist_preserves_ids_guards_and_surfaces_errors() {
+    let (dir, mut driver, recorder, _sink, dyn_sink, seq) = poll_driver();
+    ingest(&mut driver, &seq, &dyn_sink, CHECKLIST_JSON);
+    let draft = ChecklistEditDraft {
+        title: "  Weekend Trip  ".into(),
+        tasks: vec![
+            ChecklistTaskDraft {
+                existing_id: Some(4),
+                text: "Resort".into(),
+            },
+            ChecklistTaskDraft {
+                existing_id: Some(1),
+                text: "Flights".into(),
+            },
+            ChecklistTaskDraft {
+                existing_id: None,
+                text: "  Insurance ".into(),
+            },
+        ],
+        others_can_add_tasks: false,
+        others_can_mark_tasks: true,
+    };
+
+    // Cached can_be_edited = false refuses the request before it hits TDLib.
+    driver.session.messages.menu_actions.set(
+        ChatId(7),
+        MessageId(130),
+        crate::telegram::envelope::MessageActions {
+            can_be_edited: false,
+            ..Default::default()
+        },
+    );
+    assert_invalid(driver.edit_message_checklist(ChatId(7), MessageId(130), &draft));
+
+    // Flipping can_be_edited to true sends `editMessageChecklist` preserving existing IDs.
+    driver.session.messages.menu_actions.set(
+        ChatId(7),
+        MessageId(130),
+        crate::telegram::envelope::MessageActions {
+            can_be_edited: true,
+            ..Default::default()
+        },
+    );
+    // Invalid draft is rejected client-side.
+    let blank = ChecklistEditDraft {
+        title: "   ".into(),
+        ..draft.clone()
+    };
+    assert_invalid(driver.edit_message_checklist(ChatId(7), MessageId(130), &blank));
+
+    let extra = driver
+        .edit_message_checklist(ChatId(7), MessageId(130), &draft)
+        .unwrap();
+    let v = last_json(&recorder);
+    assert_eq!(v["@type"], "editMessageChecklist");
+    assert_eq!(v["@extra"], extra.0.to_string());
+    assert_eq!(v["chat_id"], 7);
+    assert_eq!(v["message_id"], 130);
+    assert!(v["reply_markup"].is_null());
+    let list = &v["checklist"];
+    assert_eq!(list["title"]["text"], "Weekend Trip");
+    assert_eq!(list["tasks"][0]["id"], 4);
+    assert_eq!(list["tasks"][0]["text"]["text"], "Resort");
+    assert_eq!(list["tasks"][1]["id"], 1);
+    assert_eq!(list["tasks"][1]["text"]["text"], "Flights");
+    assert_eq!(list["tasks"][2]["id"], 5);
+    assert_eq!(list["tasks"][2]["text"]["text"], "Insurance");
+    assert_eq!(list["others_can_add_tasks"], false);
+    assert_eq!(list["others_can_mark_tasks_as_done"], true);
+
+    // Server error pushes action note.
+    ingest(
+        &mut driver,
+        &seq,
+        &dyn_sink,
+        &format!(
+            r#"{{"@type":"error","@extra":"{}","code":400,"message":"MESSAGE_EDIT_TIME_EXPIRED"}}"#,
+            extra.0
+        ),
+    );
+    assert_eq!(
+        driver.session.messages.message_action_note.last(),
+        Some("Could not update the checklist (error 400)")
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -149,6 +149,16 @@ impl Session {
                         "Could not complete that action",
                     ));
             }
+            Some(RequestPurpose::Threads(ThreadsPurpose::SetForumTopicNotificationSettings {
+                ..
+            })) => {
+                self.chats_state
+                    .chat_action_error
+                    .push(call_request_error_line(
+                        err,
+                        "Could not update topic notifications",
+                    ));
+            }
             _ => {}
         }
         if matches!(

@@ -709,18 +709,53 @@ impl QuillApp {
             .gap(px(2.))
             .max_h(px(STRIP_CELL * 7.))
             .overflow_y_scroll();
-        for (row_ix, chunk) in choices.chunks(GRID_COLS).enumerate() {
+        let mut cell_ix = 0usize;
+        if !options.recent.is_empty() {
+            grid = grid.child(
+                div()
+                    .id("reaction-grid-recent-header")
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_1()
+                    .pt_1()
+                    .text_xs()
+                    .font_semibold()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(tr(keys::Q_MISC_RECENTLY_USED))
+                    .child(self.clear_recent_reactions_button("reaction-grid-clear-recent", cx)),
+            );
+            for chunk in options.recent.chunks(GRID_COLS) {
+                let mut row = div().flex().gap(px(2.));
+                for choice in chunk {
+                    let chosen = message.chosen_reaction(choice);
+                    row = row.child(self.reaction_cell(
+                        format!("reaction-grid-{cell_ix}").into(),
+                        chat_id,
+                        message_id,
+                        choice.clone(),
+                        chosen,
+                        cx,
+                    ));
+                    cell_ix += 1;
+                }
+                grid = grid.child(row);
+            }
+            choices.retain(|choice| !options.recent.contains(choice));
+        }
+        for chunk in choices.chunks(GRID_COLS) {
             let mut row = div().flex().gap(px(2.));
-            for (col, choice) in chunk.iter().enumerate() {
+            for choice in chunk {
                 let chosen = message.chosen_reaction(choice);
                 row = row.child(self.reaction_cell(
-                    format!("reaction-grid-{}", row_ix * GRID_COLS + col).into(),
+                    format!("reaction-grid-{cell_ix}").into(),
                     chat_id,
                     message_id,
                     choice.clone(),
                     chosen,
                     cx,
                 ));
+                cell_ix += 1;
             }
             grid = grid.child(row);
         }

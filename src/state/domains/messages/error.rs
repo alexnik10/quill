@@ -285,6 +285,14 @@ impl Session {
                     .message_action_note
                     .push(call_request_error_line(err, "Could not add the tasks"));
             }
+            Some(RequestPurpose::EditMessageChecklist) => {
+                self.messages
+                    .message_action_note
+                    .push(call_request_error_line(
+                        err,
+                        "Could not update the checklist",
+                    ));
+            }
             // B4: a failed `getPollVoters` first page lands in the
             // fetch state so the dialog shows an honest error; a
             // failed "load more" keeps the loaded page retryable.

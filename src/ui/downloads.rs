@@ -277,8 +277,13 @@ impl QuillApp {
             return None;
         }
         let session = self.session()?;
-        let (active, recent) = (
+        let (active, failed, recent) = (
             session.media.downloads.user_count(),
+            session
+                .media
+                .downloads
+                .failed_ids(&session.media.files)
+                .count(),
             session.media.downloads.recent(&session.media.files).count(),
         );
         // Its width is the shell's (`shell_layout`).
@@ -330,7 +335,7 @@ impl QuillApp {
                     .child(summary),
             );
         }
-        if active == 0 && recent == 0 {
+        if active == 0 && failed == 0 && recent == 0 {
             panel = panel.child(
                 div()
                     .px_3()
@@ -340,7 +345,9 @@ impl QuillApp {
                     .child(tr(keys::Q_OPS_NO_DOWNLOADS_YET)),
             );
         } else {
-            panel = panel.children(self.download_sections("", can_preview, cx));
+            panel = panel
+                .children(self.downloads_queue_controls(cx))
+                .children(self.download_sections("", can_preview, cx));
         }
         Some(panel.into_any_element())
     }

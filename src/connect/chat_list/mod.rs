@@ -7,10 +7,11 @@ use crate::telegram::envelope::{ChatFolderSpec, ChatKind};
 use crate::telegram::requests::{
     ArchiveChatListSettings, add_chat_to_list, add_chat_to_list_value, clear_recently_found_chats,
     create_chat_folder, create_private_chat, delete_chat, delete_chat_folder, delete_chat_history,
-    edit_chat_folder, get_archive_chat_list_settings, get_chat_folder, get_chat_lists_to_add_chat,
-    leave_chat, load_chats_list, read_chat_list, remove_chat_action_bar, reorder_chat_folders,
-    report_chat, set_archive_chat_list_settings, set_pinned_chats, toggle_chat_folder_tags,
-    toggle_chat_is_marked_as_unread, toggle_chat_is_pinned, view_messages,
+    delete_chat_messages_by_date, edit_chat_folder, get_archive_chat_list_settings,
+    get_chat_folder, get_chat_lists_to_add_chat, leave_chat, load_chats_list, read_chat_list,
+    remove_chat_action_bar, reorder_chat_folders, report_chat, set_archive_chat_list_settings,
+    set_pinned_chats, toggle_chat_folder_tags, toggle_chat_is_marked_as_unread,
+    toggle_chat_is_pinned, view_messages,
 };
 
 mod folders;
@@ -553,6 +554,44 @@ impl<S: JsonSender> ConnectDriver<S> {
             .sender
             .send_json(&delete_chat_history(extra, chat_id.0, false, revoke))
         {
+            self.session.requests.take(extra);
+            return Err(err);
+        }
+        Ok(Some(extra))
+    }
+
+    /// `deleteChatMessagesByDate` (schema 1.8.67, line 14157): deletes all
+    /// messages between `min_date` and `max_date` in private chats and basic
+    /// groups; `revoke` is permitted only on non-self private chats where TDLib
+    /// sets `can_be_deleted_for_all_users`.
+    pub fn delete_chat_messages_by_date(
+        &mut self,
+        chat_id: ChatId,
+        min_date: i32,
+        max_date: i32,
+        revoke: bool,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if !self.chats_path_active() || min_date > max_date {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let purpose = RequestPurpose::DeleteChatMessagesByDate;
+        if self.session.requests.has_purpose_for_chat(purpose, chat_id) {
+            return Ok(None);
+        }
+        let is_saved = self.session.is_saved_messages(chat_id);
+        let Some(plan) = self
+            .session
+            .chats
+            .get(&chat_id.0)
+            .and_then(|chat| crate::clear_history::delete_by_date_plan(chat, is_saved))
+        else {
+            return Err(ConnectSendError::InvalidRequest);
+        };
+        let revoke = revoke && plan.allow_revoke;
+        let extra = self.session.request(purpose, Some(chat_id));
+        if let Err(err) = self.sender.send_json(&delete_chat_messages_by_date(
+            extra, chat_id.0, min_date, max_date, revoke,
+        )) {
             self.session.requests.take(extra);
             return Err(err);
         }

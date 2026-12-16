@@ -65,6 +65,17 @@ pub enum CalendarPaging {
     Exhausted,
 }
 
+/// What clicking a day in [`HistoryCalendar`] does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CalendarMode {
+    #[default]
+    Jump,
+    DeleteRange {
+        start_day: Option<i64>,
+        end_day: Option<i64>,
+    },
+}
+
 /// One open calendar box.
 #[derive(Debug, Clone)]
 pub struct HistoryCalendar {
@@ -81,6 +92,7 @@ pub struct HistoryCalendar {
     /// Set when the box was opened from the shared-media gallery: a picked
     /// day reloads that tab instead of jumping in the history.
     pub shared_tab: Option<SharedMediaTab>,
+    pub mode: CalendarMode,
 }
 
 impl HistoryCalendar {
@@ -97,6 +109,51 @@ impl HistoryCalendar {
                 CalendarPaging::Idle
             },
             shared_tab: None,
+            mode: CalendarMode::Jump,
+        }
+    }
+
+    pub fn open_delete_range(chat_id: ChatId, now: i64) -> Self {
+        Self {
+            chat_id,
+            media: SearchMediaKind::All,
+            month: YearMonth::of(now),
+            days: BTreeMap::new(),
+            oldest_loaded: MessageId(0),
+            paging: CalendarPaging::Exhausted,
+            shared_tab: None,
+            mode: CalendarMode::DeleteRange {
+                start_day: None,
+                end_day: None,
+            },
+        }
+    }
+
+    pub fn pick_delete_day(&mut self, day: i64) {
+        if let CalendarMode::DeleteRange { start_day, end_day } = &mut self.mode {
+            match (*start_day, *end_day) {
+                (None, _) | (Some(_), Some(_)) => {
+                    *start_day = Some(day);
+                    *end_day = None;
+                }
+                (Some(first), None) => {
+                    *start_day = Some(first.min(day));
+                    *end_day = Some(first.max(day));
+                }
+            }
+        }
+    }
+
+    pub fn selected_range(&self) -> Option<(i64, i64)> {
+        match self.mode {
+            CalendarMode::DeleteRange {
+                start_day: Some(start),
+                end_day,
+            } => {
+                let end = end_day.unwrap_or(start);
+                Some((start.min(end), start.max(end)))
+            }
+            _ => None,
         }
     }
 
@@ -281,5 +338,17 @@ mod tests {
         );
         c.fail(Some(R));
         assert_eq!(c.paging, CalendarPaging::Failed);
+    }
+
+    #[test]
+    fn delete_range_picks_single_day_range_and_resets_on_third_click() {
+        let mut cal = HistoryCalendar::open_delete_range(ChatId(9), 1_791_460_800);
+        assert_eq!(cal.selected_range(), None);
+        cal.pick_delete_day(20_000);
+        assert_eq!(cal.selected_range(), Some((20_000, 20_000)));
+        cal.pick_delete_day(19_995);
+        assert_eq!(cal.selected_range(), Some((19_995, 20_000)));
+        cal.pick_delete_day(20_002);
+        assert_eq!(cal.selected_range(), Some((20_002, 20_002)));
     }
 }

@@ -170,6 +170,8 @@ pub enum StickersPurpose {
     /// Slice S9: `removeSavedAnimation` (schema 1.8.67, line 14772).
     /// Response is `ok`; same invalidation as add.
     RemoveSavedAnimation,
+    /// `clearRecentReactions`. Response is `ok`.
+    ClearRecentReactions,
     /// Edits of an owned sticker or emoji set (the set box's creator
     /// tools); see `creator.rs`.
     Creator(StickerCreatorPurpose),
@@ -207,6 +209,7 @@ flat_purposes!(Stickers(StickersPurpose) {
     RemoveRecentSticker,
     GetKeywordEmojis,
     GetGreetingStickers,
+    ClearRecentReactions,
     GetStickerCategories,
     GetInstalledEmojiSets,
     GetTrendingEmojiSets,

@@ -658,6 +658,14 @@ impl Session {
                     ));
                 }
             }
+            Some(RequestPurpose::Groups(GroupsPurpose::SetSupergroupMainProfileTab { .. })) => {
+                self.chats_state
+                    .chat_action_error
+                    .push(call_request_error_line(
+                        err,
+                        "Could not update the main profile tab",
+                    ));
+            }
             _ => {}
         }
         // Slice G2: failed welcome-message pack fetch — mark it so

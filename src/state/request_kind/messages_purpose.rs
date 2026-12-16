@@ -45,6 +45,7 @@ impl MessagesPurpose {
             | Self::JumpToUnread { .. }
             | Self::ReadAllUnreadMarkers { .. }
             | Self::EditMessage
+            | Self::EditMessageChecklist
             | Self::DeleteMessages
             | Self::ForwardMessages
             | Self::AddMessageReaction

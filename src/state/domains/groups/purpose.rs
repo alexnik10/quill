@@ -337,6 +337,12 @@ pub enum GroupsPurpose {
         chat_id: ChatId,
         message_id: MessageId,
     },
+    /// `setSupergroupMainProfileTab` (schema 1.8.68, line 17340). Response is
+    /// `ok`; `apply_ok` stores `tab` on `supergroupFullInfo.profile`.
+    SetSupergroupMainProfileTab {
+        supergroup_id: i64,
+        tab: crate::profile_tab::ProfileTab,
+    },
 }
 
 flat_purposes!(Groups(GroupsPurpose) {

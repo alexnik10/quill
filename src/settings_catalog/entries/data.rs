@@ -58,4 +58,10 @@ pub(super) const ENTRIES: &[Entry] = &[
         "sent",
         "received",
     ]),
+    Entry::new("data.clear_drafts", P, keys::Q_OPS_CLEAR_ALL_DRAFTS).keywords(&[
+        "draft",
+        "unsent",
+        "clear all drafts",
+        "cloud drafts",
+    ]),
 ];

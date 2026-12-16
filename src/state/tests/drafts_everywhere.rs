@@ -720,3 +720,37 @@ fn an_album_answer_names_each_temporary_message_of_its_request() {
         vec![(album, MessageId(-5)), (album, MessageId(-6))]
     );
 }
+
+#[test]
+fn clear_all_local_drafts_respects_exclude_secret_chats() {
+    let (mut session, sink) = session();
+    let seq = AtomicU64::new(0);
+    new_chat(
+        &mut session,
+        &seq,
+        &sink,
+        10,
+        r#"{"@type":"chatTypePrivate","user_id":10}"#,
+    );
+    new_chat(
+        &mut session,
+        &seq,
+        &sink,
+        20,
+        r#"{"@type":"chatTypeSecret","secret_chat_id":20,"user_id":20}"#,
+    );
+    session.store_composer_draft(ChatId(10), DraftTopic::Chat, Some(text_draft("cloud")));
+    session.store_composer_draft(ChatId(20), DraftTopic::Chat, Some(text_draft("secret")));
+
+    session.clear_all_local_drafts(true);
+    assert!(session.draft_for(ChatId(10), DraftTopic::Chat).is_none());
+    assert_eq!(
+        session
+            .draft_for(ChatId(20), DraftTopic::Chat)
+            .map(ChatDraft::text),
+        Some("secret")
+    );
+
+    session.clear_all_local_drafts(false);
+    assert!(session.draft_for(ChatId(20), DraftTopic::Chat).is_none());
+}

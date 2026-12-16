@@ -118,30 +118,67 @@ impl OpenChatSearch {
     }
 }
 
+/// Pagination cursor of an open in-chat search: regular chats page by
+/// `from_message_id` (`foundChatMessages`); non-empty secret chat queries
+/// page by `offset` (`foundMessages`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChatSearchCursor {
+    MessageId(MessageId),
+    Offset(String),
+}
+
+impl From<MessageId> for ChatSearchCursor {
+    fn from(id: MessageId) -> Self {
+        Self::MessageId(id)
+    }
+}
+
+impl From<String> for ChatSearchCursor {
+    fn from(offset: String) -> Self {
+        Self::Offset(offset)
+    }
+}
+
 /// The older pages of an in-chat search (`foundChatMessages` pages by
-/// `next_from_message_id`, 0 = no more). A failed page waits for a Retry
-/// instead of ending the results.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// `next_from_message_id`, 0 = no more; `searchSecretMessages` pages by
+/// `next_offset`, empty = no more). A failed page waits for a Retry instead
+/// of ending the results.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ChatSearchPaging {
-    /// No older page (the server sent cursor 0, or nothing is loaded).
+    /// No older page (the server sent cursor 0 / "", or nothing is loaded).
     #[default]
     End,
     /// An older page can be asked from this cursor.
-    More { from: MessageId },
+    More { cursor: ChatSearchCursor },
     /// The page from this cursor is in flight as `request`.
-    Loading { from: MessageId, request: RequestId },
+    Loading {
+        cursor: ChatSearchCursor,
+        request: RequestId,
+    },
     /// The page from this cursor failed; asking again is the user's Retry.
-    Failed { from: MessageId },
+    Failed { cursor: ChatSearchCursor },
 }
 
 impl ChatSearchPaging {
-    /// The page after the server's answer: its cursor, 0 ending the list.
+    /// The page after `foundChatMessages`: its cursor, 0 ending the list.
     fn after(next_from_message_id: MessageId) -> Self {
         if next_from_message_id.0 == 0 {
             Self::End
         } else {
             Self::More {
-                from: next_from_message_id,
+                cursor: ChatSearchCursor::MessageId(next_from_message_id),
+            }
+        }
+    }
+
+    /// The page after `searchSecretMessages` (`foundMessages`): `next_offset`,
+    /// empty string ending the list.
+    fn after_offset(next_offset: String) -> Self {
+        if next_offset.is_empty() {
+            Self::End
+        } else {
+            Self::More {
+                cursor: ChatSearchCursor::Offset(next_offset),
             }
         }
     }
@@ -299,36 +336,49 @@ impl ChatSearchState {
         })
     }
 
-    /// An older page can be fetched (the results are a partial first page).
+    /// An older page can be fetched (the results are a partial first page,
+    /// or `searchSecretMessages` returned a non-empty `next_offset`).
     pub fn can_load_more(&self) -> bool {
-        self.open().is_some_and(|open| {
-            matches!(open.paging, ChatSearchPaging::More { .. })
-                && (open.hits.len() as i32) < open.total_count
+        self.open().is_some_and(|open| match &open.paging {
+            ChatSearchPaging::More {
+                cursor: ChatSearchCursor::MessageId(_),
+            } => (open.hits.len() as i32) < open.total_count,
+            ChatSearchPaging::More {
+                cursor: ChatSearchCursor::Offset(offset),
+            } => !offset.is_empty(),
+            ChatSearchPaging::End
+            | ChatSearchPaging::Loading { .. }
+            | ChatSearchPaging::Failed { .. } => false,
         })
     }
 
     /// The cursor of the page to ask: the next one, or the failed one the
     /// user retries.
-    pub fn page_to_ask(&self) -> Option<MessageId> {
-        match self.open()?.paging {
-            ChatSearchPaging::More { from } if self.can_load_more() => Some(from),
-            ChatSearchPaging::Failed { from } => Some(from),
+    pub fn page_to_ask(&self) -> Option<ChatSearchCursor> {
+        match &self.open()?.paging {
+            ChatSearchPaging::More { cursor } if self.can_load_more() => Some(cursor.clone()),
+            ChatSearchPaging::Failed { cursor } => Some(cursor.clone()),
             _ => None,
         }
     }
 
-    /// The page from `from` went out as `request`.
-    pub(crate) fn begin_more(&mut self, from: MessageId, request: RequestId) {
+    /// The page from `cursor` went out as `request`.
+    pub(crate) fn begin_more(&mut self, cursor: impl Into<ChatSearchCursor>, request: RequestId) {
         if let Some(open) = self.open_mut() {
-            open.paging = ChatSearchPaging::Loading { from, request };
+            open.paging = ChatSearchPaging::Loading {
+                cursor: cursor.into(),
+                request,
+            };
         }
     }
 
-    /// The page from `from` could not be sent: back to waiting for the
+    /// The page from `cursor` could not be sent: back to waiting for the
     /// user's Retry.
-    pub(crate) fn more_unsent(&mut self, from: MessageId) {
+    pub(crate) fn more_unsent(&mut self, cursor: impl Into<ChatSearchCursor>) {
         if let Some(open) = self.open_mut() {
-            open.paging = ChatSearchPaging::Failed { from };
+            open.paging = ChatSearchPaging::Failed {
+                cursor: cursor.into(),
+            };
         }
     }
 
@@ -337,12 +387,14 @@ impl ChatSearchState {
     pub(crate) fn fail_more(&mut self, request: Option<RequestId>) {
         if let Some(open) = self.open_mut()
             && let ChatSearchPaging::Loading {
-                from,
+                cursor,
                 request: waiting,
-            } = open.paging
-            && request == Some(waiting)
+            } = &open.paging
+            && request == Some(*waiting)
         {
-            open.paging = ChatSearchPaging::Failed { from };
+            open.paging = ChatSearchPaging::Failed {
+                cursor: cursor.clone(),
+            };
         }
     }
 
@@ -367,16 +419,46 @@ impl ChatSearchState {
         total_count: i32,
         next_from_message_id: MessageId,
     ) {
+        self.append_hits_with(
+            request,
+            hits,
+            total_count,
+            ChatSearchPaging::after(next_from_message_id),
+        );
+    }
+
+    pub(crate) fn append_secret_hits(
+        &mut self,
+        request: RequestId,
+        hits: Vec<SearchMessageHit>,
+        total_count: i32,
+        next_offset: String,
+    ) {
+        self.append_hits_with(
+            request,
+            hits,
+            total_count,
+            ChatSearchPaging::after_offset(next_offset),
+        );
+    }
+
+    fn append_hits_with(
+        &mut self,
+        request: RequestId,
+        hits: Vec<SearchMessageHit>,
+        total_count: i32,
+        next_paging: ChatSearchPaging,
+    ) {
         let Some(open) = self.open_mut() else {
             return;
         };
         let ChatSearchPaging::Loading {
             request: waiting, ..
-        } = open.paging
+        } = &open.paging
         else {
             return;
         };
-        if waiting != request {
+        if *waiting != request {
             return;
         }
         for hit in hits {
@@ -385,7 +467,7 @@ impl ChatSearchState {
             }
         }
         open.total_count = total_count.max(open.hits.len() as i32);
-        open.paging = ChatSearchPaging::after(next_from_message_id);
+        open.paging = next_paging;
     }
 
     /// Open the bar on `chat_id`: a fresh search, unless it already is.
@@ -467,13 +549,43 @@ impl ChatSearchState {
         next_from_message_id: MessageId,
         error: bool,
     ) {
+        self.accept_hits_with(
+            hits,
+            total_count,
+            ChatSearchPaging::after(next_from_message_id),
+            error,
+        );
+    }
+
+    pub(crate) fn accept_secret_hits(
+        &mut self,
+        hits: Vec<SearchMessageHit>,
+        total_count: i32,
+        next_offset: String,
+        error: bool,
+    ) {
+        self.accept_hits_with(
+            hits,
+            total_count,
+            ChatSearchPaging::after_offset(next_offset),
+            error,
+        );
+    }
+
+    fn accept_hits_with(
+        &mut self,
+        hits: Vec<SearchMessageHit>,
+        total_count: i32,
+        paging: ChatSearchPaging,
+        error: bool,
+    ) {
         self.jump = ChatSearchJump::None;
         let Some(open) = self.open_mut() else {
             return;
         };
         open.hits = hits;
         open.total_count = total_count;
-        open.paging = ChatSearchPaging::after(next_from_message_id);
+        open.paging = paging;
         open.selected = if open.hits.is_empty() { None } else { Some(0) };
         open.phase = if !open.hits.is_empty() {
             ChatSearchPhase::Ready

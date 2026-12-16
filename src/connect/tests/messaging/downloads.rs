@@ -1188,3 +1188,99 @@ fn delete_cached_file_releases_tdlib_cache_while_keeping_saved_copy_ready() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn download_queue_pause_all_and_remove_all_flow() {
+    use crate::state::{DownloadClearScope, DownloadStatusView};
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink = Arc::new(MemorySink::new());
+    let dyn_sink: Arc<dyn DiagnosticSink> = sink;
+    let recorder = Arc::new(RecordingSender::new());
+    let seq = AtomicU64::new(0);
+    let mut driver = ready_driver(&recorder, prepared, &dyn_sink, &seq);
+    let parse_ingest = |driver: &mut ConnectDriver<Arc<RecordingSender>>, json: &str| {
+        driver
+            .ingest(copy_and_parse(json, &seq, &dyn_sink).unwrap())
+            .unwrap();
+    };
+    parse_ingest(
+        &mut driver,
+        r#"{"@type":"updateFile","file":{"@type":"file","id":51,"size":100,"expected_size":100,"local":{"@type":"localFile","path":"","can_be_downloaded":true,"can_be_deleted":false,"is_downloading_active":true,"is_downloading_completed":false,"download_offset":0,"downloaded_prefix_size":0,"downloaded_size":20},"remote":{"@type":"remoteFile","id":"r51","unique_id":"u51","is_uploading_active":false,"is_uploading_completed":true,"uploaded_size":100}}}"#,
+    );
+    parse_ingest(
+        &mut driver,
+        r#"{"@type":"updateFile","file":{"@type":"file","id":52,"size":100,"expected_size":100,"local":{"@type":"localFile","path":"/tmp/f52","can_be_downloaded":true,"can_be_deleted":true,"is_downloading_active":false,"is_downloading_completed":true,"download_offset":0,"downloaded_prefix_size":100,"downloaded_size":100},"remote":{"@type":"remoteFile","id":"r52","unique_id":"u52","is_uploading_active":false,"is_uploading_completed":true,"uploaded_size":100}}}"#,
+    );
+    driver.session.begin_user_download(FileId(51));
+    driver.session.media.downloads.record_finished(52);
+
+    assert!(driver.toggle_all_downloads_paused(true).unwrap());
+    let req = sent_request(&recorder, "toggleAllDownloadsArePaused");
+    assert_eq!(req["@type"], "toggleAllDownloadsArePaused");
+    assert_eq!(req["are_paused"], true);
+    let extra = req["@extra"].as_str().unwrap().to_string();
+    parse_ingest(
+        &mut driver,
+        &format!(r#"{{"@type":"ok","@extra":"{extra}"}}"#),
+    );
+    assert_eq!(
+        driver
+            .session
+            .media
+            .downloads
+            .status(51, &driver.session.media.files),
+        DownloadStatusView::Paused
+    );
+
+    assert!(driver.toggle_all_downloads_paused(false).unwrap());
+    let req = sent_request(&recorder, "toggleAllDownloadsArePaused");
+    assert_eq!(req["are_paused"], false);
+    let extra = req["@extra"].as_str().unwrap().to_string();
+    parse_ingest(
+        &mut driver,
+        &format!(r#"{{"@type":"ok","@extra":"{extra}"}}"#),
+    );
+    assert_eq!(
+        driver
+            .session
+            .media
+            .downloads
+            .status(51, &driver.session.media.files),
+        DownloadStatusView::Downloading
+    );
+
+    assert!(
+        driver
+            .remove_all_downloads(DownloadClearScope::All, true)
+            .unwrap()
+    );
+    let req = sent_request(&recorder, "removeAllFilesFromDownloads");
+    assert_eq!(req["@type"], "removeAllFilesFromDownloads");
+    assert_eq!(req["only_active"], false);
+    assert_eq!(req["only_completed"], false);
+    assert_eq!(req["delete_from_cache"], true);
+    let extra = req["@extra"].as_str().unwrap().to_string();
+    parse_ingest(
+        &mut driver,
+        &format!(r#"{{"@type":"ok","@extra":"{extra}"}}"#),
+    );
+    assert_eq!(driver.session.media.downloads.user_count(), 0);
+    assert_eq!(
+        driver
+            .session
+            .media
+            .downloads
+            .recent(&driver.session.media.files)
+            .count(),
+        0
+    );
+
+    // Nothing left to clear -> no-op Ok(false).
+    assert!(
+        !driver
+            .remove_all_downloads(DownloadClearScope::All, false)
+            .unwrap()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

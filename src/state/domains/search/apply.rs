@@ -14,9 +14,9 @@ impl Session {
     ) {
         match payload {
             SearchPayload::FoundMessages {
+                total_count,
                 messages,
                 next_offset,
-                ..
             } => {
                 if self.search.search.awaits(pending)
                     && matches!(
@@ -58,6 +58,33 @@ impl Session {
                     self.calls.recent_calls.page_answered(
                         pending.id,
                         crate::state::CallPage::new(messages, next_offset),
+                    );
+                } else if self.search.chat_search.waits_for_search(pending)
+                    && pending.map(|p| p.purpose) == Some(RequestPurpose::SearchSecretMessages)
+                {
+                    for message in &messages {
+                        self.remember_files(&message.files);
+                    }
+                    let hits = messages.iter().map(SearchMessageHit::from_parsed).collect();
+                    self.search.chat_search.accept_secret_hits(
+                        hits,
+                        total_count,
+                        next_offset,
+                        false,
+                    );
+                } else if let Some(pending) = pending
+                    && self.search.chat_search.waits_for_more(Some(pending))
+                    && pending.purpose == RequestPurpose::SearchSecretMessagesMore
+                {
+                    for message in &messages {
+                        self.remember_files(&message.files);
+                    }
+                    let hits = messages.iter().map(SearchMessageHit::from_parsed).collect();
+                    self.search.chat_search.append_secret_hits(
+                        pending.id,
+                        hits,
+                        total_count,
+                        next_offset,
                     );
                 }
             }

@@ -764,34 +764,7 @@ impl QuillApp {
         let element = match row {
             PanelRow::Header { label, set_id } => {
                 need_sets.extend(set_id);
-                // tdesktop's "edit" badge next to a set the user created.
-                let owned = set_id
-                    .is_some_and(|id| self.session().is_some_and(|s| s.is_owned_sticker_set(id)));
-                let locked = set_id.filter(|_| self.reaction_pack_locked(set_id));
-                div()
-                    .w_full()
-                    .px_3()
-                    .pt_3()
-                    .pb_1()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(cx.theme().muted_foreground)
-                    .when(locked.is_some(), |row| {
-                        row.child(Icon::new(gpui_kit::assets::IconName::Lock).xsmall())
-                    })
-                    .child(div().truncate().child(label))
-                    .when(owned, |row| {
-                        row.child(
-                            gpui_kit::component::tag::Tag::secondary()
-                                .xsmall()
-                                .child(tr(keys::CONTEXT_EDIT_MSG)),
-                        )
-                    })
-                    .children(locked.map(|id| self.reaction_pack_restore(id, cx)))
-                    .into_any_element()
+                self.render_panel_header_row(label, set_id, cx)
             }
             PanelRow::Cells { cells, sticker } => {
                 let mut line = div().flex().px_2();

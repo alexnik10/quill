@@ -104,6 +104,7 @@ impl QuillApp {
                         && session.is_some_and(|s| s.chat_can_manage_topics(c.id)),
                     has_discussion: discussion.is_some(),
                     auto_delete_ready: ttl_ready,
+                    can_delete_by_date: self.delete_by_date_plan_for(c).is_some(),
                     gifts_ok: live
                         && (matches!(c.kind, ChatKind::Private { user_id } if user_id.0 > 0)
                             || matches!(
@@ -214,6 +215,7 @@ impl QuillApp {
                 }
             }
             HeaderEntry::AutoDelete => self.open_ttl_picker(chat_id, cx),
+            HeaderEntry::DeleteByDate => self.open_delete_by_date_calendar(chat_id, cx),
             HeaderEntry::Translate => {
                 // Shown again: the Hide's answer no longer matters.
                 self.forget_hide();
@@ -253,6 +255,7 @@ fn entry_icon(entry: HeaderEntry, muted: bool, archived: bool) -> IconName {
         HeaderEntry::Statistics => IconName::ChartColumn,
         HeaderEntry::Monetization => IconName::CircleDollarSign,
         HeaderEntry::AutoDelete => IconName::Clock,
+        HeaderEntry::DeleteByDate => IconName::Calendar,
         HeaderEntry::ReceivedGifts | HeaderEntry::Gift => IconName::Gift,
         HeaderEntry::SendMoney => IconName::Coins,
         HeaderEntry::NewWindow => IconName::ExternalLink,
@@ -304,6 +307,7 @@ fn entry_label(
         HeaderEntry::Statistics => (tr(keys::Q_CHAT_STATISTICS), None),
         HeaderEntry::Monetization => (tr(keys::Q_CHAT_MONETIZATION), None),
         HeaderEntry::AutoDelete => (tr(keys::MANAGE_MESSAGES_TTL_MENU), None),
+        HeaderEntry::DeleteByDate => (tr(keys::Q_CHAT_CLEAR_HISTORY_BY_DATE), None),
         HeaderEntry::ReceivedGifts => (tr(keys::Q_CHAT_RECEIVED_GIFTS), Some(N::ChatGifts)),
         HeaderEntry::Gift => (tr(keys::Q_CHAT_SEND_A_GIFT), Some(N::SendGift)),
         HeaderEntry::SendMoney => (tr(keys::WALLET_PROFILE_SEND_MONEY), None),

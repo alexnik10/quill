@@ -17,6 +17,8 @@ impl MediaPurpose {
             | Self::DeleteCachedFile => RequestKind::Lookup,
             Self::CancelDownloadFile
             | Self::ToggleDownloadIsPaused
+            | Self::ToggleAllDownloadsArePaused { .. }
+            | Self::RemoveAllFilesFromDownloads { .. }
             | Self::AddProfileAudio { .. }
             | Self::RemoveProfileAudio { .. }
             | Self::SetProfileAudioPosition { .. }

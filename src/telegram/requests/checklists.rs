@@ -106,9 +106,70 @@ pub fn send_checklist(extra: RequestId, chat_id: ChatId, checklist: ChecklistSen
     .to_string()
 }
 
+/// Fields carried by `editMessageChecklist` (excluding `chat_id` and `message_id`).
+pub struct ChecklistEdit<'a> {
+    pub title: &'a str,
+    pub tasks: &'a [(i32, &'a str)],
+    pub others_can_add_tasks: bool,
+    pub others_can_mark_tasks: bool,
+}
+
+/// `editMessageChecklist chat_id:int53 message_id:int53 reply_markup:ReplyMarkup
+/// checklist:inputChecklist = Message;` (TDLib 1.8.67, `schema/td_api.tl:14181`).
+pub fn edit_message_checklist(
+    extra: RequestId,
+    chat_id: ChatId,
+    message_id: MessageId,
+    edit: ChecklistEdit<'_>,
+) -> String {
+    json!({
+        "@type": "editMessageChecklist",
+        "@extra": extra.as_extra(),
+        "chat_id": chat_id.0,
+        "message_id": message_id.0,
+        "reply_markup": Value::Null,
+        "checklist": {
+            "@type": "inputChecklist",
+            "title": plain_formatted(edit.title),
+            "tasks": input_checklist_tasks(edit.tasks),
+            "others_can_add_tasks": edit.others_can_add_tasks,
+            "others_can_mark_tasks_as_done": edit.others_can_mark_tasks,
+        }
+    })
+    .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edit_message_checklist_payload_keeps_ids_and_null_reply_markup() {
+        let tasks = [(4, "Hotel"), (7, "Passport")];
+        let v: Value = serde_json::from_str(&edit_message_checklist(
+            RequestId(9),
+            ChatId(12),
+            MessageId(34),
+            ChecklistEdit {
+                title: "Trip",
+                tasks: &tasks,
+                others_can_add_tasks: true,
+                others_can_mark_tasks: false,
+            },
+        ))
+        .unwrap();
+        assert_eq!(v["@type"], "editMessageChecklist");
+        assert_eq!(v["@extra"], "9");
+        assert_eq!(v["chat_id"], 12);
+        assert_eq!(v["message_id"], 34);
+        assert!(v["reply_markup"].is_null());
+        assert_eq!(v["checklist"]["@type"], "inputChecklist");
+        assert_eq!(v["checklist"]["title"]["text"], "Trip");
+        assert_eq!(v["checklist"]["tasks"][0]["id"], 4);
+        assert_eq!(v["checklist"]["tasks"][1]["id"], 7);
+        assert_eq!(v["checklist"]["others_can_add_tasks"], true);
+        assert_eq!(v["checklist"]["others_can_mark_tasks_as_done"], false);
+    }
 
     fn parse(json: &str) -> Value {
         serde_json::from_str(json).unwrap()

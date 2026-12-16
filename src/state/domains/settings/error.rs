@@ -321,5 +321,25 @@ impl Session {
         {
             list.failed(pending.map(|p| p.id), error_reason(err), false);
         }
+        if matches!(
+            pending.map(|p| p.purpose),
+            Some(RequestPurpose::Settings(
+                SettingsPurpose::ClearAllDraftMessages { .. }
+            ))
+        ) {
+            let msg = call_request_error_line(
+                err,
+                crate::lang::tr(crate::lang::keys::Q_OPS_COULD_NOT_CLEAR_DRAFTS),
+            );
+            if let Some(id) = pending.map(|p| p.id)
+                && matches!(
+                    self.settings.clear_drafts,
+                    ClearDraftsStage::Clearing { request } if request == id
+                )
+            {
+                self.settings.clear_drafts = ClearDraftsStage::Failed(msg.clone());
+            }
+            self.messages.message_action_note.push(msg);
+        }
     }
 }

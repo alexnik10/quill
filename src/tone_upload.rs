@@ -29,6 +29,11 @@ pub enum ToneProblem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToneTarget {
     Chat(crate::ids::ChatId),
+    /// A forum topic's notification sound (`setForumTopicNotificationSettings`).
+    ForumTopic {
+        chat_id: crate::ids::ChatId,
+        forum_topic_id: i32,
+    },
     /// The chat's story sound (`story_sound_id`), apart from its message
     /// sound.
     ChatStory(crate::ids::ChatId),

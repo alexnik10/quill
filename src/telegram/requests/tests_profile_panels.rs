@@ -3,7 +3,7 @@ use crate::telegram::requests::{
     add_contact, get_chat_similar_chats, get_groups_in_common, get_suitable_personal_chats,
     get_user_profile_photos, report_chat_photo, send_contact, set_birthdate, set_personal_chat,
     set_profile_photo_previous, set_user_note, set_user_personal_profile_photo,
-    suggest_user_profile_photo,
+    suggest_user_birthdate, suggest_user_profile_photo,
 };
 use serde_json::Value;
 
@@ -23,6 +23,19 @@ fn set_birthdate_sends_the_day_month_and_optional_year() {
     assert_eq!(no_year["birthdate"]["year"], 0);
     let removed = parse(&set_birthdate(RequestId(3), None));
     assert!(removed["birthdate"].is_null());
+
+    let suggested = parse(&suggest_user_birthdate(
+        RequestId(30),
+        77,
+        (14, 5, Some(1995)),
+    ));
+    assert_eq!(suggested["@type"], "suggestUserBirthdate");
+    assert_eq!(suggested["user_id"], 77);
+    assert_eq!(suggested["birthdate"]["day"], 14);
+    assert_eq!(suggested["birthdate"]["month"], 5);
+    assert_eq!(suggested["birthdate"]["year"], 1995);
+    let suggested_no_year = parse(&suggest_user_birthdate(RequestId(31), 77, (14, 5, None)));
+    assert_eq!(suggested_no_year["birthdate"]["year"], 0);
 }
 
 #[test]

@@ -21,7 +21,7 @@ impl QuillApp {
         self.open_mute_menu(cx);
         // box-host: `open_mute_menu` above opened the box; this retargets it.
         self.notify.open_mute(MuteBox {
-            chat: Some(chat_id),
+            target: Some(MuteTarget::Chat(chat_id)),
             section: if custom {
                 MuteSection::Custom
             } else {
@@ -32,13 +32,34 @@ impl QuillApp {
         cx.notify();
     }
 
+    /// The Notifications panel for a single forum topic
+    /// (`setForumTopicNotificationSettings`): opened from the topic context
+    /// menu or the topic strip header bell.
+    pub(in crate::ui) fn open_mute_menu_for_topic(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        cx: &mut Context<Self>,
+    ) {
+        self.notify.open_mute(MuteBox {
+            target: Some(MuteTarget::ForumTopic {
+                chat_id,
+                forum_topic_id,
+            }),
+            section: MuteSection::Collapsed,
+        });
+        self.open_box(crate::ui::shell::DialogKind::MuteMenu);
+        self.queue_mute_time_inputs(cx);
+        cx.notify();
+    }
+
     /// The header's Mute: the box is for the chat the header shows, kept
     /// with the box. A chat opened under it (a notification click, another
     /// window) does not retarget it.
     pub(in crate::ui) fn open_mute_menu(&mut self, cx: &mut Context<Self>) {
         let chat = self.session().and_then(|session| session.open_chat_id());
         self.notify.open_mute(MuteBox {
-            chat,
+            target: chat.map(MuteTarget::Chat),
             section: MuteSection::Collapsed,
         });
         self.open_box(crate::ui::shell::DialogKind::MuteMenu);
@@ -47,6 +68,64 @@ impl QuillApp {
             self.ensure_chat_volume_slider(chat_id, cx);
         }
         cx.notify();
+    }
+
+    pub(in crate::ui) fn apply_forum_topic_mute(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        mute_for: i32,
+        cx: &mut Context<Self>,
+    ) {
+        let target = MuteTarget::ForumTopic {
+            chat_id,
+            forum_topic_id,
+        };
+        let own_box = self.notify.mute_target() == Some(target);
+        if let Some(live) = self.live.as_mut() {
+            let result = live
+                .driver
+                .set_forum_topic_mute_for(chat_id, forum_topic_id, mute_for);
+            if result.is_ok() && own_box {
+                self.close_mute_menu(cx);
+            }
+            self.set_note(match result {
+                Ok(_) if mute_for == 0 => StatusNote::silent(tr(keys::Q_PREFS_UNMUTING)),
+                Ok(_) => StatusNote::silent(tr(keys::Q_PREFS_MUTING)),
+                Err(_) => StatusNote::error(tr(keys::Q_PREFS_COULD_NOT_CHANGE_MUTE)),
+            });
+            cx.notify();
+            return;
+        }
+        if self.demo_session.is_some() {
+            if own_box {
+                self.close_mute_menu(cx);
+            }
+            self.apply_demo_forum_topic_notification_settings(
+                chat_id,
+                forum_topic_id,
+                |settings| {
+                    *settings = settings.clone().with_mute_for(mute_for);
+                },
+                cx,
+            );
+            self.set_note(if mute_for == 0 {
+                StatusNote::silent(tr(keys::Q_LEFTOVERS_UNMUTED))
+            } else {
+                StatusNote::silent(tr(keys::Q_LEFTOVERS_MUTED))
+            });
+            cx.notify();
+        }
+    }
+
+    fn apply_target_mute(&mut self, target: MuteTarget, mute_for: i32, cx: &mut Context<Self>) {
+        match target {
+            MuteTarget::Chat(chat_id) => self.apply_chat_mute(chat_id, mute_for, cx),
+            MuteTarget::ForumTopic {
+                chat_id,
+                forum_topic_id,
+            } => self.apply_forum_topic_mute(chat_id, forum_topic_id, mute_for, cx),
+        }
     }
 
     pub(in crate::ui) fn apply_chat_mute(
@@ -92,20 +171,36 @@ impl QuillApp {
         }
     }
 
-    /// The mute dialog's title: "Notifications", with the chat's name when
-    /// a chat row opened it.
+    /// The mute dialog's title: "Notifications", with the chat or topic name.
     pub(in crate::ui) fn mute_menu_title(&self) -> String {
-        let row_chat = self
-            .notify
-            .mute_chat()
-            .and_then(|id| self.session()?.chats.get(&id.0));
-        match row_chat {
-            Some(chat) => format!("{} · {}", tr(keys::CHART_TITLE_MUTE), chat.title),
-            None => tr(keys::CHART_TITLE_MUTE).to_string(),
+        let base = tr(keys::CHART_TITLE_MUTE);
+        match self.notify.mute_target() {
+            Some(MuteTarget::ForumTopic {
+                chat_id,
+                forum_topic_id,
+            }) => {
+                if let Some(topic) = self
+                    .session()
+                    .and_then(|s| s.threads.forum_topics.topic(chat_id.0, forum_topic_id))
+                {
+                    return format!("{base} · {}", topic.name);
+                }
+                if let Some(chat) = self.session().and_then(|s| s.chats.get(&chat_id.0)) {
+                    return format!("{base} · {}", chat.title);
+                }
+                base.to_string()
+            }
+            Some(MuteTarget::Chat(chat_id)) => {
+                match self.session().and_then(|s| s.chats.get(&chat_id.0)) {
+                    Some(chat) => format!("{base} · {}", chat.title),
+                    None => base.to_string(),
+                }
+            }
+            None => base.to_string(),
         }
     }
 
-    /// Parity slice: the tdesktop "Mute" submenu is now a per-chat
+    /// Parity slice: the tdesktop "Mute" submenu is now a per-chat (or per-topic)
     /// notification settings panel — mute presets, message-preview toggle,
     /// notification-sound picker (`getSavedNotificationSounds`), and a link
     /// to the scope defaults dialog. Current state shows in the summary line.
@@ -114,22 +209,55 @@ impl QuillApp {
     /// `NotificationChannelSecretChat` label with the peer's name.
     pub(in crate::ui) fn mute_menu_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let session = self.session();
-        let open_chat = self.notify.mute_chat();
+        let target = self.notify.mute_target();
+        let open_chat = match target {
+            Some(MuteTarget::Chat(id)) => Some(id),
+            Some(MuteTarget::ForumTopic { .. }) | None => None,
+        };
+        let topic_target = match target {
+            Some(MuteTarget::ForumTopic {
+                chat_id,
+                forum_topic_id,
+            }) => Some((chat_id, forum_topic_id)),
+            _ => None,
+        };
         let open_chat_summary: Option<&ChatSummary> =
             open_chat.and_then(|id| session.as_ref()?.chats.get(&id.0));
-        let chat_settings: ChatNotificationSettings = open_chat_summary
-            .map(|chat| chat.notification_settings.clone())
-            .unwrap_or_default();
-        let muted = open_chat_summary
-            .and_then(|chat| session.as_ref().map(|s| s.effective_muted(chat)))
-            .unwrap_or_else(|| chat_settings.is_muted());
-        let preview_on = open_chat_summary
-            .and_then(|chat| session.as_ref().map(|s| s.effective_preview_allowed(chat)))
-            .unwrap_or(chat_settings.use_default_show_preview || chat_settings.show_preview);
+        let topic_info = topic_target.and_then(|(chat_id, topic_id)| {
+            session
+                .as_ref()?
+                .threads
+                .forum_topics
+                .topic(chat_id.0, topic_id)
+        });
+        let chat_settings: ChatNotificationSettings = match (open_chat_summary, topic_info) {
+            (_, Some(topic)) => topic.notification_settings.clone(),
+            (Some(chat), None) => chat.notification_settings.clone(),
+            (None, None) => ChatNotificationSettings::default(),
+        };
+        let muted = match (open_chat_summary, topic_target, topic_info) {
+            (_, Some((chat_id, _)), Some(topic)) => session.as_ref().map_or_else(
+                || topic.notification_settings.is_muted(),
+                |s| s.effective_forum_topic_muted(chat_id, topic),
+            ),
+            (Some(chat), None, _) => session
+                .as_ref()
+                .map_or_else(|| chat_settings.is_muted(), |s| s.effective_muted(chat)),
+            _ => chat_settings.is_muted(),
+        };
+        let preview_on = match (open_chat_summary, topic_target, topic_info) {
+            (_, Some((chat_id, _)), Some(topic)) => session.as_ref().map_or(
+                topic.notification_settings.use_default_show_preview
+                    || topic.notification_settings.show_preview,
+                |s| s.effective_forum_topic_preview_allowed(chat_id, topic),
+            ),
+            (Some(chat), None, _) => session.as_ref().map_or(
+                chat_settings.use_default_show_preview || chat_settings.show_preview,
+                |s| s.effective_preview_allowed(chat),
+            ),
+            _ => chat_settings.use_default_show_preview || chat_settings.show_preview,
+        };
         let sound_label = self.notification_sound_label(&chat_settings);
-        // Parity slice (`parity:stories-notify-settings`): effective
-        // per-chat story settings, falling back to the chat's own flags
-        // when the chat is unknown to the session.
         let story_muted = open_chat_summary
             .and_then(|chat| session.as_ref().map(|s| s.effective_story_muted(chat)))
             .unwrap_or(chat_settings.mute_stories);
@@ -180,15 +308,15 @@ impl QuillApp {
                     .label(label)
                     .outline()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(chat_id) = open_chat {
-                            this.apply_chat_mute(chat_id, seconds, cx);
+                        if let Some(target) = target {
+                            this.apply_target_mute(target, seconds, cx);
                         }
                     })),
             );
         }
 
         // tdesktop `menu_mute.cpp`: after the presets come "Custom...",
-        // and "Unmute" while the chat is muted.
+        // and "Unmute" while muted.
         preset_row = preset_row.child(
             Button::new("mute-custom-toggle")
                 .small()
@@ -208,8 +336,8 @@ impl QuillApp {
                     .label(tr(keys::MUTE_MENU_UNMUTE))
                     .outline()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(chat_id) = open_chat {
-                            this.apply_chat_mute(chat_id, 0, cx);
+                        if let Some(target) = target {
+                            this.apply_target_mute(target, 0, cx);
                         }
                     })),
             );
@@ -243,12 +371,12 @@ impl QuillApp {
                                     tr(keys::MUTE_MENU_MUTE)
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(chat_id) = open_chat {
+                                    if let Some(target) = target {
                                         let mute_for = this
                                             .mute_time_value(cx)
                                             .map_or(0, |custom| custom.mute_for());
                                         this.notify.set_mute_section(MuteSection::Collapsed);
-                                        this.apply_chat_mute(chat_id, mute_for, cx);
+                                        this.apply_target_mute(target, mute_for, cx);
                                     }
                                 })),
                         ),
@@ -259,10 +387,24 @@ impl QuillApp {
             .label(quill::mute_menu::sound_toggle_label(sound_disabled))
             .outline()
             .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(chat_id) = open_chat {
-                    let (use_default, sound_id) =
-                        quill::mute_menu::sound_toggle_target(sound_disabled);
-                    this.apply_chat_sound(chat_id, use_default, sound_id, cx);
+                let (use_default, sound_id) = quill::mute_menu::sound_toggle_target(sound_disabled);
+                match target {
+                    Some(MuteTarget::Chat(chat_id)) => {
+                        this.apply_chat_sound(chat_id, use_default, sound_id, cx);
+                    }
+                    Some(MuteTarget::ForumTopic {
+                        chat_id,
+                        forum_topic_id,
+                    }) => {
+                        this.apply_forum_topic_sound(
+                            chat_id,
+                            forum_topic_id,
+                            use_default,
+                            sound_id,
+                            cx,
+                        );
+                    }
+                    None => {}
                 }
             }));
 
@@ -279,9 +421,12 @@ impl QuillApp {
             )
             // Phase S1: TGX `NotificationChannelSecretChat` — secret chats
             // get their own custom-settings label with the peer's name.
-            .when_some(Self::secret_notif_label(session), |this, label| {
-                this.child(div().text_xs().text_color(cx.theme().accent).child(label))
-            })
+            .when_some(
+                open_chat.and_then(|_| Self::secret_notif_label(session)),
+                |this, label| {
+                    this.child(div().text_xs().text_color(cx.theme().accent).child(label))
+                },
+            )
             .child(
                 div()
                     .text_xs()
@@ -310,10 +455,17 @@ impl QuillApp {
                             .accessibility_label(tr(
                                 keys::Q_PREFS_SHOW_MESSAGE_PREVIEW_IN_NOTIFICATIONS,
                             ))
-                            .on_click(cx.listener(move |this, &on, _, cx| {
-                                if let Some(chat_id) = open_chat {
+                            .on_click(cx.listener(move |this, &on, _, cx| match target {
+                                Some(MuteTarget::Chat(chat_id)) => {
                                     this.apply_chat_preview(chat_id, on, cx);
                                 }
+                                Some(MuteTarget::ForumTopic {
+                                    chat_id,
+                                    forum_topic_id,
+                                }) => {
+                                    this.apply_forum_topic_preview(chat_id, forum_topic_id, on, cx);
+                                }
+                                None => {}
                             })),
                     ),
             )
@@ -347,7 +499,16 @@ impl QuillApp {
                     ),
             );
         if self.notify.mute_section() == MuteSection::SoundPicker
-            && let Some(chat_id) = open_chat
+            && let Some(picker_target) = target.map(|t| match t {
+                MuteTarget::Chat(chat_id) => SoundPickerTarget::Chat(chat_id),
+                MuteTarget::ForumTopic {
+                    chat_id,
+                    forum_topic_id,
+                } => SoundPickerTarget::ForumTopic {
+                    chat_id,
+                    forum_topic_id,
+                },
+            })
         {
             let current = if chat_settings.use_default_sound {
                 SoundChoice::Default
@@ -358,10 +519,25 @@ impl QuillApp {
             };
             panel = panel.child(self.notification_sound_picker(
                 cx,
-                SoundPickerTarget::Chat(chat_id),
+                picker_target,
                 current,
                 &saved_sounds,
             ));
+        }
+        if let Some((chat_id, forum_topic_id)) = topic_target {
+            let defaults_used = chat_settings == ChatNotificationSettings::default();
+            return panel.child(
+                div().flex().items_center().justify_between().gap_2().child(
+                    Button::new("topic-notif-reset-defaults")
+                        .small()
+                        .label(tr(keys::Q_PREFS_USE_CHAT_DEFAULTS))
+                        .ghost()
+                        .disabled(defaults_used)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.apply_forum_topic_reset(chat_id, forum_topic_id, cx);
+                        })),
+                ),
+            );
         }
         if let Some(chat_id) = open_chat {
             panel = panel.children(self.chat_volume_row(chat_id, sound_disabled, cx));

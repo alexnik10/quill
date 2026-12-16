@@ -454,7 +454,9 @@ impl QuillApp {
                 .unwrap_or(TopicBadge::None)
                 != TopicBadge::None;
         let pinned = topic.is_pinned;
-        let muted = topic.notification_settings.is_muted();
+        let muted = self
+            .session()
+            .is_some_and(|s| s.effective_forum_topic_muted(chat_id, topic));
         let closed = topic.is_closed;
         let general = topic.is_general;
         let (can_close, can_delete) = match tabs.bot {
@@ -531,6 +533,11 @@ impl QuillApp {
                     } else {
                         TopicMenuAction::Mute
                     })),
+                );
+                menu = menu.item(
+                    PopupMenuItem::new(tr(keys::Q_PREFS_NOTIFICATIONS_ELLIPSIS))
+                        .icon(IconName::Bell)
+                        .on_click(act(TopicMenuAction::Notifications)),
                 );
                 if can_close {
                     menu = menu.item(
@@ -650,6 +657,26 @@ impl QuillApp {
             );
             return;
         }
+        match action {
+            TopicMenuAction::Notifications => {
+                self.open_mute_menu_for_topic(chat_id, topic_id, cx);
+                return;
+            }
+            TopicMenuAction::Mute => {
+                self.apply_forum_topic_mute(
+                    chat_id,
+                    topic_id,
+                    quill::telegram::envelope::MUTE_FOREVER,
+                    cx,
+                );
+                return;
+            }
+            TopicMenuAction::Unmute => {
+                self.apply_forum_topic_mute(chat_id, topic_id, 0, cx);
+                return;
+            }
+            _ => {}
+        }
         let Some(live) = self.live.as_mut() else {
             self.set_note(StatusNote::info(tr(
                 keys::Q_MISC_TOPICS_NEED_A_LIVE_CONNECTION,
@@ -659,8 +686,6 @@ impl QuillApp {
         };
         let result = match action {
             TopicMenuAction::MarkRead => live.driver.mark_forum_topic_read(chat_id, topic_id),
-            TopicMenuAction::Mute => live.driver.set_forum_topic_muted(chat_id, topic_id, true),
-            TopicMenuAction::Unmute => live.driver.set_forum_topic_muted(chat_id, topic_id, false),
             _ => Ok(None),
         };
         if result.is_err() {
@@ -720,6 +745,7 @@ enum TopicMenuAction {
     Unpin,
     Mute,
     Unmute,
+    Notifications,
     Close,
     Reopen,
     Delete,

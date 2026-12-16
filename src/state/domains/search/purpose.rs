@@ -41,9 +41,15 @@ pub enum SearchPurpose {
     /// `setOption(disable_top_chats)`; the truth arrives as `updateOption`.
     SetTopChatsDisabled,
     SearchChatMessages,
+    /// `searchSecretMessages`: non-empty query search inside a secret chat
+    /// (schema 1.8.67, line 13660). Response is `foundMessages`.
+    SearchSecretMessages,
     /// The next older page of the open in-chat search (appended to the
     /// hits; matched by its request id to the page the search waits for).
     SearchChatMessagesMore,
+    /// Next page of an in-chat `searchSecretMessages` query using
+    /// `foundMessages.next_offset`.
+    SearchSecretMessagesMore,
     /// `searchChatMembers` behind the in-chat "From:" picker.
     SearchFromMembers,
     /// `getChatMessageByDate` of a jump to date.
@@ -73,7 +79,9 @@ flat_purposes!(Search(SearchPurpose) {
     RemoveRecentlyFoundChat,
     SetTopChatsDisabled,
     SearchChatMessages,
+    SearchSecretMessages,
     SearchChatMessagesMore,
+    SearchSecretMessagesMore,
     SearchFromMembers,
     GetChatMessageByDate,
     ViewSponsoredChat,

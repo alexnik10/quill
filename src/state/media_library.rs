@@ -295,6 +295,40 @@ impl MessageReactionBook {
         )
     }
 
+    /// Returns `true` if any loaded message reaction options hold recent entries.
+    pub fn has_recent(&self) -> bool {
+        self.ready_options()
+            .any(|options| !options.recent.is_empty())
+    }
+
+    /// Clears `options.recent` across loaded entries immediately, returning the
+    /// cleared slices so a TDLib error can restore them cleanly.
+    pub fn clear_recent(&mut self) -> Vec<(ChatId, MessageId, Vec<ReactionChoice>)> {
+        let mut saved = Vec::new();
+        for (&(chat_id, message_id), state) in &mut self.by_message {
+            if let MessageReactionsState::Ready(options) | MessageReactionsState::Stale(options) =
+                state
+                && !options.recent.is_empty()
+            {
+                saved.push((chat_id, message_id, std::mem::take(&mut options.recent)));
+            }
+        }
+        saved
+    }
+
+    /// Restores `recent` slices cleared optimistically before `clearRecentReactions` failed.
+    pub fn restore_recent(&mut self, saved: Vec<(ChatId, MessageId, Vec<ReactionChoice>)>) {
+        for (chat_id, message_id, recent) in saved {
+            if let Some(
+                MessageReactionsState::Ready(options) | MessageReactionsState::Stale(options),
+            ) = self.by_message.get_mut(&(chat_id, message_id))
+                && options.recent.is_empty()
+            {
+                options.recent = recent;
+            }
+        }
+    }
+
     /// `request` settles this message's wait: true while the entry still
     /// waits for exactly that request.
     fn waits_for(&self, chat_id: ChatId, message_id: MessageId, request: RequestId) -> bool {

@@ -180,7 +180,7 @@ fn a_checklist_drops_a_reply_to_a_deleted_message(cx: &mut TestAppContext) {
             dialog
                 .title_input
                 .update(cx, |input, cx| input.set_value("Trip", window, cx));
-            if let Some(task) = dialog.task_inputs.first() {
+            if let Some((_, task)) = dialog.task_rows.first() {
                 task.update(cx, |input, cx| input.set_value("Pack", window, cx));
             }
             app.chat_ui.checklist_dialog = Some(dialog);

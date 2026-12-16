@@ -189,6 +189,33 @@ fn is_leap_year(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
+/// Whether the user can be suggested a birthday (`suggestUserBirthdate`):
+/// another non-bot, non-deleted, non-support user with `userFullInfo` loaded,
+/// no public birthday set, and no paid-message fee required from the viewer.
+pub fn can_suggest_birthday(session: &crate::state::Session, user_id: i64) -> bool {
+    if user_id <= 0 || session.my_user_id == Some(user_id) {
+        return false;
+    }
+    let Some(user) = session.user(user_id) else {
+        return false;
+    };
+    if user.is_bot || user.is_deleted || user.is_support {
+        return false;
+    }
+    if matches!(
+        session
+            .payments
+            .paid_messages
+            .gate_answer(user_id, session.my_is_premium()),
+        Some(crate::paid_messages::CanSend::HasPaidMessages { stars }) if stars > 0
+    ) {
+        return false;
+    }
+    session
+        .user_full_info(user_id)
+        .is_some_and(|info| info.extras.birthdate.is_none())
+}
+
 /// The `t.me` link copied from the profile's link row.
 pub fn profile_link(username: &str) -> String {
     format!("https://t.me/{}", username.trim_start_matches('@'))
@@ -280,5 +307,80 @@ mod tests {
     fn profile_link_strips_the_at_sign() {
         assert_eq!(profile_link("@ada"), "https://t.me/ada");
         assert_eq!(profile_link("ada"), "https://t.me/ada");
+    }
+
+    #[test]
+    fn can_suggest_birthday_requires_eligible_regular_user_without_birthday() {
+        use crate::diagnostics::{DiagnosticSink, MemorySink};
+        use crate::ids::AccountKey;
+        use crate::state::Session;
+        use crate::telegram::client::copy_and_parse;
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicU64;
+
+        let sink: Arc<dyn DiagnosticSink> = Arc::new(MemorySink::new());
+        let seq = AtomicU64::new(0);
+        let mut session = Session::new(AccountKey::primary(), sink.clone());
+        let apply = |s: &mut Session, json: &str| {
+            s.apply(copy_and_parse(json, &seq, &sink).unwrap());
+        };
+        apply(
+            &mut session,
+            r#"{"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}"#,
+        );
+        session.my_user_id = Some(1);
+        apply(
+            &mut session,
+            r#"{"@type":"updateUser","user":{"id":1,"first_name":"Me","type":{"@type":"userTypeRegular"}}}"#,
+        );
+        apply(
+            &mut session,
+            r#"{"@type":"updateUser","user":{"id":10,"first_name":"Ada","type":{"@type":"userTypeRegular"}}}"#,
+        );
+        apply(
+            &mut session,
+            r#"{"@type":"updateUserFullInfo","user_id":10,"user_full_info":{"bio":null,"birthdate":null,"personal_chat_id":0,"group_in_common_count":0,"incoming_paid_message_star_count":0,"outgoing_paid_message_star_count":0}}"#,
+        );
+        assert!(can_suggest_birthday(&session, 10));
+        assert!(!can_suggest_birthday(&session, 1));
+        assert!(!can_suggest_birthday(&session, 0));
+        assert!(!can_suggest_birthday(&session, 999));
+
+        // Bot, deleted, support, existing birthday, and paid-message users are excluded.
+        apply(
+            &mut session,
+            r#"{"@type":"updateUser","user":{"id":11,"first_name":"Helper","type":{"@type":"userTypeBot"}}}"#,
+        );
+        apply(
+            &mut session,
+            r#"{"@type":"updateUserFullInfo","user_id":11,"user_full_info":{"bio":null,"birthdate":null}}"#,
+        );
+        assert!(!can_suggest_birthday(&session, 11));
+
+        apply(
+            &mut session,
+            r#"{"@type":"updateUser","user":{"id":12,"first_name":"Ghost","type":{"@type":"userTypeDeleted"}}}"#,
+        );
+        apply(
+            &mut session,
+            r#"{"@type":"updateUserFullInfo","user_id":12,"user_full_info":{"bio":null,"birthdate":null}}"#,
+        );
+        assert!(!can_suggest_birthday(&session, 12));
+
+        apply(
+            &mut session,
+            r#"{"@type":"updateUser","user":{"id":13,"first_name":"Support","is_support":true,"type":{"@type":"userTypeRegular"}}}"#,
+        );
+        apply(
+            &mut session,
+            r#"{"@type":"updateUserFullInfo","user_id":13,"user_full_info":{"bio":null,"birthdate":null}}"#,
+        );
+        assert!(!can_suggest_birthday(&session, 13));
+
+        apply(
+            &mut session,
+            r#"{"@type":"updateUserFullInfo","user_id":10,"user_full_info":{"bio":null,"birthdate":{"@type":"birthdate","day":9,"month":10,"year":1990}}}"#,
+        );
+        assert!(!can_suggest_birthday(&session, 10));
     }
 }

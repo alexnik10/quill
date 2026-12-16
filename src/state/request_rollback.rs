@@ -84,6 +84,8 @@ pub enum RequestRollback {
         previous: Option<crate::state::ReactionChoice>,
         shown: crate::state::ReactionChoice,
     },
+    /// `clearRecentReactions`: cached per-message recent reactions cleared at send.
+    RecentReactions(Vec<(ChatId, MessageId, Vec<crate::state::ReactionChoice>)>),
     /// `deleteBusinessChatLink`: the row dropped at once and where it was.
     ChatLinkDelete {
         index: usize,
@@ -448,6 +450,9 @@ impl Session {
                 if self.stickers.default_reaction.as_ref() == Some(&shown) {
                     self.stickers.default_reaction = previous;
                 }
+            }
+            RequestRollback::RecentReactions(saved) => {
+                self.stickers.message_reaction_options.restore_recent(saved);
             }
             RequestRollback::AvailableReactions {
                 chat_id,

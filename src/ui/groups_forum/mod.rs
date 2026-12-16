@@ -874,6 +874,9 @@ impl QuillApp {
                     name.into_any_element()
                 }
             })
+            .when_some(self.forum_topic_notify_button(info, cx), |this, btn| {
+                this.child(btn)
+            })
     }
 }
 
@@ -929,6 +932,7 @@ crate::ui::shell::register_dialogs! {
 mod closed_sends;
 mod forum_topic_row;
 mod forum_topics_pane;
+mod topic_notify;
 pub(super) use closed_sends::ClosedTopicSend;
 
 #[cfg(test)]

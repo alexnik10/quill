@@ -341,6 +341,7 @@ mod demos;
 mod derived_state_tests;
 mod disk_state;
 mod downloads;
+mod downloads_controls;
 mod draft_timer;
 mod drafts;
 mod drop_zones;
@@ -715,3 +716,4 @@ pub use shell::{DialogKind, QuillShell};
 
 mod device_layer;
 mod device_qr;
+mod tdlib_parity_slice1_demo;

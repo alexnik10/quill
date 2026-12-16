@@ -97,5 +97,19 @@ impl Session {
                 ),
             );
         }
+        if matches!(
+            pending.map(|p| p.purpose),
+            Some(
+                RequestPurpose::Media(MediaPurpose::ToggleAllDownloadsArePaused { .. })
+                    | RequestPurpose::Media(MediaPurpose::RemoveAllFilesFromDownloads { .. })
+            )
+        ) {
+            self.messages
+                .message_action_note
+                .push(call_request_error_line(
+                    err,
+                    crate::lang::tr(crate::lang::keys::Q_OPS_COULD_NOT_UPDATE_DOWNLOADS),
+                ));
+        }
     }
 }

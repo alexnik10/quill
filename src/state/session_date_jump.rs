@@ -136,6 +136,21 @@ impl Session {
         self.search.history_calendar.as_ref()
     }
 
+    /// Open the calendar in range-selection mode for `deleteChatMessagesByDate`.
+    pub fn open_delete_by_date_calendar(&mut self, chat_id: ChatId, now: i64) -> bool {
+        let is_saved = self.is_saved_messages(chat_id);
+        let allowed = self.chats.get(&chat_id.0).is_some_and(|chat| {
+            crate::clear_history::delete_by_date_plan(chat, is_saved).is_some()
+        });
+        if !allowed {
+            return false;
+        }
+        let window = self.view_in_place();
+        self.search.clear_date_jump_note_for(window);
+        self.search.history_calendar = Some(HistoryCalendar::open_delete_range(chat_id, now));
+        true
+    }
+
     /// `getChatMessageByDate` or the corner buttons' `searchChatMessages`
     /// went out as `request`: it is the ask of the window that sent it.
     pub fn begin_jump_ask(&mut self, request: RequestId) {

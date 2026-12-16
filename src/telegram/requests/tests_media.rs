@@ -383,6 +383,35 @@ fn remove_file_from_downloads_shape_matches_1_8_67() {
 }
 
 #[test]
+fn toggle_all_downloads_are_paused_shape_matches_1_8_67() {
+    let json = toggle_all_downloads_are_paused(RequestId(24), true);
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v["@type"], "toggleAllDownloadsArePaused");
+    assert_eq!(v["@extra"], "24");
+    assert_eq!(v["are_paused"], true);
+    assert_eq!(v.as_object().unwrap().len(), 3);
+}
+
+#[test]
+fn remove_all_files_from_downloads_shape_matches_1_8_67() {
+    use crate::state::DownloadClearScope;
+    for (scope, active, completed) in [
+        (DownloadClearScope::All, false, false),
+        (DownloadClearScope::OnlyActive, true, false),
+        (DownloadClearScope::OnlyCompleted, false, true),
+    ] {
+        let json = remove_all_files_from_downloads(RequestId(25), scope, true);
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["@type"], "removeAllFilesFromDownloads");
+        assert_eq!(v["@extra"], "25");
+        assert_eq!(v["only_active"], active);
+        assert_eq!(v["only_completed"], completed);
+        assert_eq!(v["delete_from_cache"], true);
+        assert_eq!(v.as_object().unwrap().len(), 5);
+    }
+}
+
+#[test]
 fn send_voice_note_shape_matches_1_8_67() {
     let json = send_voice_note(
         RequestId(15),

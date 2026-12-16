@@ -292,9 +292,12 @@ pub enum SettingsPurpose {
     /// `setChatDirectMessagesGroup`. Response is `ok`; the new state
     /// arrives as `updateSupergroupFullInfo` and `updateSupergroup`.
     SetDirectMessagesGroup,
-    /// `getChat` of a channel's direct messages group that is not loaded
-    /// yet; its price arrives with the `updateSupergroup` before the chat.
+    /// `loadDirectMessagesChat` / `getChat` of a channel's direct messages group.
     LoadDirectMessagesChat,
+    /// `clearAllDraftMessages`. Response is `ok`.
+    ClearAllDraftMessages {
+        exclude_secret_chats: bool,
+    },
     /// Login passkeys (`crate::passkeys`).
     Passkeys(crate::passkeys::PasskeysPurpose),
 }

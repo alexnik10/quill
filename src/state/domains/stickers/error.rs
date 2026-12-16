@@ -264,6 +264,17 @@ impl Session {
             self.stickers.gifs.saved_mutation_failed();
             self.stickers.gifs.save_settled(pending.map(|p| p.id));
         }
+        if matches!(
+            pending.map(|p| p.purpose),
+            Some(RequestPurpose::ClearRecentReactions)
+        ) {
+            self.messages
+                .message_action_note
+                .push(call_request_error_line(
+                    err,
+                    crate::lang::tr(crate::lang::keys::Q_MEDIA_COULD_NOT_CLEAR_RECENT_REACTIONS),
+                ));
+        }
         if let Some(pending) = pending.filter(|p| p.purpose == RequestPurpose::GetSavedAnimations) {
             self.stickers.gifs.saved_failed(pending.id);
         }

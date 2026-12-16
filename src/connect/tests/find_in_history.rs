@@ -6,7 +6,7 @@ use crate::diagnostics::{DiagnosticSink, MemorySink};
 use crate::ids::{AccountKey, ChatId, MessageId};
 use crate::platform::MemorySecretStore;
 use crate::search_filters::{SearchMediaKind, day_number};
-use crate::state::{ChatSearchJump, Session};
+use crate::state::{ChatSearchJump, SearchStateView, Session};
 use crate::telegram::client::copy_and_parse;
 use crate::telegram::envelope::MessageSender;
 use serde_json::Value;
@@ -486,4 +486,106 @@ fn a_failed_older_page_waits_for_a_retry_and_keeps_the_results() {
     let state = &fx.driver.session.search.chat_search;
     assert_eq!(state.hits().len(), 3);
     assert!(!state.more_failed() && !state.loading_more());
+}
+
+#[test]
+fn secret_chat_non_empty_search_routes_and_pages_via_search_secret_messages() {
+    let mut fx = Fixture::new();
+    let secret_chat = ChatId(909);
+    fx.feed(
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":99,"user_id":7,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"ttl":0,"key_hash":"","layer":144}}"#,
+    );
+    fx.feed(&format!(
+        r#"{{"@type":"updateNewChat","chat":{{"id":{},"title":"Secret","type":{{"@type":"chatTypeSecret","secret_chat_id":99,"user_id":7}},"unread_count":0}}}}"#,
+        secret_chat.0
+    ));
+    fx.feed(&format!(
+        r#"{{"@type":"updateChatPosition","chat_id":{},"position":{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"10","is_pinned":false}}}}"#,
+        secret_chat.0
+    ));
+    fx.feed(&format!(
+        r#"{{"@type":"updateNewMessage","message":{{"id":{},"chat_id":{},"is_outgoing":false,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"secret seed","entities":[]}}}}}}}}"#,
+        10i64 << 20,
+        secret_chat.0
+    ));
+    fx.driver.select_chat(secret_chat).unwrap();
+    assert!(fx.driver.open_chat_search().unwrap());
+
+    // Non-empty query routes through searchSecretMessages with offset "".
+    let token = match fx.driver.set_chat_search_query("needle").unwrap() {
+        ChatSearchQueryOutcome::Debounced { token } => token,
+        other => panic!("expected debounced search, got {other:?}"),
+    };
+    fx.driver.commit_debounced_chat_search(token).unwrap();
+    let first = fx.last_request("searchSecretMessages");
+    assert_eq!(first["chat_id"], secret_chat.0);
+    assert_eq!(first["query"], "needle");
+    assert_eq!(first["offset"], "");
+    assert_eq!(first["filter"], Value::Null);
+
+    fx.feed(&format!(
+        r#"{{"@type":"foundMessages","@extra":"{}","total_count":2,"next_offset":"off-2","messages":[{}]}}"#,
+        extra_of(&first),
+        text_message(50 << 20, 7, "needle one"),
+    ));
+    assert_eq!(fx.driver.session.search.chat_search.hits().len(), 1);
+    assert!(fx.driver.session.search.chat_search.can_load_more());
+
+    // Load more sends searchSecretMessages with next_offset = "off-2".
+    fx.driver.load_more_chat_search().unwrap();
+    let second = fx.last_request("searchSecretMessages");
+    assert_eq!(second["offset"], "off-2");
+    assert_eq!(second["query"], "needle");
+    fx.feed(&format!(
+        r#"{{"@type":"foundMessages","@extra":"{}","total_count":2,"next_offset":"","messages":[{}]}}"#,
+        extra_of(&second),
+        text_message(40 << 20, 7, "needle two"),
+    ));
+    let state = &fx.driver.session.search.chat_search;
+    assert_eq!(state.hits().len(), 2);
+    assert!(!state.can_load_more());
+
+    // Clearing text while a media filter is active falls back to searchChatMessages.
+    fx.driver
+        .set_chat_search_media(SearchMediaKind::Files)
+        .unwrap();
+    let _ = fx.last_request("searchSecretMessages");
+    fx.driver.set_chat_search_query("").unwrap();
+    let empty_req = fx.last_request("searchChatMessages");
+    assert_eq!(empty_req["chat_id"], secret_chat.0);
+    assert_eq!(empty_req["query"], "");
+    assert_eq!(empty_req["filter"]["@type"], "searchMessagesFilterDocument");
+}
+
+#[test]
+fn secret_chat_search_error_surfaces_failure_and_retry() {
+    let mut fx = Fixture::new();
+    let secret_chat = ChatId(910);
+    fx.feed(
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":100,"user_id":7,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"ttl":0,"key_hash":"","layer":144}}"#,
+    );
+    fx.feed(&format!(
+        r#"{{"@type":"updateNewChat","chat":{{"id":{},"title":"Secret 2","type":{{"@type":"chatTypeSecret","secret_chat_id":100,"user_id":7}},"unread_count":0}}}}"#,
+        secret_chat.0
+    ));
+    fx.feed(&format!(
+        r#"{{"@type":"updateChatPosition","chat_id":{},"position":{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"10","is_pinned":false}}}}"#,
+        secret_chat.0
+    ));
+    fx.driver.select_chat(secret_chat).unwrap();
+    assert!(fx.driver.open_chat_search().unwrap());
+    let token = match fx.driver.set_chat_search_query("secret").unwrap() {
+        ChatSearchQueryOutcome::Debounced { token } => token,
+        other => panic!("expected debounced search, got {other:?}"),
+    };
+    fx.driver.commit_debounced_chat_search(token).unwrap();
+    let req = fx.last_request("searchSecretMessages");
+    fx.feed(&format!(
+        r#"{{"@type":"error","@extra":"{}","code":400,"message":"Failed"}}"#,
+        extra_of(&req)
+    ));
+    assert_eq!(
+        fx.driver.session.search.chat_search.status(),
+        SearchStateView::Failed
+    );
 }

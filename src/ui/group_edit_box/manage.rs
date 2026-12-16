@@ -72,6 +72,7 @@ impl QuillApp {
             ));
         }
         section = section.children(self.chat_appearance_row(chat_id, cx));
+        section = section.children(self.supergroup_main_tab_row(chat_id, cx));
         section = section.children(self.auto_translate_row(chat_id, &rows, cx));
         section = section.children(self.signature_rows(&rows, cx));
         section = section.child(self.count_rows(chat_id, is_channel, &rows, cx));

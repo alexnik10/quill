@@ -464,6 +464,19 @@ pub struct SettingsState {
     pub business: BusinessSettingsState,
     /// Links to chat, the connected chatbot and the Business limits.
     pub business_extra: BusinessExtraState,
+    /// `clearAllDraftMessages` request lifecycle.
+    pub clear_drafts: ClearDraftsStage,
+}
+
+/// Stage of clearing all cloud drafts via `clearAllDraftMessages`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ClearDraftsStage {
+    #[default]
+    Idle,
+    Clearing {
+        request: RequestId,
+    },
+    Failed(String),
 }
 
 /// Where the Data & Storage settings stand against `data_storage.json`.
@@ -654,6 +667,7 @@ impl SettingsState {
             quick_replies: QuickRepliesState::default(),
             business: BusinessSettingsState::default(),
             business_extra: BusinessExtraState::default(),
+            clear_drafts: ClearDraftsStage::Idle,
             notify_view: crate::notify::NotifyView::ShowPreview,
             notify_photo_previews: true,
             inapp_sounds_enabled: true,

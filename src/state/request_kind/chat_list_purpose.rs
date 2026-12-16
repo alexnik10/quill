@@ -25,6 +25,7 @@ impl ChatListPurpose {
             | Self::ToggleChatIsPinned
             | Self::ToggleChatIsMarkedAsUnread
             | Self::DeleteChatHistory
+            | Self::DeleteChatMessagesByDate
             | Self::RemoveChatFromList
             | Self::HidePromotion
             | Self::LeaveBeforeDelete

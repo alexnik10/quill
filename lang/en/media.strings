@@ -240,6 +240,8 @@
 "qll_media_choose_image" = "Choose Image";
 "qll_media_choose_photo" = "Choose Photo";
 "qll_media_choose_where_to_send_the" = "Choose where to send the game.";
+"qll_media_clear_recent_reactions" = "Clear recent reactions";
+"qll_media_clear_recent_reactions_confirm" = "Remove all recently used reactions from your quick list?";
 "qll_media_clear_recent_stickers" = "Clear recent stickers";
 "qll_media_clearing_recent_stickers" = "Clearing recent stickers…";
 "qll_media_close_anyway" = "Close anyway";
@@ -262,6 +264,7 @@
 "qll_media_could_not_change_the_sticker" = "Couldn't change the sticker set";
 "qll_media_could_not_change_the_stories" = "Could not change the stories list";
 "qll_media_could_not_check_posting_eligibility" = "Could not check posting eligibility";
+"qll_media_could_not_clear_recent_reactions" = "Couldn't clear recent reactions";
 "qll_media_could_not_clear_recent_stickers" = "Couldn't clear recent stickers";
 "qll_media_could_not_delete_story" = "Couldn't delete story";
 "qll_media_could_not_enable_stealth_mode" = "Couldn't enable stealth mode";
@@ -400,6 +403,7 @@
 "qll_media_downloading_3" = "{sticker_label} — downloading";
 "qll_media_drop_or_click_story_media" = "Drop a photo or video here, or click to choose one";
 "qll_media_edit" = "Edit";
+"qll_media_edit_checklist" = "Edit Checklist";
 "qll_media_edit_close_friends" = "Edit close friends…";
 "qll_media_edit_name" = "Edit name";
 "qll_media_edit_story" = "Edit story";
@@ -583,6 +587,7 @@
 "qll_media_reaction_stickers_emoji_space_separated" = "Reaction stickers (emoji, space-separated)";
 "qll_media_reactions" = "Reactions";
 "qll_media_recent" = "Recent";
+"qll_media_recent_reactions_cleared" = "Recent reactions cleared.";
 "qll_media_record_a_video_message" = "Record a video message";
 "qll_media_record_a_voice_message" = "Record a voice message";
 "qll_media_recording_video_reply" = "recording video reply";

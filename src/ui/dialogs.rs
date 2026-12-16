@@ -6,6 +6,7 @@ pub(crate) mod auto_download;
 pub(crate) mod call_rating;
 pub(crate) mod callback_password;
 pub(crate) mod checklist;
+pub(crate) mod clear_drafts;
 pub(crate) mod community;
 pub(crate) mod confirm;
 pub(crate) mod contacts;

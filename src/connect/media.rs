@@ -2,13 +2,15 @@
 use super::*;
 use crate::disk_guard::{DiskFloors, DiskState};
 use crate::ids::{ChatId, FileId, MessageId, RequestId};
-use crate::state::{DownloadOrigin, RequestPurpose};
+use crate::state::{DownloadClearScope, DownloadOrigin, MediaPurpose, RequestPurpose};
 use crate::story_preload::PreloadRequest;
 use crate::telegram::requests::{
     add_file_to_downloads as add_file_to_downloads_request,
     cancel_download_file as cancel_download_file_request, delete_file as delete_file_request,
     download_file as download_file_request, download_file_range as download_file_range_request,
+    remove_all_files_from_downloads as remove_all_files_from_downloads_request,
     remove_file_from_downloads as remove_file_from_downloads_request,
+    toggle_all_downloads_are_paused as toggle_all_downloads_are_paused_request,
     toggle_download_is_paused as toggle_download_is_paused_request,
 };
 
@@ -643,6 +645,90 @@ impl<S: JsonSender> ConnectDriver<S> {
         );
         match self.sender.send_json(&delete_file_request(extra, file_id)) {
             Ok(()) => Ok(Some(extra)),
+            Err(err) => {
+                self.session.requests.take(extra);
+                Err(err)
+            }
+        }
+    }
+
+    /// Pause (`are_paused == true`) or resume (`false`) every active/paused file
+    /// in the download queue (`toggleAllDownloadsArePaused`).
+    pub fn toggle_all_downloads_paused(
+        &mut self,
+        are_paused: bool,
+    ) -> Result<bool, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        if !self
+            .session
+            .media
+            .downloads
+            .has_pauseable(&self.session.media.files)
+        {
+            return Ok(false);
+        }
+        if are_paused {
+            let ids: Vec<i32> = self.session.media.downloads.user_ids().collect();
+            for id in ids {
+                self.resume_from_disk(id);
+            }
+            self.save_disk_pauses_if_changed();
+        }
+        let extra = self.session.request(
+            RequestPurpose::Media(MediaPurpose::ToggleAllDownloadsArePaused { are_paused }),
+            None,
+        );
+        match self
+            .sender
+            .send_json(&toggle_all_downloads_are_paused_request(extra, are_paused))
+        {
+            Ok(()) => Ok(true),
+            Err(err) => {
+                self.session.requests.take(extra);
+                Err(err)
+            }
+        }
+    }
+
+    /// Remove downloads from the persistent download list (`removeAllFilesFromDownloads`).
+    pub fn remove_all_downloads(
+        &mut self,
+        scope: DownloadClearScope,
+        delete_from_cache: bool,
+    ) -> Result<bool, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let downloads = &self.session.media.downloads;
+        let files = &self.session.media.files;
+        let has_matching = match scope {
+            DownloadClearScope::All => {
+                downloads.user_count() > 0
+                    || downloads.recent(files).next().is_some()
+                    || downloads.failed_ids(files).next().is_some()
+            }
+            DownloadClearScope::OnlyActive => {
+                downloads.user_count() > 0 || downloads.failed_ids(files).next().is_some()
+            }
+            DownloadClearScope::OnlyCompleted => downloads.recent(files).next().is_some(),
+        };
+        if !has_matching {
+            return Ok(false);
+        }
+        let extra = self.session.request(
+            RequestPurpose::Media(MediaPurpose::RemoveAllFilesFromDownloads { scope }),
+            None,
+        );
+        match self
+            .sender
+            .send_json(&remove_all_files_from_downloads_request(
+                extra,
+                scope,
+                delete_from_cache,
+            )) {
+            Ok(()) => Ok(true),
             Err(err) => {
                 self.session.requests.take(extra);
                 Err(err)

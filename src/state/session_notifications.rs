@@ -54,6 +54,34 @@ impl Session {
         self.scope_settings_for(scope).show_preview
     }
 
+    /// Effective mute for one forum topic: the topic's own exception when
+    /// `use_default_mute_for` is cleared, otherwise the parent chat's
+    /// effective mute.
+    pub fn effective_forum_topic_muted(&self, chat_id: ChatId, topic: &ForumTopic) -> bool {
+        if !topic.notification_settings.use_default_mute_for {
+            return topic.notification_settings.mute_for > 0;
+        }
+        self.chats
+            .get(&chat_id.0)
+            .is_some_and(|chat| self.effective_muted(chat))
+    }
+
+    /// Effective message-preview allowance for one forum topic: the topic's
+    /// own exception when `use_default_show_preview` is cleared, otherwise
+    /// the parent chat's effective setting.
+    pub fn effective_forum_topic_preview_allowed(
+        &self,
+        chat_id: ChatId,
+        topic: &ForumTopic,
+    ) -> bool {
+        if !topic.notification_settings.use_default_show_preview {
+            return topic.notification_settings.show_preview;
+        }
+        self.chats
+            .get(&chat_id.0)
+            .is_none_or(|chat| self.effective_preview_allowed(chat))
+    }
+
     /// Parity slice (`parity:stories-notify-settings`): effective
     /// story-notification mute — the chat's own flag, or the scope
     /// default's `mute_stories` when the chat keeps

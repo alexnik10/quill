@@ -42,6 +42,9 @@ impl QuillApp {
                 let add_to = Some((GROUP, quill::ids::MessageId(21)));
                 self.chat_ui.checklist_dialog = Some(ChecklistDialog::new(add_to, window, cx));
             }
+            "edit-checklist" => {
+                self.open_checklist_edit(GROUP, quill::ids::MessageId(21), window, cx);
+            }
             "stop-poll" => {
                 self.begin_stop_poll(GROUP, quill::ids::MessageId(20), false, cx);
             }
