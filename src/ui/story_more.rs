@@ -718,7 +718,7 @@ impl QuillApp {
                 s.share_destinations(&query)
                     .into_iter()
                     .take(8)
-                    .map(|chat| (chat.id, chat.title.clone()))
+                    .map(|chat| (chat.id, s.chat_display_title(chat)))
                     .collect()
             })
             .unwrap_or_default();

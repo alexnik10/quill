@@ -41,38 +41,39 @@ impl QuillApp {
             && !channels_idle
             && !(tab == SearchTab::Posts && query.trim().is_empty());
         let limits_exceeded = session.is_some_and(|s| s.search.search.public_limits_exceeded());
-        let messages: Vec<(ChatId, MessageId, String, String, i32)> = session
+        let messages: Vec<(ChatId, MessageId, String, String, i32, bool)> = session
             .map(|s| {
                 s.search
                     .search
                     .messages
                     .iter()
                     .map(|hit| {
-                        let title = s
-                            .chats
-                            .get(&hit.chat_id.0)
-                            .map(|c| c.title.clone())
-                            .unwrap_or_else(|| format!("chat {}", hit.chat_id.0));
+                        let title = s.chat_title_for_id(hit.chat_id);
+                        let saved = s.is_saved_messages(hit.chat_id);
                         (
                             hit.chat_id,
                             hit.message_id,
                             title,
                             hit.preview.clone(),
                             hit.date,
+                            saved,
                         )
                     })
                     .collect()
             })
             .unwrap_or_default();
-        let chats: Vec<(ChatId, String, String)> = session
+        let chats: Vec<(ChatId, String, String, bool)> = session
             .map(|s| {
                 chat_ids
                     .into_iter()
                     .map(|id| {
-                        s.chats
+                        let title = s.chat_title_for_id(id);
+                        let preview = s
+                            .chats
                             .get(&id.0)
-                            .map(|chat| (chat.id, chat.title.clone(), chat.sidebar_preview()))
-                            .unwrap_or_else(|| (id, format!("chat {}", id.0), String::new()))
+                            .map(|chat| chat.sidebar_preview())
+                            .unwrap_or_default();
+                        (id, title, preview, s.is_saved_messages(id))
                     })
                     .collect()
             })
@@ -80,33 +81,37 @@ impl QuillApp {
         // Phase 7.2: `searchPublicChats` hits (public username/title lookup).
         // TDLib excludes known chats from these results, so they are shown
         // as their own section rather than merged into `Chats`.
-        let public_chats: Vec<(ChatId, String, String)> = session
+        let public_chats: Vec<(ChatId, String, String, bool)> = session
             .map(|s| {
                 s.search
                     .search
                     .public_only_chat_ids()
                     .iter()
                     .map(|id| {
-                        s.chats
+                        let title = s.chat_title_for_id(*id);
+                        let preview = s
+                            .chats
                             .get(&id.0)
-                            .map(|chat| (chat.id, chat.title.clone(), chat.sidebar_preview()))
-                            .unwrap_or_else(|| (*id, format!("chat {}", id.0), String::new()))
+                            .map(|chat| chat.sidebar_preview())
+                            .unwrap_or_default();
+                        (*id, title, preview, s.is_saved_messages(*id))
                     })
                     .collect()
             })
             .unwrap_or_default();
-        let only_channels = |rows: Vec<(ChatId, String, String)>| -> Vec<(ChatId, String, String)> {
-            if tab != SearchTab::Channels {
-                return rows;
-            }
-            rows.into_iter()
-                .filter(|(id, ..)| {
-                    session
-                        .and_then(|s| s.chats.get(&id.0))
-                        .is_some_and(|chat| chat.is_channel())
-                })
-                .collect()
-        };
+        let only_channels =
+            |rows: Vec<(ChatId, String, String, bool)>| -> Vec<(ChatId, String, String, bool)> {
+                if tab != SearchTab::Channels {
+                    return rows;
+                }
+                rows.into_iter()
+                    .filter(|(id, ..)| {
+                        session
+                            .and_then(|s| s.chats.get(&id.0))
+                            .is_some_and(|chat| chat.is_channel())
+                    })
+                    .collect()
+            };
         let chats = only_channels(chats);
         let public_chats = only_channels(public_chats);
         let has_results = !chats.is_empty() || !public_chats.is_empty() || !messages.is_empty();
@@ -269,7 +274,7 @@ impl QuillApp {
                                 )
                             }),
                     );
-                for (id, title, preview) in chats {
+                for (id, title, preview, saved) in chats {
                     let photo = self.chat_photo_for_row(id);
                     let row_title = title.clone();
                     let row = search_result_row(
@@ -279,6 +284,7 @@ impl QuillApp {
                         None,
                         &query,
                         photo,
+                        saved,
                         self.list_row_corners(cx),
                         m,
                         cx,
@@ -337,7 +343,7 @@ impl QuillApp {
                             .font_semibold()
                             .child(tr(keys::Q_CHAT_PUBLIC_CHATS)),
                     );
-                for (id, title, preview) in public_chats {
+                for (id, title, preview, saved) in public_chats {
                     let photo = self.chat_photo_for_row(id);
                     let row = search_result_row(
                         ("search-public-chat", id.0 as u64),
@@ -346,6 +352,7 @@ impl QuillApp {
                         None,
                         &query,
                         photo,
+                        saved,
                         self.list_row_corners(cx),
                         m,
                         cx,
@@ -375,7 +382,7 @@ impl QuillApp {
                     .flex_col()
                     .gap(px(m.search_gap))
                     .child(div().text_xs().font_semibold().child(message_heading));
-                for (chat_id, message_id, title, preview, date) in messages {
+                for (chat_id, message_id, title, preview, date, saved) in messages {
                     let photo = self.chat_photo_for_row(chat_id);
                     let row = search_result_row(
                         super::search_hit_id("search-msg", chat_id, message_id),
@@ -384,6 +391,7 @@ impl QuillApp {
                         Some(date),
                         &query,
                         photo,
+                        saved,
                         self.list_row_corners(cx),
                         m,
                         cx,

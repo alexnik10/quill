@@ -125,14 +125,123 @@ impl Session {
         self.history_entry(chat_id).upsert(row);
     }
 
-    /// Main-list chats whose title contains `query` (case-insensitive). Demo-only
-    /// local filter when no live TDLib replies are injected.
+    /// Display title for `chat`, showing the localized "Saved Messages"
+    /// label for the self chat (TDLib stores the user's profile name in
+    /// `chat.title`).
+    pub fn chat_display_title(&self, chat: &ChatSummary) -> String {
+        if self.is_saved_messages(chat.id) {
+            crate::lang::tr(crate::lang::keys::SAVED_MESSAGES).to_string()
+        } else {
+            chat.title.clone()
+        }
+    }
+
+    /// Display title for `chat_id`, falling back to `"Saved Messages"` for the
+    /// self chat even before its `chat` object is loaded, or `"chat <id>"`.
+    pub fn chat_title_for_id(&self, chat_id: ChatId) -> String {
+        if self.is_saved_messages(chat_id) {
+            return crate::lang::tr(crate::lang::keys::SAVED_MESSAGES).to_string();
+        }
+        self.chats
+            .get(&chat_id.0)
+            .map(|chat| chat.title.clone())
+            .unwrap_or_else(|| format!("chat {}", chat_id.0))
+    }
+
+    /// Whether `query` matches Saved Messages by its English name, the active
+    /// translation, or the signed-in user's own name or usernames.
+    pub fn saved_messages_matches_query(&self, query: &str) -> bool {
+        let Some(my_id) = self.my_user_id else {
+            return false;
+        };
+        let trimmed = query.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with('$') {
+            return false;
+        }
+        let query_words = search_words(trimmed.trim_start_matches('@'));
+        if query_words.is_empty() {
+            return false;
+        }
+        let mut indexed_words = Vec::new();
+        indexed_words.extend(search_words(crate::lang::english(
+            crate::lang::keys::SAVED_MESSAGES,
+        )));
+        indexed_words.extend(search_words(crate::lang::tr(
+            crate::lang::keys::SAVED_MESSAGES,
+        )));
+        if let Some(chat) = self.chats.get(&my_id) {
+            indexed_words.extend(search_words(&chat.title));
+        }
+        if let Some(user) = self.users.get(&my_id) {
+            indexed_words.extend(search_words(&user.first_name));
+            indexed_words.extend(search_words(&user.last_name));
+            indexed_words.extend(search_words(&user.username));
+            for username in &user.active_usernames {
+                indexed_words.extend(search_words(username));
+            }
+        }
+        query_words
+            .iter()
+            .all(|q| indexed_words.iter().any(|w| w.starts_with(q)))
+    }
+
+    /// Whether the current global search filters allow Saved Messages.
+    pub(crate) fn saved_messages_allowed_in_global_search(&self) -> bool {
+        let Some(my_id) = self.my_user_id else {
+            return false;
+        };
+        !self.search.search.is_recents()
+            && self.search.search.community_filter.is_none()
+            && self.search.search.filters.scope() == crate::search_filters::SearchScope::MyMessages
+            && matches!(
+                self.search.search.filters.chat_type(),
+                crate::search_filters::SearchChatType::All
+                    | crate::search_filters::SearchChatType::Private
+            )
+            && (!self.search.search.filters.archived
+                || self.chats.get(&my_id).is_some_and(|chat| chat.in_archive()))
+    }
+
+    /// Record a `searchChats` answer, prepending Saved Messages when the query
+    /// matches it and the active global search filters allow a private self
+    /// chat (TDLib indexes only the user's name, not "Saved Messages").
+    pub(crate) fn accept_global_search_chats(&mut self, mut chat_ids: Vec<ChatId>) {
+        if self.saved_messages_allowed_in_global_search()
+            && self.saved_messages_matches_query(&self.search.search.query)
+            && let Some(my_id) = self.my_user_id
+        {
+            let saved_id = ChatId(my_id);
+            if !chat_ids.contains(&saved_id) {
+                chat_ids.insert(0, saved_id);
+            }
+        }
+        self.search.search.accept_chats(chat_ids, false);
+    }
+
+    /// Main-list chats matching `query` (case-insensitive), plus Saved Messages
+    /// (even when archived or not yet positioned in the main list) when `query`
+    /// matches its localized title, English title, or the user's name/username.
     pub fn local_search_chats(&self, query: &str) -> Vec<&ChatSummary> {
-        let needle = query.trim().to_lowercase();
-        self.ordered_chats()
+        let trimmed = query.trim();
+        let needle = trimmed.to_lowercase();
+        let saved_match = !trimmed.is_empty() && self.saved_messages_matches_query(trimmed);
+        let mut result: Vec<&ChatSummary> = self
+            .ordered_chats()
             .into_iter()
-            .filter(|chat| needle.is_empty() || chat.title.to_lowercase().contains(&needle))
-            .collect()
+            .filter(|chat| {
+                needle.is_empty()
+                    || chat.title.to_lowercase().contains(&needle)
+                    || (saved_match && self.is_saved_messages(chat.id))
+            })
+            .collect();
+        if saved_match
+            && let Some(my_id) = self.my_user_id
+            && let Some(saved) = self.chats.get(&my_id)
+            && !result.iter().any(|chat| chat.id == saved.id)
+        {
+            result.insert(0, saved);
+        }
+        result
     }
 
     pub fn apply_local_search_filter(&mut self, query: &str) {
@@ -144,10 +253,23 @@ impl Session {
         let chat_ids: Vec<ChatId> = if query.trim().is_empty() {
             Vec::new()
         } else {
-            self.local_search_chats(query)
+            let allow_saved = self.saved_messages_allowed_in_global_search();
+            let mut ids: Vec<ChatId> = self
+                .local_search_chats(query)
                 .into_iter()
+                .filter(|chat| allow_saved || !self.is_saved_messages(chat.id))
                 .map(|chat| chat.id)
-                .collect()
+                .collect();
+            if allow_saved
+                && self.saved_messages_matches_query(query)
+                && let Some(my_id) = self.my_user_id
+            {
+                let saved_id = ChatId(my_id);
+                if !ids.contains(&saved_id) {
+                    ids.insert(0, saved_id);
+                }
+            }
+            ids
         };
         // Nothing is asked of TDLib: all three requests count as answered,
         // so the derived status settles at once.
@@ -227,4 +349,24 @@ pub(crate) fn history_message(message: ParsedMessage, pending: bool) -> HistoryM
         author_signature: message.author_signature,
         ephemeral: message.ephemeral,
     }
+}
+
+fn search_words(text: &str) -> Vec<String> {
+    use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
+    let mut words = Vec::new();
+    let mut current = String::new();
+    for c in text.chars() {
+        if c.general_category() == GeneralCategory::NonspacingMark {
+            continue;
+        }
+        if c.is_alphanumeric() {
+            current.extend(c.to_lowercase());
+        } else if !current.is_empty() {
+            words.push(std::mem::take(&mut current));
+        }
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
 }

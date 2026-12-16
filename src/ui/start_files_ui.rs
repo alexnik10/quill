@@ -101,7 +101,7 @@ impl QuillApp {
                     .share_destinations(query)
                     .into_iter()
                     .take(CHOICES)
-                    .map(|chat| (chat.id, chat.title.clone()))
+                    .map(|chat| (chat.id, session.chat_display_title(chat)))
                     .collect()
             })
             .unwrap_or_default()

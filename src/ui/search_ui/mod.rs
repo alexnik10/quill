@@ -65,6 +65,7 @@ pub(super) fn search_result_row(
     date: Option<i32>,
     query: &str,
     photo: Option<std::path::PathBuf>,
+    saved: bool,
     corners: Pixels,
     m: &DensityMetrics,
     cx: &mut Context<QuillApp>,
@@ -102,11 +103,12 @@ pub(super) fn search_result_row(
         .cursor_pointer()
         .pressable(cx.theme())
         .on_click(cx.listener(move |this, _, window, cx| on_pick(this, window, cx)))
-        .child(super::chat_row::chat_avatar(
-            &title,
-            photo.as_deref(),
-            m.search_photo,
-        ))
+        .child(if saved {
+            super::chat_row::saved_messages_avatar(m.search_photo)
+        } else {
+            super::chat_row::chat_avatar(&title, photo.as_deref(), m.search_photo)
+                .into_any_element()
+        })
         .child(
             super::chat_row::row_text_lines(m)
                 .child(
@@ -993,6 +995,11 @@ mod member_field_tests;
 #[cfg(feature = "demo-capture")]
 #[path = "chat_search_list_tests.rs"]
 mod chat_search_list_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "saved_messages_search_tests.rs"]
+mod saved_messages_search_tests;
 
 #[cfg(test)]
 mod match_tests {
