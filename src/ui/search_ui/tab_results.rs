@@ -80,6 +80,7 @@ impl QuillApp {
                         None,
                         "",
                         photo,
+                        false,
                         self.list_row_corners(cx),
                         self.density(),
                         cx,
@@ -184,11 +185,7 @@ impl QuillApp {
                         .child(month.title()),
                 );
             }
-            let chat_title = session
-                .chats
-                .get(&row.chat_id.0)
-                .map(|chat| chat.title.clone())
-                .unwrap_or_else(|| format!("chat {}", row.chat_id.0));
+            let chat_title = session.chat_title_for_id(row.chat_id);
             block = block.child(self.search_media_row(row, chat_title, cx));
         }
         Some(block.into_any_element())

@@ -4,7 +4,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::chat_row::chat_avatar;
+use super::chat_row::{chat_avatar, saved_messages_avatar};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
@@ -26,7 +26,7 @@ impl QuillApp {
             .map(|s| {
                 s.chats
                     .values()
-                    .map(|c| (c.id.0, c.title.clone()))
+                    .map(|c| (c.id.0, s.chat_display_title(c)))
                     .collect()
             })
             .unwrap_or_default();
@@ -45,6 +45,12 @@ impl QuillApp {
     }
 
     fn folder_avatar(&self, chat_id: i64, title: &str) -> AnyElement {
+        if self
+            .session()
+            .is_some_and(|s| s.is_saved_messages(quill::ids::ChatId(chat_id)))
+        {
+            return saved_messages_avatar(AVATAR);
+        }
         let roots = self.media_display_roots();
         let photo = self
             .session()

@@ -747,7 +747,10 @@ impl Session {
         }
         if self.search.search.awaits(pending) {
             match pending.map(|p| p.purpose) {
-                Some(RequestPurpose::SearchChats | RequestPurpose::SearchRecentlyFoundChats) => {
+                Some(RequestPurpose::SearchChats) => {
+                    self.accept_global_search_chats(chat_ids);
+                }
+                Some(RequestPurpose::SearchRecentlyFoundChats) => {
                     self.search.search.accept_chats(chat_ids, false);
                 }
                 Some(RequestPurpose::SearchChatsOnServer) => {

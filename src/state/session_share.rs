@@ -118,7 +118,15 @@ impl Session {
             .collect();
         // tdesktop's forward box lists Saved Messages first
         // (`ShowForwardMessagesBox` pushes `session->user()` before the
-        // dialogs).
+        // dialogs), even when it is archived or not yet positioned in Main.
+        if query.trim().is_empty()
+            && let Some(my_id) = self.my_user_id
+            && let Some(saved) = self.chats.get(&my_id)
+            && Self::can_share_to(saved)
+            && !result.iter().any(|chat| chat.id == saved.id)
+        {
+            result.insert(0, saved);
+        }
         if let Some(index) = result
             .iter()
             .position(|chat| self.is_saved_messages(chat.id))

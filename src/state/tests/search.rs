@@ -1441,3 +1441,283 @@ fn an_older_around_page_for_the_same_message_does_not_settle_a_later_jump() {
         }
     );
 }
+
+#[test]
+fn saved_messages_injected_into_global_search_for_english_and_localized_queries() {
+    use crate::lang::{PackValue, Snapshot, install, isolate_thread};
+
+    isolate_thread();
+    let mut pack = Snapshot::new("ru", "ru", false);
+    let localized = PackValue::Ordinary("Избранное".into());
+    pack.layer([("lng_saved_messages", &localized)]);
+    install(Some(pack));
+
+    let (mut session, sink) = session();
+    let seq = AtomicU64::new(0);
+    let me = 777_i64;
+    session.my_user_id = Some(me);
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        r#"{"@type":"updateUser","user":{"@type":"user","id":777,"first_name":"Mohammad","last_name":"Dev","usernames":{"@type":"usernames","active_usernames":["x1nf1","x1nf1_alt"],"disabled_usernames":[],"editable_username":"x1nf1","collectible_usernames":[]},"phone_number":"","status":{"@type":"userStatusEmpty"},"profile_photo":null,"is_contact":true,"is_mutual_contact":false,"is_close_friend":false,"is_verified":false,"is_premium":false,"is_scam":false,"is_fake":false,"type":{"@type":"userTypeRegular"}}}"#,
+    );
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        r#"{"@type":"updateNewChat","chat":{"id":777,"title":"Mohammad Dev","type":{"@type":"chatTypePrivate","user_id":777},"unread_count":0}}"#,
+    );
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        r#"{"@type":"updateChatPosition","chat_id":777,"position":{"@type":"chatPosition","list":{"@type":"chatListMain"},"order":"10","is_pinned":false}}"#,
+    );
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        r#"{"@type":"updateNewChat","chat":{"id":12,"title":"Bob","type":{"@type":"chatTypePrivate","user_id":12},"unread_count":0}}"#,
+    );
+
+    assert_eq!(session.chat_title_for_id(ChatId(me)), "Избранное");
+
+    for query in [
+        "Saved Messages",
+        "saved",
+        "messages",
+        "Saved M",
+        "Избранное",
+        "избр",
+        "Mohammad",
+        "x1nf1",
+        "@x1nf1",
+        "@x1nf1_alt",
+    ] {
+        session.open_search();
+        session.search.search.begin_query(query);
+        let chats = session.request_search(RequestPurpose::SearchChats);
+        let messages = session.request_search(RequestPurpose::SearchMessages);
+        let public = session.request_search(RequestPurpose::SearchPublicChats);
+        apply_json(
+            &mut session,
+            &seq,
+            &sink,
+            &format!(
+                r#"{{"@type":"chats","@extra":"{}","total_count":1,"chat_ids":[12]}}"#,
+                chats.0
+            ),
+        );
+        apply_json(
+            &mut session,
+            &seq,
+            &sink,
+            &format!(
+                r#"{{"@type":"foundMessages","@extra":"{}","total_count":0,"next_offset":"","messages":[]}}"#,
+                messages.0
+            ),
+        );
+        apply_json(
+            &mut session,
+            &seq,
+            &sink,
+            &format!(
+                r#"{{"@type":"chats","@extra":"{}","total_count":0,"chat_ids":[]}}"#,
+                public.0
+            ),
+        );
+        assert_eq!(
+            session.search.search.merged_chat_ids(),
+            vec![ChatId(me), ChatId(12)],
+            "query={query:?}"
+        );
+        assert_eq!(
+            session.search.search.status(),
+            SearchStateView::Ready,
+            "query={query:?}"
+        );
+    }
+
+    // Also resolves to Ready when TDLib returns empty chats.
+    session.open_search();
+    session.search.search.begin_query("Saved Messages");
+    let chats = session.request_search(RequestPurpose::SearchChats);
+    let messages = session.request_search(RequestPurpose::SearchMessages);
+    let public = session.request_search(RequestPurpose::SearchPublicChats);
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        &format!(
+            r#"{{"@type":"chats","@extra":"{}","total_count":0,"chat_ids":[]}}"#,
+            chats.0
+        ),
+    );
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        &format!(
+            r#"{{"@type":"foundMessages","@extra":"{}","total_count":0,"next_offset":"","messages":[]}}"#,
+            messages.0
+        ),
+    );
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        &format!(
+            r#"{{"@type":"chats","@extra":"{}","total_count":0,"chat_ids":[]}}"#,
+            public.0
+        ),
+    );
+    assert_eq!(session.search.search.merged_chat_ids(), vec![ChatId(me)]);
+    assert_eq!(session.search.search.status(), SearchStateView::Ready);
+
+    install(None);
+}
+
+#[test]
+fn saved_messages_search_deduplicates_and_respects_recents_tags_and_filters() {
+    use crate::search_filters::{GlobalSearchFilters, SearchChatType, SearchScope};
+
+    let (mut session, sink) = session();
+    let seq = AtomicU64::new(0);
+    let me = 777_i64;
+    session.my_user_id = Some(me);
+
+    let run_search = |session: &mut Session, query: &str, chats_ids: &str| {
+        session.open_search();
+        session.search.search.begin_query(query);
+        let chats = session.request_search(RequestPurpose::SearchChats);
+        let messages = session.request_search(RequestPurpose::SearchMessages);
+        let public = session.request_search(RequestPurpose::SearchPublicChats);
+        apply_json(
+            session,
+            &seq,
+            &sink,
+            &format!(
+                r#"{{"@type":"chats","@extra":"{}","total_count":0,"chat_ids":{chats_ids}}}"#,
+                chats.0
+            ),
+        );
+        apply_json(
+            session,
+            &seq,
+            &sink,
+            &format!(
+                r#"{{"@type":"foundMessages","@extra":"{}","total_count":0,"next_offset":"","messages":[]}}"#,
+                messages.0
+            ),
+        );
+        apply_json(
+            session,
+            &seq,
+            &sink,
+            &format!(
+                r#"{{"@type":"chats","@extra":"{}","total_count":0,"chat_ids":[]}}"#,
+                public.0
+            ),
+        );
+    };
+
+    // Uncreated self chat (only `my_user_id` set) still matches "Saved Messages".
+    run_search(&mut session, "Saved Messages", "[]");
+    assert_eq!(session.search.search.merged_chat_ids(), vec![ChatId(me)]);
+    assert_eq!(session.chat_title_for_id(ChatId(me)), "Saved Messages");
+
+    // Deduplicates when TDLib already returned the self chat.
+    run_search(&mut session, "Saved Messages", "[12, 777]");
+    assert_eq!(
+        session.search.search.merged_chat_ids(),
+        vec![ChatId(12), ChatId(me)]
+    );
+
+    // Recent searches (empty query) never inject Saved Messages.
+    session.open_search();
+    session.search.search.begin_recents();
+    let recents = session.request_search(RequestPurpose::SearchRecentlyFoundChats);
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        &format!(
+            r#"{{"@type":"chats","@extra":"{}","total_count":1,"chat_ids":[12]}}"#,
+            recents.0
+        ),
+    );
+    assert_eq!(session.search.search.merged_chat_ids(), vec![ChatId(12)]);
+
+    // Tags, bare '@', and unrelated substrings never match Saved Messages.
+    for query in ["#saved", "$saved", "@", "ed", "zzz"] {
+        run_search(&mut session, query, "[]");
+        assert!(
+            session.search.search.merged_chat_ids().is_empty(),
+            "query={query:?}"
+        );
+    }
+
+    // Group, Channel, PublicPosts, and Community filters exclude Saved Messages.
+    session.search.search.filters =
+        GlobalSearchFilters::default().with_chat_type(SearchChatType::Groups);
+    run_search(&mut session, "Saved Messages", "[]");
+    assert!(session.search.search.merged_chat_ids().is_empty());
+
+    session.search.search.filters =
+        GlobalSearchFilters::default().with_chat_type(SearchChatType::Channels);
+    run_search(&mut session, "Saved Messages", "[]");
+    assert!(session.search.search.merged_chat_ids().is_empty());
+
+    session.search.search.filters =
+        GlobalSearchFilters::default().in_scope(SearchScope::PublicPosts);
+    run_search(&mut session, "Saved Messages", "[]");
+    assert!(session.search.search.merged_chat_ids().is_empty());
+
+    session.search.search.filters = GlobalSearchFilters::default();
+    session.search.search.community_filter = Some(42);
+    run_search(&mut session, "Saved Messages", "[]");
+    assert!(session.search.search.merged_chat_ids().is_empty());
+    session.search.search.community_filter = None;
+
+    // Private filter allows Saved Messages.
+    session.search.search.filters =
+        GlobalSearchFilters::default().with_chat_type(SearchChatType::Private);
+    run_search(&mut session, "Saved Messages", "[]");
+    assert_eq!(session.search.search.merged_chat_ids(), vec![ChatId(me)]);
+
+    // Archived filter requires Saved Messages to be in the archive.
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        r#"{"@type":"updateNewChat","chat":{"id":777,"title":"Me","type":{"@type":"chatTypePrivate","user_id":777},"unread_count":0}}"#,
+    );
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        r#"{"@type":"updateChatPosition","chat_id":777,"position":{"@type":"chatPosition","list":{"@type":"chatListMain"},"order":"10","is_pinned":false}}"#,
+    );
+    let mut archived_filters = GlobalSearchFilters::default();
+    archived_filters.archived = true;
+    session.search.search.filters = archived_filters;
+    run_search(&mut session, "Saved Messages", "[]");
+    assert!(session.search.search.merged_chat_ids().is_empty());
+
+    // Move Saved Messages to Archive: now archived filter includes it.
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        r#"{"@type":"updateChatPosition","chat_id":777,"position":{"@type":"chatPosition","list":{"@type":"chatListMain"},"order":"0","is_pinned":false}}"#,
+    );
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        r#"{"@type":"updateChatPosition","chat_id":777,"position":{"@type":"chatPosition","list":{"@type":"chatListArchive"},"order":"10","is_pinned":false}}"#,
+    );
+    run_search(&mut session, "Saved Messages", "[]");
+    assert_eq!(session.search.search.merged_chat_ids(), vec![ChatId(me)]);
+}

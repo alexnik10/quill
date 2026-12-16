@@ -14,7 +14,7 @@ use gpui_kit::*;
 use quill::composer::{ComposerEdit, ComposerReplyTo, ForwardDraft};
 use quill::ids::{ChatId, MessageId, UserId};
 use quill::state::MessageReactionsState;
-use quill::telegram::envelope::ChatKind;
+use quill::telegram::envelope::{ChatKind, ParsedUser};
 use std::sync::atomic::Ordering;
 
 register_demos![
@@ -250,6 +250,66 @@ impl QuillApp {
     }
 
     fn demo_ready_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.apply_demo_matrix_env(cx);
+        if std::env::var("QUILL_DEMO_SEARCH_SAVED").as_deref() == Ok("1") {
+            self.search_ui.input.update(cx, |input, cx| {
+                input.set_value("Saved Messages", window, cx);
+                input.focus(window, cx);
+            });
+            if let Some(session) = self.demo_session.as_mut() {
+                session.my_user_id = Some(11);
+                if let Some(chat) = session.chats.get_mut(&11) {
+                    chat.kind = ChatKind::Private {
+                        user_id: UserId(11),
+                    };
+                    chat.title = "Alice Park".into();
+                }
+                session.users.insert(
+                    11,
+                    ParsedUser {
+                        id: 11,
+                        first_name: "Alice".into(),
+                        last_name: "Park".into(),
+                        username: "alicepark".into(),
+                        active_usernames: vec!["alicepark".into()],
+                        ..Default::default()
+                    },
+                );
+                let dyn_sink: std::sync::Arc<dyn quill::diagnostics::DiagnosticSink> =
+                    self.demo_ui.sink.clone();
+                let seq = &self.demo_ui.seq;
+                seq.store(session.last_seq, Ordering::SeqCst);
+                session.open_search();
+                session.search.search.begin_query("Saved Messages");
+                let chats_extra = session.request_search(quill::state::RequestPurpose::SearchChats);
+                let messages_extra =
+                    session.request_search(quill::state::RequestPurpose::SearchMessages);
+                let public_extra =
+                    session.request_search(quill::state::RequestPurpose::SearchPublicChats);
+                let jsons = [
+                    format!(
+                        r#"{{"@type":"chats","@extra":"{}","total_count":0,"chat_ids":[]}}"#,
+                        chats_extra.0
+                    ),
+                    format!(
+                        r#"{{"@type":"foundMessages","@extra":"{}","total_count":0,"next_offset":"","messages":[]}}"#,
+                        messages_extra.0
+                    ),
+                    format!(
+                        r#"{{"@type":"chats","@extra":"{}","total_count":0,"chat_ids":[]}}"#,
+                        public_extra.0
+                    ),
+                ];
+                for json in jsons {
+                    if let Some(owned) =
+                        quill::telegram::client::copy_and_parse(&json, seq, &dyn_sink)
+                    {
+                        session.apply(owned);
+                    }
+                }
+            }
+            return;
+        }
         self.search_ui.input.update(cx, |input, cx| {
             input.set_value("hello", window, cx);
             input.focus(window, cx);

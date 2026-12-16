@@ -114,6 +114,7 @@ impl QuillApp {
                             None,
                             query,
                             photo,
+                            false,
                             self.list_row_corners(cx),
                             self.density(),
                             cx,

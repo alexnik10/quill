@@ -141,3 +141,69 @@ fn the_sender_list_lands_by_request() {
     apply(&mut session, &answer(late, &[4]));
     assert!(session.chats_state.send_as_options.is_empty());
 }
+
+#[test]
+fn local_search_and_share_destinations_find_saved_messages_and_keep_secret_and_archived_intact() {
+    use crate::lang::{PackValue, Snapshot, install, isolate_thread};
+
+    isolate_thread();
+    let mut pack = Snapshot::new("es", "es", false);
+    let localized = PackValue::Ordinary("Mensajes guardados".into());
+    pack.layer([("lng_saved_messages", &localized)]);
+    install(Some(pack));
+
+    let mut session = session();
+    session.my_user_id = Some(5);
+    apply(
+        &mut session,
+        r#"{"@type":"updateUser","user":{"@type":"user","id":5,"first_name":"Alice","last_name":"Park","usernames":{"@type":"usernames","active_usernames":["alicep"],"disabled_usernames":[],"editable_username":"alicep","collectible_usernames":[]},"phone_number":"","status":{"@type":"userStatusEmpty"},"profile_photo":null,"is_contact":true,"is_mutual_contact":false,"is_close_friend":false,"is_verified":false,"is_premium":false,"is_scam":false,"is_fake":false,"type":{"@type":"userTypeRegular"}}}"#,
+    );
+    listed(&mut session, 7, "Ada", &private(7), 30);
+    listed(&mut session, 5, "Alice Park", &private(5), 10);
+    listed(
+        &mut session,
+        200,
+        "Secret Alice",
+        r#"{"@type":"chatTypeSecret","secret_chat_id":9,"user_id":7}"#,
+        15,
+    );
+    // Archived regular chats stay out of main-list local_search_chats; archived
+    // Saved Messages still matches.
+    apply(
+        &mut session,
+        r#"{"@type":"updateNewChat","chat":{"id":300,"title":"Archived Friend","type":{"@type":"chatTypePrivate","user_id":300},"unread_count":0}}"#,
+    );
+    apply(
+        &mut session,
+        r#"{"@type":"updateChatPosition","chat_id":300,"position":{"@type":"chatPosition","list":{"@type":"chatListArchive"},"order":"50","is_pinned":false}}"#,
+    );
+
+    assert_eq!(ids(&session.local_search_chats("Saved Messages")), [5]);
+    assert_eq!(ids(&session.local_search_chats("Mensajes")), [5]);
+    assert_eq!(ids(&session.local_search_chats("@alicep")), [5]);
+    assert_eq!(ids(&session.local_search_chats("Secret")), [200]);
+    assert!(session.local_search_chats("Archived Friend").is_empty());
+
+    assert_eq!(ids(&session.share_destinations("Saved Messages")), [5]);
+    assert_eq!(ids(&session.share_destinations("Mensajes guardados")), [5]);
+    assert_eq!(ids(&session.share_destinations("@alicep")), [5]);
+    assert_eq!(ids(&session.share_destinations("Ada")), [7]);
+    // Secret chats keep appearing intact; archived non-self chats stay excluded.
+    assert_eq!(ids(&session.share_destinations("Secret")), [200]);
+    assert!(session.share_destinations("Archived Friend").is_empty());
+
+    // Archive Saved Messages: still found by search and listed first when query is empty.
+    apply(
+        &mut session,
+        r#"{"@type":"updateChatPosition","chat_id":5,"position":{"@type":"chatPosition","list":{"@type":"chatListMain"},"order":"0","is_pinned":false}}"#,
+    );
+    apply(
+        &mut session,
+        r#"{"@type":"updateChatPosition","chat_id":5,"position":{"@type":"chatPosition","list":{"@type":"chatListArchive"},"order":"20","is_pinned":false}}"#,
+    );
+    assert_eq!(ids(&session.local_search_chats("Saved")), [5]);
+    assert_eq!(ids(&session.share_destinations("")), [5, 7, 200]);
+    assert_eq!(ids(&session.share_destinations("Saved")), [5]);
+
+    install(None);
+}

@@ -411,6 +411,21 @@ impl QuillApp {
         if !self.agent_may_open(chat_id) {
             return;
         }
+        if self
+            .session()
+            .is_some_and(|s| s.is_saved_messages(chat_id) && !s.chats.contains_key(&chat_id.0))
+        {
+            if let Some(live) = self.live.as_mut() {
+                live.driver.close_search();
+            } else if let Some(session) = self.demo_session.as_mut() {
+                session.close_search();
+            }
+            self.search_ui
+                .input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+            self.open_saved_messages(window, cx);
+            return;
+        }
         // A chat with a window of its own shows there; one asked for inside
         // a chat window shows in the main window.
         if self
