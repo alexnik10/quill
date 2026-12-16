@@ -411,12 +411,11 @@ impl QuillApp {
             )
             .menu_aim_row(row_key(90), cx)
             .on_click(cx.listener(move |this, _, _, cx| {
-                let action = if leave {
-                    GroupConfirmAction::LeaveChat { chat_id }
+                if leave {
+                    this.open_leave_chat_confirm(chat_id, cx);
                 } else {
-                    GroupConfirmAction::RemoveFromList { chat_id }
-                };
-                this.open_group_confirm(action, cx);
+                    this.open_delete_chat_confirm(chat_id, cx);
+                }
                 this.message_ui.menu.close_menu();
                 cx.notify();
             }))

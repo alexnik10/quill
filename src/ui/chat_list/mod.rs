@@ -553,7 +553,10 @@ impl QuillApp {
         // action.
         let ids = self.selected_chat_ids();
         if !ids.is_empty() {
-            self.open_group_confirm(GroupConfirmAction::RemoveSelectedChats { ids }, cx);
+            self.open_group_confirm(
+                GroupConfirmAction::RemoveSelectedChats { ids, revoke: false },
+                cx,
+            );
         }
     }
 

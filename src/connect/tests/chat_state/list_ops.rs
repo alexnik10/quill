@@ -593,7 +593,7 @@ fn cl1_remove_chat_from_list_sends_delete_history() {
             .unwrap();
 
     driver
-        .remove_chat_from_list(ChatId(9))
+        .remove_chat_from_list(ChatId(9), false)
         .expect("send")
         .expect("removable");
     let delete = recorder
@@ -606,6 +606,137 @@ fn cl1_remove_chat_from_list_sends_delete_history() {
     assert_eq!(value["chat_id"], 9);
     assert_eq!(value["remove_from_chat_list"], true);
     assert_eq!(value["revoke"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn remove_chat_from_list_honors_and_clamps_revoke_across_chat_kinds() {
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink = Arc::new(MemorySink::new());
+    let dyn_sink: Arc<dyn DiagnosticSink> = sink.clone();
+    let recorder = ViewCtlSender::new();
+    let session = Session::new(AccountKey::primary(), dyn_sink.clone());
+    let mut driver = ConnectDriver::new(session, recorder.clone(), test_credentials(), prepared);
+    let seq = AtomicU64::new(0);
+    for json in [
+        r#"{"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}"#,
+        r#"{"@type":"updateUser","user":{"id":1,"first_name":"Self","is_bot":false,"is_support":false,"type":{"@type":"userTypeRegular"}}}"#,
+        r#"{"@type":"updateOption","name":"my_id","value":{"@type":"optionValueInteger","value":"1"}}"#,
+        r#"{"@type":"updateUser","user":{"id":2,"first_name":"Bob","is_bot":false,"is_support":false,"type":{"@type":"userTypeRegular"}}}"#,
+        r#"{"@type":"updateUser","user":{"id":3,"first_name":"Bot","is_bot":true,"is_support":false,"type":{"@type":"userTypeBot"}}}"#,
+        r#"{"@type":"updateUser","user":{"id":4,"first_name":"Support","is_bot":true,"is_support":true,"type":{"@type":"userTypeBot"}}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":1,"title":"Saved Messages","type":{"@type":"chatTypePrivate","user_id":1},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":2,"title":"Bob","type":{"@type":"chatTypePrivate","user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":3,"title":"Helper Bot","type":{"@type":"chatTypePrivate","user_id":3},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":4,"title":"Telegram Support","type":{"@type":"chatTypePrivate","user_id":4},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":5,"title":"OnlyAll","type":{"@type":"chatTypePrivate","user_id":5},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":6,"title":"SelfOnly","type":{"@type":"chatTypePrivate","user_id":6},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":701,"title":"SecretReady","type":{"@type":"chatTypeSecret","secret_chat_id":7,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":702,"title":"SecretClosed","type":{"@type":"chatTypeSecret","secret_chat_id":8,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":-20,"title":"BasicGroup","type":{"@type":"chatTypeBasicGroup","basic_group_id":20},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
+    ] {
+        driver
+            .ingest(copy_and_parse(json, &seq, &dyn_sink).unwrap())
+            .unwrap();
+    }
+
+    let last_delete = |recorder: &ViewCtlSender| -> Value {
+        recorder
+            .snapshot()
+            .into_iter()
+            .rev()
+            .filter_map(|j| serde_json::from_str::<Value>(&j).ok())
+            .find(|v| v["@type"] == "deleteChatHistory")
+            .expect("deleteChatHistory sent")
+    };
+
+    // Private chat with both flags honors revoke=true and revoke=false.
+    let req = driver
+        .remove_chat_from_list(ChatId(2), true)
+        .unwrap()
+        .unwrap();
+    let v = last_delete(&recorder);
+    assert_eq!(v["chat_id"], 2);
+    assert_eq!(v["remove_from_chat_list"], true);
+    assert_eq!(v["revoke"], true);
+    driver
+        .ingest(
+            copy_and_parse(
+                &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, req.as_extra()),
+                &seq,
+                &dyn_sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    driver
+        .remove_chat_from_list(ChatId(2), false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(last_delete(&recorder)["revoke"], false);
+
+    // Saved Messages, regular bot, self-only private, closed secret, and basic group clamp to false.
+    for id in [1, 3, 6, 702, -20] {
+        driver
+            .remove_chat_from_list(ChatId(id), true)
+            .unwrap()
+            .unwrap();
+        let v = last_delete(&recorder);
+        assert_eq!(v["chat_id"], id);
+        assert_eq!(v["remove_from_chat_list"], true);
+        assert_eq!(v["revoke"], false, "chat {id} must clamp revoke to false");
+    }
+
+    // Support bot, all-only private, and ready secret chat allow/force revoke=true.
+    for (id, arg) in [(4, true), (5, false), (701, true)] {
+        driver
+            .remove_chat_from_list(ChatId(id), arg)
+            .unwrap()
+            .unwrap();
+        let v = last_delete(&recorder);
+        assert_eq!(v["chat_id"], id);
+        assert_eq!(v["remove_from_chat_list"], true);
+        assert_eq!(v["revoke"], true, "chat {id} should send revoke=true");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn delete_chat_and_leave_channel_send_expected_requests() {
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink = Arc::new(MemorySink::new());
+    let dyn_sink: Arc<dyn DiagnosticSink> = sink.clone();
+    let recorder = ViewCtlSender::new();
+    let session = Session::new(AccountKey::primary(), dyn_sink.clone());
+    let mut driver = ConnectDriver::new(session, recorder.clone(), test_credentials(), prepared);
+    let seq = AtomicU64::new(0);
+    for json in [
+        r#"{"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":-100,"title":"OwnedChannel","type":{"@type":"chatTypeSupergroup","supergroup_id":100,"is_channel":true},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":-101,"title":"MemberGroup","type":{"@type":"chatTypeSupergroup","supergroup_id":101,"is_channel":false},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":false}}"#,
+    ] {
+        driver
+            .ingest(copy_and_parse(json, &seq, &dyn_sink).unwrap())
+            .unwrap();
+    }
+
+    driver.delete_chat(ChatId(-100)).unwrap().unwrap();
+    driver.leave_channel(ChatId(-101)).unwrap();
+    let sent: Vec<Value> = recorder
+        .snapshot()
+        .into_iter()
+        .filter_map(|j| serde_json::from_str(&j).ok())
+        .collect();
+    assert!(
+        sent.iter()
+            .any(|v| v["@type"] == "deleteChat" && v["chat_id"] == -100)
+    );
+    assert!(
+        sent.iter()
+            .any(|v| v["@type"] == "leaveChat" && v["chat_id"] == -101)
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -160,6 +160,91 @@ impl QuillApp {
         }
     }
 
+    pub(in crate::ui) fn delete_chat_plan_for(
+        &self,
+        chat: &quill::state::ChatSummary,
+    ) -> Option<quill::clear_history::DeleteChatPlan> {
+        self.session()?.delete_chat_plan(chat)
+    }
+
+    pub(in crate::ui) fn delete_chat_checkbox_label(
+        &self,
+        chat: &quill::state::ChatSummary,
+    ) -> String {
+        let session = self.session();
+        match &chat.kind {
+            quill::telegram::envelope::ChatKind::Private { user_id }
+            | quill::telegram::envelope::ChatKind::Secret { user_id, .. } => {
+                let first_name = session
+                    .and_then(|s| s.user(user_id.0))
+                    .map(|u| u.first_name.as_str())
+                    .filter(|name| !name.is_empty());
+                if let Some(name) = first_name {
+                    tr_with(keys::DELETE_FOR_OTHER_CHECK, &[("user", name)])
+                } else if !chat.title.is_empty() {
+                    tr_with(
+                        keys::DELETE_FOR_OTHER_CHECK,
+                        &[("user", chat.title.as_str())],
+                    )
+                } else {
+                    tr(keys::DELETE_FOR_EVERYONE_CHECK).to_string()
+                }
+            }
+            _ => tr(keys::DELETE_FOR_EVERYONE_CHECK).to_string(),
+        }
+    }
+
+    pub(in crate::ui) fn open_delete_chat_confirm(
+        &mut self,
+        chat_id: ChatId,
+        cx: &mut Context<Self>,
+    ) {
+        let chat = self
+            .session()
+            .and_then(|s| s.chats.get(&chat_id.0))
+            .cloned();
+        if chat.as_ref().is_some_and(|chat| {
+            matches!(
+                chat.kind,
+                quill::telegram::envelope::ChatKind::Supergroup { .. }
+            )
+        }) {
+            self.open_leave_chat_confirm(chat_id, cx);
+            return;
+        }
+        let revoke = chat
+            .as_ref()
+            .and_then(|chat| self.delete_chat_plan_for(chat))
+            .is_some_and(|plan| plan.revoke == quill::clear_history::Revoke::Fixed(true));
+        self.open_group_confirm(GroupConfirmAction::RemoveFromList { chat_id, revoke }, cx);
+    }
+
+    pub(in crate::ui) fn open_leave_chat_confirm(
+        &mut self,
+        chat_id: ChatId,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_group_confirm(
+            GroupConfirmAction::LeaveChat {
+                chat_id,
+                revoke: false,
+            },
+            cx,
+        );
+    }
+
+    pub(in crate::ui) fn set_group_confirm_revoke(&mut self, value: bool, cx: &mut Context<Self>) {
+        if let Some(dialog) = self.admin.group_confirm_dialog.as_mut() {
+            match &mut dialog.action {
+                GroupConfirmAction::RemoveFromList { revoke, .. }
+                | GroupConfirmAction::LeaveChat { revoke, .. }
+                | GroupConfirmAction::RemoveSelectedChats { revoke, .. } => *revoke = value,
+                _ => {}
+            }
+            cx.notify();
+        }
+    }
+
     pub(in crate::ui) fn open_group_confirm(
         &mut self,
         action: GroupConfirmAction,
@@ -220,17 +305,6 @@ impl QuillApp {
             cx.notify();
             return;
         }
-        // A basic group must be left before its history goes.
-        let is_basic_group = dialog
-            .action
-            .chat_id()
-            .and_then(|chat_id| self.session()?.chats.get(&chat_id.0))
-            .is_some_and(|chat| {
-                matches!(
-                    chat.kind,
-                    quill::telegram::envelope::ChatKind::BasicGroup { .. }
-                )
-            });
         // Delete and Leave: the request the Edit box waits on, so the box
         // goes when the chat does and stays when TDLib refuses. Not while
         // the box's own Save is out: the exit would replace the stage that
@@ -263,11 +337,18 @@ impl QuillApp {
                             sent_note(sent, tr(keys::Q_PEOPLE_DELETING_CHAT))
                         })
                     }
-                    GroupConfirmAction::LeaveChat { chat_id } => {
-                        live.driver.leave_channel(chat_id).map(|id| {
-                            exit_request = Some(id);
-                            self.leaving_line(chat_id)
-                        })
+                    GroupConfirmAction::LeaveChat { .. }
+                    | GroupConfirmAction::RemoveFromList { .. }
+                    | GroupConfirmAction::RemoveSelectedChats { .. } => {
+                        dispatch_delete_or_leave(&mut live.driver, &dialog.action).map(
+                            |dispatched| {
+                                exit_request = dispatched.exit_request;
+                                if let Some(unsent) = dispatched.remaining_selected {
+                                    self.chat_list.selected.retain(|id| unsent.contains(id));
+                                }
+                                dispatched.note
+                            },
+                        )
                     }
                     // Handled above; never reaches the driver.
                     GroupConfirmAction::BroadcastIntro { .. } => Ok("".to_string()),
@@ -292,22 +373,6 @@ impl QuillApp {
                             .map(|sent| sent_note(sent, tr(keys::Q_PEOPLE_RESTARTING_BOT))),
                         None => Ok(tr(keys::Q_PEOPLE_THIS_CHAT_IS_NO_LONGER).to_string()),
                     },
-                    // Slice CL1: chat-list "Delete chat" —
-                    // `deleteChatHistory` with `remove_from_chat_list:
-                    // true` (Telegram X `Tdlib.deleteChat`).
-                    GroupConfirmAction::RemoveFromList { chat_id } if is_basic_group => live
-                        .driver
-                        .delete_and_leave_basic_group(chat_id)
-                        .map(|sent| {
-                            exit_request = sent;
-                            sent_note(sent, tr(keys::Q_PEOPLE_DELETING_CHAT))
-                        }),
-                    GroupConfirmAction::RemoveFromList { chat_id } => {
-                        live.driver.remove_chat_from_list(chat_id).map(|sent| {
-                            exit_request = sent;
-                            sent_note(sent, tr(keys::Q_PEOPLE_DELETING_CHAT))
-                        })
-                    }
                     // Slice CL3: row-menu Block/Unblock
                     // (`setMessageSenderBlockList`, schema 1.8.67, line
                     // 14492). TDLib answers `ok`; the new state arrives
@@ -355,33 +420,6 @@ impl QuillApp {
                                 tr(keys::Q_PEOPLE_NOTHING_TO_DELETE).to_string()
                             }
                         })
-                    }
-                    // Slice CL3: multi-select bulk delete — one
-                    // `deleteChatHistory(remove_from_chat_list:true)`
-                    // per chat that was selected when the box opened;
-                    // the chats whose delete went out leave the selection; a
-                    // refused one stays selected, to try again.
-                    GroupConfirmAction::RemoveSelectedChats { ref ids } => {
-                        let mut sent = 0;
-                        let mut unsent = std::collections::HashSet::new();
-                        for id in ids {
-                            if live
-                                .driver
-                                .remove_chat_from_list(*id)
-                                .is_ok_and(|sent| sent.is_some())
-                            {
-                                sent += 1;
-                            } else {
-                                unsent.insert(id.0);
-                            }
-                        }
-                        let total = ids.len();
-                        self.chat_list.selected.retain(|id| unsent.contains(id));
-                        Ok(trn_with(
-                            keys::Q_PEOPLE_DELETING_OF_CHATS,
-                            total,
-                            &[("sent", &sent.to_string())],
-                        ))
                     }
                     GroupConfirmAction::RemoveSavedGif { file_id } => live
                         .driver
@@ -580,6 +618,112 @@ impl QuillApp {
                 .footer(footer)
                 .on_close(on_close)
         })
+    }
+}
+
+pub(in crate::ui) struct DeleteLeaveDispatch {
+    pub(in crate::ui) exit_request: Option<RequestId>,
+    pub(in crate::ui) note: String,
+    pub(in crate::ui) remaining_selected: Option<std::collections::HashSet<i64>>,
+}
+
+pub(in crate::ui) fn dispatch_delete_or_leave<S: quill::connect::JsonSender>(
+    driver: &mut quill::connect::ConnectDriver<S>,
+    action: &GroupConfirmAction,
+) -> Result<DeleteLeaveDispatch, quill::connect::ConnectSendError> {
+    fn sent_note(sent: Option<RequestId>, note: &str) -> String {
+        if sent.is_some() {
+            note.to_string()
+        } else {
+            tr(keys::Q_PEOPLE_REQUEST_ALREADY_IN_FLIGHT).to_string()
+        }
+    }
+    match *action {
+        GroupConfirmAction::RemoveFromList { chat_id, revoke } => {
+            let chat = driver.session.chats.get(&chat_id.0);
+            let is_basic_group = chat.is_some_and(|c| {
+                matches!(
+                    c.kind,
+                    quill::telegram::envelope::ChatKind::BasicGroup { .. }
+                )
+            });
+            let effective_revoke = chat
+                .and_then(|c| driver.session.delete_chat_plan(c))
+                .is_some_and(|plan| plan.effective_revoke(revoke));
+            let sent = if is_basic_group && effective_revoke {
+                driver.delete_chat(chat_id)?
+            } else if is_basic_group {
+                driver.delete_and_leave_basic_group(chat_id)?
+            } else {
+                driver.remove_chat_from_list(chat_id, effective_revoke)?
+            };
+            Ok(DeleteLeaveDispatch {
+                exit_request: sent,
+                note: sent_note(sent, tr(keys::Q_PEOPLE_DELETING_CHAT)),
+                remaining_selected: None,
+            })
+        }
+        GroupConfirmAction::LeaveChat { chat_id, revoke } => {
+            let chat = driver.session.chats.get(&chat_id.0);
+            let is_channel = chat.is_none_or(|c| c.is_channel());
+            let effective_revoke = chat
+                .and_then(|c| driver.session.delete_chat_plan(c))
+                .is_some_and(|plan| plan.effective_revoke(revoke));
+            if effective_revoke {
+                let sent = driver.delete_chat(chat_id)?;
+                Ok(DeleteLeaveDispatch {
+                    exit_request: sent,
+                    note: sent_note(sent, tr(keys::Q_PEOPLE_DELETING_CHAT)),
+                    remaining_selected: None,
+                })
+            } else {
+                let id = driver.leave_channel(chat_id)?;
+                let note = tr(if is_channel {
+                    keys::Q_PEOPLE_LEAVING_CHANNEL
+                } else {
+                    keys::Q_PEOPLE_LEAVING_GROUP
+                })
+                .to_string();
+                Ok(DeleteLeaveDispatch {
+                    exit_request: Some(id),
+                    note,
+                    remaining_selected: None,
+                })
+            }
+        }
+        GroupConfirmAction::RemoveSelectedChats { ref ids, revoke } => {
+            let mut sent = 0;
+            let mut unsent = std::collections::HashSet::new();
+            for id in ids {
+                let is_basic_group = driver.session.chats.get(&id.0).is_some_and(|chat| {
+                    matches!(
+                        chat.kind,
+                        quill::telegram::envelope::ChatKind::BasicGroup { .. }
+                    )
+                });
+                let result = if is_basic_group {
+                    driver.delete_and_leave_basic_group(*id)
+                } else {
+                    driver.remove_chat_from_list(*id, revoke)
+                };
+                if result.is_ok_and(|req| req.is_some()) {
+                    sent += 1;
+                } else {
+                    unsent.insert(id.0);
+                }
+            }
+            let total = ids.len();
+            Ok(DeleteLeaveDispatch {
+                exit_request: None,
+                note: trn_with(
+                    keys::Q_PEOPLE_DELETING_OF_CHATS,
+                    total,
+                    &[("sent", &sent.to_string())],
+                ),
+                remaining_selected: Some(unsent),
+            })
+        }
+        _ => Err(quill::connect::ConnectSendError::InvalidRequest),
     }
 }
 

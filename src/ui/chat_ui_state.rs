@@ -691,6 +691,7 @@ impl QuillApp {
     /// modal.
     fn end_leftovers_of_left_chat(&mut self, chat: ChatId, cx: &mut Context<Self>) {
         self.close_ttl_picker_of_left_chat(Some(chat));
+        self.close_group_confirm_of_left_chat(Some(chat));
         self.dismiss_forward_for_view(chat);
         self.cancel_recording_here(cx);
         self.profile_modal_leaves_chat(cx);
@@ -752,6 +753,20 @@ impl QuillApp {
         }
     }
 
+    pub(super) fn close_group_confirm_of_left_chat(&mut self, next: Option<ChatId>) {
+        let left = self.chat_ui.chat.filter(|chat| Some(*chat) != next);
+        if let Some(left) = left
+            && self
+                .admin
+                .group_confirm_dialog
+                .as_ref()
+                .and_then(|dialog| dialog.action.chat_id())
+                == Some(left)
+        {
+            self.admin.group_confirm_dialog = None;
+        }
+    }
+
     /// The `ChatUi` in place was made for the chat and topic the view
     /// shows now. A click can land between a chat change and the frame
     /// that replaces the value (`sync_chat_ui`): a box of the old chat
@@ -783,6 +798,7 @@ impl QuillApp {
             // came back with the chat the next time it opens.
             if self.session().is_some() && self.chat_ui.chat.is_some() {
                 self.close_ttl_picker_of_left_chat(None);
+                self.close_group_confirm_of_left_chat(None);
                 self.leave_chat_ui();
             }
             return;

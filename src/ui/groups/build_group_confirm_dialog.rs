@@ -3,6 +3,8 @@
 use super::*;
 use crate::ui::chrome::bars::BarLine;
 use crate::ui::status_note::StatusNote;
+use gpui_kit::component::checkbox::Checkbox;
+use quill::clear_history::{DeleteChatTarget, Revoke};
 use quill::lang::{keys, tr, tr_with};
 
 /// The width of each side of the channel bar around its action.
@@ -30,221 +32,343 @@ impl QuillApp {
                     )))
                     .on_close(on_close);
             };
-            let (title, message, confirm_label): (String, String, String) =
-                match dialog_state.action {
-                    GroupConfirmAction::DeleteChat { chat_id } => {
-                        let is_channel = this
-                            .session()
-                            .and_then(|session| session.chats.get(&chat_id.0))
-                            .is_some_and(|chat| chat.is_channel());
-                        (
-                            if is_channel {
-                                tr(keys::PROFILE_DELETE_CHANNEL)
+            let (title, message, confirm_label, checkbox): (
+                String,
+                String,
+                String,
+                Option<(String, bool)>,
+            ) = match dialog_state.action {
+                GroupConfirmAction::DeleteChat { chat_id } => {
+                    let is_channel = this
+                        .session()
+                        .and_then(|session| session.chats.get(&chat_id.0))
+                        .is_some_and(|chat| chat.is_channel());
+                    (
+                        if is_channel {
+                            tr(keys::PROFILE_DELETE_CHANNEL)
+                        } else {
+                            tr(keys::PROFILE_DELETE_GROUP)
+                        }
+                        .to_string(),
+                        if is_channel {
+                            tr(keys::SURE_DELETE_CHANNEL)
+                        } else {
+                            tr(keys::SURE_DELETE_GROUP)
+                        }
+                        .to_string(),
+                        tr(keys::BOX_DELETE).to_string(),
+                        None,
+                    )
+                }
+                GroupConfirmAction::RemoveFromList { chat_id, revoke } => {
+                    let chat = this.session().and_then(|s| s.chats.get(&chat_id.0));
+                    match chat {
+                        Some(chat) => {
+                            let plan = this.delete_chat_plan_for(chat);
+                            let saved =
+                                this.session().is_some_and(|s| s.is_saved_messages(chat.id));
+                            let target = plan.map(|p| p.target).unwrap_or(if saved {
+                                DeleteChatTarget::SavedMessages
+                            } else if matches!(
+                                chat.kind,
+                                quill::telegram::envelope::ChatKind::BasicGroup { .. }
+                            ) {
+                                DeleteChatTarget::BasicGroup
                             } else {
-                                tr(keys::PROFILE_DELETE_GROUP)
+                                DeleteChatTarget::Private
+                            });
+                            let choose = plan.is_some_and(|p| p.revoke == Revoke::Choose);
+                            let effective = plan.is_some_and(|p| p.effective_revoke(revoke));
+                            match target {
+                                DeleteChatTarget::SavedMessages => (
+                                    tr(keys::SAVED_MESSAGES).to_string(),
+                                    tr(keys::SURE_DELETE_SAVED_MESSAGES).to_string(),
+                                    tr(keys::BOX_DELETE).to_string(),
+                                    None,
+                                ),
+                                DeleteChatTarget::BasicGroup => (
+                                    tr(keys::PROFILE_CLEAR_AND_EXIT).to_string(),
+                                    tr_with(
+                                        keys::SURE_DELETE_AND_EXIT,
+                                        &[("group", chat.title.as_str())],
+                                    ),
+                                    tr(if effective {
+                                        keys::BOX_DELETE
+                                    } else {
+                                        keys::BOX_LEAVE
+                                    })
+                                    .to_string(),
+                                    choose.then(|| {
+                                        (tr(keys::DELETE_FOR_EVERYONE_CHECK).to_string(), revoke)
+                                    }),
+                                ),
+                                _ => (
+                                    tr(keys::PROFILE_DELETE_CONVERSATION).to_string(),
+                                    tr_with(
+                                        keys::SURE_DELETE_HISTORY,
+                                        &[("contact", chat.title.as_str())],
+                                    ),
+                                    tr(keys::BOX_DELETE).to_string(),
+                                    choose.then(|| (this.delete_chat_checkbox_label(chat), revoke)),
+                                ),
                             }
-                            .to_string(),
-                            if is_channel {
-                                tr(keys::SURE_DELETE_CHANNEL)
-                            } else {
-                                tr(keys::SURE_DELETE_GROUP)
-                            }
-                            .to_string(),
+                        }
+                        None => (
+                            tr(keys::Q_PEOPLE_DELETE_CHAT).to_string(),
+                            tr(keys::Q_PEOPLE_DELETE_THIS_CHAT_AND_ITS).to_string(),
                             tr(keys::BOX_DELETE).to_string(),
+                            None,
+                        ),
+                    }
+                }
+                GroupConfirmAction::BlockUser { block, .. } => {
+                    if block {
+                        (
+                            tr(keys::PROFILE_BLOCK_USER).to_string(),
+                            tr(keys::Q_PEOPLE_BLOCK_THIS_USER_THEY_WONT).to_string(),
+                            tr(keys::BLOCKED_LIST_CONFIRM_OK).to_string(),
+                            None,
+                        )
+                    } else {
+                        (
+                            tr(keys::PROFILE_UNBLOCK_USER).to_string(),
+                            tr(keys::Q_PEOPLE_UNBLOCK_THIS_USER).to_string(),
+                            tr(keys::Q_PEOPLE_UNBLOCK).to_string(),
+                            None,
                         )
                     }
-                    GroupConfirmAction::RemoveFromList { chat_id } => {
-                        let group = this
-                            .session()
-                            .and_then(|session| session.chats.get(&chat_id.0))
-                            .filter(|chat| {
-                                matches!(
-                                    chat.kind,
-                                    quill::telegram::envelope::ChatKind::BasicGroup { .. }
-                                )
-                            })
-                            .map(|chat| chat.title.clone());
-                        match group {
-                            Some(group) => (
-                                tr(keys::PROFILE_CLEAR_AND_EXIT).to_string(),
-                                tr_with(keys::SURE_DELETE_AND_EXIT, &[("group", group.as_str())]),
-                                tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
-                            ),
-                            None => (
-                                tr(keys::Q_PEOPLE_DELETE_CHAT).to_string(),
-                                tr(keys::Q_PEOPLE_DELETE_THIS_CHAT_AND_ITS).to_string(),
-                                tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
-                            ),
-                        }
-                    }
-                    GroupConfirmAction::BlockUser { block, .. } => {
-                        if block {
-                            (
-                                tr(keys::PROFILE_BLOCK_USER).to_string(),
-                                tr(keys::Q_PEOPLE_BLOCK_THIS_USER_THEY_WONT).to_string(),
-                                tr(keys::BLOCKED_LIST_CONFIRM_OK).to_string(),
-                            )
+                }
+                GroupConfirmAction::RemoveSelectedChats { ref ids, revoke } => {
+                    let revocable: Vec<_> = this
+                        .session()
+                        .map(|s| {
+                            ids.iter()
+                                .filter_map(|id| s.chats.get(&id.0))
+                                .filter(|chat| {
+                                    this.delete_chat_plan_for(chat).is_some_and(|p| {
+                                        p.target == DeleteChatTarget::Private
+                                            && p.revoke == Revoke::Choose
+                                    })
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let checkbox = revocable.first().map(|first| {
+                        let label = if ids.len() == 1 {
+                            this.delete_chat_checkbox_label(first)
                         } else {
-                            (
-                                tr(keys::PROFILE_UNBLOCK_USER).to_string(),
-                                tr(keys::Q_PEOPLE_UNBLOCK_THIS_USER).to_string(),
-                                tr(keys::Q_PEOPLE_UNBLOCK).to_string(),
-                            )
-                        }
-                    }
-                    GroupConfirmAction::RemoveSelectedChats { .. } => (
+                            tr(keys::DELETE_FOR_EVERYONE_CHECK).to_string()
+                        };
+                        (label, revoke)
+                    });
+                    (
                         tr(keys::Q_PEOPLE_DELETE_CHATS).to_string(),
                         tr(keys::Q_PEOPLE_DELETE_THE_SELECTED_CHATS_AND).to_string(),
-                        tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
-                    ),
-                    GroupConfirmAction::LeaveChat { .. } => (
-                        tr(keys::Q_PEOPLE_LEAVE_CHAT).to_string(),
-                        tr(keys::Q_PEOPLE_LEAVE_THIS_CHAT_YOU_CAN).to_string(),
-                        tr(keys::Q_PEOPLE_LEAVE).to_string(),
-                    ),
-                    GroupConfirmAction::BroadcastIntro { .. } => (
-                        tr(keys::Q_PEOPLE_BROADCAST_GROUPS).to_string(),
-                        quill::admin_extras::broadcast_features_text(),
-                        tr(keys::Q_PEOPLE_CONVERT).to_string(),
-                    ),
-                    GroupConfirmAction::BroadcastUpgrade { .. } => (
-                        tr(keys::Q_PEOPLE_ARE_YOU_SURE).to_string(),
-                        quill::admin_extras::BROADCAST_WARNING.to_string(),
-                        tr(keys::Q_PEOPLE_CONVERT).to_string(),
-                    ),
-                    GroupConfirmAction::RestartBot { .. } => (
-                        tr(keys::Q_PEOPLE_RESTART_BOT).to_string(),
-                        tr(keys::Q_PEOPLE_CLEAR_THIS_BOTS_CHAT_HISTORY).to_string(),
-                        tr(keys::Q_PEOPLE_RESTART).to_string(),
-                    ),
-                    GroupConfirmAction::BlockContact { user_id, block } => {
-                        let name = this.contact_display_name(user_id);
-                        if block {
+                        tr(keys::BOX_DELETE).to_string(),
+                        checkbox,
+                    )
+                }
+                GroupConfirmAction::LeaveChat { chat_id, revoke } => {
+                    let chat = this.session().and_then(|s| s.chats.get(&chat_id.0));
+                    match chat {
+                        Some(chat) => {
+                            let is_channel = chat.is_channel();
+                            let plan = this.delete_chat_plan_for(chat);
+                            let choose = plan.is_some_and(|p| p.revoke == Revoke::Choose);
+                            let effective = plan.is_some_and(|p| p.effective_revoke(revoke));
                             (
-                                tr(keys::PROFILE_BLOCK_USER).to_string(),
-                                tr_with(
-                                    keys::Q_PEOPLE_ARE_YOU_SURE_YOU_WANT_2,
-                                    &[("name", &name.to_string())],
-                                ),
-                                tr(keys::BLOCKED_LIST_CONFIRM_OK).to_string(),
-                            )
-                        } else {
-                            (
-                                tr(keys::PROFILE_UNBLOCK_USER).to_string(),
-                                tr_with(keys::Q_PEOPLE_UNBLOCK_2, &[("name", &name.to_string())]),
-                                tr(keys::Q_PEOPLE_UNBLOCK).to_string(),
+                                tr(if is_channel {
+                                    keys::PROFILE_LEAVE_CHANNEL
+                                } else {
+                                    keys::PROFILE_LEAVE_GROUP
+                                })
+                                .to_string(),
+                                tr(if is_channel {
+                                    keys::SURE_LEAVE_CHANNEL
+                                } else {
+                                    keys::SURE_LEAVE_GROUP
+                                })
+                                .to_string(),
+                                tr(if effective {
+                                    keys::BOX_DELETE
+                                } else {
+                                    keys::BOX_LEAVE
+                                })
+                                .to_string(),
+                                choose.then(|| {
+                                    (tr(keys::DELETE_FOR_EVERYONE_CHECK).to_string(), revoke)
+                                }),
                             )
                         }
+                        None => (
+                            tr(keys::Q_PEOPLE_LEAVE_CHAT).to_string(),
+                            tr(keys::Q_PEOPLE_LEAVE_THIS_CHAT_YOU_CAN).to_string(),
+                            tr(keys::Q_PEOPLE_LEAVE).to_string(),
+                            None,
+                        ),
                     }
-                    GroupConfirmAction::DeleteContact { user_id } => {
-                        let name = this.contact_display_name(user_id);
+                }
+                GroupConfirmAction::BroadcastIntro { .. } => (
+                    tr(keys::Q_PEOPLE_BROADCAST_GROUPS).to_string(),
+                    quill::admin_extras::broadcast_features_text(),
+                    tr(keys::Q_PEOPLE_CONVERT).to_string(),
+                    None,
+                ),
+                GroupConfirmAction::BroadcastUpgrade { .. } => (
+                    tr(keys::Q_PEOPLE_ARE_YOU_SURE).to_string(),
+                    quill::admin_extras::BROADCAST_WARNING.to_string(),
+                    tr(keys::Q_PEOPLE_CONVERT).to_string(),
+                    None,
+                ),
+                GroupConfirmAction::RestartBot { .. } => (
+                    tr(keys::Q_PEOPLE_RESTART_BOT).to_string(),
+                    tr(keys::Q_PEOPLE_CLEAR_THIS_BOTS_CHAT_HISTORY).to_string(),
+                    tr(keys::Q_PEOPLE_RESTART).to_string(),
+                    None,
+                ),
+                GroupConfirmAction::BlockContact { user_id, block } => {
+                    let name = this.contact_display_name(user_id);
+                    if block {
                         (
-                            tr(keys::INFO_DELETE_CONTACT).to_string(),
+                            tr(keys::PROFILE_BLOCK_USER).to_string(),
                             tr_with(
-                                keys::Q_PEOPLE_DELETE_FROM_CONTACTS,
+                                keys::Q_PEOPLE_ARE_YOU_SURE_YOU_WANT_2,
                                 &[("name", &name.to_string())],
                             ),
-                            tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
+                            tr(keys::BLOCKED_LIST_CONFIRM_OK).to_string(),
+                            None,
+                        )
+                    } else {
+                        (
+                            tr(keys::PROFILE_UNBLOCK_USER).to_string(),
+                            tr_with(keys::Q_PEOPLE_UNBLOCK_2, &[("name", &name.to_string())]),
+                            tr(keys::Q_PEOPLE_UNBLOCK).to_string(),
+                            None,
                         )
                     }
-                    GroupConfirmAction::DeleteSyncedContacts => (
-                        tr(keys::Q_PEOPLE_DELETE_SYNCED_CONTACTS).to_string(),
-                        tr(keys::Q_PEOPLE_THIS_WILL_REMOVE_YOUR_CONTACTS).to_string(),
+                }
+                GroupConfirmAction::DeleteContact { user_id } => {
+                    let name = this.contact_display_name(user_id);
+                    (
+                        tr(keys::INFO_DELETE_CONTACT).to_string(),
+                        tr_with(
+                            keys::Q_PEOPLE_DELETE_FROM_CONTACTS,
+                            &[("name", &name.to_string())],
+                        ),
                         tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
-                    ),
-                    GroupConfirmAction::DeleteForumTopic {
-                        chat_id,
-                        forum_topic_id,
-                    } => {
-                        let name = this
-                            .session()
-                            .and_then(|s| {
-                                s.threads.forum_topics.get(&chat_id.0).and_then(|topics| {
-                                    topics
-                                        .iter()
-                                        .find(|t| t.forum_topic_id == forum_topic_id)
-                                        .map(|t| t.name.clone())
-                                })
+                        None,
+                    )
+                }
+                GroupConfirmAction::DeleteSyncedContacts => (
+                    tr(keys::Q_PEOPLE_DELETE_SYNCED_CONTACTS).to_string(),
+                    tr(keys::Q_PEOPLE_THIS_WILL_REMOVE_YOUR_CONTACTS).to_string(),
+                    tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
+                    None,
+                ),
+                GroupConfirmAction::DeleteForumTopic {
+                    chat_id,
+                    forum_topic_id,
+                } => {
+                    let name = this
+                        .session()
+                        .and_then(|s| {
+                            s.threads.forum_topics.get(&chat_id.0).and_then(|topics| {
+                                topics
+                                    .iter()
+                                    .find(|t| t.forum_topic_id == forum_topic_id)
+                                    .map(|t| t.name.clone())
                             })
-                            .unwrap_or_else(|| tr(keys::Q_PEOPLE_THIS_TOPIC).to_string());
-                        (
-                            tr(keys::Q_PEOPLE_DELETE_TOPIC).to_string(),
-                            tr_with(
-                                keys::Q_PEOPLE_DELETE_AND_ALL_ITS_MESSAGES,
-                                &[("name", &name.to_string())],
-                            ),
-                            tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
-                        )
-                    }
-                    GroupConfirmAction::DeleteSavedSublist { topic_id } => {
-                        let name = this
-                            .session()
-                            .and_then(|s| {
-                                s.threads
-                                    .saved
-                                    .topics
-                                    .get(&topic_id)
-                                    .map(|topic| s.saved_topic_title(topic))
-                            })
-                            .unwrap_or_else(|| tr(keys::Q_PEOPLE_THIS_CHAT).to_string());
-                        (
-                            tr(keys::Q_PEOPLE_DELETE_CHAT).to_string(),
-                            tr_with(
-                                keys::Q_LEFTOVERS_DELETE_SAVED_FROM_SURE,
-                                &[("name", &name.to_string())],
-                            ),
-                            tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
-                        )
-                    }
-                    GroupConfirmAction::RemoveSavedGif { .. } => (
-                        tr(keys::Q_PEOPLE_REMOVE_SAVED_GIF).to_string(),
-                        tr(keys::Q_PEOPLE_REMOVE_THIS_GIF_FROM_YOUR).to_string(),
+                        })
+                        .unwrap_or_else(|| tr(keys::Q_PEOPLE_THIS_TOPIC).to_string());
+                    (
+                        tr(keys::Q_PEOPLE_DELETE_TOPIC).to_string(),
+                        tr_with(
+                            keys::Q_PEOPLE_DELETE_AND_ALL_ITS_MESSAGES,
+                            &[("name", &name.to_string())],
+                        ),
+                        tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
+                        None,
+                    )
+                }
+                GroupConfirmAction::DeleteSavedSublist { topic_id } => {
+                    let name = this
+                        .session()
+                        .and_then(|s| {
+                            s.threads
+                                .saved
+                                .topics
+                                .get(&topic_id)
+                                .map(|topic| s.saved_topic_title(topic))
+                        })
+                        .unwrap_or_else(|| tr(keys::Q_PEOPLE_THIS_CHAT).to_string());
+                    (
+                        tr(keys::Q_PEOPLE_DELETE_CHAT).to_string(),
+                        tr_with(
+                            keys::Q_LEFTOVERS_DELETE_SAVED_FROM_SURE,
+                            &[("name", &name.to_string())],
+                        ),
+                        tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
+                        None,
+                    )
+                }
+                GroupConfirmAction::RemoveSavedGif { .. } => (
+                    tr(keys::Q_PEOPLE_REMOVE_SAVED_GIF).to_string(),
+                    tr(keys::Q_PEOPLE_REMOVE_THIS_GIF_FROM_YOUR).to_string(),
+                    tr(keys::BOX_REMOVE).to_string(),
+                    None,
+                ),
+                GroupConfirmAction::RemoveEmojiSet { .. } => (
+                    tr(keys::Q_PEOPLE_REMOVE_EMOJI_PACK).to_string(),
+                    tr(keys::Q_PEOPLE_REMOVE_THIS_EMOJI_PACK_YOU).to_string(),
+                    tr(keys::BOX_REMOVE).to_string(),
+                    None,
+                ),
+                GroupConfirmAction::RemoveMember { chat_id, user_id } => {
+                    let name = this.contact_display_name(user_id);
+                    let key = if this.group_flavor(chat_id)
+                        == Some(quill::moderation::GroupFlavor::Channel)
+                    {
+                        keys::Q_PEOPLE_REMOVE_FROM_THE_CHANNEL
+                    } else {
+                        keys::Q_PEOPLE_REMOVE_FROM_THE_GROUP
+                    };
+                    (
+                        tr(keys::Q_PEOPLE_REMOVE_MEMBER).to_string(),
+                        tr_with(key, &[("name", &name.to_string())]),
                         tr(keys::BOX_REMOVE).to_string(),
-                    ),
-                    GroupConfirmAction::RemoveEmojiSet { .. } => (
-                        tr(keys::Q_PEOPLE_REMOVE_EMOJI_PACK).to_string(),
-                        tr(keys::Q_PEOPLE_REMOVE_THIS_EMOJI_PACK_YOU).to_string(),
-                        tr(keys::BOX_REMOVE).to_string(),
-                    ),
-                    GroupConfirmAction::RemoveMember { chat_id, user_id } => {
-                        let name = this.contact_display_name(user_id);
-                        let key = if this.group_flavor(chat_id)
-                            == Some(quill::moderation::GroupFlavor::Channel)
-                        {
-                            keys::Q_PEOPLE_REMOVE_FROM_THE_CHANNEL
-                        } else {
-                            keys::Q_PEOPLE_REMOVE_FROM_THE_GROUP
-                        };
-                        (
-                            tr(keys::Q_PEOPLE_REMOVE_MEMBER).to_string(),
-                            tr_with(key, &[("name", &name.to_string())]),
-                            tr(keys::BOX_REMOVE).to_string(),
-                        )
-                    }
-                    GroupConfirmAction::ClearPaymentInfo => (
-                        tr(keys::Q_PEOPLE_CLEAR_SAVED_PAYMENT_INFO).to_string(),
-                        tr(keys::Q_PEOPLE_DELETE_THE_SHIPPING_INFO_AND).to_string(),
-                        tr(keys::Q_PEOPLE_CLEAR).to_string(),
-                    ),
-                    GroupConfirmAction::DeleteCommunity { community_id } => {
-                        let name = this
-                            .session()
-                            .and_then(|s| s.groups.communities.get(&community_id))
-                            .map(|c| c.name.clone())
-                            .unwrap_or_else(|| tr(keys::Q_PEOPLE_THIS_COMMUNITY).to_string());
-                        (
-                            tr(keys::Q_PEOPLE_DELETE_COMMUNITY).to_string(),
-                            tr_with(
-                                keys::Q_LEFTOVERS_DELETE_COMMUNITY_SURE,
-                                &[("name", &name.to_string())],
-                            ),
-                            tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
-                        )
-                    }
-                };
+                        None,
+                    )
+                }
+                GroupConfirmAction::ClearPaymentInfo => (
+                    tr(keys::Q_PEOPLE_CLEAR_SAVED_PAYMENT_INFO).to_string(),
+                    tr(keys::Q_PEOPLE_DELETE_THE_SHIPPING_INFO_AND).to_string(),
+                    tr(keys::Q_PEOPLE_CLEAR).to_string(),
+                    None,
+                ),
+                GroupConfirmAction::DeleteCommunity { community_id } => {
+                    let name = this
+                        .session()
+                        .and_then(|s| s.groups.communities.get(&community_id))
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| tr(keys::Q_PEOPLE_THIS_COMMUNITY).to_string());
+                    (
+                        tr(keys::Q_PEOPLE_DELETE_COMMUNITY).to_string(),
+                        tr_with(
+                            keys::Q_LEFTOVERS_DELETE_COMMUNITY_SURE,
+                            &[("name", &name.to_string())],
+                        ),
+                        tr(keys::GROUP_INVITE_CONTEXT_DELETE).to_string(),
+                        None,
+                    )
+                }
+            };
             let destructive = matches!(
                 dialog_state.action,
-                GroupConfirmAction::DeleteContact { .. }
+                GroupConfirmAction::DeleteChat { .. }
+                    | GroupConfirmAction::LeaveChat { .. }
+                    | GroupConfirmAction::RemoveFromList { .. }
+                    | GroupConfirmAction::RemoveSelectedChats { .. }
+                    | GroupConfirmAction::DeleteContact { .. }
                     | GroupConfirmAction::BlockUser { block: true, .. }
                     | GroupConfirmAction::BlockContact { block: true, .. }
                     | GroupConfirmAction::DeleteSyncedContacts
@@ -260,7 +384,17 @@ impl QuillApp {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(div().text_sm().child(message))
+                .child(div().text_sm().whitespace_normal().child(message))
+                .when_some(checkbox, |body, (label, checked)| {
+                    body.child(
+                        Checkbox::new("delete-chat-revoke")
+                            .checked(checked)
+                            .label(label)
+                            .on_click(cx.listener(|this, &on, _, cx| {
+                                this.set_group_confirm_revoke(on, cx);
+                            })),
+                    )
+                })
                 .into_any_element();
             let footer = div()
                 .flex()

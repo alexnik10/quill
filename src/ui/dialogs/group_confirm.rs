@@ -12,6 +12,7 @@ pub enum GroupConfirmAction {
     },
     LeaveChat {
         chat_id: ChatId,
+        revoke: bool,
     },
     /// First step of the broadcast group conversion: what it offers
     /// (tdesktop `lng_gigagroup_convert_*`). Confirming opens the warning.
@@ -24,9 +25,10 @@ pub enum GroupConfirmAction {
     },
     /// Slice CL1: chat-list "Delete chat" — `deleteChatHistory` with
     /// `remove_from_chat_list: true` (Telegram X `Tdlib.deleteChat`),
-    /// not the destructive `deleteChat` constructor.
+    /// or `deleteChat` when deleting a basic group for everyone.
     RemoveFromList {
         chat_id: ChatId,
+        revoke: bool,
     },
     /// Slice CL3: row-menu Block/Unblock user —
     /// `setMessageSenderBlockList` (schema 1.8.67, line 14492).
@@ -55,6 +57,7 @@ pub enum GroupConfirmAction {
     /// selection captured when the box opened.
     RemoveSelectedChats {
         ids: Vec<ChatId>,
+        revoke: bool,
     },
     /// Slice B2: "Restart bot" — clears the bot chat's history
     /// (`deleteChatHistory`, schema line 11845, kept in the chat list)
@@ -106,10 +109,10 @@ impl GroupConfirmAction {
     pub(crate) fn chat_id(&self) -> Option<ChatId> {
         match self {
             Self::DeleteChat { chat_id }
-            | Self::LeaveChat { chat_id }
+            | Self::LeaveChat { chat_id, .. }
             | Self::BroadcastIntro { chat_id }
             | Self::BroadcastUpgrade { chat_id }
-            | Self::RemoveFromList { chat_id }
+            | Self::RemoveFromList { chat_id, .. }
             | Self::BlockUser { chat_id, .. }
             | Self::RestartBot { chat_id }
             | Self::DeleteForumTopic { chat_id, .. }

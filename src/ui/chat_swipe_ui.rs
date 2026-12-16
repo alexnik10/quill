@@ -13,7 +13,6 @@
 
 use super::app::QuillApp;
 use super::chat_theme::accent_strong;
-use super::*;
 use crate::ui::status_note::{NoteKind, StatusNote};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
@@ -345,7 +344,7 @@ impl QuillApp {
             SwipeLabel::Archive | SwipeLabel::Unarchive => self.toggle_archive(id, cx),
             SwipeLabel::Delete => {
                 // Never deletes by itself: the usual confirm dialog.
-                self.open_group_confirm(GroupConfirmAction::RemoveFromList { chat_id: id }, cx);
+                self.open_delete_chat_confirm(id, cx);
             }
         }
         // tdesktop's toast; Pin keeps its own note, which may be the

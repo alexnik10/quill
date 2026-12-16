@@ -156,14 +156,62 @@ impl QuillApp {
     }
 
     pub(crate) fn apply_demo_matrix_env(&mut self, cx: &mut Context<Self>) {
-        if std::env::var("QUILL_DEMO_THEME").as_deref() == Ok("dark") {
-            self.appearance.theme = ThemeChoice::Dark;
+        match std::env::var("QUILL_DEMO_THEME").as_deref() {
+            Ok("dark") => {
+                self.appearance.theme = ThemeChoice::Dark;
+                self.appearance.auto_night = quill::settings::AutoNight::Off;
+            }
+            Ok("light") => {
+                self.appearance.theme = ThemeChoice::Light;
+                self.appearance.auto_night = quill::settings::AutoNight::Off;
+            }
+            _ => {}
         }
+        let mut sidebar_changed = false;
         if std::env::var("QUILL_DEMO_MATRIX").as_deref() == Ok("floating-glass-compact") {
             self.appearance.density = quill::density::Density::Compact;
+            self.appearance.material = quill::glass::Material::Glass;
             self.appearance.glassiness =
                 quill::glass::GlassCoverage::Notch(quill::glass::Glassiness::Full);
             self.appearance.folder_tabs_view = quill::folder_icons::FolderTabsView::Left;
+            sidebar_changed = true;
+        }
+        match std::env::var("QUILL_DEMO_DENSITY").as_deref() {
+            Ok("compact") => {
+                self.appearance.density = quill::density::Density::Compact;
+                sidebar_changed = true;
+            }
+            Ok("standard") => {
+                self.appearance.density = quill::density::Density::Standard;
+                sidebar_changed = true;
+            }
+            _ => {}
+        }
+        match std::env::var("QUILL_DEMO_GLASS").as_deref() {
+            Ok("on") => {
+                self.appearance.material = quill::glass::Material::Glass;
+                self.appearance.glassiness =
+                    quill::glass::GlassCoverage::Notch(quill::glass::Glassiness::Full);
+                sidebar_changed = true;
+            }
+            Ok("off") => {
+                self.appearance.material = quill::glass::Material::Solid;
+                sidebar_changed = true;
+            }
+            _ => {}
+        }
+        match std::env::var("QUILL_DEMO_FOLDER_RAIL").as_deref() {
+            Ok("left") => {
+                self.appearance.folder_tabs_view = quill::folder_icons::FolderTabsView::Left;
+                sidebar_changed = true;
+            }
+            Ok("top") => {
+                self.appearance.folder_tabs_view = quill::folder_icons::FolderTabsView::Top;
+                sidebar_changed = true;
+            }
+            _ => {}
+        }
+        if sidebar_changed {
             self.notify_sidebar(cx);
         }
     }
