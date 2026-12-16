@@ -946,3 +946,5 @@
 "qll_prefs_passkeys_loading" = "Loading passkeys…";
 "qll_prefs_passkeys_empty" = "No passkeys registered on this account yet.";
 "qll_prefs_passkeys_unsupported_note" = "Passkey creation requires WebAuthn support on this system. Register new passkeys from Telegram mobile or another official client; existing passkeys can still be reviewed and removed here.";
+"qll_prefs_disable_chat_wallpapers" = "Disable chat wallpapers";
+"qll_prefs_disable_chat_wallpapers_hint" = "Show a solid theme background instead of chat wallpapers";

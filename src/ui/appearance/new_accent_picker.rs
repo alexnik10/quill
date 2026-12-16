@@ -205,6 +205,7 @@ impl QuillApp {
                 |this, cx| {
                     this.set_appearance(cx, |a| {
                         a.wallpaper = quill::settings::WallpaperSource::Theme;
+                        a.disable_chat_wallpaper = false;
                     })
                 },
             ));
@@ -218,6 +219,7 @@ impl QuillApp {
                 move |this, cx| {
                     this.set_appearance(cx, |a| {
                         a.wallpaper = quill::settings::WallpaperSource::Color(color);
+                        a.disable_chat_wallpaper = false;
                     })
                 },
             ));
@@ -226,8 +228,8 @@ impl QuillApp {
             &["appearance.disable_chat_wallpaper"],
             self.appearance_toggle_section(
                 cx,
-                "Disable chat wallpapers",
-                "Show a solid theme background instead of chat wallpapers",
+                &tr(keys::Q_PREFS_DISABLE_CHAT_WALLPAPERS),
+                &tr(keys::Q_PREFS_DISABLE_CHAT_WALLPAPERS_HINT),
                 Switch::new("appearance-disable-wallpaper")
                     .checked(disabled)
                     .on_click(cx.listener(|this, checked: &bool, _, cx| {

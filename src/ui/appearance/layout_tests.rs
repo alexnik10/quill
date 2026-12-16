@@ -267,4 +267,34 @@ fn disable_chat_wallpaper_toggle_clears_wallpaper_across_modes(cx: &mut TestAppC
         });
     }
     assert!(QuillApp::load_appearance().disable_chat_wallpaper);
+
+    // Explicitly selecting a wallpaper swatch re-enables wallpapers.
+    app.update(vcx, |app, cx| app.open_settings(Some(Page::Appearance), cx));
+    frames(vcx);
+    vcx.update(|window, cx| window.click("appearance-wallpaper-17212b", cx));
+    frames(vcx);
+    app.read_with(vcx, |app, cx| {
+        assert!(!app.appearance.disable_chat_wallpaper);
+        assert_eq!(
+            app.appearance.wallpaper,
+            quill::settings::WallpaperSource::Color(0x17212b)
+        );
+        assert!(app.chat_look(None, cx).wallpaper.is_some());
+    });
+    assert!(!QuillApp::load_appearance().disable_chat_wallpaper);
+
+    // Settings search finds the disable chat wallpapers entry.
+    let ctx = quill::settings_catalog::SearchContext {
+        text: &quill::lang::tr,
+        english: &quill::lang::english,
+        platform: quill::settings_catalog::Platforms::current(),
+        recent: &[],
+        agent_access: false,
+    };
+    let hits = quill::settings_catalog::search("Disable chat wallpapers", &ctx);
+    assert!(
+        hits.iter()
+            .any(|hit| hit.target.id() == "appearance.disable_chat_wallpaper"),
+        "expected appearance.disable_chat_wallpaper in settings search hits"
+    );
 }

@@ -183,6 +183,7 @@ impl QuillApp {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_appearance(cx, |appearance| {
                                 appearance.wallpaper = WallpaperSource::Telegram;
+                                appearance.disable_chat_wallpaper = false;
                             });
                         })),
                 )

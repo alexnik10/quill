@@ -497,9 +497,13 @@ impl QuillApp {
         cx: &mut Context<Self>,
         on_click: impl Fn(&mut QuillApp, &mut Context<QuillApp>) + 'static,
     ) -> AnyElement {
+        use gpui_kit::TestSupportExt;
+        let id: SharedString = id.into();
+        let selector = id.clone();
         let theme = cx.theme();
         div()
-            .id(id.into())
+            .id(id)
+            .debug_selector(move || selector.to_string())
             .flex()
             .flex_col()
             .items_center()
@@ -531,6 +535,7 @@ impl QuillApp {
                     }),
             )
             .child(div().text_xs().child(name.to_string()))
+            .test_support()
             .into_any_element()
     }
 
