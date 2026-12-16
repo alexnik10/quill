@@ -54,9 +54,21 @@ impl Stage {
 pub(super) struct Board {
     stages: HashMap<u64, Stage>,
     next_order: u64,
+    /// Bumped whenever the UI trims idle caches so the worker clears its
+    /// decoded photo/mask buffers without holding an extra bool flag.
+    trim_generation: u64,
 }
 
 impl Board {
+    /// Request that the wallpaper worker release its decoded photo and mask caches.
+    pub(super) fn request_trim(&mut self) {
+        self.trim_generation = self.trim_generation.wrapping_add(1);
+    }
+
+    /// Monotonic generation bumped by [`Self::request_trim`].
+    pub(super) fn trim_generation(&self) -> u64 {
+        self.trim_generation
+    }
     /// Queue `job`, replacing the slot's older request and any result for
     /// it nobody took: a size the window was at for one frame when its
     /// render finished (a full history picture) would otherwise wait

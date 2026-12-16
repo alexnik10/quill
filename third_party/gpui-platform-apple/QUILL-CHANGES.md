@@ -394,3 +394,21 @@ The rules for a `CAMetalDisplayLink`'s own drawables (`drawables.rs`,
 `owes_present`) went with that link (`docs/decisions/view-display-link.md`):
 every frame asks the layer, so glass swaps a framebuffer-only drawable for
 the layer's next one, and a drawable in the wrong format likewise.
+
+## Idle Metal memory hygiene and startup glyph cache interning
+
+Changed by the Quill project in 2026:
+
+- `src/metal_renderer.rs`: `INITIAL_INSTANCE_BUFFER_SIZE` drops from 2 MiB
+  to 512 KiB; `InstanceBufferPool::trim_idle` resets the buffer size and drops
+  pooled buffers. `MetalRenderer::release_idle_drawables` clears
+  `depth_texture`, trims `instance_buffer_pool`, and flushes
+  `core_video_texture_cache`. `MetalRenderer::render_frame` calls
+  `self.lens.release()` when `scene.lenses.is_empty()` so lens surfaces do
+  not remain allocated after leaving glass views.
+- `src/metal_atlas.rs`: `MetalAtlasTextures::push_texture` uses 512x512
+  slabs for polychrome non-image glyphs (`!is_image && Polychrome`) instead
+  of 1024x1024; `test_small_pictures_get_small_textures` asserts 512x512 for
+  color emoji glyphs.
+- `src/glyph_cache.rs`: `Key.font` uses interned `Arc<str>` strings instead
+  of per-glyph heap `String`s, cleared when `save()` completes.

@@ -142,7 +142,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        if !self.has_call_engine() {
+        if !self.ensure_call_engine() {
             return Err(ConnectSendError::CallsUnavailable);
         }
         if self.session.calls.pending_conference.is_some()

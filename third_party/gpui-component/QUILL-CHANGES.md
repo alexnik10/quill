@@ -399,3 +399,10 @@ Changed by the Quill project in 2026 (`src/menu/app_menu_bar.rs`,
   (via `#[cfg(target_arch = "wasm32")]`) instead of `std::time::Instant`
   so the interactive WASM website demo never panics on submenu hover
   timing.
+
+## Single parse of default themes at startup
+
+Changed by the Quill project in 2026 (`src/theme/registry.rs`):
+`DEFAULT_THEME_SET` parses `DEFAULT_THEME` JSON once in a `LazyLock`, shared
+between `DEFAULT_THEME_COLORS` and `ThemeRegistry::init_default_themes`
+instead of parsing the embedded theme JSON twice at launch.

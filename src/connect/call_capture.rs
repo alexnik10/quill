@@ -433,7 +433,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !matches!(self.call_devices_listing, DeviceListing::Cold) || !coming {
             return;
         }
-        if self.call_engine.is_some() {
+        if self.call_engine.is_configured() {
             self.refresh_call_devices();
         }
     }

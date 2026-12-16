@@ -18,6 +18,7 @@ use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
+use std::sync::Arc;
 
 const MAGIC: &[u8; 8] = b"QGLYPHS2";
 /// A cache file larger than this is not read.
@@ -26,9 +27,21 @@ const MAX_FILE: u64 = 16 << 20;
 /// (a signed-out launch never draws a chat list).
 const MAX_USED: usize = 8 << 20;
 
+static FONT_INTERN: Mutex<Vec<Arc<str>>> = Mutex::new(Vec::new());
+
+fn intern_font(font: &str) -> Arc<str> {
+    let mut fonts = FONT_INTERN.lock();
+    if let Some(existing) = fonts.iter().find(|entry| entry.as_ref() == font) {
+        return Arc::clone(existing);
+    }
+    let interned: Arc<str> = Arc::from(font);
+    fonts.push(Arc::clone(&interned));
+    interned
+}
+
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Key {
-    font: String,
+    font: Arc<str>,
     glyph: u32,
     size: u32,
     scale: u32,
@@ -40,7 +53,7 @@ pub(crate) struct Key {
 impl Key {
     pub(crate) fn new(font: &str, params: &RenderGlyphParams) -> Self {
         Self {
-            font: font.to_owned(),
+            font: intern_font(font),
             glyph: params.glyph_id.0,
             size: f32::from(params.font_size).to_bits(),
             scale: params.scale_factor.to_bits(),
@@ -110,6 +123,7 @@ pub fn save(path: &Path, stamp: &str) -> std::io::Result<()> {
         cache.saved = true;
         cache.loaded = HashMap::new();
         cache.loaded_bounds = HashMap::new();
+        FONT_INTERN.lock().clear();
         (
             std::mem::take(&mut cache.used),
             std::mem::take(&mut cache.used_bounds),
@@ -228,7 +242,7 @@ fn put_key(out: &mut Vec<u8>, key: &Key) {
 }
 
 fn read_key(reader: &mut Reader) -> Option<Key> {
-    let font = String::from_utf8(reader.bytes()?.to_vec()).ok()?;
+    let font = std::str::from_utf8(reader.bytes()?).ok()?;
     let (glyph, size, scale) = (reader.u32()?, reader.u32()?, reader.u32()?);
     let tail = reader.take(4)?;
     let (subpixel, flags, dilation) = match *tail {
@@ -236,7 +250,7 @@ fn read_key(reader: &mut Reader) -> Option<Key> {
         _ => return None,
     };
     Some(Key {
-        font,
+        font: intern_font(font),
         glyph,
         size,
         scale,

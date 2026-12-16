@@ -330,15 +330,16 @@ impl MetalAtlasTextures {
         is_image: bool,
         small_image: bool,
     ) -> Result<&mut MetalAtlasTexture> {
-        // QUILL: small images (<= 128 px) get 512² textures so thumbnails and
-        // avatars do not hold onto 4 MB slabs.
+        // QUILL: small images (<= 128 px) and polychrome emoji glyph slabs get
+        // 512² textures so avatars and sparse startup emoji do not hold 4 MB slabs.
         const SMALL_IMAGE_ATLAS_SIZE: Size<DevicePixels> = Size {
             width: DevicePixels(512),
             height: DevicePixels(512),
         };
+        let small_slab = small_image || (!is_image && kind == AtlasTextureKind::Polychrome);
         let size = if dedicated {
             min_size.min(&MAX_ATLAS_SIZE)
-        } else if small_image {
+        } else if small_slab {
             min_size.max(&SMALL_IMAGE_ATLAS_SIZE)
         } else {
             DEFAULT_ATLAS_SIZE
@@ -742,7 +743,7 @@ mod tests {
         assert_ne!(photo.texture_id, avatar.texture_id);
         assert_eq!(side(&photo), (720, 540));
         let emoji = insert_tile(&atlas, make_emoji_key(7), size(64, 64));
-        assert_eq!(side(&emoji), (1024, 1024));
+        assert_eq!(side(&emoji), (512, 512));
     }
 
     #[test]

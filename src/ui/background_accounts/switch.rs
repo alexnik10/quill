@@ -82,7 +82,11 @@ impl QuillApp {
         let auth = live.driver.session.auth.clone();
         self.set_note(StatusNote::silent(live_status_for(&auth)));
         self.auth_demo.stage = ConnectStage::Shown(auth);
-        live.attach_call_engine(&DiscardSink);
+        if live.driver.session.calls.active_call.is_some() {
+            live.attach_call_engine(&DiscardSink);
+        } else {
+            live.defer_call_engine(Arc::new(DiscardSink));
+        }
         // The auto-switch runs on screen; its settings are the app's.
         live.driver.reload_proxy_prefs();
         // So is the interface language: the pack it made in the background

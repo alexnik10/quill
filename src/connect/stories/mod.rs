@@ -144,7 +144,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(ConnectSendError::InvalidRequest);
         }
         // Nothing would play the stream: no fetch, no join.
-        if !self.has_call_engine() {
+        if !self.ensure_call_engine() {
             return Err(ConnectSendError::CallsUnavailable);
         }
         let group_call_id = match self.session.stories.stories.get(&(chat_id.0, story_id)) {

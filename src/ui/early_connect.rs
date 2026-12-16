@@ -1,7 +1,7 @@
 //! The run's first connection, begun in `main` before AppKit and the window
 //! start. A worker does what `start_connection` does before a client opens
 //! (the startup sweep, the database key from the keychain, the account
-//! folders) and loads TDLib and the call engine's library; [`open_if_ready`]
+//! folders) and loads TDLib; [`open_if_ready`]
 //! then opens the client on the main thread, so TDLib reads its database and
 //! the chat list while the window is built. Begun from `QuillApp::new`, all
 //! of it waited for the window instead.
@@ -50,8 +50,6 @@ pub fn begin(credentials: Option<TelegramCredentials>) {
         let prepared = prepare(credentials);
         quill::startup_trace::mark("early_prepared");
         let _ = done.send(prepared);
-        // After the send: the client must not wait for the call engine.
-        quill::calls::engine::preload_tgcalls();
     });
     if spawned.is_ok() {
         FIRST.set(Some(First::Preparing(early)));

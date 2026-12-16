@@ -126,7 +126,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        if !self.has_call_engine() {
+        if !self.ensure_call_engine() {
             return Err(ConnectSendError::CallsUnavailable);
         }
         // Never join while a 1:1 call is active. A tracked group call is
@@ -447,7 +447,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        if !self.has_call_engine() {
+        if !self.ensure_call_engine() {
             return Err(ConnectSendError::CallsUnavailable);
         }
         if let Some(extra) = self.offer_waiting(GroupOfferKey::Call(group_call_id)) {

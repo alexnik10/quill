@@ -16,7 +16,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         user_id: i64,
         is_video: bool,
     ) -> Result<RequestId, ConnectSendError> {
-        if !self.chats_path_active() || !self.has_call_engine() {
+        if !self.chats_path_active() || !self.ensure_call_engine() {
             return Err(ConnectSendError::InvalidRequest);
         }
         if self.session.calls.active_call.is_some() || !self.session.calls.creates.is_empty() {
@@ -48,7 +48,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// incoming `Pending` call — answering a call that already moved on
     /// is rejected here, not sent.
     pub fn accept_call(&mut self) -> Result<RequestId, ConnectSendError> {
-        if !self.chats_path_active() || !self.has_call_engine() {
+        if !self.chats_path_active() || !self.ensure_call_engine() {
             return Err(ConnectSendError::InvalidRequest);
         }
         let call_id = match &self.session.calls.active_call {
