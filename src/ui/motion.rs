@@ -1069,3 +1069,8 @@ mod tests {
         assert_eq!(reduced, PulseMotion::Idle);
     }
 }
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "ui_motion_tests.rs"]
+mod ui_motion_tests;
