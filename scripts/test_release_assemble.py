@@ -36,6 +36,22 @@ class DefuseMentions(unittest.TestCase):
         first = "* @shinycake made their first contribution in https://github.com/shinycake/quill/pull/1"
         self.assertEqual(ra.defuse_mentions(first), first)
 
+    def test_keeps_curated_contributor_credits(self):
+        unchanged = (
+            "- Shift+Insert pastes (#1614, #1619). Thanks to @pgiacome.",
+            "- Feature (#1620). Thanks to @alice, @bob and @carol.",
+            "- Feature (#1620). Thanks to @alice, @bob, and @carol.",
+            "- Smooth wheel (#1517). Reported by @lowngly in #1507.",
+            "- Smooth wheel (#1517). Reported by @lowngly in #1507. Thanks to @tomerbasat10-debug.",
+        )
+        for line in unchanged:
+            self.assertEqual(ra.defuse_mentions(line), line)
+
+        self.assertEqual(
+            ra.defuse_mentions("- Inline @gif results (#1614). Thanks to @alice and @bob."),
+            "- Inline `@gif` results (#1614). Thanks to @alice and @bob.",
+        )
+
 
 class ChangesSection(unittest.TestCase):
     def test_drops_owner_credit_and_keeps_contributors(self):

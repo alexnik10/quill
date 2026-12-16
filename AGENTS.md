@@ -27,8 +27,9 @@ Rules every person and coding agent follows in this repository.
   (.claude/skills/verify).
 - **Credit contributors in release notes.** Every item in
   `release-notes/vX.Y.Z.md` that a community contributor worked on ends
-  with `Thanks to <login>.`, written without `@`. Details in
-  release-notes/README.md.
+  with `Thanks to @<username>.` (or `Thanks to @alice and @bob.`), always
+  tagging the contributor with `@` and never plain text without `@`. Details
+  in release-notes/README.md.
 - **Delete branches after merge.** GitHub deletes a PR's head branch
   when the PR merges; delete closed-PR branches and local branches and
   worktrees for merged work yourself. Long-lived branches are `main`,

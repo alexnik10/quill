@@ -7,9 +7,12 @@
     scripts/release-assemble.py --defuse NOTES.md
 
 --defuse rewrites a hand-written release body in place so that Telegram
-@usernames (@gif, @vote) become code spans; run it before `gh release edit
---notes-file`. GitHub turns every bare @name in a release body into a mention
-and lists that account under the release's Contributors.
+@usernames (@gif, @vote) become code spans, while keeping GitHub contributor
+credits (`Thanks to @username.`, `Reported by @username`, `by @login in
+https://...`, and `made their first contribution`) as live mentions; run it
+before `gh release edit --notes-file`. GitHub turns every bare @name in a
+release body into a mention and lists that account under the release's
+Contributors.
 
 DIR holds every file that will be uploaded to the release. This script adds
 two more to it: latest.json (the machine-readable manifest the product page
@@ -159,13 +162,18 @@ def human(size: int) -> str:
 MENTION = re.compile(r"(?<![\w@/.`-])@([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)(?![\w-])")
 # GitHub's generated changelog credits authors as "by @login in https://...": keep those.
 CREDIT = re.compile(r" by @[A-Za-z0-9-]+ in https://\S+$")
+# Curated contributor credits at the end of a bullet ("Thanks to @alice and @bob.",
+# "Reported by @lowngly in #1507."): keep real GitHub @mentions live.
+CURATED_CREDIT = re.compile(
+    r"(?:(?:^| )(?:Thanks to|Reported by) @[A-Za-z0-9-]+(?:(?:, |,? and )@[A-Za-z0-9-]+)*(?: in #\d+)?\.)+$"
+)
 # The owner's own PRs need no credit in the list; contributors keep theirs.
 OWNER_CREDIT = re.compile(r" by @shinycake(?= in https://\S+$)", flags=re.M)
 FIRST_CONTRIBUTION = re.compile(r"^\* @[A-Za-z0-9-]+ made their first contribution in https://\S+$")
 
 
 def defuse_mentions(text: str) -> str:
-    """Wrap bare @names outside code in backticks, keeping changelog author credits."""
+    """Wrap bare Telegram @names outside code in backticks, keeping contributor credits."""
     out = []
     fenced = False
     for line in text.split("\n"):
@@ -176,7 +184,7 @@ def defuse_mentions(text: str) -> str:
         if fenced or FIRST_CONTRIBUTION.match(line):
             out.append(line)
             continue
-        credit = CREDIT.search(line)
+        credit = CREDIT.search(line) or CURATED_CREDIT.search(line)
         head, tail = (line[: credit.start()], line[credit.start():]) if credit else (line, "")
         # Odd segments of a backtick split are inline code.
         parts = head.split("`")
