@@ -29,6 +29,33 @@ impl QuillApp {
         cx.notify();
     }
 
+    /// Switch the forward box's active folder filter (`None` = `All`) and
+    /// request its chat list from TDLib if not yet exhausted.
+    pub(super) fn select_forward_folder(&mut self, folder: Option<i32>, cx: &mut Context<Self>) {
+        self.share.forward.set_folder(folder);
+        if let Some(live) = self.live.as_mut() {
+            match folder {
+                Some(id) => {
+                    let _ = live.driver.maybe_load_folder_chats(id);
+                }
+                None => {
+                    let _ = live.driver.maybe_load_archive_chats();
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Active forward folder filter, falling back to `None` (`All`) when the
+    /// stored folder id is no longer in `session.chat_list.chat_folders`.
+    pub(super) fn active_forward_folder(&self) -> Option<i32> {
+        let folder = self.share.forward.folder()?;
+        let exists = self
+            .session()
+            .is_some_and(|s| s.chat_list.chat_folders.iter().any(|f| f.id == folder));
+        exists.then_some(folder)
+    }
+
     /// The typed query changed: ask the server too (`searchChatsOnServer`).
     pub(super) fn sync_share_search(&mut self, text: &str, cx: &mut Context<Self>) {
         if !self.share.forward.picker_open()
@@ -48,9 +75,15 @@ impl QuillApp {
     /// (`setSubmittedCallback`), see `submit_share_from_search`.
     pub(super) fn activate_first_forward_destination(&mut self, cx: &mut Context<Self>) {
         let query = self.share.search_input.read(cx).value().to_string();
+        let folder = self.active_forward_folder();
         let first = self
             .session()
-            .and_then(|session| session.share_destinations(&query).into_iter().next())
+            .and_then(|session| {
+                session
+                    .share_destinations_in_folder(&query, folder)
+                    .into_iter()
+                    .next()
+            })
             .map(|chat| chat.id);
         if let Some(first) = first {
             self.toggle_share_destination(first, cx);

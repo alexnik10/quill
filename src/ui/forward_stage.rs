@@ -53,6 +53,7 @@ pub(crate) enum ForwardStage {
         mount: Mount,
         share_at: Option<ShareAt>,
         ticks: ShareSelection,
+        folder: Option<i32>,
     },
     /// One destination chosen: the forward bar waits above `dest`'s
     /// composer, and Send forwards (the typed comment first). No selection
@@ -147,6 +148,21 @@ impl ForwardStage {
         }
     }
 
+    /// Active folder filter in the open share box (`None` = `All`).
+    pub(crate) fn folder(&self) -> Option<i32> {
+        match self {
+            Self::Picking { folder, .. } => *folder,
+            _ => None,
+        }
+    }
+
+    /// Switch the open share box's folder filter (`None` = `All`).
+    pub(crate) fn set_folder(&mut self, next: Option<i32>) {
+        if let Self::Picking { folder, .. } = self {
+            *folder = next;
+        }
+    }
+
     /// The chat the forward bar is for, shown or under the box.
     pub(crate) fn bar_dest(&self) -> Option<ChatId> {
         match self {
@@ -199,6 +215,7 @@ impl ForwardStage {
                 mount: Mount::Mounting,
                 share_at: None,
                 ticks: ShareSelection::default(),
+                folder: None,
             },
             Self::Bar { draft, dest } => Self::Picking {
                 draft,
@@ -206,6 +223,7 @@ impl ForwardStage {
                 mount: Mount::Mounting,
                 share_at: None,
                 ticks: ShareSelection::default(),
+                folder: None,
             },
             picking @ Self::Picking { .. } => picking,
         };
@@ -244,6 +262,7 @@ impl ForwardStage {
                 mount,
                 share_at,
                 ticks,
+                folder,
                 ..
             } => Self::Picking {
                 draft,
@@ -251,6 +270,7 @@ impl ForwardStage {
                 mount,
                 share_at,
                 ticks,
+                folder,
             },
             other => other,
         };
@@ -383,6 +403,7 @@ mod tests {
             mount: Mount::Shown,
             share_at: None,
             ticks: ShareSelection::default(),
+            folder: None,
         };
         stage.drop_bar();
         assert!(stage.picker_open());

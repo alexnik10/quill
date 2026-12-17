@@ -138,3 +138,115 @@ fn a_new_selection_starts_without_the_old_ones_anchor(cx: &mut TestAppContext) {
         assert_eq!(app.selection_anchor(), None, "a new selection has none yet");
     });
 }
+
+#[gpui_kit::test]
+fn forward_picker_shows_archived_chats_and_preserves_ticks_across_folders_and_search(
+    cx: &mut TestAppContext,
+) {
+    let (app, _shell, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    app.update_in(vcx, |app, window, cx| {
+        app.demo_seed_share_chats();
+        let (chat, message) = {
+            let session = app.demo_session.as_ref().expect("demo session");
+            let (chat, history) = session
+                .histories
+                .iter()
+                .find(|(_, history)| !history.messages.is_empty())
+                .expect("a chat with messages");
+            let id = history.messages.keys().next().copied().expect("a message");
+            (ChatId(*chat), MessageId(id))
+        };
+        app.share.forward =
+            ForwardDraft::from_message(chat, quill::ids::TopicId::None, message, false).map_or(
+                crate::ui::forward_stage::ForwardStage::None,
+                crate::ui::forward_stage::ForwardStage::Selecting,
+            );
+        app.open_forward_picker(window, cx);
+        assert_eq!(app.share.forward.folder(), None);
+
+        // "All" includes Main chats, Saved Messages, and Archived Project (68).
+        let all_rows = app.chooser_rows_in_folder("", None);
+        assert!(all_rows.iter().any(|r| r.id == ChatId(68) && r.archived));
+        assert!(all_rows.iter().any(|r| r.id == ChatId(62) && !r.archived));
+
+        // Tick a Main chat in All.
+        app.toggle_share_destination(ChatId(62), cx);
+        assert_eq!(app.share.tick_count(), 1);
+
+        // Switch to folder 1 ("Work"): contains 61, 63, 68, 67 (not 62).
+        app.select_forward_folder(Some(1), cx);
+        assert_eq!(app.share.forward.folder(), Some(1));
+        let work_rows = app.chooser_rows_in_folder("", Some(1));
+        assert!(work_rows.iter().any(|r| r.id == ChatId(68)));
+        assert!(!work_rows.iter().any(|r| r.id == ChatId(62)));
+        assert_eq!(
+            app.share.tick_count(),
+            1,
+            "selection persists across folder switch"
+        );
+
+        // Search within folder 1 for "Archived" and tick Archived Project (68).
+        app.share
+            .search_input
+            .update(cx, |input, cx| input.set_value("Archived", window, cx));
+        let filtered = app.chooser_rows_in_folder("Archived", Some(1));
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id, ChatId(68));
+        app.activate_first_forward_destination(cx);
+        assert_eq!(app.share.tick_count(), 2);
+
+        // Clear search and switch back to All: both selections stay ticked.
+        app.share
+            .search_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        app.select_forward_folder(None, cx);
+        assert_eq!(app.share.tick_count(), 2);
+        assert!(app.share.is_ticked(ChatId(62)));
+        assert!(app.share.is_ticked(ChatId(68)));
+    });
+}
+
+#[gpui_kit::test]
+fn deleted_active_folder_falls_back_to_all_destinations(cx: &mut TestAppContext) {
+    let (app, _shell, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    app.update_in(vcx, |app, window, cx| {
+        app.demo_seed_share_chats();
+        let (chat, message) = {
+            let session = app.demo_session.as_ref().expect("demo session");
+            let (chat, history) = session
+                .histories
+                .iter()
+                .find(|(_, history)| !history.messages.is_empty())
+                .expect("a chat with messages");
+            let id = history.messages.keys().next().copied().expect("a message");
+            (ChatId(*chat), MessageId(id))
+        };
+        app.share.forward =
+            ForwardDraft::from_message(chat, quill::ids::TopicId::None, message, false).map_or(
+                crate::ui::forward_stage::ForwardStage::None,
+                crate::ui::forward_stage::ForwardStage::Selecting,
+            );
+        app.open_forward_picker(window, cx);
+        app.select_forward_folder(Some(1), cx);
+        assert_eq!(app.active_forward_folder(), Some(1));
+
+        // Remove folder 1 from session.chat_list.chat_folders while the picker is open.
+        if let Some(session) = app.demo_session.as_mut() {
+            session.chat_list.chat_folders.retain(|f| f.id != 1);
+        }
+
+        // active_forward_folder() normalizes the stale folder id to None ("All").
+        assert_eq!(app.active_forward_folder(), None);
+        let rows = app.chooser_rows_in_folder("", app.active_forward_folder());
+        assert!(rows.iter().any(|r| r.id == ChatId(62)));
+        assert!(rows.iter().any(|r| r.id == ChatId(68) && r.archived));
+
+        // Enter activates the first destination from the "All" list.
+        let first_id = rows.first().expect("non-empty All list").id;
+        app.activate_first_forward_destination(cx);
+        assert_eq!(app.share.tick_count(), 1);
+        assert!(app.share.is_ticked(first_id));
+    });
+}

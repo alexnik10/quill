@@ -182,6 +182,9 @@ impl QuillApp {
         // box starts with nothing typed (the chooser types in the same
         // search field); its ticks start empty with its stage.
         self.chat_ui.close_reply_chooser();
+        if let Some(live) = self.live.as_mut() {
+            let _ = live.driver.maybe_load_archive_chats();
+        }
         self.share
             .comment_input
             .update(cx, |input, cx| input.set_value("", window, cx));

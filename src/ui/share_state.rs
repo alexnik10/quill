@@ -16,6 +16,8 @@ pub(crate) struct ShareUi {
     pub(super) search_input: Entity<TextareaState>,
     /// Text of a share link while its chat chooser is open.
     pub(super) link_text: Option<String>,
+    /// Horizontal scroll handle for the forward box's folder filter tabs.
+    pub(super) folder_scroll: ScrollHandle,
 }
 
 impl ShareUi {
@@ -63,6 +65,7 @@ impl ShareUi {
             comment_input: share_comment_input,
             search_input: forward_search_input,
             link_text: None,
+            folder_scroll: ScrollHandle::new(),
         }
     }
 }

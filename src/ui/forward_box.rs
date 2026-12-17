@@ -19,6 +19,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -53,6 +54,7 @@ pub(super) struct DestRow {
     photo: Option<PathBuf>,
     status: Option<(String, bool)>,
     checked: bool,
+    pub(super) archived: bool,
 }
 
 /// What a click on a chooser row does.
@@ -204,6 +206,19 @@ pub(super) fn chooser_row(
                 .child(name)
                 .children(status),
         )
+        .when(row.archived, |this| {
+            this.child(
+                div()
+                    .flex_none()
+                    .px_2()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(theme.foreground.opacity(0.08))
+                    .text_xs()
+                    .text_color(muted)
+                    .child(tr(keys::FILTERS_TYPE_NO_ARCHIVED)),
+            )
+        })
 }
 
 impl QuillApp {
@@ -237,12 +252,18 @@ impl QuillApp {
 
     /// The chats a chooser lists for the typed query, ready to draw.
     pub(super) fn chooser_rows(&self, query: &str) -> Vec<DestRow> {
+        self.chooser_rows_in_folder(query, None)
+    }
+
+    /// The chats a chooser lists for the typed query within `folder`
+    /// (`None` = `All`, including Main and Archive), ready to draw.
+    pub(super) fn chooser_rows_in_folder(&self, query: &str, folder: Option<i32>) -> Vec<DestRow> {
         let Some(session) = self.session() else {
             return Vec::new();
         };
         let roots = self.media_display_roots();
         session
-            .share_destinations(query)
+            .share_destinations_in_folder(query, folder)
             .into_iter()
             .map(|chat| DestRow {
                 id: chat.id,
@@ -253,8 +274,68 @@ impl QuillApp {
                     .and_then(|path| quill::local_path::sandboxed_display_path(path, &roots)),
                 status: session.share_row_status(chat),
                 checked: self.share.is_ticked(chat.id),
+                archived: chat.in_archive()
+                    && !chat.in_main_list()
+                    && !session.is_saved_messages(chat.id),
             })
             .collect()
+    }
+
+    /// Horizontal folder filter strip (`All` + user folders) when the
+    /// account has at least one chat folder.
+    fn forward_folder_tabs(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let folders: Vec<(i32, String)> = self
+            .session()
+            .map(|s| {
+                s.chat_list
+                    .chat_folders
+                    .iter()
+                    .map(|f| (f.id, f.name.clone()))
+                    .collect()
+            })
+            .filter(|list: &Vec<(i32, String)>| !list.is_empty())?;
+        let active = self.active_forward_folder();
+        let selected = active
+            .and_then(|id| {
+                folders
+                    .iter()
+                    .position(|(fid, _)| *fid == id)
+                    .map(|ix| ix + 1)
+            })
+            .unwrap_or(0);
+        let mut tabs = Vec::with_capacity(folders.len() + 1);
+        tabs.push(Tab::new().label(tr(keys::FILTERS_ALL_SHORT)));
+        let mut ids: Vec<Option<i32>> = Vec::with_capacity(folders.len() + 1);
+        ids.push(None);
+        for (fid, name) in folders {
+            tabs.push(Tab::new().label(name));
+            ids.push(Some(fid));
+        }
+        let weak = cx.weak_entity();
+        let bar = TabBar::new("forward-folder-tabs")
+            .children(tabs)
+            .selected_index(selected);
+        let bar = super::chrome::list_parts::folder_tabs(bar, self.chrome_metrics())
+            .with_size(self.control_size())
+            .max_width(px(140.))
+            .track_scroll(&self.share.folder_scroll)
+            .w_full()
+            .on_click(move |ix, _window, cx| {
+                if let Some(folder) = ids.get(*ix).copied() {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.select_forward_folder(folder, cx);
+                    });
+                }
+            });
+        Some(
+            div()
+                .id("forward-folder-tabs-strip")
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .child(bar)
+                .into_any_element(),
+        )
     }
 
     /// The search field with its magnifier, the list, and the comment
@@ -270,7 +351,8 @@ impl QuillApp {
             return self.schedule_popup(cx);
         }
         let query = self.share.search_input.read(cx).value().to_string();
-        let rows = self.chooser_rows(&query);
+        let folder = self.active_forward_folder();
+        let rows = self.chooser_rows_in_folder(&query, folder);
         let searching = self
             .session()
             .is_some_and(|s| s.messages.share_search.is_searching());
@@ -309,6 +391,7 @@ impl QuillApp {
             .children(self.forward_box_preview(cx))
             .children(self.story_repost_row(cx))
             .child(search)
+            .children(self.forward_folder_tabs(cx))
             .child(list)
             .when(self.share.tick_count() > 0, |this| {
                 this.child(

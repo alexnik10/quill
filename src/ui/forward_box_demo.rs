@@ -13,6 +13,22 @@ impl QuillApp {
     fn demo_ready_forward_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use quill::composer::ForwardDraft;
         use quill::ids::MessageId;
+        let glass_override = match std::env::var("QUILL_DEMO_GLASSINESS").as_deref() {
+            Ok("off") => Some(quill::glass::Material::Solid),
+            Ok(v) if !v.is_empty() => Some(quill::glass::Material::Glass),
+            _ => None,
+        };
+        let compact = std::env::var("QUILL_DEMO_DENSITY").as_deref() == Ok("compact");
+        if glass_override.is_some() || compact {
+            self.set_appearance(cx, |a| {
+                if let Some(material) = glass_override {
+                    a.material = material;
+                }
+                if compact {
+                    a.density = quill::density::Density::Compact;
+                }
+            });
+        }
         self.demo_seed_share_chats();
         if let Some(mut draft) =
             ForwardDraft::from_message(ChatId(11), quill::ids::TopicId::None, MessageId(101), false)
@@ -21,6 +37,11 @@ impl QuillApp {
             self.share.forward = crate::ui::forward_stage::ForwardStage::Selecting(draft);
         }
         self.open_forward_picker(window, cx);
+        if let Ok(raw) = std::env::var("QUILL_DEMO_FORWARD_FOLDER")
+            && let Ok(folder_id) = raw.parse::<i32>()
+        {
+            self.select_forward_folder(Some(folder_id), cx);
+        }
         if std::env::var("QUILL_DEMO_FORWARD_BOX").as_deref() != Ok("empty") {
             self.share.toggle_tick(ChatId(61));
             self.share.toggle_tick(ChatId(63));
@@ -49,7 +70,7 @@ impl QuillApp {
 
     /// Saved Messages, people (online, last seen, a bot), groups and
     /// right-to-left names for the demos above.
-    fn demo_seed_share_chats(&mut self) {
+    pub(super) fn demo_seed_share_chats(&mut self) {
         let Some(session) = self.demo_session.as_mut() else {
             return;
         };
@@ -65,30 +86,34 @@ impl QuillApp {
                 r#"{{"@type":"updateUser","user":{{"@type":"user","id":{id},"first_name":"{first}","last_name":"","usernames":null,"phone_number":"","status":{status},"profile_photo":null,"is_contact":true,"is_mutual_contact":false,"is_close_friend":false,"is_verified":false,"is_premium":false,"is_scam":false,"is_fake":false,"type":{{"@type":"{kind}"}}}}}}"#
             )
         };
-        let chats: [(i64, &str, String, i64); 8] = [
-            (99, "Demo me", private(99), 5),
-            (61, "נועה פרץ", private(61), 9),
-            (62, "Daniel Katz", private(62), 8),
+        let chats: [(i64, &str, String, &str, i64); 9] = [
+            (99, "Demo me", private(99), "chatListMain", 5),
+            (61, "נועה פרץ", private(61), "chatListMain", 9),
+            (62, "Daniel Katz", private(62), "chatListMain", 8),
             (
                 63,
                 "צוות הפיתוח של קוויל",
                 r#"{"@type":"chatTypeBasicGroup","basic_group_id":63}"#.to_string(),
+                "chatListMain",
                 7,
             ),
-            (64, "Weather Bot", private(64), 6),
+            (64, "Weather Bot", private(64), "chatListMain", 6),
             (
                 65,
                 "A very long chat title that keeps going past the edge of the box",
                 private(65),
+                "chatListMain",
                 4,
             ),
-            (66, "יעל דגן", private(66), 3),
+            (66, "יעל דגן", private(66), "chatListMain", 3),
             (
                 67,
                 "Book Club",
                 r#"{"@type":"chatTypeBasicGroup","basic_group_id":67}"#.to_string(),
+                "chatListMain",
                 2,
             ),
+            (68, "Archived Project", private(68), "chatListArchive", 10),
         ];
         let mut jsons = vec![
             user(61, "נועה", r#"{"@type":"userStatusOnline","expires":4102444800}"#, "userTypeRegular"),
@@ -96,15 +121,29 @@ impl QuillApp {
             user(64, "Weather", r#"{"@type":"userStatusEmpty"}"#, "userTypeBot"),
             user(65, "Long", r#"{"@type":"userStatusLastWeek","by_my_privacy_settings":false}"#, "userTypeRegular"),
             user(66, "יעל", r#"{"@type":"userStatusOffline","was_online":1790600000}"#, "userTypeRegular"),
+            user(68, "Archived", r#"{"@type":"userStatusRecently","by_my_privacy_settings":false}"#, "userTypeRegular"),
             r#"{"@type":"updateBasicGroup","basic_group":{"@type":"basicGroup","id":63,"member_count":14,"status":{"@type":"chatMemberStatusMember"},"is_active":true,"upgraded_to_supergroup_id":0}}"#.to_string(),
             r#"{"@type":"updateBasicGroup","basic_group":{"@type":"basicGroup","id":67,"member_count":6,"status":{"@type":"chatMemberStatusMember"},"is_active":true,"upgraded_to_supergroup_id":0}}"#.to_string(),
+            r#"{"@type":"updateChatFolders","chat_folders":[{"@type":"chatFolderInfo","id":1,"name":{"@type":"chatFolderName","text":{"@type":"formattedText","text":"Work","entities":[]},"animate_custom_emoji":false},"icon":{"@type":"chatFolderIcon","name":"Work"},"color_id":-1,"is_shareable":false,"has_my_invite_links":false},{"@type":"chatFolderInfo","id":2,"name":{"@type":"chatFolderName","text":{"@type":"formattedText","text":"Design","entities":[]},"animate_custom_emoji":false},"icon":{"@type":"chatFolderIcon","name":"Palette"},"color_id":-1,"is_shareable":false,"has_my_invite_links":false},{"@type":"chatFolderInfo","id":3,"name":{"@type":"chatFolderName","text":{"@type":"formattedText","text":"Reading","entities":[]},"animate_custom_emoji":false},"icon":{"@type":"chatFolderIcon","name":"Book"},"color_id":-1,"is_shareable":false,"has_my_invite_links":false},{"@type":"chatFolderInfo","id":4,"name":{"@type":"chatFolderName","text":{"@type":"formattedText","text":"News","entities":[]},"animate_custom_emoji":false},"icon":{"@type":"chatFolderIcon","name":"Channels"},"color_id":-1,"is_shareable":false,"has_my_invite_links":false},{"@type":"chatFolderInfo","id":5,"name":{"@type":"chatFolderName","text":{"@type":"formattedText","text":"Friends","entities":[]},"animate_custom_emoji":false},"icon":{"@type":"chatFolderIcon","name":"Private"},"color_id":-1,"is_shareable":false,"has_my_invite_links":false},{"@type":"chatFolderInfo","id":6,"name":{"@type":"chatFolderName","text":{"@type":"formattedText","text":"Travel","entities":[]},"animate_custom_emoji":false},"icon":{"@type":"chatFolderIcon","name":"Custom"},"color_id":-1,"is_shareable":false,"has_my_invite_links":false}],"main_chat_list_position":0,"are_tags_enabled":false}"#.to_string(),
         ];
-        for (id, title, kind, order) in chats {
+        for (id, title, kind, list, order) in chats {
             jsons.push(format!(
                 r#"{{"@type":"updateNewChat","chat":{{"id":{id},"title":"{title}","type":{kind},"unread_count":0}}}}"#
             ));
             jsons.push(format!(
-                r#"{{"@type":"updateChatPosition","chat_id":{id},"position":{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"{order}","is_pinned":false}}}}"#
+                r#"{{"@type":"updateChatPosition","chat_id":{id},"position":{{"@type":"chatPosition","list":{{"@type":"{list}"}},"order":"{order}","is_pinned":false}}}}"#
+            ));
+        }
+        for (id, folder_id, order) in [
+            (61, 1, 9),
+            (63, 1, 8),
+            (68, 1, 7),
+            (67, 1, 6),
+            (62, 2, 9),
+            (65, 2, 8),
+        ] {
+            jsons.push(format!(
+                r#"{{"@type":"updateChatPosition","chat_id":{id},"position":{{"@type":"chatPosition","list":{{"@type":"chatListFolder","chat_folder_id":{folder_id}}},"order":"{order}","is_pinned":false}}}}"#
             ));
         }
         for json in jsons {

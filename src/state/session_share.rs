@@ -107,23 +107,58 @@ impl Session {
                 || chat.channel_admin_can_post())
     }
 
-    /// Share box rows for `query`: loaded Main-list chats whose title matches,
-    /// then chats only the server search found (tdesktop's share box merges
-    /// the global result list below the dialogs).
+    /// Share box rows for `query`: when `folder_id` is `None` (`All`),
+    /// includes Main-list and Archived chats whose title matches (with Saved
+    /// Messages first), then chats only the server search found (tdesktop's
+    /// share box merges the global result list below the dialogs). When
+    /// `folder_id` is `Some(id)`, filters within that folder's chats.
     pub fn share_destinations(&self, query: &str) -> Vec<&ChatSummary> {
-        let mut result: Vec<&ChatSummary> = self
-            .local_search_chats(query)
+        self.share_destinations_in_folder(query, None)
+    }
+
+    /// Share box rows for `query` within `folder_id` (`None` = `All`, which
+    /// includes both Main and Archive chats).
+    pub fn share_destinations_in_folder(
+        &self,
+        query: &str,
+        folder_id: Option<i32>,
+    ) -> Vec<&ChatSummary> {
+        let trimmed = query.trim();
+        let needle = trimmed.to_lowercase();
+        let saved_match = !trimmed.is_empty() && self.saved_messages_matches_query(trimmed);
+        let matches_query = |chat: &ChatSummary| -> bool {
+            needle.is_empty()
+                || chat.title.to_lowercase().contains(&needle)
+                || (saved_match && self.is_saved_messages(chat.id))
+        };
+
+        if let Some(folder_id) = folder_id {
+            return self
+                .ordered_folder_chats(folder_id)
+                .into_iter()
+                .filter(|chat| Self::can_share_to(chat) && matches_query(chat))
+                .collect();
+        }
+
+        let mut result: Vec<&ChatSummary> = Vec::new();
+        let mut seen: HashSet<i64> = HashSet::new();
+        for chat in self
+            .ordered_chats()
             .into_iter()
-            .filter(|chat| Self::can_share_to(chat))
-            .collect();
+            .chain(self.ordered_archived_chats())
+        {
+            if Self::can_share_to(chat) && matches_query(chat) && seen.insert(chat.id.0) {
+                result.push(chat);
+            }
+        }
         // tdesktop's forward box lists Saved Messages first
         // (`ShowForwardMessagesBox` pushes `session->user()` before the
         // dialogs), even when it is archived or not yet positioned in Main.
-        if query.trim().is_empty()
+        if (trimmed.is_empty() || saved_match)
             && let Some(my_id) = self.my_user_id
             && let Some(saved) = self.chats.get(&my_id)
             && Self::can_share_to(saved)
-            && !result.iter().any(|chat| chat.id == saved.id)
+            && seen.insert(saved.id.0)
         {
             result.insert(0, saved);
         }
@@ -134,10 +169,9 @@ impl Session {
         {
             result.insert(0, saved);
         }
-        if query.trim().is_empty() || self.messages.share_search.query() != query.trim() {
+        if trimmed.is_empty() || self.messages.share_search.query() != trimmed {
             return result;
         }
-        let mut seen: HashSet<i64> = result.iter().map(|chat| chat.id.0).collect();
         for id in self
             .messages
             .share_search

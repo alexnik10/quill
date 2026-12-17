@@ -188,9 +188,9 @@ fn local_search_and_share_destinations_find_saved_messages_and_keep_secret_and_a
     assert_eq!(ids(&session.share_destinations("Mensajes guardados")), [5]);
     assert_eq!(ids(&session.share_destinations("@alicep")), [5]);
     assert_eq!(ids(&session.share_destinations("Ada")), [7]);
-    // Secret chats keep appearing intact; archived non-self chats stay excluded.
+    // Secret chats keep appearing intact; archived chats are included in share_destinations.
     assert_eq!(ids(&session.share_destinations("Secret")), [200]);
-    assert!(session.share_destinations("Archived Friend").is_empty());
+    assert_eq!(ids(&session.share_destinations("Archived Friend")), [300]);
 
     // Archive Saved Messages: still found by search and listed first when query is empty.
     apply(
@@ -202,8 +202,61 @@ fn local_search_and_share_destinations_find_saved_messages_and_keep_secret_and_a
         r#"{"@type":"updateChatPosition","chat_id":5,"position":{"@type":"chatPosition","list":{"@type":"chatListArchive"},"order":"20","is_pinned":false}}"#,
     );
     assert_eq!(ids(&session.local_search_chats("Saved")), [5]);
-    assert_eq!(ids(&session.share_destinations("")), [5, 7, 200]);
+    assert_eq!(ids(&session.share_destinations("")), [5, 7, 200, 300]);
     assert_eq!(ids(&session.share_destinations("Saved")), [5]);
 
     install(None);
+}
+
+#[test]
+fn share_destinations_in_folder_filters_folder_and_includes_archived_in_all() {
+    let mut session = session();
+    session.my_user_id = Some(5);
+    listed(&mut session, 5, "Saved", &private(5), 10);
+    listed(&mut session, 7, "Alice Main", &private(7), 30);
+    listed(&mut session, 8, "Bob Main", &private(8), 20);
+    apply(
+        &mut session,
+        r#"{"@type":"updateNewChat","chat":{"id":9,"title":"Archived Work","type":{"@type":"chatTypePrivate","user_id":9},"unread_count":0}}"#,
+    );
+    apply(
+        &mut session,
+        r#"{"@type":"updateChatPosition","chat_id":9,"position":{"@type":"chatPosition","list":{"@type":"chatListArchive"},"order":"40","is_pinned":false}}"#,
+    );
+    // Folder 1 ("Work") has Alice Main (7) and Archived Work (9).
+    apply(
+        &mut session,
+        r#"{"@type":"updateChatPosition","chat_id":7,"position":{"@type":"chatPosition","list":{"@type":"chatListFolder","chat_folder_id":1},"order":"50","is_pinned":false}}"#,
+    );
+    apply(
+        &mut session,
+        r#"{"@type":"updateChatPosition","chat_id":9,"position":{"@type":"chatPosition","list":{"@type":"chatListFolder","chat_folder_id":1},"order":"60","is_pinned":false}}"#,
+    );
+
+    assert_eq!(
+        ids(&session.share_destinations_in_folder("", None)),
+        [5, 7, 8, 9]
+    );
+    assert_eq!(
+        ids(&session.share_destinations_in_folder("Work", None)),
+        [9]
+    );
+    assert_eq!(
+        ids(&session.share_destinations_in_folder("", Some(1))),
+        [9, 7]
+    );
+    assert_eq!(
+        ids(&session.share_destinations_in_folder("Alice", Some(1))),
+        [7]
+    );
+    assert!(
+        session
+            .share_destinations_in_folder("Bob", Some(1))
+            .is_empty()
+    );
+    assert!(
+        session
+            .share_destinations_in_folder("", Some(99))
+            .is_empty()
+    );
 }
