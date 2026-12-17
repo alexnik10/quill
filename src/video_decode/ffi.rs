@@ -884,7 +884,10 @@ mod load_tests {
         // SAFETY: `ptr` points to live `io` for the duration of this test.
         unsafe {
             assert_eq!(stream_seek_cb(ptr, 0, QV_SEEK_SIZE | QV_SEEK_FORCE), 1024);
-            assert_eq!(stream_seek_cb(ptr, 250, 0 | QV_SEEK_FORCE), 250);
+            assert_eq!(
+                stream_seek_cb(ptr, 250, /* SEEK_SET | */ QV_SEEK_FORCE),
+                250
+            );
             assert_eq!(stream_seek_cb(ptr, 50, 1 | QV_SEEK_FORCE), 300);
             assert_eq!(stream_seek_cb(ptr, -24, 2 | QV_SEEK_FORCE), 1000);
         }
