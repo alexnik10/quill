@@ -283,3 +283,64 @@ fn the_contrast_arithmetic_matches_wcag() {
     };
     assert!((contrast(black, white) - 21.0).abs() < 0.01);
 }
+
+#[test]
+fn light_glass_menus_stay_bright_and_readable_with_default_tuning() {
+    let colors = ThemeColor::light();
+    let default = GlassTuning::default();
+    for role in [GlassRole::Menu, GlassRole::Panel] {
+        let style = recipe(role, &colors, &default);
+        let label = labels(role, &colors);
+        for (name, backdrop) in [
+            ("black", grey(0.0)),
+            ("mid grey", grey(0.5)),
+            ("white", grey(1.0)),
+        ] {
+            let glass = settled_over(&style, backdrop);
+            assert!(
+                luminance(glass) > 0.55,
+                "{role:?} over {name} too dark: lum={:.3}",
+                luminance(glass)
+            );
+            let primary = contrast(label.primary, glass);
+            let secondary = contrast(label.secondary, glass);
+            assert!(
+                primary >= 4.5,
+                "{role:?} over {name}: primary {primary:.2}:1"
+            );
+            assert!(
+                secondary >= 3.0,
+                "{role:?} over {name}: secondary {secondary:.2}:1"
+            );
+        }
+        // Fallback quad alpha (0.55 + 0.45 * frost) stays bright over dark content.
+        if let LensMaterial::Clear { frost, .. } = style.material {
+            assert!(
+                0.55 + 0.45 * frost >= 0.90,
+                "{role:?} fallback alpha too translucent: {frost}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dark_glass_menus_keep_dark_surface_with_default_tuning() {
+    let colors = ThemeColor::dark();
+    let default = GlassTuning::default();
+    for role in [GlassRole::Menu, GlassRole::Panel] {
+        let style = recipe(role, &colors, &default);
+        let label = labels(role, &colors);
+        let over_black = settled_over(&style, grey(0.0));
+        assert!(
+            luminance(over_black) < 0.20,
+            "{role:?} dark mode over black too bright: lum={:.3}",
+            luminance(over_black)
+        );
+        let over_mid = settled_over(&style, grey(0.5));
+        assert!(
+            contrast(label.primary, over_mid) >= 4.5,
+            "{role:?} dark mode over mid grey: primary {:.2}:1",
+            contrast(label.primary, over_mid)
+        );
+    }
+}

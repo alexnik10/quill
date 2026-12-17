@@ -142,6 +142,11 @@ fn frost_of(role: GlassRole, dark: bool, (light, dark_share): (f32, f32), t: &Gl
     (floor(role, dark) * share * t.scale(GlassDial::Frost)).clamp(0.0, 1.0)
 }
 
+/// Minimum frost for light-mode menus and panels when the frost dial is
+/// non-zero, so dark or unpopulated backdrops never pull a light menu down
+/// into muddy gray where primary and muted labels lose contrast (#1652).
+const LIGHT_OVERLAY_FROST_FLOOR: f32 = 0.83;
+
 /// The look of `role` in a theme, with the person's dials.
 pub(crate) fn recipe(role: GlassRole, colors: &ThemeColor, t: &GlassTuning) -> LensStyle {
     let dark = is_dark(colors);
@@ -257,17 +262,26 @@ pub(crate) fn recipe(role: GlassRole, colors: &ThemeColor, t: &GlassTuning) -> L
         // Menus and panels hold rows of small labels over whatever is
         // behind them (often the chat list's own text): the bar's thicker
         // frost and blur, so what is behind reads as texture, not text.
-        GlassRole::Menu | GlassRole::Panel => LensStyle {
-            material: LensMaterial::Clear {
-                bend: LensBend::Radial {
-                    amount: px(bend(BEND)),
+        // Light overlays keep at least `LIGHT_OVERLAY_FROST_FLOOR` while
+        // frost is non-zero so dark backdrops stay bright and legible.
+        GlassRole::Menu | GlassRole::Panel => {
+            let overlay_frost = if !dark && t.get(GlassDial::Frost) > 0 {
+                bar_frost.max(LIGHT_OVERLAY_FROST_FLOOR)
+            } else {
+                bar_frost
+            };
+            LensStyle {
+                material: LensMaterial::Clear {
+                    bend: LensBend::Radial {
+                        amount: px(bend(BEND)),
+                    },
+                    frost: overlay_frost,
+                    blur: blur(BAR_BLUR),
+                    blur_mix: 1.0,
                 },
-                frost: bar_frost,
-                blur: blur(BAR_BLUR),
-                blur_mix: 1.0,
-            },
-            ..slab(colors.popover, 0.12, BEND)
-        },
+                ..slab(colors.popover, 0.12, BEND)
+            }
+        }
         GlassRole::Card => LensStyle {
             tune: LensTune {
                 rim: rim(CARD_RIM),
