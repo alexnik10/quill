@@ -5,14 +5,19 @@ on:
     branches: [main, "cursor/**"]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
 jobs:
-  linux:
-    name: linux-fmt-clippy-test
+  linux-guards:
+    name: linux-guards
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -20,8 +25,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+          components: rustfmt
       - name: app name copy
         run: bash scripts/check-app-name.sh
       # docs/contributing/structure.md: file size limit and shared files.
@@ -87,13 +91,38 @@ jobs:
       - name: hotspots
         if: github.event_name == 'pull_request'
         run: bash scripts/check-hotspots.sh ${{ github.event.pull_request.base.sha }}
+      # Clippy's in-tests allowances only see a plain `#[cfg(test)]`.
+      - name: test cfg form
+        run: "! grep -rn 'cfg(all(test' src crates --include='*.rs'"
       - name: fmt
         run: cargo fmt --all -- --check
+      - name: secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          config-path: .gitleaks.toml
+
+  linux-core:
+    name: linux-core
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-core
       - name: clippy (core)
         run: cargo clippy --no-default-features --all-targets --locked -- -D warnings
       # A test that hangs fails here instead of holding the job for 6 hours.
       - name: tests (core + replay)
-        timeout-minutes: 30
+        timeout-minutes: 20
         run: cargo test --no-default-features --locked -- --nocapture
       # The netlink watcher against a real kernel, in a fresh network
       # namespace (src/net_watch/watcher_tests.rs). Ubuntu's AppArmor keeps
@@ -108,24 +137,41 @@ jobs:
             sudo sysctl -w "$key=0"
           fi
           cargo test --no-default-features --locked --lib net_watch -- --ignored --nocapture
-      # UI integration tests: windows, dialogs and clicks against the demo
-      # app. GPUI's test platform is headless (no display, no-op text
-      # system), so no Xvfb; the packages are what the UI binary links.
+
+  linux-ui-clippy-extra:
+    name: linux-ui-clippy-extra
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-ui-extra
       - name: apt dependencies (UI build)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake pkg-config nasm \
+            build-essential cmake pkg-config nasm lld \
             zlib1g-dev libssl-dev libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libfontconfig-dev \
             libfreetype-dev libasound2-dev libvulkan-dev libdbus-1-dev libclang-dev dbus
-      - name: tests (UI, headless)
-        run: cargo test --features demo-capture --locked --bin quill
+      # The panic lints (docs/contributing/panic-safety.md) over the UI and
+      # the Linux-only code. quill-webview needs WebKitGTK, so it is left out.
+      - name: clippy (UI)
+        run: cargo clippy --features demo-capture --all-targets --locked -p quill -p quill-calls-sys -p quill-webview-protocol -- -D warnings
       # Library tests behind the ui feature (the D-Bus battery listener and
       # tray) and the vendored Linux backend's own tests; the second package
       # turns on gpui/test-support. The battery test starts a private
       # dbus-daemon.
       - name: tests (UI library, vendored Linux backend)
+        env:
+          RUSTFLAGS: -C link-arg=-fuse-ld=lld
         run: >-
           cargo test -p gpui_platform_linux -p quill --lib --features quill/demo-capture --locked --
           battery_signal tray_sni present_retry recovery_timers wayland::client::tests wayland::clipboard::tests wayland::touch::tests
@@ -134,43 +180,11 @@ jobs:
       # DirectWrite and cosmic-text alike, and the input engine's own suite,
       # whose bidi tests never ran before. Every OS job runs both, unfiltered.
       - name: tests (text contract, input engine)
+        env:
+          RUSTFLAGS: -C link-arg=-fuse-ld=lld
         run: |
           cargo test -p quill-text-conformance --locked
           cargo test -p gpui-base --features test-support --lib --locked
-      # Launch smoke (docs/decisions/ci-launch-smoke.md), pushes only so the
-      # required PR check stays as it is: the real window under Xvfb with
-      # Mesa lavapipe (software Vulkan). Reuses the target/ the tests just built.
-      - name: apt dependencies (launch smoke)
-        if: github.event_name == 'push'
-        run: |
-          sudo apt-get install -y --no-install-recommends \
-            xvfb xauth mesa-vulkan-drivers imagemagick
-      - name: build UI binary (launch smoke)
-        if: github.event_name == 'push'
-        run: cargo build --features demo-capture --locked --bin quill
-      # Also fails when the idle window's main thread wakes more than this
-      # often (docs/decisions/sweep-idle-heartbeat.md): parked frame sources
-      # wake it 0 times a second, the old heartbeat 1, unparked 60.
-      - name: launch smoke (Xvfb + lavapipe)
-        if: github.event_name == 'push'
-        env:
-          IDLE_MAX_MAIN_PER_S: "0.5"
-        run: bash scripts/ci-launch-smoke.sh target/debug/quill "$RUNNER_TEMP/launch-smoke"
-      - name: launch smoke pictures
-        if: github.event_name == 'push' && always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: launch-smoke-linux
-          path: ${{ runner.temp }}/launch-smoke
-          retention-days: 7
-          if-no-files-found: ignore
-      # The panic lints (docs/contributing/panic-safety.md) over the UI and
-      # the Linux-only code. quill-webview needs WebKitGTK, so it is left out.
-      # Clippy's in-tests allowances only see a plain `#[cfg(test)]`.
-      - name: test cfg form
-        run: "! grep -rn 'cfg(all(test' src crates --include='*.rs'"
-      - name: clippy (UI)
-        run: cargo clippy --features demo-capture --all-targets --locked -p quill -p quill-calls-sys -p quill-webview-protocol -- -D warnings
       # The vendored X11 / Windows GPUI backends only build on their own OS;
       # their shared idle-frame decision is std-only and tested standalone.
       - name: tests (vendored GPUI frame idle)
@@ -202,12 +216,111 @@ jobs:
         run: bash scripts/test-opus-fft.sh
       - name: tests (vendored blocking pool)
         run: bash scripts/test-blocking-pool.sh
-      - name: secret scan (gitleaks)
-        uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # UI integration tests: windows, dialogs and clicks against the demo
+  # app. GPUI's test platform is headless (no display, no-op text
+  # system), so no Xvfb; the packages are what the UI binary links.
+  linux-ui-tests:
+    name: linux-ui-tests (${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
         with:
-          config-path: .gitleaks.toml
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-ui-tests
+          save-if: ${{ matrix.shard == 1 }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.95
+      - name: apt dependencies (UI build)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config nasm lld \
+            zlib1g-dev libssl-dev libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libfontconfig-dev \
+            libfreetype-dev libasound2-dev libvulkan-dev libdbus-1-dev libclang-dev dbus
+      - name: tests (UI, headless)
+        run: cargo nextest run --features demo-capture --locked --bin quill --partition count:${{ matrix.shard }}/2 --no-fail-fast
+
+  # Launch smoke (docs/decisions/ci-launch-smoke.md), pushes only so the
+  # required PR check stays as it is: the real window under Xvfb with
+  # Mesa lavapipe (software Vulkan).
+  linux-launch-smoke:
+    name: linux-launch-smoke
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      RUSTFLAGS: -C link-arg=-fuse-ld=lld
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-ui-tests
+          lookup-only: true
+      - name: apt dependencies (UI build + launch smoke)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config nasm lld \
+            zlib1g-dev libssl-dev libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libfontconfig-dev \
+            libfreetype-dev libasound2-dev libvulkan-dev libdbus-1-dev libclang-dev dbus \
+            xvfb xauth mesa-vulkan-drivers imagemagick
+      - name: build UI binary (launch smoke)
+        run: cargo build --features demo-capture --locked --bin quill
+      # Also fails when the idle window's main thread wakes more than this
+      # often (docs/decisions/sweep-idle-heartbeat.md): parked frame sources
+      # wake it 0 times a second, the old heartbeat 1, unparked 60.
+      - name: launch smoke (Xvfb + lavapipe)
+        env:
+          IDLE_MAX_MAIN_PER_S: "0.5"
+        run: bash scripts/ci-launch-smoke.sh target/debug/quill "$RUNNER_TEMP/launch-smoke"
+      - name: launch smoke pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: launch-smoke-linux
+          path: ${{ runner.temp }}/launch-smoke
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Preserves the exact required status check context on main.
+  linux:
+    name: linux-fmt-clippy-test
+    needs: [linux-guards, linux-core, linux-ui-clippy-extra, linux-ui-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: verify all Linux checks passed
+        run: |
+          for res in \
+            "${{ needs.linux-guards.result }}" \
+            "${{ needs.linux-core.result }}" \
+            "${{ needs.linux-ui-clippy-extra.result }}" \
+            "${{ needs.linux-ui-tests.result }}"; do
+            if [ "$res" != "success" ]; then
+              echo "Required Linux job did not succeed: $res" >&2
+              exit 1
+            fi
+          done
 
   # Web proxy carriers against the real system web view (docs/decisions/web-proxies.md):
   # WebKitGTK under Xvfb here, WebView2 in carrier-live-windows. Not a required
@@ -302,12 +415,16 @@ jobs:
     name: net-watch-windows
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: net-watch-windows
       - name: tests (network watcher, Windows)
         timeout-minutes: 10
         run: cargo test --no-default-features --locked --lib net_watch -- --nocapture
@@ -338,14 +455,37 @@ jobs:
     name: windows-check
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-check
       - name: cargo check (UI, all targets)
         run: cargo check --features demo-capture --all-targets --locked
+      - name: tests (vendored GPUI timer and file picker)
+        run: >-
+          cargo test -p gpui_platform_windows -p quill --lib --features quill/demo-capture --locked --
+          timer_thread::tests file_picker_tests direct_write::tests clipboard::tests
+
+  windows-core-text:
+    name: windows-core-text
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-core-text
       # Windows behavior no hardware is needed for: renames onto a file a
       # real handle holds, a failing ShellExecuteW, the timer thread's
       # resolution and the file picker's path.
@@ -353,10 +493,6 @@ jobs:
         run: >-
           cargo test --no-default-features --locked --lib --
           export::copy::tests::windows_ settings::tests::windows_ platform::tests::windows_
-      - name: tests (vendored GPUI timer and file picker)
-        run: >-
-          cargo test -p gpui_platform_windows -p quill --lib --features quill/demo-capture --locked --
-          timer_thread::tests file_picker_tests direct_write::tests clipboard::tests
       # Right-to-left text on this OS's real text engine
       # (docs/decisions/rtl-sweep.md): one contract checked against CoreText,
       # DirectWrite and cosmic-text alike, and the input engine's own suite,
@@ -375,27 +511,37 @@ jobs:
     name: windows-widgets
     runs-on: windows-latest
     timeout-minutes: 90
+    env:
+      CFLAGS: /Z7
+      CXXFLAGS: /Z7
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
-      - name: widget runtime tests (painter)
-        run: >-
-          cargo test --features demo-capture --locked --bin quill --
-          widget_runtime:: widgets_state --skip smoke_tests
-      # One at a time under the debugger, so a native crash leaves its stack.
-      - name: widget runtime tests (boot real widgets)
+        with:
+          shared-key: windows-widgets
+      - name: build widget runtime tests
+        id: build
         shell: pwsh
-        env:
-          CFLAGS: /Z7
-          CXXFLAGS: /Z7
         run: |
           $json = cargo test --features demo-capture --locked --bin quill --no-run --message-format=json
           $exe = ($json | ForEach-Object { try { $_ | ConvertFrom-Json } catch { $null } } |
             Where-Object { $_.executable -and $_.profile.test -and $_.target.name -eq 'quill' } |
             Select-Object -Last 1).executable
+          if (-not $exe) { throw "failed to locate quill test executable" }
+          echo "exe=$exe" >> $env:GITHUB_OUTPUT
+      - name: widget runtime tests (painter)
+        shell: pwsh
+        run: |
+          & "${{ steps.build.outputs.exe }}" widget_runtime:: widgets_state --skip smoke_tests
+          exit $LASTEXITCODE
+      # One at a time under the debugger, so a native crash leaves its stack.
+      - name: widget runtime tests (boot real widgets)
+        shell: pwsh
+        run: |
+          $exe = "${{ steps.build.outputs.exe }}"
           $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
           if (Test-Path $cdb) {
             & $cdb -g -G -lines -c ".symfix+ ; .reload ; .ecxr ; kn 80 ; q" $exe smoke_tests --test-threads=1 --nocapture
@@ -488,12 +634,16 @@ jobs:
     name: macos-text
     runs-on: macos-15
     timeout-minutes: 40
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-text
       - name: tests (text contract, input engine)
         run: |
           cargo test -p quill-text-conformance --locked
@@ -515,6 +665,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: licenses
+          cache-targets: false
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny@0.20.2,cargo-about@0.9.2

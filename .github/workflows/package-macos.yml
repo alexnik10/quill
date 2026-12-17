@@ -58,22 +58,13 @@ jobs:
       targets: macos-arm64
       mode: build
 
-  macos-package:
-    name: macos-package
-    needs: calls
-    # Release builds (a version is set) on main run in the protected `release`
-    # environment, which holds the MACOS_* signing and notarization secrets and
-    # waits for the owner's approval. The caller must pass `secrets: inherit`:
-    # without it a called job sees no environment secrets. CI builds get no
-    # environment and stay ad-hoc signed (docs/decisions/release-secrets.md).
-    # Dry runs from other branches cannot use the environment: they build
-    # ad-hoc signed.
-    environment: ${{ inputs.version != '' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && 'release' || '' }}
-    # arm64. The deployment target above, not the runner, sets the oldest
-    # macOS Quill runs on; check-bundle-macho.sh fails on any library that
-    # needs a newer one.
+  macos-build:
+    name: macos-build
+    # The Telegram credentials live in the `build-credentials` environment,
+    # which deploys from main only; the caller passes `secrets: inherit`.
+    environment: ${{ inputs.embed_credentials && github.ref == 'refs/heads/main' && 'build-credentials' || '' }}
     runs-on: macos-15
-    timeout-minutes: 150
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
@@ -83,7 +74,36 @@ jobs:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: macos-package
           save-if: ${{ !inputs.embed_credentials }}
+      - name: Metal toolchain
+        run: bash scripts/ensure-metal-toolchain.sh
+      # The secrets reach only this step, as compile-time env read by
+      # option_env! (src/credentials.rs).
+      - name: build release ui
+        env:
+          QUILL_RELEASE_VERSION: ${{ inputs.version }}
+          QUILL_BUILD_TELEGRAM_API_ID: ${{ inputs.embed_credentials && secrets.TELEGRAM_API_ID || '' }}
+          QUILL_BUILD_TELEGRAM_API_HASH: ${{ inputs.embed_credentials && secrets.TELEGRAM_API_HASH || '' }}
+          QUILL_REQUIRE_METALLIB: '1'
+        run: cargo build --release --features ui --locked
+      - name: build mini-app helper
+        run: cargo build --release --locked -p quill-webview
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-macos-exe
+          path: |
+            target/release/quill
+            target/release/quill-webview
+          retention-days: 3
+          if-no-files-found: error
+
+  macos-native:
+    name: macos-native
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
       - name: build tools
         run: |
           brew list gperf >/dev/null 2>&1 || brew install gperf
@@ -142,24 +162,51 @@ jobs:
         with:
           path: vendor/ffmpeg/prefix
           key: ffmpeg-macos-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+      - name: pack native prefixes
+        run: tar -cf "$RUNNER_TEMP/macos-native.tar" native/openssl/prefix native/prefix vendor/ffmpeg/prefix
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-macos-native
+          path: ${{ runner.temp }}/macos-native.tar
+          retention-days: 3
+          if-no-files-found: error
+
+  macos-package:
+    name: macos-package
+    needs: [calls, macos-build, macos-native]
+    # Release builds (a version is set) on main run in the protected `release`
+    # environment, which holds the MACOS_* signing and notarization secrets and
+    # waits for the owner's approval. The caller must pass `secrets: inherit`:
+    # without it a called job sees no environment secrets. CI builds get no
+    # environment and stay ad-hoc signed (docs/decisions/release-secrets.md).
+    # Dry runs from other branches cannot use the environment: they build
+    # ad-hoc signed.
+    environment: ${{ inputs.version != '' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && 'release' || '' }}
+    # arm64. The deployment target above, not the runner, sets the oldest
+    # macOS Quill runs on; check-bundle-macho.sh fails on any library that
+    # needs a newer one.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: quill-macos-exe
+          path: target/release
+      - uses: actions/download-artifact@v8
+        with:
+          name: quill-macos-native
+          path: ${{ runner.temp }}/native
+      - name: unpack native prefixes and restore permissions
+        run: |
+          tar -xf "$RUNNER_TEMP/native/macos-native.tar"
+          chmod +x target/release/quill target/release/quill-webview
+          echo "OPENSSL_ROOT_DIR=$PWD/native/openssl/prefix" >> "$GITHUB_ENV"
       - name: download libquill_calls
         uses: actions/download-artifact@v8
         with:
           name: quill-calls-macos-arm64
           path: vendor/quill-calls
-      - name: Metal toolchain
-        run: bash scripts/ensure-metal-toolchain.sh
-      # The secrets reach only this step, as compile-time env read by
-      # option_env! (src/credentials.rs).
-      - name: build release ui
-        env:
-          QUILL_RELEASE_VERSION: ${{ inputs.version }}
-          QUILL_BUILD_TELEGRAM_API_ID: ${{ inputs.embed_credentials && secrets.TELEGRAM_API_ID || '' }}
-          QUILL_BUILD_TELEGRAM_API_HASH: ${{ inputs.embed_credentials && secrets.TELEGRAM_API_HASH || '' }}
-          QUILL_REQUIRE_METALLIB: '1'
-        run: cargo build --release --features ui --locked
-      - name: build mini-app helper
-        run: cargo build --release --locked -p quill-webview
       # A throwaway keychain holds the identity for codesign; the step only
       # exports the certificate's SHA-1, never the key.
       - name: import signing identity
