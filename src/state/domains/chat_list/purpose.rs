@@ -51,6 +51,15 @@ pub enum ChatListPurpose {
     /// chat-list "Delete and leave", tdesktop `ApiWrap::deleteConversation`).
     /// Its answer, ok or error, queues the `deleteChatHistory` step.
     LeaveBeforeDelete,
+    /// `closeSecretChat` sent before `deleteChatHistory(..., revoke: false)`
+    /// for a non-closed secret chat. Its answer, ok or error, queues the
+    /// `deleteChatHistory` step.
+    CloseSecretChatBeforeDelete,
+    /// `deleteChatHistory(remove_from_chat_list: true, revoke: true)` sent
+    /// while a secret chat is still `Ready` so TDLib can flush history to the
+    /// peer before `closeSecretChat`. Its answer, ok or error, queues
+    /// `closeSecretChat`.
+    RevokeSecretChatBeforeClose,
     /// Slice CL2: `setPinnedChats` (schema 1.8.67, line 13681).
     /// Response is `ok`; the new pinned order arrives via
     /// `updateChatPosition`. Rollback restores the swapped `order`
@@ -165,6 +174,8 @@ flat_purposes!(ChatList(ChatListPurpose) {
     RemoveChatFromList,
     HidePromotion,
     LeaveBeforeDelete,
+    CloseSecretChatBeforeDelete,
+    RevokeSecretChatBeforeClose,
     SetPinnedChats,
     ReadChatList,
     ReadChatInbox,

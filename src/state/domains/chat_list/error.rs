@@ -143,6 +143,16 @@ impl Session {
                     self.chat_list.delete_after_leave.push(chat_id);
                 }
             }
+            Some(RequestPurpose::CloseSecretChatBeforeDelete) => {
+                if let Some(chat_id) = pending.and_then(|p| p.chat_id) {
+                    self.chat_list.delete_secret_after_close.push(chat_id);
+                }
+            }
+            Some(RequestPurpose::RevokeSecretChatBeforeClose) => {
+                if let Some(chat_id) = pending.and_then(|p| p.chat_id) {
+                    self.chat_list.close_secret_after_revoke.push(chat_id);
+                }
+            }
             Some(RequestPurpose::RemoveChatFromList) => {
                 self.chats_state
                     .chat_action_error

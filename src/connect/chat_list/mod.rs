@@ -627,7 +627,16 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(ConnectSendError::InvalidRequest);
         }
         let purpose = RequestPurpose::RemoveChatFromList;
-        if self.session.requests.has_purpose_for_chat(purpose, chat_id) {
+        if self.session.requests.has_purpose_for_chat(purpose, chat_id)
+            || self
+                .session
+                .requests
+                .has_purpose_for_chat(RequestPurpose::CloseSecretChatBeforeDelete, chat_id)
+            || self
+                .session
+                .requests
+                .has_purpose_for_chat(RequestPurpose::RevokeSecretChatBeforeClose, chat_id)
+        {
             return Ok(None);
         }
         let Some(chat) = self.session.chats.get(&chat_id.0).filter(|chat| {
@@ -642,6 +651,37 @@ impl<S: JsonSender> ConnectDriver<S> {
             }
             _ => false,
         };
+        if let crate::telegram::envelope::ChatKind::Secret { secret_chat_id, .. } = chat.kind
+            && chat.secret_state != Some(crate::telegram::envelope::SecretChatState::Closed)
+        {
+            if effective_revoke {
+                let extra = self
+                    .session
+                    .request(RequestPurpose::RevokeSecretChatBeforeClose, Some(chat_id));
+                if let Err(err) = self
+                    .sender
+                    .send_json(&delete_chat_history(extra, chat_id.0, true, true))
+                {
+                    self.session.requests.take(extra);
+                    return Err(err);
+                }
+                return Ok(Some(extra));
+            }
+            let extra = self
+                .session
+                .request(RequestPurpose::CloseSecretChatBeforeDelete, Some(chat_id));
+            if let Err(err) = self
+                .sender
+                .send_json(&crate::telegram::requests::close_secret_chat(
+                    extra,
+                    secret_chat_id,
+                ))
+            {
+                self.session.requests.take(extra);
+                return Err(err);
+            }
+            return Ok(Some(extra));
+        }
         let extra = self.session.request(purpose, Some(chat_id));
         if let Err(err) = self.sender.send_json(&delete_chat_history(
             extra,
@@ -681,8 +721,9 @@ impl<S: JsonSender> ConnectDriver<S> {
         Ok(Some(extra))
     }
 
-    /// Send the queued history deletions of chats whose `leaveChat`
-    /// finished.
+    /// Send the queued history deletions of chats whose `leaveChat` or
+    /// `closeSecretChat` finished, and `closeSecretChat` after a revoked
+    /// secret-chat deletion finished.
     pub(crate) fn maybe_finish_leave_deletes(&mut self) -> Result<(), ConnectSendError> {
         let queue = std::mem::take(&mut self.session.chat_list.delete_after_leave);
         let mut queue = queue.into_iter();
@@ -694,6 +735,44 @@ impl<S: JsonSender> ConnectDriver<S> {
                 waiting.push(chat_id);
                 waiting.extend(queue);
                 return Err(err);
+            }
+        }
+        let secret_delete_queue =
+            std::mem::take(&mut self.session.chat_list.delete_secret_after_close);
+        let mut secret_delete_queue = secret_delete_queue.into_iter();
+        while let Some(chat_id) = secret_delete_queue.next() {
+            if !self
+                .session
+                .requests
+                .has_purpose_for_chat(RequestPurpose::RemoveChatFromList, chat_id)
+            {
+                let extra = self
+                    .session
+                    .request(RequestPurpose::RemoveChatFromList, Some(chat_id));
+                if let Err(err) = self
+                    .sender
+                    .send_json(&delete_chat_history(extra, chat_id.0, true, false))
+                {
+                    self.session.requests.take(extra);
+                    let waiting = &mut self.session.chat_list.delete_secret_after_close;
+                    waiting.push(chat_id);
+                    waiting.extend(secret_delete_queue);
+                    return Err(err);
+                }
+            }
+        }
+        let secret_close_queue =
+            std::mem::take(&mut self.session.chat_list.close_secret_after_revoke);
+        let mut secret_close_queue = secret_close_queue.into_iter();
+        while let Some(chat_id) = secret_close_queue.next() {
+            match self.close_secret_chat(chat_id) {
+                Ok(_) | Err(ConnectSendError::InvalidRequest) => {}
+                Err(err) => {
+                    let waiting = &mut self.session.chat_list.close_secret_after_revoke;
+                    waiting.push(chat_id);
+                    waiting.extend(secret_close_queue);
+                    return Err(err);
+                }
             }
         }
         Ok(())

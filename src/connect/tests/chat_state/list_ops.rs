@@ -634,6 +634,7 @@ fn remove_chat_from_list_honors_and_clamps_revoke_across_chat_kinds() {
         r#"{"@type":"updateNewChat","chat":{"id":6,"title":"SelfOnly","type":{"@type":"chatTypePrivate","user_id":6},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":701,"title":"SecretReady","type":{"@type":"chatTypeSecret","secret_chat_id":7,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":702,"title":"SecretClosed","type":{"@type":"chatTypeSecret","secret_chat_id":8,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":8,"user_id":2,"state":{"@type":"secretChatStateClosed"},"is_outbound":true,"key_hash":"","layer":144}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":-20,"title":"BasicGroup","type":{"@type":"chatTypeBasicGroup","basic_group_id":20},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
     ] {
         driver
@@ -699,6 +700,138 @@ fn remove_chat_from_list_honors_and_clamps_revoke_across_chat_kinds() {
         assert_eq!(v["remove_from_chat_list"], true);
         assert_eq!(v["revoke"], true, "chat {id} should send revoke=true");
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn remove_chat_from_list_secret_chat_sequences_close_and_revoke() {
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink = Arc::new(MemorySink::new());
+    let dyn_sink: Arc<dyn DiagnosticSink> = sink.clone();
+    let recorder = ViewCtlSender::new();
+    let session = Session::new(AccountKey::primary(), dyn_sink.clone());
+    let mut driver = ConnectDriver::new(session, recorder.clone(), test_credentials(), prepared);
+    let seq = AtomicU64::new(0);
+    for json in [
+        r#"{"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}"#,
+        r#"{"@type":"updateUser","user":{"id":2,"first_name":"Bob","is_bot":false,"is_support":false,"type":{"@type":"userTypeRegular"}}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":801,"title":"SecretReadyRevoke","type":{"@type":"chatTypeSecret","secret_chat_id":81,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":81,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":802,"title":"SecretReadySelf","type":{"@type":"chatTypeSecret","secret_chat_id":82,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":82,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":803,"title":"SecretPending","type":{"@type":"chatTypeSecret","secret_chat_id":83,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":83,"user_id":2,"state":{"@type":"secretChatStatePending"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":804,"title":"SecretClosed","type":{"@type":"chatTypeSecret","secret_chat_id":84,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":84,"user_id":2,"state":{"@type":"secretChatStateClosed"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+    ] {
+        driver
+            .ingest(copy_and_parse(json, &seq, &dyn_sink).unwrap())
+            .unwrap();
+    }
+
+    let sent_after = |recorder: &ViewCtlSender, start: usize| -> Vec<Value> {
+        recorder
+            .snapshot()
+            .into_iter()
+            .skip(start)
+            .filter_map(|j| serde_json::from_str::<Value>(&j).ok())
+            .collect()
+    };
+
+    // 1. Ready + revoke=true: deleteChatHistory(remove=true, revoke=true) FIRST, then closeSecretChat.
+    let start = recorder.snapshot().len();
+    let req1 = driver
+        .remove_chat_from_list(ChatId(801), true)
+        .unwrap()
+        .unwrap();
+    let batch1 = sent_after(&recorder, start);
+    assert_eq!(batch1.len(), 1);
+    assert_eq!(batch1[0]["@type"], "deleteChatHistory");
+    assert_eq!(batch1[0]["chat_id"], 801);
+    assert_eq!(batch1[0]["remove_from_chat_list"], true);
+    assert_eq!(batch1[0]["revoke"], true);
+    driver
+        .ingest(
+            copy_and_parse(
+                &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, req1.as_extra()),
+                &seq,
+                &dyn_sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let batch1_after = sent_after(&recorder, start + 1);
+    assert_eq!(batch1_after.len(), 1);
+    assert_eq!(batch1_after[0]["@type"], "closeSecretChat");
+    assert_eq!(batch1_after[0]["secret_chat_id"], 81);
+
+    // 2. Ready + revoke=false: closeSecretChat FIRST, then deleteChatHistory(remove=true, revoke=false).
+    let start = recorder.snapshot().len();
+    let req2 = driver
+        .remove_chat_from_list(ChatId(802), false)
+        .unwrap()
+        .unwrap();
+    let batch2 = sent_after(&recorder, start);
+    assert_eq!(batch2.len(), 1);
+    assert_eq!(batch2[0]["@type"], "closeSecretChat");
+    assert_eq!(batch2[0]["secret_chat_id"], 82);
+    driver
+        .ingest(
+            copy_and_parse(
+                &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, req2.as_extra()),
+                &seq,
+                &dyn_sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let batch2_after = sent_after(&recorder, start + 1);
+    assert_eq!(batch2_after.len(), 1);
+    assert_eq!(batch2_after[0]["@type"], "deleteChatHistory");
+    assert_eq!(batch2_after[0]["chat_id"], 802);
+    assert_eq!(batch2_after[0]["remove_from_chat_list"], true);
+    assert_eq!(batch2_after[0]["revoke"], false);
+
+    // 3. Pending + revoke=true: clamps revoke to false; closeSecretChat FIRST, then deleteChatHistory.
+    let start = recorder.snapshot().len();
+    let req3 = driver
+        .remove_chat_from_list(ChatId(803), true)
+        .unwrap()
+        .unwrap();
+    let batch3 = sent_after(&recorder, start);
+    assert_eq!(batch3.len(), 1);
+    assert_eq!(batch3[0]["@type"], "closeSecretChat");
+    assert_eq!(batch3[0]["secret_chat_id"], 83);
+    driver
+        .ingest(
+            copy_and_parse(
+                &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, req3.as_extra()),
+                &seq,
+                &dyn_sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let batch3_after = sent_after(&recorder, start + 1);
+    assert_eq!(batch3_after.len(), 1);
+    assert_eq!(batch3_after[0]["@type"], "deleteChatHistory");
+    assert_eq!(batch3_after[0]["chat_id"], 803);
+    assert_eq!(batch3_after[0]["revoke"], false);
+
+    // 4. Closed + revoke=true: clamps revoke to false; deleteChatHistory directly (no closeSecretChat).
+    let start = recorder.snapshot().len();
+    driver
+        .remove_chat_from_list(ChatId(804), true)
+        .unwrap()
+        .unwrap();
+    let batch4 = sent_after(&recorder, start);
+    assert_eq!(batch4.len(), 1);
+    assert_eq!(batch4[0]["@type"], "deleteChatHistory");
+    assert_eq!(batch4[0]["chat_id"], 804);
+    assert_eq!(batch4[0]["remove_from_chat_list"], true);
+    assert_eq!(batch4[0]["revoke"], false);
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -697,6 +697,16 @@ impl Session {
         {
             self.chat_list.delete_after_leave.push(chat_id);
         }
+        if pending.map(|p| p.purpose) == Some(RequestPurpose::CloseSecretChatBeforeDelete)
+            && let Some(chat_id) = pending.and_then(|p| p.chat_id)
+        {
+            self.chat_list.delete_secret_after_close.push(chat_id);
+        }
+        if pending.map(|p| p.purpose) == Some(RequestPurpose::RevokeSecretChatBeforeClose)
+            && let Some(chat_id) = pending.and_then(|p| p.chat_id)
+        {
+            self.chat_list.close_secret_after_revoke.push(chat_id);
+        }
         if pending.map(|p| p.purpose) == Some(RequestPurpose::LeaveChat)
             && let Some(chat_id) = pending.and_then(|p| p.chat_id)
             && let Some(chat) = self.chats.get_mut(&chat_id.0)

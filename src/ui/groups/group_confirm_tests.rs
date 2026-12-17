@@ -375,7 +375,40 @@ fn non_revocable_private_saved_bot_and_closed_secret_hide_checkbox(cx: &mut Test
     vcx.update(|window, cx| window.click("g1-confirm-cancel", cx));
     frames(&mut vcx);
 
-    // 4. Closed secret chat (`can_be_deleted_for_all_users: false`) vs Ready secret chat.
+    // 4. Pending and Closed secret chats have no checkbox; Ready secret chat shows
+    // the checkbox even when TDLib reports `can_be_deleted_for_all_users: false`.
+    for (state, tdlib_for_all) in [
+        (quill::telegram::envelope::SecretChatState::Pending, false),
+        (quill::telegram::envelope::SecretChatState::Closed, false),
+        (quill::telegram::envelope::SecretChatState::Closed, true),
+    ] {
+        set_demo_chat(
+            &app,
+            &mut vcx,
+            chat_id,
+            ChatKind::Secret {
+                secret_chat_id: 77,
+                user_id: UserId(500),
+            },
+            true,
+            tdlib_for_all,
+        );
+        app.update(&mut vcx, |app, cx| {
+            if let Some(chat) = app
+                .demo_session
+                .as_mut()
+                .and_then(|s| s.chats.get_mut(&chat_id.0))
+            {
+                chat.secret_state = Some(state.clone());
+            }
+            app.open_delete_chat_confirm(chat_id, cx);
+        });
+        frames(&mut vcx);
+        assert!(vcx.update(|window, _| window.try_find("delete-chat-revoke").is_none()));
+        vcx.update(|window, cx| window.click("g1-confirm-cancel", cx));
+        frames(&mut vcx);
+    }
+
     set_demo_chat(
         &app,
         &mut vcx,
@@ -388,26 +421,14 @@ fn non_revocable_private_saved_bot_and_closed_secret_hide_checkbox(cx: &mut Test
         false,
     );
     app.update(&mut vcx, |app, cx| {
-        app.open_delete_chat_confirm(chat_id, cx)
-    });
-    frames(&mut vcx);
-    assert!(vcx.update(|window, _| window.try_find("delete-chat-revoke").is_none()));
-    vcx.update(|window, cx| window.click("g1-confirm-cancel", cx));
-    frames(&mut vcx);
-
-    set_demo_chat(
-        &app,
-        &mut vcx,
-        chat_id,
-        ChatKind::Secret {
-            secret_chat_id: 77,
-            user_id: UserId(500),
-        },
-        true,
-        true,
-    );
-    app.update(&mut vcx, |app, cx| {
-        app.open_delete_chat_confirm(chat_id, cx)
+        if let Some(chat) = app
+            .demo_session
+            .as_mut()
+            .and_then(|s| s.chats.get_mut(&chat_id.0))
+        {
+            chat.secret_state = Some(quill::telegram::envelope::SecretChatState::Ready);
+        }
+        app.open_delete_chat_confirm(chat_id, cx);
     });
     frames(&mut vcx);
     assert_eq!(
@@ -653,18 +674,20 @@ fn bulk_delete_checkbox_and_chat_and_account_switch_resets(cx: &mut TestAppConte
         Some(true)
     );
 
-    // Bulk dispatch sends revoke=true for revocable private and leaveChat for basic group.
+    // Bulk dispatch sends revoke=true for revocable private & ready secret chats, and leaveChat for basic group.
     let (mut driver, rec) = recording_driver(&[
         r#"{"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":1,"title":"Saved","type":{"@type":"chatTypePrivate","user_id":1},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
         r#"{"@type":"updateOption","name":"my_id","value":{"@type":"optionValueInteger","value":"1"}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":2,"title":"Alice","type":{"@type":"chatTypePrivate","user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":-3,"title":"Grp","type":{"@type":"chatTypeBasicGroup","basic_group_id":3},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":4,"title":"SecretReady","type":{"@type":"chatTypeSecret","secret_chat_id":4,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":4,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"key_hash":"","layer":144}}"#,
     ]);
     dispatch_delete_or_leave(
         &mut driver,
         &GroupConfirmAction::RemoveSelectedChats {
-            ids: vec![ChatId(1), ChatId(2), ChatId(-3)],
+            ids: vec![ChatId(1), ChatId(2), ChatId(-3), ChatId(4)],
             revoke: true,
         },
     )
@@ -684,6 +707,11 @@ fn bulk_delete_checkbox_and_chat_and_account_switch_resets(cx: &mut TestAppConte
         packets
             .iter()
             .any(|v| v["@type"] == "leaveChat" && v["chat_id"] == -3)
+    );
+    assert!(
+        packets
+            .iter()
+            .any(|v| v["@type"] == "deleteChatHistory" && v["chat_id"] == 4 && v["revoke"] == true)
     );
 
     // Chat switch closes an open chat-scoped GroupConfirm dialog.

@@ -96,6 +96,13 @@ pub struct ChatListState {
     /// Basic groups whose `leaveChat` was answered: the driver now sends
     /// `deleteChatHistory` with `remove_from_chat_list` for each.
     pub delete_after_leave: Vec<ChatId>,
+    /// Secret chats whose `closeSecretChat` was answered (revoke=false): the
+    /// driver now sends `deleteChatHistory(remove_from_chat_list=true,
+    /// revoke=false)` for each.
+    pub delete_secret_after_close: Vec<ChatId>,
+    /// `Ready` secret chats whose `deleteChatHistory(..., revoke=true)` was
+    /// answered: the driver now sends `closeSecretChat` for each.
+    pub close_secret_after_revoke: Vec<ChatId>,
     /// Parity slice: `getChatFolderChatsToLeave` results per folder id —
     /// chats the delete-confirm dialog offers to leave with the folder.
     pub folder_chats_to_leave: HashMap<i32, crate::state::fetch::Fetch<Vec<i64>>>,
@@ -363,6 +370,8 @@ impl ChatListState {
             folder_remove_queue: Vec::new(),
             folder_writes: HashMap::new(),
             delete_after_leave: Vec::new(),
+            delete_secret_after_close: Vec::new(),
+            close_secret_after_revoke: Vec::new(),
             folder_chats_to_leave: HashMap::new(),
             folder_shares: HashMap::new(),
             recommended_folders: crate::state::fetch::Fetch::Idle,

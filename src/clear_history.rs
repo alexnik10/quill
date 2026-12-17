@@ -10,7 +10,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use crate::state::ChatSummary;
-use crate::telegram::envelope::ChatKind;
+use crate::telegram::envelope::{ChatKind, SecretChatState};
 
 /// Which question the box asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +51,7 @@ pub fn plan(chat: &ChatSummary, is_saved: bool) -> Option<ClearHistoryPlan> {
     plan_for(
         &chat.kind,
         is_saved,
+        chat.secret_state.as_ref(),
         chat.can_be_deleted_only_for_self,
         chat.can_be_deleted_for_all_users,
         chat.is_channel(),
@@ -60,6 +61,7 @@ pub fn plan(chat: &ChatSummary, is_saved: bool) -> Option<ClearHistoryPlan> {
 fn plan_for(
     kind: &ChatKind,
     is_saved: bool,
+    secret_state: Option<&SecretChatState>,
     only_for_self: bool,
     for_all: bool,
     is_channel: bool,
@@ -80,6 +82,9 @@ fn plan_for(
         // `_revokeJustClearForChannel`: no checkbox, removed for everyone.
         ClearTarget::Channel => Revoke::Fixed(for_all),
         ClearTarget::SavedMessages => Revoke::Fixed(false),
+        _ if matches!(kind, ChatKind::Secret { .. }) => {
+            secret_chat_revoke(secret_state, only_for_self, for_all)
+        }
         _ if !for_all => Revoke::Fixed(false),
         // The server accepts only the everyone variant here; tdesktop would
         // offer a checkbox that could not be unchecked.
@@ -123,6 +128,7 @@ pub struct DeleteChatFacts<'a> {
     pub is_self_chat: bool,
     pub is_bot: bool,
     pub is_direct_messages: bool,
+    pub secret_state: Option<&'a SecretChatState>,
     pub can_be_deleted_only_for_self: bool,
     pub can_be_deleted_for_all_users: bool,
 }
@@ -151,6 +157,29 @@ fn revoke_choice(only_for_self: bool, for_all: bool) -> Revoke {
         Revoke::Fixed(true)
     } else {
         Revoke::Choose
+    }
+}
+
+/// TDLib reports `can_be_deleted_for_all_users: false` on `chatTypeSecret`,
+/// yet `Ready` secret chats support both-way deletion via
+/// `deleteChatHistory(remove_from_chat_list=true, revoke=true)` before
+/// `closeSecretChat` (matching Telegram X `TdlibUi.showDeleteChatConfirm`).
+/// `Pending` and `Closed` secret chats cannot send encrypted flush actions.
+fn secret_chat_revoke(
+    secret_state: Option<&SecretChatState>,
+    only_for_self: bool,
+    for_all: bool,
+) -> Revoke {
+    match secret_state {
+        Some(SecretChatState::Ready) => {
+            if !only_for_self {
+                Revoke::Fixed(true)
+            } else {
+                Revoke::Choose
+            }
+        }
+        Some(SecretChatState::Pending | SecretChatState::Closed) => Revoke::Fixed(false),
+        Some(SecretChatState::Unknown(_)) | None => revoke_choice(only_for_self, for_all),
     }
 }
 
@@ -187,7 +216,7 @@ pub fn delete_chat_plan(facts: DeleteChatFacts<'_>) -> Option<DeleteChatPlan> {
             }
             Some(DeleteChatPlan {
                 target: DeleteChatTarget::Private,
-                revoke: revoke_choice(only_for_self, for_all),
+                revoke: secret_chat_revoke(facts.secret_state, only_for_self, for_all),
             })
         }
         ChatKind::BasicGroup { .. } => {
@@ -274,12 +303,12 @@ mod tests {
 
     #[test]
     fn nothing_to_clear_without_a_flag() {
-        assert_eq!(plan_for(&private(), false, false, false, false), None);
+        assert_eq!(plan_for(&private(), false, None, false, false, false), None);
     }
 
     #[test]
     fn a_contact_offers_the_checkbox_when_the_other_side_can_be_cleared() {
-        let plan = plan_for(&private(), false, true, true, false).unwrap();
+        let plan = plan_for(&private(), false, None, true, true, false).unwrap();
         assert_eq!(plan.target, ClearTarget::Contact);
         assert_eq!(plan.revoke, Revoke::Choose);
         assert!(!plan.for_me_note);
@@ -287,17 +316,17 @@ mod tests {
 
     #[test]
     fn a_contact_without_revoke_clears_for_me_only() {
-        let plan = plan_for(&private(), false, true, false, false).unwrap();
+        let plan = plan_for(&private(), false, None, true, false, false).unwrap();
         assert_eq!(plan.revoke, Revoke::Fixed(false));
     }
 
     #[test]
     fn a_group_without_revoke_says_it_clears_for_me() {
-        let plan = plan_for(&group(), false, true, false, false).unwrap();
+        let plan = plan_for(&group(), false, None, true, false, false).unwrap();
         assert_eq!(plan.target, ClearTarget::Group);
         assert_eq!(plan.revoke, Revoke::Fixed(false));
         assert!(plan.for_me_note);
-        let owner = plan_for(&group(), false, true, true, false).unwrap();
+        let owner = plan_for(&group(), false, None, true, true, false).unwrap();
         assert_eq!(owner.revoke, Revoke::Choose);
         assert!(!owner.for_me_note);
     }
@@ -308,22 +337,51 @@ mod tests {
             supergroup_id: 3,
             is_channel: true,
         };
-        let plan = plan_for(&supergroup, false, false, true, true).unwrap();
+        let plan = plan_for(&supergroup, false, None, false, true, true).unwrap();
         assert_eq!(plan.target, ClearTarget::Channel);
         assert_eq!(plan.revoke, Revoke::Fixed(true));
     }
 
     #[test]
     fn saved_messages_clear_for_me() {
-        let plan = plan_for(&private(), true, true, false, false).unwrap();
+        let plan = plan_for(&private(), true, None, true, false, false).unwrap();
         assert_eq!(plan.target, ClearTarget::SavedMessages);
         assert_eq!(plan.revoke, Revoke::Fixed(false));
     }
 
     #[test]
     fn everyone_only_is_not_a_choice() {
-        let plan = plan_for(&private(), false, false, true, false).unwrap();
+        let plan = plan_for(&private(), false, None, false, true, false).unwrap();
         assert_eq!(plan.revoke, Revoke::Fixed(true));
+    }
+
+    #[test]
+    fn ready_secret_chat_offers_clear_history_checkbox_even_without_tdlib_for_all_flag() {
+        let secret = ChatKind::Secret {
+            secret_chat_id: 9,
+            user_id: UserId(5),
+        };
+        let ready = plan_for(
+            &secret,
+            false,
+            Some(&SecretChatState::Ready),
+            true,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(ready.target, ClearTarget::Contact);
+        assert_eq!(ready.revoke, Revoke::Choose);
+        let closed = plan_for(
+            &secret,
+            false,
+            Some(&SecretChatState::Closed),
+            true,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(closed.revoke, Revoke::Fixed(false));
     }
 
     #[test]
@@ -395,6 +453,7 @@ mod tests {
             is_self_chat: false,
             is_bot: false,
             is_direct_messages: false,
+            secret_state: None,
             can_be_deleted_only_for_self: true,
             can_be_deleted_for_all_users: true,
         }
@@ -449,22 +508,31 @@ mod tests {
             secret_chat_id: 9,
             user_id: UserId(5),
         };
+        // Ready secret chat offers Revoke::Choose even when TDLib reports
+        // `can_be_deleted_for_all_users: false`.
+        let mut ready_secret = delete_facts(&secret);
+        ready_secret.secret_state = Some(&SecretChatState::Ready);
+        ready_secret.can_be_deleted_for_all_users = false;
         assert_eq!(
-            delete_chat_plan(delete_facts(&secret)),
+            delete_chat_plan(ready_secret),
             Some(DeleteChatPlan {
                 target: DeleteChatTarget::Private,
                 revoke: Revoke::Choose,
             })
         );
-        let mut closed_secret = delete_facts(&secret);
-        closed_secret.can_be_deleted_for_all_users = false;
-        assert_eq!(
-            delete_chat_plan(closed_secret),
-            Some(DeleteChatPlan {
-                target: DeleteChatTarget::Private,
-                revoke: Revoke::Fixed(false),
-            })
-        );
+        // Pending and Closed secret chats never offer revoke.
+        for state in [SecretChatState::Pending, SecretChatState::Closed] {
+            let mut non_ready = delete_facts(&secret);
+            non_ready.secret_state = Some(&state);
+            non_ready.can_be_deleted_for_all_users = true;
+            assert_eq!(
+                delete_chat_plan(non_ready),
+                Some(DeleteChatPlan {
+                    target: DeleteChatTarget::Private,
+                    revoke: Revoke::Fixed(false),
+                })
+            );
+        }
 
         let grp = group();
         assert_eq!(

@@ -29,6 +29,8 @@ impl ChatListPurpose {
             | Self::RemoveChatFromList
             | Self::HidePromotion
             | Self::LeaveBeforeDelete
+            | Self::CloseSecretChatBeforeDelete
+            | Self::RevokeSecretChatBeforeClose
             | Self::SetPinnedChats
             | Self::ReadChatList
             | Self::ReadChatInbox

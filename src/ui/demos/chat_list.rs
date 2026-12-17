@@ -119,6 +119,27 @@ impl QuillApp {
                         chat.can_be_deleted_only_for_self = false;
                         chat.can_be_deleted_for_all_users = true;
                     }
+                    "secret-ready" | "secret-ready-checked" => {
+                        chat.kind = ChatKind::Secret {
+                            secret_chat_id: 11,
+                            user_id: UserId(11),
+                        };
+                        chat.secret_state = Some(quill::telegram::envelope::SecretChatState::Ready);
+                        chat.title = "Alice Park".into();
+                        chat.can_be_deleted_only_for_self = true;
+                        chat.can_be_deleted_for_all_users = false;
+                    }
+                    "secret-closed" => {
+                        chat.kind = ChatKind::Secret {
+                            secret_chat_id: 11,
+                            user_id: UserId(11),
+                        };
+                        chat.secret_state =
+                            Some(quill::telegram::envelope::SecretChatState::Closed);
+                        chat.title = "Alice Park".into();
+                        chat.can_be_deleted_only_for_self = true;
+                        chat.can_be_deleted_for_all_users = false;
+                    }
                     "saved" => {
                         chat.kind = ChatKind::Private {
                             user_id: UserId(11),
@@ -137,7 +158,10 @@ impl QuillApp {
         } else {
             self.open_delete_chat_confirm(ChatId(11), cx);
         }
-        if matches!(variant, "private-checked" | "channel-owner-checked") {
+        if matches!(
+            variant,
+            "private-checked" | "channel-owner-checked" | "secret-ready-checked"
+        ) {
             self.set_group_confirm_revoke(true, cx);
         }
         self.set_note(StatusNote::silent(

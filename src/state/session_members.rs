@@ -32,6 +32,7 @@ impl Session {
             is_self_chat: self.is_saved_messages(chat.id),
             is_bot: self.is_regular_bot_chat(&chat.kind),
             is_direct_messages: self.direct_messages_role(chat.id).is_some(),
+            secret_state: chat.secret_state.as_ref(),
             can_be_deleted_only_for_self: chat.can_be_deleted_only_for_self,
             can_be_deleted_for_all_users: chat.can_be_deleted_for_all_users,
         })
