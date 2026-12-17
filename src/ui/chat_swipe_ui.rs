@@ -89,7 +89,7 @@ impl QuillApp {
     /// The facts the action label depends on for one chat.
     pub(super) fn chat_swipe_facts(&self, chat: &ChatSummary) -> ChatSwipeFacts {
         ChatSwipeFacts {
-            muted: chat.is_muted(),
+            muted: self.session().is_some_and(|s| s.effective_muted(chat)),
             pinned: if chat.in_archive() {
                 chat.archive_is_pinned()
             } else {

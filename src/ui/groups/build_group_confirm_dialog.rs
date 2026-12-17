@@ -453,7 +453,7 @@ impl QuillApp {
             return None;
         }
         let status = chat.member_status();
-        let muted = chat.is_muted();
+        let muted = session.effective_muted(chat);
         let m = self.density();
         let footer = div()
             .px_3()

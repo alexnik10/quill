@@ -133,8 +133,7 @@ impl QuillApp {
                 if let Some(chat) = self.session().and_then(|s| s.open_chat_id())
                     && self
                         .session()
-                        .and_then(|s| s.chats.get(&chat.0))
-                        .is_some_and(|c| c.is_muted())
+                        .is_some_and(|s| s.chats.get(&chat.0).is_some_and(|c| s.effective_muted(c)))
                 {
                     self.apply_chat_mute(chat, 0, cx);
                 } else {

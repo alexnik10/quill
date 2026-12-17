@@ -196,6 +196,7 @@ impl QuillApp {
                         ),
                         height,
                         saved,
+                        muted: !saved && self.session().is_some_and(|s| s.effective_muted(chat)),
                         preview_sender: self.session().and_then(|s| s.chat_preview_sender(chat)),
                         preview_emoji: self.preview_emoji_images(chat, cx),
                         kind_icon: match chat.kind {

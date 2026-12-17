@@ -458,7 +458,8 @@ impl<S: JsonSender> ConnectDriver<S> {
                 _ => None,
             };
             let user = user_id.and_then(|id| self.session.users.get(&id));
-            edited = spec_without_chat(&edited, chat, user);
+            let muted = self.session.effective_muted(chat);
+            edited = spec_without_chat_with_muted(&edited, chat, user, muted);
         }
         let extra = self
             .session

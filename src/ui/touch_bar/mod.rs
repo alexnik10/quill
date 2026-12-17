@@ -140,7 +140,7 @@ impl QuillApp {
                     .map(std::path::PathBuf::from),
                 badge: (!saved && chat.is_unread()).then(|| model::Badge {
                     count: (chat.unread_count > 0).then_some(chat.unread_count),
-                    muted: chat.is_muted(),
+                    muted: session.effective_muted(chat),
                 }),
                 online: !saved && session.chat_peer_online(chat),
                 pinned,

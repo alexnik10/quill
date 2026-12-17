@@ -81,7 +81,7 @@ pub fn top_people(session: &Session) -> Vec<TopPerson> {
                 (
                     short_name(session, &chat.kind, &chat.title),
                     TopPersonKind::Chat {
-                        muted: chat.is_muted(),
+                        muted: session.effective_muted(chat),
                         online: session.chat_peer_online(chat),
                     },
                 )

@@ -223,14 +223,9 @@ impl Session {
     }
 
     /// Whether `topic` of the forum `chat_id` is muted: its own setting, or
-    /// the forum's when it uses the default (tdesktop `Thread::muted`).
+    /// the forum's effective mute when it uses the default (tdesktop `Thread::muted`).
     pub fn topic_is_muted(&self, chat_id: ChatId, topic: &ForumTopic) -> bool {
-        let settings = &topic.notification_settings;
-        if settings.use_default_mute_for {
-            self.chats.get(&chat_id.0).is_some_and(|c| c.is_muted())
-        } else {
-            settings.is_muted()
-        }
+        self.effective_forum_topic_muted(chat_id, topic)
     }
 
     /// Unread messages across the chat's topics as the badge counts them

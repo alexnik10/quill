@@ -51,6 +51,9 @@ pub(in crate::ui) struct ChatRowInput<'a> {
     pub(in crate::ui) height: Pixels,
     /// The chat with yourself: "Saved Messages" with a bookmark avatar.
     pub(in crate::ui) saved: bool,
+    /// Effective mute state (`Session::effective_muted`), resolving chat
+    /// override, community fallback, and scope default.
+    pub(in crate::ui) muted: bool,
     /// Group previews lead with the sender ("Dad: …", "You: …").
     pub(in crate::ui) preview_sender: Option<String>,
     /// Images for custom emoji in the preview.

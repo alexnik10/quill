@@ -35,7 +35,11 @@ pub(super) enum BotRestart {
 
 impl QuillApp {
     /// What the bar decision reads from the open chat.
-    fn bottom_bar_facts(&self, session: &Session, chat: &ChatSummary) -> BarFacts {
+    pub(in crate::ui) fn bottom_bar_facts(
+        &self,
+        session: &Session,
+        chat: &ChatSummary,
+    ) -> BarFacts {
         let peer = match chat.kind {
             ChatKind::Private { user_id } | ChatKind::Secret { user_id, .. }
                 if Some(user_id.0) != session.my_user_id =>
@@ -71,7 +75,7 @@ impl QuillApp {
                 join_by_request: self.chat_join_by_request(chat.id),
                 direct_messages: session.direct_messages_role(chat.id).is_some(),
             }),
-            muted: chat.is_muted(),
+            muted: session.effective_muted(chat),
             premium_required: session.send_gate(chat.id) == SendGate::PremiumRequired,
         }
     }

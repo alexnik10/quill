@@ -36,6 +36,12 @@ register_demos![
         "screenshot demo — mute / archive (injected notification + chat list updates)"
     )
     .setup(QuillApp::demo_ready_mute_archive),
+    // Consistent muted indicators across bots, scope-muted channels, and exceptions.
+    DemoSpec::chats(
+        "ready-muted-indicators",
+        "screenshot demo — muted bot, scope-muted channel, exception channel, unmuted chat"
+    )
+    .setup(QuillApp::demo_ready_muted_indicators),
     // Pin / unpin + pinned banner (injected, no live Telegram).
     DemoSpec::chats(
         "ready-pin",
@@ -159,6 +165,44 @@ impl QuillApp {
         self.set_note(StatusNote::silent(
             "screenshot demo — mute presets · muted icon · archive",
         ));
+    }
+
+    fn demo_ready_muted_indicators(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if std::env::var("QUILL_DEMO_GLASSINESS").is_ok_and(|v| !v.is_empty() && v != "off") {
+            self.appearance.glassiness =
+                quill::glass::GlassCoverage::Notch(quill::glass::Glassiness::Full);
+        }
+        if std::env::var("QUILL_DEMO_DENSITY").as_deref() == Ok("compact") {
+            self.appearance.density = quill::density::Density::Compact;
+        }
+        if std::env::var("QUILL_DEMO_FOLDER_RAIL").as_deref() == Ok("left") {
+            self.appearance.folder_tabs_view = quill::folder_icons::FolderTabsView::Left;
+        }
+        if let Some(session) = self.demo_session.as_mut() {
+            let jsons = [
+                r#"{"@type":"updateUser","user":{"@type":"user","id":901,"first_name":"Muted","last_name":"Bot","type":{"@type":"userTypeBot"}}}"#,
+                r#"{"@type":"updateNewChat","chat":{"id":901,"title":"Muted Bot","type":{"@type":"chatTypePrivate","user_id":901},"unread_count":2,"positions":[{"@type":"chatPosition","list":{"@type":"chatListMain"},"order":"9000000000000000004","is_pinned":false}],"last_message":{"id":9011,"chat_id":901,"is_outgoing":false,"date":1711819620,"content":{"@type":"messageText","text":{"@type":"formattedText","text":"Explicitly muted bot (mute_for > 0)","entities":[]}}},"notification_settings":{"@type":"chatNotificationSettings","use_default_mute_for":false,"mute_for":2147483647}}}"#,
+                r#"{"@type":"updateNewChat","chat":{"id":902,"title":"Scope Muted Channel","type":{"@type":"chatTypeSupergroup","supergroup_id":902,"is_channel":true},"unread_count":1,"positions":[{"@type":"chatPosition","list":{"@type":"chatListMain"},"order":"9000000000000000003","is_pinned":false}],"last_message":{"id":9021,"chat_id":902,"is_outgoing":false,"date":1711819680,"content":{"@type":"messageText","text":{"@type":"formattedText","text":"Inherits muted Channels scope","entities":[]}}},"notification_settings":{"@type":"chatNotificationSettings","use_default_mute_for":true,"mute_for":0}}}"#,
+                r#"{"@type":"updateNewChat","chat":{"id":903,"title":"Exception Channel","type":{"@type":"chatTypeSupergroup","supergroup_id":903,"is_channel":true},"unread_count":3,"positions":[{"@type":"chatPosition","list":{"@type":"chatListMain"},"order":"9000000000000000002","is_pinned":false}],"last_message":{"id":9031,"chat_id":903,"is_outgoing":false,"date":1711819560,"content":{"@type":"messageText","text":{"@type":"formattedText","text":"Explicitly unmuted exception","entities":[]}}},"notification_settings":{"@type":"chatNotificationSettings","use_default_mute_for":false,"mute_for":0}}}"#,
+                r#"{"@type":"updateNewChat","chat":{"id":904,"title":"Unmuted Contact","type":{"@type":"chatTypePrivate","user_id":904},"unread_count":4,"positions":[{"@type":"chatPosition","list":{"@type":"chatListMain"},"order":"9000000000000000001","is_pinned":false}],"last_message":{"id":9041,"chat_id":904,"is_outgoing":false,"date":1711819500,"content":{"@type":"messageText","text":{"@type":"formattedText","text":"Regular unmuted chat","entities":[]}}},"notification_settings":{"@type":"chatNotificationSettings","use_default_mute_for":true,"mute_for":0}}}"#,
+                r#"{"@type":"updateScopeNotificationSettings","scope":{"@type":"notificationSettingsScopeChannelChats"},"notification_settings":{"@type":"scopeNotificationSettings","mute_for":2147483647,"sound_id":"0","show_preview":true,"use_default_mute_stories":true,"mute_stories":false,"story_sound_id":"0","show_story_poster":true,"disable_pinned_message_notifications":false,"disable_mention_notifications":false}}"#,
+                r#"{"@type":"updateChatFolders","chat_folders":[{"@type":"chatFolderInfo","id":5,"name":{"@type":"chatFolderName","text":{"@type":"formattedText","text":"Channels","entities":[]}},"icon":{"@type":"chatFolderIcon","name":"Channels"},"color_id":2,"is_shareable":false,"has_my_invite_links":false}],"main_chat_list_position":0}"#,
+                r#"{"@type":"updateUnreadChatCount","chat_list":{"@type":"chatListMain"},"total_count":6,"unread_count":4,"unread_unmuted_count":2,"marked_as_unread_count":0,"marked_as_unread_unmuted_count":0}"#,
+                r#"{"@type":"updateUnreadChatCount","chat_list":{"@type":"chatListFolder","chat_folder_id":5},"total_count":2,"unread_count":2,"unread_unmuted_count":1,"marked_as_unread_count":0,"marked_as_unread_unmuted_count":0}"#,
+            ];
+            for json in jsons {
+                if let Ok(envelope) = quill::telegram::envelope::parse_envelope(json) {
+                    let seq = self.demo_ui.next_seq(session.last_seq);
+                    session.apply(quill::telegram::OwnedEnvelope {
+                        seq,
+                        client_id: None,
+                        envelope,
+                    });
+                }
+            }
+            session.open_chat(ChatId(902));
+        }
+        cx.notify();
     }
 
     fn demo_ready_pin(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {

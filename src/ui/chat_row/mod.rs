@@ -331,6 +331,7 @@ pub(super) fn session_chat_row(
         row_style,
         height,
         saved,
+        muted,
         preview_sender,
         preview_emoji,
         kind_icon,
@@ -439,7 +440,7 @@ pub(super) fn session_chat_row(
     // else on the preview line.
     let badge_muted = match forum.as_ref().map(|line| &line.forum) {
         Some(forum) if forum.unread_topics > 0 => forum.badge_muted,
-        _ => chat.is_muted(),
+        _ => muted,
     };
     let badges = row_badges::row_badges(
         ("unread-pill", id.0 as u64).into(),
@@ -664,7 +665,7 @@ pub(super) fn session_chat_row(
                                                 cx,
                                             ))
                                         })
-                                        .when(chat.is_muted(), |this| {
+                                        .when(muted, |this| {
                                             this.child(row_glyph(
                                                 IconName::BellOff,
                                                 muted_fg,

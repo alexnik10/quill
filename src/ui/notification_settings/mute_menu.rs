@@ -245,6 +245,17 @@ impl QuillApp {
                 .map_or_else(|| chat_settings.is_muted(), |s| s.effective_muted(chat)),
             _ => chat_settings.is_muted(),
         };
+        let muted_forever = match (open_chat_summary, topic_target, topic_info) {
+            (_, Some((chat_id, _)), Some(topic)) => session.as_ref().map_or_else(
+                || topic.notification_settings.is_muted_forever(),
+                |s| s.effective_forum_topic_muted_forever(chat_id, topic),
+            ),
+            (Some(chat), None, _) => session.as_ref().map_or_else(
+                || chat_settings.is_muted_forever(),
+                |s| s.effective_muted_forever(chat),
+            ),
+            _ => chat_settings.is_muted_forever(),
+        };
         let preview_on = match (open_chat_summary, topic_target, topic_info) {
             (_, Some((chat_id, _)), Some(topic)) => session.as_ref().map_or(
                 topic.notification_settings.use_default_show_preview
@@ -275,7 +286,7 @@ impl QuillApp {
                 (
                     "is_muted_forever",
                     (if muted {
-                        if chat_settings.is_muted_forever() {
+                        if muted_forever {
                             tr(keys::Q_PREFS_MUTED_FOREVER)
                         } else {
                             tr(keys::NOTIFICATION_EXCEPTIONS_MUTED)

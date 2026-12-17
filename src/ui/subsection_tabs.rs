@@ -276,7 +276,7 @@ impl QuillApp {
 
     /// One horizontal tab: label, unread pill, accent underline when active.
     fn horizontal_tab(&self, tabs: &TabsSnapshot, tab: Tab, cx: &mut Context<Self>) -> AnyElement {
-        let (label, unread, muted) = tab_label(tabs, tab);
+        let (label, unread, muted) = tab_label(self.session(), tabs, tab);
         let active = is_active(tabs, tab);
         let text = if active {
             Hsla::from(accent())
@@ -341,7 +341,7 @@ impl QuillApp {
     /// One Left-layout item: round icon with the unread badge on its
     /// corner, the name wrapped below (≤ 3 lines), a bar when active.
     fn vertical_tab(&self, tabs: &TabsSnapshot, tab: Tab, cx: &mut Context<Self>) -> AnyElement {
-        let (label, unread, muted) = tab_label(tabs, tab);
+        let (label, unread, muted) = tab_label(self.session(), tabs, tab);
         let active = is_active(tabs, tab);
         let text = if active {
             Hsla::from(accent())
@@ -778,7 +778,11 @@ fn tab_list(tabs: &TabsSnapshot) -> Vec<Tab> {
 }
 
 /// `(label, badge, muted)` for a tab.
-fn tab_label(tabs: &TabsSnapshot, tab: Tab) -> (String, TopicBadge, bool) {
+fn tab_label(
+    session: Option<&quill::state::Session>,
+    tabs: &TabsSnapshot,
+    tab: Tab,
+) -> (String, TopicBadge, bool) {
     match tab {
         Tab::All => (tr(keys::Q_MISC_ALL).to_string(), TopicBadge::None, false),
         Tab::Direct(id) => tabs
@@ -798,7 +802,11 @@ fn tab_label(tabs: &TabsSnapshot, tab: Tab) -> (String, TopicBadge, bool) {
                     t.name.clone()
                 };
                 let badge = tabs.badges.get(&id).copied().unwrap_or(TopicBadge::None);
-                (name, badge, t.notification_settings.is_muted())
+                let muted = session.map_or_else(
+                    || t.notification_settings.is_muted(),
+                    |s| s.effective_forum_topic_muted(tabs.chat_id, t),
+                );
+                (name, badge, muted)
             })
             .unwrap_or_else(|| {
                 (
@@ -949,6 +957,6 @@ mod tests {
         assert!(is_active(&snapshot(None), Tab::All));
         assert!(!is_active(&snapshot(Some(3)), Tab::All));
         assert!(is_active(&snapshot(Some(3)), Tab::Topic(3)));
-        assert_eq!(tab_label(&snapshot(None), Tab::All).0, "All");
+        assert_eq!(tab_label(None, &snapshot(None), Tab::All).0, "All");
     }
 }

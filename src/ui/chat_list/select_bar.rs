@@ -25,9 +25,9 @@ pub(super) enum SelectBarAction {
 /// `toggle_selected_pins`, `toggle_selected_mute` and
 /// `toggle_selected_archive`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct SelectionFacts {
+pub(in crate::ui) struct SelectionFacts {
     any_unpinned: bool,
-    any_unmuted: bool,
+    pub(in crate::ui) any_unmuted: bool,
     any_unarchived: bool,
 }
 
@@ -125,13 +125,14 @@ impl SelectBarAction {
 
 impl QuillApp {
     /// Facts for the checked chats, read from the live session on each call.
-    fn selection_facts(&self) -> SelectionFacts {
+    pub(in crate::ui) fn selection_facts(&self) -> SelectionFacts {
         let pins = self.selected_chat_pin_states();
+        let session = self.session();
         SelectionFacts::from_states(pins.into_iter().map(|(id, pinned)| {
-            let chat = self.session().and_then(|s| s.chats.get(&id.0));
+            let chat = session.and_then(|s| s.chats.get(&id.0));
             (
                 pinned,
-                chat.is_some_and(|chat| chat.is_muted()),
+                chat.is_some_and(|chat| session.is_some_and(|s| s.effective_muted(chat))),
                 chat.is_some_and(|chat| chat.in_archive()),
             )
         }))

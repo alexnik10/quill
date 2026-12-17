@@ -1,5 +1,6 @@
 //! Notification settings and queueing.
 use super::*;
+use crate::telegram::envelope::MUTE_FOREVER_AFTER_SECONDS;
 
 impl Session {
     /// Parity slice: scope-defaulted settings for a chat's scope — the fetched
@@ -21,25 +22,37 @@ impl Session {
             .unwrap_or_default()
     }
 
-    /// Effective mute for the toast/sound decisions: the chat's own
-    /// exception mute, or the scope default's `mute_for` when the chat keeps
-    /// `use_default_mute_for` (td_api.tl line 3348).
-    // Public (not just crate-visible): the `ui` binary crate calls these.
-    pub fn effective_muted(&self, chat: &ChatSummary) -> bool {
-        if chat.is_muted() {
-            return true;
+    /// Effective `mute_for` seconds for a chat: `0` for Saved Messages, the
+    /// chat's own override when `use_default_mute_for` is cleared, else its
+    /// community's override, else the scope default (td_api.tl line 3348).
+    pub fn effective_mute_for(&self, chat: &ChatSummary) -> i32 {
+        if self.is_saved_messages(chat.id) {
+            return 0;
         }
         let settings = &chat.notification_settings;
         if !settings.use_default_mute_for {
-            return false;
+            return settings.mute_for;
         }
         if let Some(community) = self.chat_community_notification_settings(chat.id.0)
             && !community.use_default_mute_for
         {
-            return community.mute_for > 0;
+            return community.mute_for;
         }
         let scope = scope_for_chat_kind(&chat.kind);
-        self.scope_settings_for(scope).mute_for > 0
+        self.scope_settings_for(scope).mute_for
+    }
+
+    /// Effective mute for UI indicators and toast/sound decisions: the chat's
+    /// own exception mute, or the community/scope default when the chat keeps
+    /// `use_default_mute_for` (td_api.tl line 3348).
+    // Public (not just crate-visible): the `ui` binary crate calls these.
+    pub fn effective_muted(&self, chat: &ChatSummary) -> bool {
+        self.effective_mute_for(chat) > 0
+    }
+
+    /// Whether the chat's effective mute is "Forever" (`> 366 days`).
+    pub fn effective_muted_forever(&self, chat: &ChatSummary) -> bool {
+        self.effective_mute_for(chat) > MUTE_FOREVER_AFTER_SECONDS
     }
 
     /// Effective message-preview allowance: the chat's own flag, or the
@@ -54,16 +67,28 @@ impl Session {
         self.scope_settings_for(scope).show_preview
     }
 
+    /// Effective `mute_for` seconds for one forum topic: the topic's own
+    /// exception when `use_default_mute_for` is cleared, otherwise the parent
+    /// chat's effective `mute_for`.
+    pub fn effective_forum_topic_mute_for(&self, chat_id: ChatId, topic: &ForumTopic) -> i32 {
+        if !topic.notification_settings.use_default_mute_for {
+            return topic.notification_settings.mute_for;
+        }
+        self.chats
+            .get(&chat_id.0)
+            .map_or(0, |chat| self.effective_mute_for(chat))
+    }
+
     /// Effective mute for one forum topic: the topic's own exception when
     /// `use_default_mute_for` is cleared, otherwise the parent chat's
     /// effective mute.
     pub fn effective_forum_topic_muted(&self, chat_id: ChatId, topic: &ForumTopic) -> bool {
-        if !topic.notification_settings.use_default_mute_for {
-            return topic.notification_settings.mute_for > 0;
-        }
-        self.chats
-            .get(&chat_id.0)
-            .is_some_and(|chat| self.effective_muted(chat))
+        self.effective_forum_topic_mute_for(chat_id, topic) > 0
+    }
+
+    /// Whether one forum topic's effective mute is "Forever" (`> 366 days`).
+    pub fn effective_forum_topic_muted_forever(&self, chat_id: ChatId, topic: &ForumTopic) -> bool {
+        self.effective_forum_topic_mute_for(chat_id, topic) > MUTE_FOREVER_AFTER_SECONDS
     }
 
     /// Effective message-preview allowance for one forum topic: the topic's

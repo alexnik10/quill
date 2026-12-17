@@ -1,6 +1,6 @@
 //! Connect driver: chat list, folders, selection, read/pin state.
 use super::*;
-use crate::folders::spec_without_chat;
+use crate::folders::spec_without_chat_with_muted;
 use crate::ids::{ChatId, MessageId, RequestId};
 use crate::state::{HistoryOpen, InfoPanelTarget, RequestPurpose, RequestRollback};
 use crate::telegram::envelope::{ChatFolderSpec, ChatKind};

@@ -273,6 +273,17 @@ pub fn matches_folder_filters(
     spec: &ChatFolderSpec,
     user: Option<&ParsedUser>,
 ) -> bool {
+    matches_folder_filters_with_muted(chat, spec, user, chat.is_muted())
+}
+
+/// Like [`matches_folder_filters`], using the caller-resolved effective mute
+/// state (`Session::effective_muted`) so scope-muted chats honour `exclude_muted`.
+pub fn matches_folder_filters_with_muted(
+    chat: &ChatSummary,
+    spec: &ChatFolderSpec,
+    user: Option<&ParsedUser>,
+    muted: bool,
+) -> bool {
     if spec.excluded_chat_ids.contains(&chat.id.0) {
         return false;
     }
@@ -301,7 +312,7 @@ pub fn matches_folder_filters(
     if !type_matches {
         return false;
     }
-    if spec.exclude_muted && chat.is_muted() {
+    if spec.exclude_muted && muted {
         return false;
     }
     if spec.exclude_read && chat.unread_count == 0 {
@@ -321,10 +332,22 @@ pub fn spec_without_chat(
     chat: &ChatSummary,
     user: Option<&ParsedUser>,
 ) -> ChatFolderSpec {
+    spec_without_chat_with_muted(spec, chat, user, chat.is_muted())
+}
+
+/// Like [`spec_without_chat`], using `Session::effective_muted`.
+pub fn spec_without_chat_with_muted(
+    spec: &ChatFolderSpec,
+    chat: &ChatSummary,
+    user: Option<&ParsedUser>,
+    muted: bool,
+) -> ChatFolderSpec {
     let mut edited = spec.clone();
     edited.pinned_chat_ids.retain(|id| *id != chat.id.0);
     edited.included_chat_ids.retain(|id| *id != chat.id.0);
-    if !edited.excluded_chat_ids.contains(&chat.id.0) && matches_folder_filters(chat, spec, user) {
+    if !edited.excluded_chat_ids.contains(&chat.id.0)
+        && matches_folder_filters_with_muted(chat, spec, user, muted)
+    {
         edited.excluded_chat_ids.push(chat.id.0);
         edited.excluded_chat_ids.sort_unstable();
     }

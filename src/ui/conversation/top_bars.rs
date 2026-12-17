@@ -174,7 +174,10 @@ impl QuillApp {
     /// The header, and every other bar above the history's body, top to
     /// bottom.
     #[inline(never)]
-    pub(super) fn history_bars(&self, cx: &mut Context<Self>) -> (AnyElement, Vec<AnyElement>) {
+    pub(in crate::ui) fn history_bars(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, Vec<AnyElement>) {
         if let Some(chat_id) = self.open_pinned_view_chat() {
             return (self.pinned_messages_header(chat_id, cx), Vec::new());
         }
@@ -187,8 +190,8 @@ impl QuillApp {
         let chat_actions = chat.and_then(|chat| {
             chat.supported().then_some((
                 chat.id,
-                chat.is_muted(),
-                chat.notification_settings.is_muted_forever(),
+                session.is_some_and(|s| s.effective_muted(chat)),
+                session.is_some_and(|s| s.effective_muted_forever(chat)),
                 chat.in_archive(),
             ))
         });

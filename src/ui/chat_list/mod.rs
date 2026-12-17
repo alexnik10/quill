@@ -482,10 +482,11 @@ impl QuillApp {
             .selected_chat_ids()
             .into_iter()
             .map(|id| {
-                let muted = self
-                    .session()
-                    .and_then(|s| s.chats.get(&id.0))
-                    .is_some_and(|chat| chat.is_muted());
+                let muted = self.session().is_some_and(|s| {
+                    s.chats
+                        .get(&id.0)
+                        .is_some_and(|chat| s.effective_muted(chat))
+                });
                 (id, muted)
             })
             .collect();
