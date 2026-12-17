@@ -47,6 +47,7 @@ preferences.update_state | the updater's state, for the install
 preferences.whats_new * | the What's New window and its release notes, for the install
 preferences.advanced * | Settings > Advanced: debug codes, test environment, disk-backed demo; values of the install
 preferences.glass_tuner * | the glass tuning sliders: the dials are an app-wide appearance pref
+preferences.scale_slider | the interface scale slider: interface_scale_pct is an app-wide appearance pref
 preferences.emoji_style * | the emoji set and its download, an app-wide asset
 preferences.app_icon_import | the one task importing a custom app or tray icon picture; replacing it drops any superseded import
 frame.animation_demand | how many animations want frames: a count, for the frame clock

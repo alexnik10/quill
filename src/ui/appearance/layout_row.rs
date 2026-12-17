@@ -132,6 +132,7 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let wanted = self.layout_choice() == LayoutStyle::Floating
+            && !self.appearance.disable_chat_wallpaper
             && self.appearance.wallpaper == WallpaperSource::Theme
             && self.theme_wallpaper().is_none();
         if !wanted {
@@ -182,6 +183,7 @@ impl QuillApp {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.set_appearance(cx, |appearance| {
                                 appearance.wallpaper = WallpaperSource::Telegram;
+                                appearance.disable_chat_wallpaper = false;
                             });
                         })),
                 )

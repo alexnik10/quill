@@ -280,6 +280,7 @@ impl QuillApp {
     fn wallpaper_applied(&mut self, cx: &mut Context<Self>) {
         self.set_appearance(cx, |a| {
             a.wallpaper = quill::settings::WallpaperSource::Telegram;
+            a.disable_chat_wallpaper = false;
         });
     }
 

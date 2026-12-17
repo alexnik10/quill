@@ -40,6 +40,13 @@ pub(super) const ENTRIES: &[Entry] = &[
         .section(keys::Q_MISC_CHAT_BACKGROUND_2)
         .keywords(&["background", "solid color"]),
     Entry::new(
+        "appearance.disable_chat_wallpaper",
+        P,
+        keys::Q_PREFS_DISABLE_CHAT_WALLPAPERS,
+    )
+    .section(keys::Q_PREFS_CHAT_WALLPAPER)
+    .keywords(&["background", "solid", "hide", "off"]),
+    Entry::new(
         "appearance.telegram_wallpapers",
         P,
         keys::Q_PREFS_TELEGRAM_WALLPAPERS,

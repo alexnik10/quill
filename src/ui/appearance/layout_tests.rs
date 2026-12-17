@@ -194,3 +194,107 @@ fn battery_saving_flattens_floating(cx: &mut TestAppContext) {
     frames(vcx);
     assert_eq!(chrome(&app, vcx), roomy);
 }
+
+#[gpui_kit::test]
+fn custom_ui_scale_slider_applies_and_persists_intermediate_steps(cx: &mut TestAppContext) {
+    let _prefs = own_appearance_prefs("quill-scale-slider");
+    let (app, mut vcx) = new_app(cx, 1200.);
+    let vcx = &mut vcx;
+    app.update(vcx, |app, cx| app.open_settings(Some(Page::Appearance), cx));
+    frames(vcx);
+
+    // Move the slider to 120% (intermediate step not in old fixed presets).
+    let slider = app.read_with(vcx, |app, _| {
+        app.preferences
+            .scale_slider
+            .as_ref()
+            .expect("scale slider built")
+            .1
+            .clone()
+    });
+    vcx.update(|window, cx| {
+        slider.update(cx, |s, cx| {
+            s.set_value(120.0, window, cx);
+            cx.emit(gpui_kit::component::slider::SliderEvent::Change(
+                gpui_kit::component::slider::SliderValue::Single(120.0),
+            ));
+        });
+    });
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        assert_eq!(app.appearance.interface_scale_pct, 120);
+    });
+    assert_eq!(QuillApp::load_appearance().interface_scale_pct, 120);
+}
+
+#[gpui_kit::test]
+fn disable_chat_wallpaper_toggle_clears_wallpaper_across_modes(cx: &mut TestAppContext) {
+    let _prefs = own_appearance_prefs("quill-disable-wallpaper");
+    let (app, mut vcx) = new_app(cx, 1200.);
+    let vcx = &mut vcx;
+    app.update(vcx, |app, cx| {
+        app.set_appearance(cx, |a| {
+            a.wallpaper = quill::settings::WallpaperSource::Color(0x112233);
+        });
+    });
+    frames(vcx);
+    app.read_with(vcx, |app, cx| {
+        assert!(app.chat_look(None, cx).wallpaper.is_some());
+    });
+
+    for (dark, layout, material) in [
+        (false, LayoutStyle::Classic, quill::glass::Material::Solid),
+        (true, LayoutStyle::Floating, quill::glass::Material::Glass),
+    ] {
+        app.update(vcx, |app, cx| {
+            app.set_appearance(cx, |a| {
+                a.theme = if dark {
+                    quill::settings::ThemeChoice::Dark
+                } else {
+                    quill::settings::ThemeChoice::Light
+                };
+                a.layout = layout;
+                a.material = material;
+                a.disable_chat_wallpaper = true;
+            });
+        });
+        frames(vcx);
+        app.read_with(vcx, |app, cx| {
+            assert!(
+                app.chat_look(None, cx).wallpaper.is_none(),
+                "wallpaper must be disabled in dark={dark} layout={layout:?} material={material:?}"
+            );
+        });
+    }
+    assert!(QuillApp::load_appearance().disable_chat_wallpaper);
+
+    // Explicitly selecting a wallpaper swatch re-enables wallpapers.
+    app.update(vcx, |app, cx| app.open_settings(Some(Page::Appearance), cx));
+    frames(vcx);
+    vcx.update(|window, cx| window.click("appearance-wallpaper-17212b", cx));
+    frames(vcx);
+    app.read_with(vcx, |app, cx| {
+        assert!(!app.appearance.disable_chat_wallpaper);
+        assert_eq!(
+            app.appearance.wallpaper,
+            quill::settings::WallpaperSource::Color(0x17212b)
+        );
+        assert!(app.chat_look(None, cx).wallpaper.is_some());
+    });
+    assert!(!QuillApp::load_appearance().disable_chat_wallpaper);
+
+    // Settings search finds the disable chat wallpapers entry.
+    let ctx = quill::settings_catalog::SearchContext {
+        text: &quill::lang::tr,
+        english: &quill::lang::english,
+        platform: quill::settings_catalog::Platforms::current(),
+        recent: &[],
+        agent_access: false,
+    };
+    let hits = quill::settings_catalog::search("Disable chat wallpapers", &ctx);
+    assert!(
+        hits.iter()
+            .any(|hit| hit.target.id() == "appearance.disable_chat_wallpaper"),
+        "expected appearance.disable_chat_wallpaper in settings search hits"
+    );
+}

@@ -439,6 +439,9 @@ impl QuillApp {
 
     /// The account-wide wallpaper to paint now.
     pub(super) fn current_wallpaper(&self, cx: &App) -> Option<Wallpaper> {
+        if self.appearance.disable_chat_wallpaper {
+            return None;
+        }
         use gpui_kit::component::theme::ActiveTheme;
         let dark = cx.theme().is_dark();
         resolve_wallpaper(
@@ -455,12 +458,16 @@ impl QuillApp {
     pub(super) fn chat_look(&self, chat_id: Option<i64>, cx: &App) -> ChatLook {
         use gpui_kit::component::theme::ActiveTheme;
         let dark = cx.theme().is_dark();
-        let own = chat_id.and_then(|id| {
-            let session = self.session()?;
-            let (background, dimming) = session.chat_wallpaper(id, dark)?;
-            let wallpaper = session_wallpaper(session, background)?;
-            Some((wallpaper, dimming.clamp(0, 100) as u8))
-        });
+        let own = if self.appearance.disable_chat_wallpaper {
+            None
+        } else {
+            chat_id.and_then(|id| {
+                let session = self.session()?;
+                let (background, dimming) = session.chat_wallpaper(id, dark)?;
+                let wallpaper = session_wallpaper(session, background)?;
+                Some((wallpaper, dimming.clamp(0, 100) as u8))
+            })
+        };
         let outgoing = chat_id
             .and_then(|id| {
                 Some(OutgoingFill::from_theme(

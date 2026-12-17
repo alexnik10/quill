@@ -3,6 +3,8 @@
 use super::*;
 use crate::ui::status_note::{NoteClick, StatusNote};
 use gpui_kit::component::color_picker::ColorSelect;
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::switch::Switch;
 use quill::lang::{keys, tr};
 
 /// The re-reads of the link handler after "Make Quill the default", while
@@ -102,13 +104,71 @@ impl QuillApp {
         picker
     }
 
+    /// Keep the Interface scale slider synced with `self.appearance.interface_scale_pct`.
+    pub(in crate::ui) fn sync_scale_slider(&mut self, cx: &mut Context<Self>) {
+        let current = quill::settings::clamp_interface_scale(self.appearance.interface_scale_pct);
+        if self
+            .preferences
+            .scale_slider
+            .as_ref()
+            .is_some_and(|(last, _)| *last == current)
+        {
+            return;
+        }
+        let slider = cx.new(|_| {
+            SliderState::new()
+                .min(f32::from(quill::settings::INTERFACE_SCALE_MIN))
+                .max(f32::from(quill::settings::INTERFACE_SCALE_MAX))
+                .step(1.0)
+                .default_value(f32::from(current))
+        });
+        cx.subscribe(&slider, |this, _, event: &SliderEvent, cx| {
+            let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
+            let pct = quill::settings::clamp_interface_scale(value.end().round() as u16);
+            if let Some((last, _)) = this.preferences.scale_slider.as_mut() {
+                *last = pct;
+            }
+            if this.appearance.interface_scale_pct != pct {
+                this.set_appearance(cx, |a| a.interface_scale_pct = pct);
+            }
+        })
+        .detach();
+        self.preferences.scale_slider = Some((current, slider));
+    }
+
     /// "Interface scale" (Settings > Appearance). Zooms whole windows via
-    /// `ui::interface_zoom` (75–300%), applied live.
+    /// `ui::interface_zoom` (75–300% in 1% steps), applied live.
     pub(in crate::ui) fn appearance_scale_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let current = self.appearance.interface_scale_pct;
-        let mut row = div().flex().flex_wrap().gap_2().items_center();
-        for pct in quill::settings::INTERFACE_SCALE_CHOICES {
-            row = row.child(self.appearance_chip(
+        let current = quill::settings::clamp_interface_scale(self.appearance.interface_scale_pct);
+        let mut body = div().flex().flex_col().gap_2();
+        if let Some((_, slider)) = self.preferences.scale_slider.as_ref() {
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div().flex_1().min_w_0().child(
+                            Slider::new(slider)
+                                .bg(cx.theme().primary)
+                                .accessibility_label(tr(keys::Q_PREFS_INTERFACE_SCALE)),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .id("appearance-scale-value")
+                            .min_w(px(46.))
+                            .text_right()
+                            .text_sm()
+                            .font_medium()
+                            .text_color(cx.theme().foreground)
+                            .child(format!("{current}%")),
+                    ),
+            );
+        }
+        let mut presets = div().flex().flex_wrap().gap_2().items_center();
+        for pct in [75u16, 100, 120, 125, 150, 200] {
+            presets = presets.child(self.appearance_chip(
                 format!("appearance-scale-{pct}"),
                 format!("{pct}%"),
                 current == pct,
@@ -116,24 +176,27 @@ impl QuillApp {
                 move |this, cx| this.set_appearance(cx, |a| a.interface_scale_pct = pct),
             ));
         }
+        body = body.child(presets);
         self.setting_spot(
             &["appearance.interface_scale"],
             self.appearance_section(
                 cx,
                 tr(keys::Q_PREFS_INTERFACE_SCALE),
                 tr(keys::Q_PREFS_SCALES_THE_WHOLE_INTERFACE_APPLIED),
-                row.into_any_element(),
+                body.into_any_element(),
             ),
             cx,
         )
     }
 
     pub(in crate::ui) fn appearance_wallpaper_section(&self, cx: &mut Context<Self>) -> AnyElement {
+        let disabled = self.appearance.disable_chat_wallpaper;
         let current = self.appearance.wallpaper.color();
         let mut row = div()
             .flex()
             .gap_2()
             .items_center()
+            .when(disabled, |this| this.opacity(0.5))
             .child(self.appearance_chip(
                 "appearance-wallpaper-default",
                 tr(keys::Q_PREFS_DEFAULT),
@@ -142,6 +205,7 @@ impl QuillApp {
                 |this, cx| {
                     this.set_appearance(cx, |a| {
                         a.wallpaper = quill::settings::WallpaperSource::Theme;
+                        a.disable_chat_wallpaper = false;
                     })
                 },
             ));
@@ -155,17 +219,35 @@ impl QuillApp {
                 move |this, cx| {
                     this.set_appearance(cx, |a| {
                         a.wallpaper = quill::settings::WallpaperSource::Color(color);
+                        a.disable_chat_wallpaper = false;
                     })
                 },
             ));
         }
+        let toggle = self.setting_spot(
+            &["appearance.disable_chat_wallpaper"],
+            self.appearance_toggle_section(
+                cx,
+                tr(keys::Q_PREFS_DISABLE_CHAT_WALLPAPERS),
+                tr(keys::Q_PREFS_DISABLE_CHAT_WALLPAPERS_HINT),
+                Switch::new("appearance-disable-wallpaper")
+                    .checked(disabled)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        let on = *checked;
+                        this.set_appearance(cx, |a| a.disable_chat_wallpaper = on);
+                    }))
+                    .into_any_element(),
+            ),
+            cx,
+        );
+        let body = div().flex().flex_col().gap_3().child(toggle).child(row);
         self.setting_spot(
             &["appearance.wallpaper"],
             self.appearance_section(
                 cx,
                 tr(keys::Q_PREFS_CHAT_WALLPAPER),
                 tr(keys::Q_PREFS_SOLID_COLOR_BEHIND_THE_MESSAGE),
-                row.into_any_element(),
+                body.into_any_element(),
             ),
             cx,
         )

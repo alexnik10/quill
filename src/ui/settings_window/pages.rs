@@ -98,6 +98,7 @@ impl QuillApp {
                 self.download_wallpaper_files();
                 self.sync_glass_tuner(cx);
                 self.sync_glassiness_slider(cx);
+                self.sync_scale_slider(cx);
                 if self.preferences.system_accent.is_unread() {
                     self.refresh_system_accent(cx);
                 }

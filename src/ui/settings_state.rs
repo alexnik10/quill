@@ -254,6 +254,8 @@ pub(crate) struct PreferencesUi {
     /// Settings → Appearance → Glass effects: the tuning panel's sliders
     /// (`ui/glass/tuner.rs`).
     pub(super) glass_tuner: super::glass::tuner::GlassTuner,
+    /// Settings → Appearance → Interface scale slider (`ui/appearance/new_accent_picker.rs`).
+    pub(super) scale_slider: Option<(u16, Entity<gpui_kit::component::slider::SliderState>)>,
     /// Active custom app/tray icon import task (`ui/appearance/app_icon_row.rs`);
     /// dropping it cancels a superseded import.
     pub(super) app_icon_import: Option<Task<()>>,
@@ -289,6 +291,7 @@ impl PreferencesUi {
             emoji_style: Default::default(),
             send_to: Default::default(),
             glass_tuner: Default::default(),
+            scale_slider: None,
             app_icon_import: None,
         }
     }
