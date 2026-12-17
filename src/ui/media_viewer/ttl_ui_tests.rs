@@ -80,12 +80,39 @@ fn a_timed_photo_opens_alone_and_shows_its_countdown(cx: &mut TestAppContext) {
     let vcx = &mut vcx;
     add_photo(&app, vcx, 8801, SelfDestructKind::Timer { secs: 10 }, 6_500);
     add_photo(&app, vcx, 8802, SelfDestructKind::Immediately, 0);
-    // View-once media stays closed.
+    // View-once media opens alone with the view-once badge and expires on close.
     app.update_in(vcx, |app, _, cx| {
         app.open_media_viewer(ChatId(11), MessageId(8802), cx);
     });
     vcx.run_until_parked();
-    app.read_with(vcx, |app, _| assert!(!app.viewer.state.is_open()));
+    app.read_with(vcx, |app, _| {
+        assert!(app.viewer.state.is_open());
+        assert_eq!(app.viewer.state.position(), Some((1, 1)));
+        assert!(app.viewer_is_timed());
+        assert!(app.viewer_is_view_once());
+    });
+    app.update_in(vcx, |app, _, cx| {
+        app.close_media_viewer(cx);
+    });
+    vcx.run_until_parked();
+    app.read_with(vcx, |app, _| {
+        assert!(!app.viewer.state.is_open());
+        let msg = app
+            .session()
+            .and_then(|s| s.histories.get(&11)?.messages.get(&8802))
+            .expect("message kept as expired notice");
+        assert!(matches!(
+            &msg.content,
+            quill::telegram::envelope::MessageContent::Action(action)
+                if matches!(
+                    action.as_ref(),
+                    quill::telegram::envelope::ServiceAction::Expired(
+                        quill::telegram::envelope::ExpiredKind::Photo
+                    )
+                )
+        ));
+        assert!(msg.self_destruct.is_none());
+    });
     // A timed photo opens by itself with its countdown running.
     app.update_in(vcx, |app, _, cx| {
         app.open_media_viewer(ChatId(11), MessageId(8801), cx);

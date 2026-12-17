@@ -591,15 +591,6 @@ impl Render for QuillApp {
             })
             .children(self.custom_emoji_card(cx))
             .children(self.photo_editor_overlay(cx))
-            // Phase 9.1: story viewer overlay above the media viewer.
-            .when(self.stories.viewer.is_open(), |this| {
-                match self.story_slot() {
-                    Some(slot) => this.child(slot),
-                    None => this.child(
-                        self.story_viewer_overlay(f32::from(window.viewport_size().width), cx),
-                    ),
-                }
-            })
             // The story editor, and the composer (the send box) over it
             // once the edit is rendered.
             .children(story_editor)
@@ -612,6 +603,17 @@ impl Render for QuillApp {
             // archive) above the story composer.
             .when(self.stories.page.is_some(), |this| {
                 this.child(self.story_page_overlay(cx))
+            })
+            // Phase 9.1: story viewer overlay above the media viewer and
+            // story page (clicking a story in the archive/album/chat page
+            // opens the viewer over it).
+            .when(self.stories.viewer.is_open(), |this| {
+                match self.story_slot() {
+                    Some(slot) => this.child(slot),
+                    None => this.child(
+                        self.story_viewer_overlay(f32::from(window.viewport_size().width), cx),
+                    ),
+                }
             })
             // kit Phase 2 (redo): add-contact now hosted in a kit Dialog
             // via the shell sync — render wiring deleted.

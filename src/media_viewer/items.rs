@@ -115,16 +115,17 @@ fn photo_item(
     })
 }
 
-/// The viewer item of a photo or video with a self-destruct timer, which
-/// opens alone (tdesktop shows timed media without paging to its
-/// neighbours, so no other timer starts by browsing). View-once media has
-/// none: TDLib deletes it the moment it is opened, so the viewer would have
-/// nothing left to show.
+/// The viewer item of a photo or video with a self-destruct timer or
+/// view-once (`messageSelfDestructTypeImmediately`), which opens alone
+/// (tdesktop shows timed/view-once media without paging to its neighbours,
+/// so no other timer starts by browsing). Returns `None` when Telegram
+/// provides no downloadable media (e.g. mobile-only restricted media).
 pub fn timed_viewer_item(message: &HistoryMessage) -> Option<MediaViewerItem> {
     let timed = message.self_destruct.is_some_and(|sd| {
         matches!(
             sd.kind,
             crate::telegram::envelope::SelfDestructKind::Timer { .. }
+                | crate::telegram::envelope::SelfDestructKind::Immediately
         )
     });
     if !timed
@@ -491,8 +492,16 @@ mod tests {
             timed_viewer_item(&video).map(|item| item.kind),
             Some(MediaViewerKind::Video)
         );
-        // View-once media is deleted by TDLib when opened: no item.
+        // View-once media with downloadable content opens alone too; when
+        // Telegram restricts it (no sizes/file), it returns None.
         photo.self_destruct = sd(SelfDestructKind::Immediately);
+        assert_eq!(
+            timed_viewer_item(&photo).map(|item| item.kind),
+            Some(MediaViewerKind::Photo)
+        );
+        if let MessageContent::Photo(p) = &mut photo.content {
+            p.sizes.clear();
+        }
         assert!(timed_viewer_item(&photo).is_none());
     }
 

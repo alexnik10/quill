@@ -145,21 +145,38 @@ impl QuillApp {
                             this.delete_story_album(album_id, cx);
                         })),
                 );
+            let album_story_ids = story_ids.clone();
             for story_id in story_ids {
                 let label = label_for(story_id);
+                let list_ids = album_story_ids.clone();
                 detail = detail.child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap_2()
                         .px_2()
                         .py_1()
                         .rounded_md()
                         .bg(cx.theme().secondary)
                         .child(
                             div()
+                                .id(("story-page-album-view", story_id as u64))
+                                .flex_1()
+                                .min_w_0()
+                                .cursor_pointer()
+                                .rounded_sm()
+                                .px_1()
+                                .py_0p5()
+                                .role(gpui_kit::Role::Button)
+                                .aria_label(label.clone())
+                                .tab_index(0)
                                 .text_sm()
                                 .text_color(cx.theme().foreground)
+                                .hover(|style| style.bg(cx.theme().accent))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.open_story_from_page(chat_id, &list_ids, story_id, cx);
+                                }))
                                 .child(label),
                         )
                         .child(
@@ -335,19 +352,35 @@ impl QuillApp {
                 let story_id = *story_id;
                 let label = label_for(story_id);
                 let is_pinned = pinned.contains(&story_id);
+                let list_ids = chat_page_ids.clone();
                 posted_rows = posted_rows.child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
+                        .gap_2()
                         .px_2()
                         .py_1()
                         .rounded_md()
                         .bg(cx.theme().secondary)
                         .child(
                             div()
+                                .id(("story-page-posted-view", story_id as u64))
+                                .flex_1()
+                                .min_w_0()
+                                .cursor_pointer()
+                                .rounded_sm()
+                                .px_1()
+                                .py_0p5()
+                                .role(gpui_kit::Role::Button)
+                                .aria_label(label.clone())
+                                .tab_index(0)
                                 .text_sm()
                                 .text_color(cx.theme().foreground)
+                                .hover(|style| style.bg(cx.theme().accent))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.open_story_from_page(chat_id, &list_ids, story_id, cx);
+                                }))
                                 .child(label),
                         )
                         .child(
@@ -392,13 +425,24 @@ impl QuillApp {
                 .track_scroll(&archive_scroll)
                 .on_scroll(watch_scroll(cx, Self::story_archive_more));
             for story_id in &archived_ids {
-                let label = label_for(*story_id);
+                let story_id = *story_id;
+                let label = label_for(story_id);
+                let list_ids = archived_ids.clone();
                 archive_rows = archive_rows.child(
                     div()
+                        .id(("story-page-archive-view", story_id as u64))
+                        .cursor_pointer()
                         .px_2()
                         .py_1()
                         .rounded_md()
                         .bg(cx.theme().secondary)
+                        .hover(|style| style.bg(cx.theme().accent))
+                        .role(gpui_kit::Role::Button)
+                        .aria_label(label.clone())
+                        .tab_index(0)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_story_from_page(chat_id, &list_ids, story_id, cx);
+                        }))
                         .child(
                             div()
                                 .text_sm()

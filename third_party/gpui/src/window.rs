@@ -7547,9 +7547,17 @@ impl Window {
 
         let caused_invalidation = self.invalidator.update_count() > update_count_before;
         if caused_invalidation {
-            self.input_rate_tracker
-                .borrow_mut()
-                .record_input(Instant::now());
+            let now = Instant::now();
+            let mut tracker = self.input_rate_tracker.borrow_mut();
+            match &event {
+                PlatformInput::Scroll(_)
+                | PlatformInput::MouseDown(_)
+                | PlatformInput::MouseUp(_) => tracker.record_interaction(now),
+                PlatformInput::MouseMove(move_event) if move_event.pressed_button.is_some() => {
+                    tracker.record_interaction(now);
+                }
+                _ => tracker.record_input(now),
+            }
         }
         #[cfg(feature = "profiler")]
         self.window_profiler.end_input(caused_invalidation);

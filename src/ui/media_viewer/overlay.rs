@@ -101,6 +101,7 @@ impl QuillApp {
         let ttl = self.viewer_ttl();
         let protected =
             ttl.is_some()
+                || self.viewer_is_timed()
                 || self.viewer.state.current().zip(self.session()).is_some_and(
                     |(item, session)| session.chat_has_protected_content(item.chat_id),
                 );

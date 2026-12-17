@@ -9,6 +9,8 @@ use std::time::Instant;
 
 /// Tracks input event timestamps to determine if input is arriving at a high rate.
 /// Used for selective VRR (Variable Refresh Rate) optimization.
+const INTERACTION_SUSTAIN: Duration = Duration::from_millis(500);
+
 #[derive(Clone, Debug)]
 pub(crate) struct InputRateTracker {
     timestamps: Vec<Instant>,
@@ -40,6 +42,19 @@ impl InputRateTracker {
         let min_events = self.inputs_per_second as u128 * self.window.as_millis() / 1000;
         if self.timestamps.len() as u128 >= min_events {
             self.sustain_until = now + self.sustain_duration;
+        }
+    }
+
+    /// Quill: direct scrolling or pointer interaction in an unfocused visible
+    /// window bypasses the inactive-window 30 fps cap immediately, without
+    /// waiting for 60 events/sec, so mouse-wheel ticks and scroll glides
+    /// render at native refresh rate.
+    pub fn record_interaction(&mut self, now: Instant) {
+        self.timestamps.push(now);
+        self.prune_old_timestamps(now);
+        let until = now + INTERACTION_SUSTAIN;
+        if until > self.sustain_until {
+            self.sustain_until = until;
         }
     }
 
@@ -96,5 +111,15 @@ mod tests {
     fn the_tail_ends_150_ms_after_the_last_input() {
         let (tracker, last) = after_gesture(120);
         assert!(!tracker.is_high_rate(last + Duration::from_millis(151)));
+    }
+
+    #[test]
+    fn a_single_interaction_sustains_high_rate_for_500_ms() {
+        let mut tracker = InputRateTracker::default();
+        let now = Instant::now();
+        tracker.record_interaction(now);
+        assert!(tracker.is_high_rate(now));
+        assert!(tracker.is_high_rate(now + Duration::from_millis(450)));
+        assert!(!tracker.is_high_rate(now + Duration::from_millis(501)));
     }
 }

@@ -272,6 +272,57 @@ impl QuillApp {
     }
 
     pub(in crate::ui) fn close_media_viewer(&mut self, cx: &mut Context<Self>) {
+        // Burn/expire incoming view-once media or expired timed media on close
+        // so expired content is never retained (tdesktop `checkSingleViewMediaBurn`).
+        if let Some(item) = self.viewer.state.current().cloned()
+            && !self.viewer.state.source().is_profile()
+        {
+            let now_ms = quill::state::unix_ms_now();
+            let should_expire = self
+                .session()
+                .and_then(|s| {
+                    s.histories
+                        .get(&item.chat_id.0)?
+                        .messages
+                        .get(&item.message_id.0)
+                })
+                .is_some_and(|m| {
+                    !m.is_outgoing
+                        && m.self_destruct.is_some_and(|sd| {
+                            matches!(
+                                sd.kind,
+                                quill::telegram::envelope::SelfDestructKind::Immediately
+                            ) || quill::media_viewer::viewer_ttl(&sd, now_ms)
+                                .is_some_and(|ttl| ttl.left_ms == Some(0))
+                        })
+                });
+            if should_expire {
+                let expired_kind = match item.kind {
+                    quill::media_viewer::MediaViewerKind::Video => {
+                        quill::telegram::envelope::ExpiredKind::Video
+                    }
+                    _ => quill::telegram::envelope::ExpiredKind::Photo,
+                };
+                let expire = |session: &mut quill::state::Session| {
+                    if let Some(msg) = session
+                        .histories
+                        .get_mut(&item.chat_id.0)
+                        .and_then(|h| h.messages.get_mut(&item.message_id.0))
+                    {
+                        msg.content = quill::telegram::envelope::MessageContent::Action(Box::new(
+                            quill::telegram::envelope::ServiceAction::Expired(expired_kind),
+                        ));
+                        msg.self_destruct = None;
+                        session.revision = session.revision.saturating_add(1);
+                    }
+                };
+                if let Some(live) = self.live.as_mut() {
+                    expire(&mut live.driver.session);
+                } else if let Some(session) = self.demo_session.as_mut() {
+                    expire(session);
+                }
+            }
+        }
         self.viewer_leave_video_fullscreen();
         self.stop_viewer_video();
         self.viewer.closed();

@@ -436,9 +436,12 @@ pub fn collect_found_story_items(
 fn story_viewer_item(chat_id: ChatId, story: &ParsedStory) -> Option<StoryViewerItem> {
     let item = match &story.content {
         StoryContentView::Photo { sizes } => {
-            let largest = sizes
+            let Some(largest) = sizes
                 .iter()
-                .max_by_key(|size| i64::from(size.width) * i64::from(size.height))?;
+                .max_by_key(|size| i64::from(size.width) * i64::from(size.height))
+            else {
+                return Some(unsupported_story_item(chat_id, story));
+            };
             let mut display = vec![largest.file_id];
             for size in sizes {
                 if !display.contains(&size.file_id) {
@@ -464,7 +467,9 @@ fn story_viewer_item(chat_id: ChatId, story: &ParsedStory) -> Option<StoryViewer
             file_id,
             ..
         } => {
-            let download = (*thumb_file_id).or(*file_id)?;
+            let Some(download) = (*thumb_file_id).or(*file_id) else {
+                return Some(unsupported_story_item(chat_id, story));
+            };
             StoryViewerItem {
                 chat_id,
                 story_id: story.id,
@@ -499,20 +504,24 @@ fn story_viewer_item(chat_id: ChatId, story: &ParsedStory) -> Option<StoryViewer
             areas: story.areas.clone(),
             music: story.music.clone(),
         },
-        StoryContentView::Unsupported => StoryViewerItem {
-            chat_id,
-            story_id: story.id,
-            kind: StoryViewerKind::Unsupported,
-            display_file_ids: Vec::new(),
-            download_file_id: FileId(0),
-            caption: story.caption.clone(),
-            caption_entities: story.caption_entities.clone(),
-            duration_label: None,
-            areas: story.areas.clone(),
-            music: story.music.clone(),
-        },
+        StoryContentView::Unsupported => unsupported_story_item(chat_id, story),
     };
     Some(item)
+}
+
+fn unsupported_story_item(chat_id: ChatId, story: &ParsedStory) -> StoryViewerItem {
+    StoryViewerItem {
+        chat_id,
+        story_id: story.id,
+        kind: StoryViewerKind::Unsupported,
+        display_file_ids: Vec::new(),
+        download_file_id: FileId(0),
+        caption: story.caption.clone(),
+        caption_entities: story.caption_entities.clone(),
+        duration_label: None,
+        areas: story.areas.clone(),
+        music: story.music.clone(),
+    }
 }
 
 /// What TDLib hears when the story on screen changes from `previous` to

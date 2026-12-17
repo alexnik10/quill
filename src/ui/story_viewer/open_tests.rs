@@ -318,3 +318,21 @@ fn a_release_drops_what_the_viewer_had_open(cx: &mut TestAppContext) {
         assert!(open.notice.is_none());
     });
 }
+
+#[gpui_kit::test]
+fn opening_a_story_from_the_story_page_opens_the_viewer(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open_app(cx, "ready-story-viewer");
+    let vcx = &mut vcx;
+    app.update(vcx, |app, cx| {
+        app.close_story_viewer(cx);
+        app.open_story_from_page(ChatId(MAYA), &[5, 6], 6, cx);
+    });
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        assert!(app.stories.viewer.is_open());
+        assert_eq!(
+            app.stories.viewer.current().map(|item| item.key()),
+            Some((ChatId(MAYA), 6))
+        );
+    });
+}

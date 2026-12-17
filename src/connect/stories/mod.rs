@@ -546,8 +546,11 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
     }
 
-    /// Phase 9.7: the chat must exist for story-page requests.
+    /// Phase 9.7: the chat must exist for story-page requests (or be the
+    /// user's own account, whose Saved Messages chat may not be loaded yet).
     fn story_page_chat(&self, chat_id: ChatId) -> bool {
-        self.chats_path_active() && self.session.chats.contains_key(&chat_id.0)
+        self.chats_path_active()
+            && (self.session.chats.contains_key(&chat_id.0)
+                || Some(chat_id.0) == self.session.my_user_id)
     }
 }

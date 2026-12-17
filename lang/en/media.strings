@@ -892,3 +892,9 @@
 "qll_media_empty_gifs_chat" = "Share GIFs in this chat and\naccess them on any device you have.";
 "qll_media_empty_stories_chat" = "Stories posted to the profile\nwill be shown here.";
 "qll_media_empty_gifts_chat" = "Gifts shown on the profile\nwill be listed here.";
+"qll_media_view_once" = "View once";
+"qll_media_secret_photo_mobile" = "Self-destructing photo — view on mobile";
+"qll_media_secret_photo_loading" = "Loading self-destructing photo…";
+"qll_media_secret_photo_tap" = "Self-destructing photo — tap to view";
+"qll_media_secret_video_mobile" = "Self-destructing video — view on mobile";
+"qll_media_secret_video_tap" = "Self-destructing video — tap to view";
