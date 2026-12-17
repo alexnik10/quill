@@ -591,13 +591,13 @@ mod tests {
         let mut set = ByteRangeSet::default();
         set.insert(100, 50);
         set.insert(0, 100);
-        assert_eq!(set.ranges(), &[0..150]);
+        assert_eq!(set.ranges(), std::slice::from_ref(&(0..150)));
 
         set.insert(200, 100);
         assert_eq!(set.ranges(), &[0..150, 200..300]);
 
         set.insert(140, 70);
-        assert_eq!(set.ranges(), &[0..300]);
+        assert_eq!(set.ranges(), std::slice::from_ref(&(0..300)));
         assert_eq!(set.total_bytes(), 300);
         assert_eq!(set.contiguous_available_from(50), 250);
         assert_eq!(set.contiguous_available_from(300), 0);
