@@ -43,8 +43,8 @@ pub use boost::{
 pub use controls::{
     VIEWER_FADE_MS, VIEWER_HIDE_MS, VIEWER_SEEK_LONG_SECS, VIEWER_SEEK_SECS, VIEWER_SHOW_MS,
     VIEWER_WAIT_HIDE_MS, ViewerKeyAction, ViewerKeyMods, ViewerVideoStart, controls_fade_ms,
-    controls_hide_wait_ms, controls_should_hide, decide_viewer_video_start, seek_target_secs,
-    viewer_delete_gate, viewer_key_action,
+    controls_hide_wait_ms, controls_should_hide, decide_viewer_video_start,
+    decide_viewer_video_start_with_stream, seek_target_secs, viewer_delete_gate, viewer_key_action,
 };
 pub use files::{
     PICTURE_FILE_AUTO_DOWNLOAD_MAX, READ_BYTES_LIMIT, collect_file_items, file_viewer_item,
@@ -207,6 +207,9 @@ pub struct MediaViewerItem {
     /// Natural pixel size (photo's largest size / video frame) when known:
     /// the viewer sizes the media to fit its frame from this.
     pub natural_size: Option<(i32, i32)>,
+    /// Video only: `video.supports_streaming` from TDLib (`false` when
+    /// streaming is unsupported or unknown).
+    pub supports_streaming: bool,
     /// Video only: the renditions the quality picker offers, tallest
     /// first. Empty when the video has a single quality.
     pub quality_options: Vec<VideoQualityOption>,

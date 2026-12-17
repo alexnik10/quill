@@ -566,6 +566,9 @@ impl QuillApp {
         // A parked voice note or song starts when its file lands, under the
         // lock too, as tdesktop's player plays on while locked; the lock
         // dropped the parked clips.
+        if !self.lock_waits() {
+            self.feed_active_video_streams(cx);
+        }
         self.resume_play_intent(cx);
         // Documents that finished go where the user saves files; locked,
         // they wait for the unlock (the copy shows a note).

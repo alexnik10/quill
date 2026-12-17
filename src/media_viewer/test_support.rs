@@ -18,6 +18,7 @@ pub(super) fn item(kind: MediaViewerKind, message_id: i64) -> MediaViewerItem {
         caption: String::new(),
         caption_entities: Vec::new(),
         duration_label: None,
+        supports_streaming: false,
         natural_size: None,
         quality_options: Vec::new(),
     }

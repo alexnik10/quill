@@ -27,6 +27,7 @@ use super::transport::{
 use super::{Backend, ErrorKind, Picture, PictureStats, PlayerError, Present, Pulled, Purpose};
 use quill::clock::Instant;
 use quill::video_decode::{BgraPool, OpenOptions, PixelOutput, Pixels, Player, VideoFrame};
+use quill::video_stream::StreamBuffer;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -105,6 +106,7 @@ enum OnScreen {
 
 pub(super) struct FfmpegBackend {
     path: PathBuf,
+    stream: Option<Arc<StreamBuffer>>,
     options: OpenOptions,
     player: Player,
     sound: Option<StreamSound>,
@@ -155,9 +157,33 @@ impl FfmpegBackend {
         Ok(Self::with_player(path, options, player))
     }
 
+    pub(super) fn open_stream(
+        stream: Arc<StreamBuffer>,
+        purpose: Purpose,
+    ) -> Result<Self, PlayerError> {
+        let options = options(purpose);
+        let player = Player::open_stream(stream.clone(), options.clone())
+            .map_err(|err| PlayerError::new(ErrorKind::Unsupported, err))?;
+        Ok(Self::with_stream_player(stream, options, player))
+    }
+
     fn with_player(path: &Path, options: OpenOptions, player: Player) -> Self {
+        Self::with_parts(path, None, options, player)
+    }
+
+    fn with_stream_player(stream: Arc<StreamBuffer>, options: OpenOptions, player: Player) -> Self {
+        Self::with_parts(Path::new(""), Some(stream), options, player)
+    }
+
+    fn with_parts(
+        path: &Path,
+        stream: Option<Arc<StreamBuffer>>,
+        options: OpenOptions,
+        player: Player,
+    ) -> Self {
         Self {
             path: path.to_path_buf(),
+            stream,
             output: options.output,
             options,
             player,
@@ -178,6 +204,9 @@ impl FfmpegBackend {
         #[cfg(test)]
         if let Some(reopen) = self.reopen_with.take() {
             return Player::with_demuxer(reopen()?, options.clone());
+        }
+        if let Some(stream) = &self.stream {
+            return Player::open_stream(stream.clone(), options.clone());
         }
         Player::open(&self.path, options.clone())
     }
@@ -323,8 +352,13 @@ impl Backend for FfmpegBackend {
             ),
             position: self.player.position(),
             duration,
-            // A local file: everything is there once it is open.
-            buffered: duration.map(|end| vec![0.0..end]).unwrap_or_default(),
+            // A local file: everything is there once it is open; a stream
+            // reports its downloaded byte ranges mapped to duration.
+            buffered: match (&self.stream, duration) {
+                (Some(stream), Some(end)) => stream.buffered_time_ranges(end),
+                (None, Some(end)) => vec![0.0..end],
+                (_, None) => Vec::new(),
+            },
             has_sound: self.sound.is_some(),
         }
     }

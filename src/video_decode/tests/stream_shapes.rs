@@ -225,6 +225,7 @@ impl Rig {
             shared: shared.clone(),
             presenting: Presenting::AwaitingFirst,
             bgra: Default::default(),
+            stream: None,
             thread: None,
         };
         let tap = player.take_audio_tap();

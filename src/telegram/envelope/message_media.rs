@@ -208,12 +208,16 @@ pub enum LocalFileState {
         path: String,
         can_download: bool,
         downloaded_size: i64,
+        download_offset: i64,
+        downloaded_prefix_size: i64,
     },
     /// A download runs.
     Downloading {
         path: String,
         can_download: bool,
         downloaded_size: i64,
+        download_offset: i64,
+        downloaded_prefix_size: i64,
     },
     /// Fully on disk and readable.
     Complete {
@@ -263,6 +267,8 @@ impl LocalFileState {
                 path,
                 can_download: can_be_downloaded,
                 downloaded_size,
+                download_offset: 0,
+                downloaded_prefix_size: 0,
             }
         } else if path.is_empty() && downloaded_size == 0 {
             Self::Absent {
@@ -273,7 +279,41 @@ impl LocalFileState {
                 path,
                 can_download: can_be_downloaded,
                 downloaded_size,
+                download_offset: 0,
+                downloaded_prefix_size: 0,
             }
+        }
+    }
+
+    /// Attach TDLib's `download_offset` and `downloaded_prefix_size` to a
+    /// partial or downloading local file state.
+    pub fn with_prefix(self, download_offset: i64, downloaded_prefix_size: i64) -> Self {
+        match self {
+            Self::Partial {
+                path,
+                can_download,
+                downloaded_size,
+                ..
+            } => Self::Partial {
+                path,
+                can_download,
+                downloaded_size,
+                download_offset,
+                downloaded_prefix_size,
+            },
+            Self::Downloading {
+                path,
+                can_download,
+                downloaded_size,
+                ..
+            } => Self::Downloading {
+                path,
+                can_download,
+                downloaded_size,
+                download_offset,
+                downloaded_prefix_size,
+            },
+            other => other,
         }
     }
 
@@ -350,6 +390,37 @@ impl LocalFileState {
                 downloaded_size, ..
             }
             | Self::Complete {
+                downloaded_size, ..
+            } => *downloaded_size,
+            Self::Absent { .. } | Self::Uploading { .. } => 0,
+        }
+    }
+
+    /// Byte offset from which the current/last partial download started.
+    pub fn download_offset(&self) -> i64 {
+        match self.local() {
+            Self::Partial {
+                download_offset, ..
+            }
+            | Self::Downloading {
+                download_offset, ..
+            } => *download_offset,
+            Self::Complete { .. } | Self::Absent { .. } | Self::Uploading { .. } => 0,
+        }
+    }
+
+    /// Contiguous readable bytes starting at [`Self::download_offset`].
+    pub fn downloaded_prefix_size(&self) -> i64 {
+        match self.local() {
+            Self::Partial {
+                downloaded_prefix_size,
+                ..
+            }
+            | Self::Downloading {
+                downloaded_prefix_size,
+                ..
+            } => *downloaded_prefix_size,
+            Self::Complete {
                 downloaded_size, ..
             } => *downloaded_size,
             Self::Absent { .. } | Self::Uploading { .. } => 0,
@@ -564,6 +635,10 @@ pub(crate) fn parse_file(value: Option<&Value>) -> Result<ParsedFile, ParseError
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
                 int53_or_zero(local.and_then(|l| l.get("downloaded_size"))),
+            )
+            .with_prefix(
+                int53_or_zero(local.and_then(|l| l.get("download_offset"))),
+                int53_or_zero(local.and_then(|l| l.get("downloaded_prefix_size"))),
             );
             let uploading = value
                 .get("remote")

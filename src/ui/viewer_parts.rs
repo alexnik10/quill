@@ -9,7 +9,23 @@ use super::viewer_state::DeferredOpen;
 use gpui_kit::*;
 use quill::ids::MessageId;
 use quill::media_viewer::ViewerOrientation;
+use quill::video_stream::StreamBuffer;
 use std::path::PathBuf;
+use std::sync::Arc;
+
+/// Progressive streaming handle owned by the viewer (or PiP) while the
+/// clip is not yet fully on disk. Dropping it cancels the buffer and its
+/// background TDLib driver task.
+pub(in crate::ui) struct ActiveVideoStream {
+    pub(in crate::ui) buffer: Arc<StreamBuffer>,
+    pub(in crate::ui) _driver: Task<()>,
+}
+
+impl Drop for ActiveVideoStream {
+    fn drop(&mut self) {
+        self.buffer.cancel();
+    }
+}
 
 /// The clip of the item the viewer shows.
 #[derive(Default)]
@@ -20,6 +36,8 @@ pub(super) enum ViewerClip {
     Playing {
         item: MessageId,
         player: VideoPlayer,
+        /// Progressive stream driving `player`, if opened before full download.
+        stream: Option<ActiveVideoStream>,
         /// The media-session tick (media keys and the OS Now Playing
         /// widget, 250 ms) lives as long as the clip does.
         tick: Option<Task<()>>,
@@ -80,15 +98,29 @@ impl ViewerClip {
         }
     }
 
-    /// The clip of `item` plays on `player`.
-    pub(super) fn play(&mut self, item: MessageId, player: VideoPlayer) {
+    /// The clip of `item` plays on `player` backed by an optional
+    /// progressive stream.
+    pub(super) fn play_with_stream(
+        &mut self,
+        item: MessageId,
+        player: VideoPlayer,
+        stream: Option<ActiveVideoStream>,
+    ) {
         *self = Self::Playing {
             item,
             player,
+            stream,
             tick: None,
             error: None,
             pause: LoopPause::Free,
         };
+    }
+
+    pub(super) fn stream(&self) -> Option<&ActiveVideoStream> {
+        match self {
+            Self::Playing { stream, .. } => stream.as_ref(),
+            _ => None,
+        }
     }
 
     pub(super) fn animate(&mut self, item: MessageId, path: PathBuf) {
@@ -120,10 +152,12 @@ impl ViewerClip {
         *self = Self::None;
     }
 
-    /// Hand the player out; the clip is over.
-    pub(super) fn take_player(&mut self) -> Option<VideoPlayer> {
+    /// Hand the player and its optional progressive stream out; the clip is over.
+    pub(super) fn take_player_and_stream(
+        &mut self,
+    ) -> Option<(VideoPlayer, Option<ActiveVideoStream>)> {
         match std::mem::take(self) {
-            Self::Playing { player, .. } => Some(player),
+            Self::Playing { player, stream, .. } => Some((player, stream)),
             other => {
                 *self = other;
                 None

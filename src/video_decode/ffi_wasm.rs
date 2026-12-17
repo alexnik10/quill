@@ -23,6 +23,13 @@ impl FfiDemuxer {
         Err("Video playback is unavailable in the web demo".into())
     }
 
+    pub(super) fn open_stream(
+        _stream: std::sync::Arc<crate::video_stream::StreamBuffer>,
+        _options: &OpenOptions,
+    ) -> Result<Self, String> {
+        Err("Video playback is unavailable in the web demo".into())
+    }
+
     pub(super) fn with_bgra_pool(self, _pool: BgraPool) -> Self {
         self
     }

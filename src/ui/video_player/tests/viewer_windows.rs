@@ -94,6 +94,13 @@ fn chat_window_with_clip(
                 file.local.downloaded_size(),
             );
         });
+        if !local
+            && let Some(history) = session.histories.get_mut(&CHAT.0)
+            && let Some(msg) = history.messages.get_mut(&CLIP.0)
+            && let quill::telegram::envelope::MessageContent::Video(video) = &mut msg.content
+        {
+            video.supports_streaming = false;
+        }
         if let Some(chat) = session.chats.get_mut(&CHAT.0) {
             chat.unread_count = 0;
         }

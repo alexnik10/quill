@@ -49,13 +49,25 @@ pub fn download_file(extra: RequestId, file_id: FileId, priority: i32) -> String
 /// schema: "downloaded ... before the download will automatically be
 /// canceled"). Used to preload a video prefix.
 pub fn download_file_range(extra: RequestId, file_id: FileId, priority: i32, limit: i64) -> String {
+    download_file_at(extra, file_id, priority, 0, limit)
+}
+
+/// `downloadFile` starting at `offset` for `limit` bytes (`limit` 0 = to
+/// the end of the file). Used for progressive video streaming and seeks.
+pub fn download_file_at(
+    extra: RequestId,
+    file_id: FileId,
+    priority: i32,
+    offset: i64,
+    limit: i64,
+) -> String {
     json!({
         "@type": "downloadFile",
         "@extra": extra.as_extra(),
         "file_id": file_id.0,
         "priority": priority,
-        "offset": 0,
-        "limit": limit,
+        "offset": offset.max(0),
+        "limit": limit.max(0),
         "synchronous": false,
     })
     .to_string()

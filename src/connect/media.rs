@@ -7,7 +7,8 @@ use crate::story_preload::PreloadRequest;
 use crate::telegram::requests::{
     add_file_to_downloads as add_file_to_downloads_request,
     cancel_download_file as cancel_download_file_request, delete_file as delete_file_request,
-    download_file as download_file_request, download_file_range as download_file_range_request,
+    download_file as download_file_request, download_file_at as download_file_at_request,
+    download_file_range as download_file_range_request,
     remove_all_files_from_downloads as remove_all_files_from_downloads_request,
     remove_file_from_downloads as remove_file_from_downloads_request,
     toggle_all_downloads_are_paused as toggle_all_downloads_are_paused_request,
@@ -277,6 +278,50 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.session.media.downloads.begin(file_id.0, origin);
         match self.sender.send_json(&download_file_range_request(
             extra, file_id, priority, limit,
+        )) {
+            Ok(()) => Ok(Some(extra)),
+            Err(err) => {
+                self.session.requests.take(extra);
+                self.session.unstick_download(file_id.0);
+                Err(err)
+            }
+        }
+    }
+
+    /// Progressive video streaming request: `downloadFile` at `offset` for
+    /// `limit` bytes (`0` = to EOF) at `USER_DOWNLOAD_PRIORITY`. Sending a
+    /// new offset replaces the previous range in TDLib.
+    pub fn download_file_stream(
+        &mut self,
+        file_id: FileId,
+        offset: i64,
+        limit: i64,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        if file_id.0 == 0
+            || self
+                .session
+                .media
+                .files
+                .get(&file_id.0)
+                .is_some_and(|file| file.usable_path().is_some())
+        {
+            return Ok(None);
+        }
+        self.note_view_file(file_id);
+        let extra = self.session.request_download(file_id);
+        self.session
+            .media
+            .downloads
+            .begin(file_id.0, DownloadOrigin::User);
+        match self.sender.send_json(&download_file_at_request(
+            extra,
+            file_id,
+            USER_DOWNLOAD_PRIORITY,
+            offset,
+            limit,
         )) {
             Ok(()) => Ok(Some(extra)),
             Err(err) => {

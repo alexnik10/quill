@@ -37,6 +37,10 @@
 
 typedef struct Ctx {
   AVFormatContext *fmt;
+  AVIOContext *avio;
+  void *stream_opaque;
+  QvStreamReadFn stream_read;
+  QvStreamSeekFn stream_seek;
   AVCodecContext *vdec;
   AVCodecContext *adec;
   int vidx;
@@ -236,16 +240,11 @@ static void output_size(const Ctx *c, int w, int h, AVRational sar, int *ow,
     *oh = 1;
 }
 
-void *qv_open(const char *path, const QvOptions *options, char *err,
-              int32_t err_len) {
+static Ctx *alloc_ctx(const QvOptions *options, char *err, int32_t err_len) {
   static int quiet = 0;
   if (!quiet) {
     av_log_set_level(AV_LOG_ERROR);
     quiet = 1;
-  }
-  if (!path || !options) {
-    set_err(err, err_len, "invalid arguments", 0);
-    return NULL;
   }
   Ctx *c = calloc(1, sizeof *c);
   if (!c) {
@@ -262,18 +261,12 @@ void *qv_open(const char *path, const QvOptions *options, char *err,
   c->out_fmt = QV_PIXEL_BGRA;
   c->threads = options->threads;
   c->hw_fmt = AV_PIX_FMT_NONE;
+  return c;
+}
 
-  /* Local files only: no network or other protocols, ever. */
-  AVDictionary *opts = NULL;
-  av_dict_set(&opts, "protocol_whitelist", "file", 0);
-  int r = avformat_open_input(&c->fmt, path, NULL, &opts);
-  av_dict_free(&opts);
-  if (r < 0) {
-    set_err(err, err_len, "can't open the file", r);
-    free(c);
-    return NULL;
-  }
-  r = avformat_find_stream_info(c->fmt, NULL);
+static void *finish_open(Ctx *c, const QvOptions *options, char *err,
+                         int32_t err_len) {
+  int r = avformat_find_stream_info(c->fmt, NULL);
   if (r < 0) {
     set_err(err, err_len, "can't read the file", r);
     qv_close(c);
@@ -373,6 +366,96 @@ void *qv_open(const char *path, const QvOptions *options, char *err,
     return NULL;
   }
   return c;
+}
+
+void *qv_open(const char *path, const QvOptions *options, char *err,
+              int32_t err_len) {
+  if (!path || !options) {
+    set_err(err, err_len, "invalid arguments", 0);
+    return NULL;
+  }
+  Ctx *c = alloc_ctx(options, err, err_len);
+  if (!c)
+    return NULL;
+
+  /* Local files only: no network or other protocols, ever. */
+  AVDictionary *opts = NULL;
+  av_dict_set(&opts, "protocol_whitelist", "file", 0);
+  int r = avformat_open_input(&c->fmt, path, NULL, &opts);
+  av_dict_free(&opts);
+  if (r < 0) {
+    set_err(err, err_len, "can't open the file", r);
+    free(c);
+    return NULL;
+  }
+  return finish_open(c, options, err, err_len);
+}
+
+static int qv_avio_read(void *opaque, uint8_t *buf, int buf_size) {
+  Ctx *c = opaque;
+  if (!c || !c->stream_read || !buf || buf_size <= 0)
+    return AVERROR_EXTERNAL;
+  int32_t r = c->stream_read(c->stream_opaque, buf, (int32_t)buf_size);
+  if (r == QV_STREAM_EOF || r == 0)
+    return AVERROR_EOF;
+  if (r < 0)
+    return AVERROR_EXTERNAL;
+  return r;
+}
+
+static int64_t qv_avio_seek(void *opaque, int64_t offset, int whence) {
+  Ctx *c = opaque;
+  if (!c || !c->stream_seek)
+    return -1;
+  whence &= ~AVSEEK_FORCE;
+  int32_t w = (whence == AVSEEK_SIZE) ? QV_SEEK_SIZE : (int32_t)whence;
+  return c->stream_seek(c->stream_opaque, offset, w);
+}
+
+void *qv_open_stream(void *opaque, QvStreamReadFn read_fn,
+                     QvStreamSeekFn seek_fn, const QvOptions *options, char *err,
+                     int32_t err_len) {
+  if (!read_fn || !seek_fn || !options) {
+    set_err(err, err_len, "invalid arguments", 0);
+    return NULL;
+  }
+  Ctx *c = alloc_ctx(options, err, err_len);
+  if (!c)
+    return NULL;
+  c->stream_opaque = opaque;
+  c->stream_read = read_fn;
+  c->stream_seek = seek_fn;
+
+  enum { AVIO_BUF_SIZE = 64 * 1024 };
+  uint8_t *avio_buf = av_malloc(AVIO_BUF_SIZE);
+  if (!avio_buf) {
+    set_err(err, err_len, "out of memory", 0);
+    free(c);
+    return NULL;
+  }
+  c->avio = avio_alloc_context(avio_buf, AVIO_BUF_SIZE, 0, c, qv_avio_read,
+                               NULL, qv_avio_seek);
+  if (!c->avio) {
+    av_free(avio_buf);
+    set_err(err, err_len, "out of memory", 0);
+    free(c);
+    return NULL;
+  }
+  c->fmt = avformat_alloc_context();
+  if (!c->fmt) {
+    set_err(err, err_len, "out of memory", 0);
+    qv_close(c);
+    return NULL;
+  }
+  c->fmt->pb = c->avio;
+  c->fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
+  int r = avformat_open_input(&c->fmt, NULL, NULL, NULL);
+  if (r < 0) {
+    set_err(err, err_len, "can't open the stream", r);
+    qv_close(c);
+    return NULL;
+  }
+  return finish_open(c, options, err, err_len);
 }
 
 void qv_info(void *ctx, QvInfo *out) {
@@ -982,6 +1065,10 @@ void qv_close(void *ctx) {
   avcodec_free_context(&c->vdec);
   avcodec_free_context(&c->adec);
   avformat_close_input(&c->fmt);
+  if (c->avio) {
+    av_freep(&c->avio->buffer);
+    avio_context_free(&c->avio);
+  }
   drop_held(c);
   av_packet_free(&c->pkt);
   av_frame_free(&c->frame);

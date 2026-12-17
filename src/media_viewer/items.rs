@@ -29,6 +29,7 @@ pub fn profile_photo_items<'a>(
             caption: String::new(),
             caption_entities: Vec::new(),
             duration_label: None,
+            supports_streaming: false,
             quality_options: Vec::new(),
             natural_size: (photo.width > 0 && photo.height > 0)
                 .then_some((photo.width, photo.height)),
@@ -107,6 +108,7 @@ fn photo_item(
         caption: photo.caption.clone(),
         caption_entities: photo.caption_entities.clone(),
         duration_label: None,
+        supports_streaming: false,
         quality_options: Vec::new(),
         natural_size: photo
             .largest_size()
@@ -170,6 +172,7 @@ pub fn poll_option_viewer_item(
                 caption: String::new(),
                 caption_entities: Vec::new(),
                 duration_label: Some(format_voice_duration(video.duration)),
+                supports_streaming: false,
                 quality_options: Vec::new(),
                 natural_size: (video.width > 0 && video.height > 0)
                     .then_some((video.width, video.height)),
@@ -196,6 +199,7 @@ pub fn poll_option_viewer_item(
                 caption: String::new(),
                 caption_entities: Vec::new(),
                 duration_label: Some(format_voice_duration(animation.duration)),
+                supports_streaming: false,
                 quality_options: Vec::new(),
                 natural_size: (animation.width > 0 && animation.height > 0)
                     .then_some((animation.width, animation.height)),
@@ -262,6 +266,7 @@ fn viewer_item_for(message: &HistoryMessage, allow_secret: bool) -> Option<Media
                 duration_label: Some(format_voice_duration(video.duration)),
                 natural_size: (video.width > 0 && video.height > 0)
                     .then_some((video.width, video.height)),
+                supports_streaming: video.supports_streaming,
                 quality_options: build_quality_options(
                     video.file_id,
                     video.width,
@@ -292,6 +297,7 @@ fn viewer_item_for(message: &HistoryMessage, allow_secret: bool) -> Option<Media
                 caption: animation.caption.clone(),
                 caption_entities: animation.caption_entities.clone(),
                 duration_label: Some(format_voice_duration(animation.duration)),
+                supports_streaming: false,
                 quality_options: Vec::new(),
                 natural_size: (animation.width > 0 && animation.height > 0)
                     .then_some((animation.width, animation.height)),

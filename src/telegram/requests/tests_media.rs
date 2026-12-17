@@ -329,6 +329,18 @@ fn download_file_range_limits_the_prefix() {
 }
 
 #[test]
+fn download_file_at_sets_offset_and_limit() {
+    let json = download_file_at(RequestId(14), FileId(46), 32, 1_048_576, 524_288);
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v["@type"], "downloadFile");
+    assert_eq!(v["file_id"], 46);
+    assert_eq!(v["priority"], 32);
+    assert_eq!(v["offset"], 1_048_576);
+    assert_eq!(v["limit"], 524_288);
+    assert_eq!(v["synchronous"], false);
+}
+
+#[test]
 fn cancel_download_file_shape_matches_1_8_67() {
     // `cancelDownloadFile file_id:int32 only_if_pending:Bool = Ok;`
     // (schema 1.8.67, line 13991).

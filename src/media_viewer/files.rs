@@ -135,6 +135,7 @@ pub fn file_viewer_item(message: &HistoryMessage) -> Option<MediaViewerItem> {
         caption: doc.caption.clone(),
         caption_entities: doc.caption_entities.clone(),
         duration_label: None,
+        supports_streaming: false,
         // The thumbnail has the picture's proportions (its pixel size is
         // only known once the file is decoded).
         natural_size: thumb
