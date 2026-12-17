@@ -37,11 +37,8 @@ jobs:
       targets: linux-x86_64 linux-aarch64
       mode: build
 
-  linux-package:
-    name: linux-package (${{ matrix.arch }})
-    needs: calls
-    # One native build per CPU, both on Ubuntu 22.04 so the package needs
-    # glibc 2.35 at most (docs/decisions/linux-arm64.md).
+  linux-build:
+    name: linux-build (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
@@ -62,6 +59,7 @@ jobs:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
+          shared-key: linux-package-${{ matrix.arch }}
           # A credential build's target/ holds the embedded pair (dep-info
           # records env values): never save it to the shared cache.
           save-if: ${{ !inputs.embed_credentials }}
@@ -69,12 +67,57 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake gperf git patchelf pkg-config curl unzip file \
+            build-essential cmake pkg-config \
             zlib1g-dev libssl-dev libgtk-3-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libwebkit2gtk-4.1-dev libsoup-3.0-dev \
             libwayland-dev libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libfontconfig-dev \
             libfreetype-dev libasound2-dev libpulse-dev libvulkan-dev libdbus-1-dev libclang-dev nasm \
             libxcomposite1 libxdamage1 libxrandr2 libxtst6
+      # The secrets reach only this step, as compile-time env read by
+      # option_env! (src/credentials.rs). GitHub masks them in the log; nothing
+      # here prints them.
+      - name: build release ui
+        env:
+          QUILL_RELEASE_VERSION: ${{ inputs.version }}
+          QUILL_BUILD_TELEGRAM_API_ID: ${{ inputs.embed_credentials && secrets.TELEGRAM_API_ID || '' }}
+          QUILL_BUILD_TELEGRAM_API_HASH: ${{ inputs.embed_credentials && secrets.TELEGRAM_API_HASH || '' }}
+        run: cargo build --release --features ui --locked
+      - name: build mini-app helper (WebKitGTK)
+        run: cargo build --release --locked -p quill-webview
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-linux-${{ matrix.arch }}-exe
+          path: |
+            target/release/quill
+            target/release/quill-cli
+            target/release/quill-webview
+          retention-days: 3
+          if-no-files-found: error
+
+  linux-native:
+    name: linux-native (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-native-${{ matrix.arch }}
+      - name: apt dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake gperf git pkg-config curl unzip \
+            zlib1g-dev libssl-dev nasm
       - name: restore TDLib build
         id: tdlib-cache
         uses: actions/cache/restore@v6
@@ -119,6 +162,48 @@ jobs:
       # breaks either fails here.
       - name: hub tests against the built TDLib
         run: QUILL_TDJSON_PATH="$PWD/native/prefix/lib/libtdjson.so" QUILL_TEST_HUB_EXIT_RUNS=50 cargo test --no-default-features --locked --lib -- --ignored --nocapture blocked_receive live_exit
+      - name: pack native prefixes
+        run: tar -cf "$RUNNER_TEMP/linux-native.tar" native/prefix vendor/ffmpeg/prefix
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-linux-${{ matrix.arch }}-native
+          path: ${{ runner.temp }}/linux-native.tar
+          retention-days: 3
+          if-no-files-found: error
+
+  linux-package:
+    name: linux-package (${{ matrix.arch }})
+    needs: [calls, linux-build, linux-native]
+    # One native build per CPU, both on Ubuntu 22.04 so the package needs
+    # glibc 2.35 at most (docs/decisions/linux-arm64.md).
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    # For the embedded-credentials check below (see linux-build).
+    environment: ${{ inputs.embed_credentials && github.ref == 'refs/heads/main' && 'build-credentials' || '' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: apt dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends patchelf file
+      - uses: actions/download-artifact@v8
+        with:
+          name: quill-linux-${{ matrix.arch }}-exe
+          path: target/release
+      - uses: actions/download-artifact@v8
+        with:
+          name: quill-linux-${{ matrix.arch }}-native
+          path: ${{ runner.temp }}/native
+      - name: unpack native prefixes and restore permissions
+        run: |
+          tar -xf "$RUNNER_TEMP/native/linux-native.tar"
+          chmod +x target/release/quill target/release/quill-cli target/release/quill-webview
       # The call library (docs/decisions/tgcalls-engine.md), built against
       # this same FFmpeg by quill-calls.yml earlier in the run.
       - name: download libquill_calls
@@ -126,17 +211,6 @@ jobs:
         with:
           name: quill-calls-linux-${{ matrix.arch }}
           path: vendor/quill-calls
-      # The secrets reach only this step, as compile-time env read by
-      # option_env! (src/credentials.rs). GitHub masks them in the log; nothing
-      # here prints them.
-      - name: build release ui
-        env:
-          QUILL_RELEASE_VERSION: ${{ inputs.version }}
-          QUILL_BUILD_TELEGRAM_API_ID: ${{ inputs.embed_credentials && secrets.TELEGRAM_API_ID || '' }}
-          QUILL_BUILD_TELEGRAM_API_HASH: ${{ inputs.embed_credentials && secrets.TELEGRAM_API_HASH || '' }}
-        run: cargo build --release --features ui --locked
-      - name: build mini-app helper (WebKitGTK)
-        run: cargo build --release --locked -p quill-webview
       - name: package
         run: bash scripts/linux-package.sh
       - name: check package (ELF dependencies)

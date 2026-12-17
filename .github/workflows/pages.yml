@@ -37,6 +37,10 @@ jobs:
           toolchain: 1.100.1
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
+      - name: Install build tools (binaryen, flatpak, ostree, gnupg)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq binaryen flatpak ostree gnupg >/dev/null
       - name: Build interactive WASM demo
         run: |
           WBG_VER="0.2.130"
@@ -59,17 +63,12 @@ jobs:
           rm -f "$WBG_TGZ"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq binaryen >/dev/null || true
           CARGO_BUILD_JOBS=$(nproc) bash scripts/build-wasm-demo.sh site/wasm-demo
       - name: Flatpak repo
         env:
           GH_TOKEN: ${{ github.token }}
           FLATPAK_GPG_KEY: ${{ secrets.FLATPAK_GPG_KEY }}
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq flatpak ostree gnupg >/dev/null
-          bash scripts/site-flatpak-repo.sh site/flatpak
+        run: bash scripts/site-flatpak-repo.sh site/flatpak
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
