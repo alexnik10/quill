@@ -240,6 +240,10 @@ impl QuillApp {
         let player = match VideoPlayer::open_stream(stream.clone(), purpose, hint, cx) {
             Ok(player) => player,
             Err(err) => {
+                stream.cancel();
+                if let Some(live) = self.live.as_mut() {
+                    let _ = live.driver.cancel_download(play_id);
+                }
                 self.stop_viewer_video();
                 self.viewer.clip.fail(viewer_error_message(item, &err));
                 cx.notify();
@@ -330,6 +334,11 @@ impl QuillApp {
                 Ok(None) => {}
                 Err(_) => stream.fail(tr(keys::Q_OPS_COULD_NOT_DOWNLOAD_PLEASE_TRY)),
             }
+        } else if let Some(session) = self.demo_session.as_mut()
+            && session.wants_play_download(stream.file_id())
+        {
+            session.begin_user_download(stream.file_id());
+            stream.note_download_requested(offset);
         }
         cx.notify();
     }
@@ -357,7 +366,11 @@ impl QuillApp {
         };
         let mut changed = false;
         for stream in live_streams {
-            if let Some(file) = session.media.files.get(&stream.file_id().0) {
+            let file_id = stream.file_id().0;
+            if session.media.downloads.is_failed(file_id) {
+                stream.fail(tr(keys::Q_OPS_COULD_NOT_DOWNLOAD_PLEASE_TRY));
+                changed = true;
+            } else if let Some(file) = session.media.files.get(&file_id) {
                 stream.on_file_update(file);
                 changed = true;
             }

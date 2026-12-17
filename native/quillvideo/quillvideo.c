@@ -407,6 +407,7 @@ static int64_t qv_avio_seek(void *opaque, int64_t offset, int whence) {
   Ctx *c = opaque;
   if (!c || !c->stream_seek)
     return -1;
+  whence &= ~AVSEEK_FORCE;
   int32_t w = (whence == AVSEEK_SIZE) ? QV_SEEK_SIZE : (int32_t)whence;
   return c->stream_seek(c->stream_opaque, offset, w);
 }

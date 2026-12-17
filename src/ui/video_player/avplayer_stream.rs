@@ -214,6 +214,7 @@ impl Drop for StreamResourceLoader {
     fn drop(&mut self) {
         let mut state = lock_or_recover(&self.state);
         state.stream.cancel();
+        state.fulfill_pending();
         state.pending.clear();
     }
 }

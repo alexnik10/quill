@@ -168,6 +168,10 @@ type DataAvailableWake = Box<dyn Fn() + Send + Sync>;
 type NeedWake = (Arc<NeedDataWake>, u64);
 type ReadyRead = (PathBuf, usize, Option<NeedWake>);
 
+/// Maximum consecutive times TDLib may stop an active stream download
+/// without delivering bytes at the requested offset before failing the stream.
+const MAX_STALL_RETRIES: u8 = 2;
+
 struct Inner {
     status: StreamStatus,
     local_path: Option<PathBuf>,
@@ -178,6 +182,9 @@ struct Inner {
     /// Last offset requested by a reader miss/read-ahead so we don't spam
     /// duplicate wakes for the same offset.
     last_woken_offset: Option<u64>,
+    /// Consecutive `updateFile`s where `!is_downloading_active()` arrived
+    /// without delivering bytes at `active_download_offset`.
+    stall_count: u8,
     need_data_wake: Option<Arc<NeedDataWake>>,
     data_available_wake: Option<Arc<DataAvailableWake>>,
 }
@@ -203,6 +210,7 @@ impl StreamBuffer {
                 downloaded: ByteRangeSet::default(),
                 active_download_offset: None,
                 last_woken_offset: None,
+                stall_count: 0,
                 need_data_wake: None,
                 data_available_wake: None,
             }),
@@ -262,10 +270,14 @@ impl StreamBuffer {
                 inner.active_download_offset = None;
                 inner.last_woken_offset = None;
             } else {
+                let prev_bytes = inner.downloaded.total_bytes();
                 let offset = u64::try_from(file.local.download_offset()).unwrap_or(0);
                 let prefix = u64::try_from(file.local.downloaded_prefix_size()).unwrap_or(0);
                 if prefix > 0 {
                     inner.downloaded.insert(offset, prefix);
+                    if inner.downloaded.total_bytes() > prev_bytes {
+                        inner.stall_count = 0;
+                    }
                     // Clear last_woken_offset if the woken offset is now satisfied.
                     if let Some(woken) = inner.last_woken_offset
                         && inner.downloaded.contiguous_available_from(woken) > 0
@@ -274,7 +286,22 @@ impl StreamBuffer {
                     }
                 }
                 if !file.local.is_downloading_active() {
-                    inner.active_download_offset = None;
+                    let active_off = inner.active_download_offset.take();
+                    inner.last_woken_offset = None;
+                    if !file.local.can_be_downloaded() {
+                        inner.status = StreamStatus::Failed {
+                            reason: "Video file cannot be downloaded".into(),
+                        };
+                    } else if let Some(off) = active_off
+                        && inner.downloaded.contiguous_available_from(off) == 0
+                    {
+                        inner.stall_count = inner.stall_count.saturating_add(1);
+                        if inner.stall_count >= MAX_STALL_RETRIES {
+                            inner.status = StreamStatus::Failed {
+                                reason: "Download stopped without progress".into(),
+                            };
+                        }
+                    }
                 }
             }
             inner.data_available_wake.clone()
@@ -487,6 +514,13 @@ impl StreamBuffer {
                         if inner.downloaded.contiguous_available_from(offset) > 0
                             && inner.local_path.is_some()
                         {
+                            break;
+                        }
+                        if inner.active_download_offset.is_none()
+                            && inner.last_woken_offset.is_none()
+                        {
+                            // A previous download stopped or cleared without satisfying `offset`;
+                            // break to the outer loop so `schedule_miss` can issue a retry.
                             break;
                         }
                         inner = match self.cvar.wait(inner) {
@@ -714,5 +748,69 @@ mod tests {
         buf.cancel();
         assert_eq!(handle2.join().unwrap(), Err(StreamReadError::Canceled));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stream_buffer_settles_with_error_when_download_stops_without_progress() {
+        let buf = StreamBuffer::new(FileId(11), 4096, "video/mp4");
+        let requested = Arc::new(Mutex::new(Vec::new()));
+        let req_clone = requested.clone();
+        let buf_for_wake = Arc::downgrade(&buf);
+        buf.set_need_data_wake(Box::new(move |off| {
+            if let Some(b) = buf_for_wake.upgrade() {
+                b.note_download_requested(off);
+            }
+            req_clone.lock().unwrap().push(off);
+        }));
+
+        // Start a blocking read at offset 512.
+        let buf_reader = buf.clone();
+        let reader = std::thread::spawn(move || {
+            let mut cached = None;
+            let mut out = [0u8; 256];
+            buf_reader.read_blocking(512, &mut out, &mut cached)
+        });
+
+        // Wait until the reader has issued its initial request at 512.
+        while requested.lock().unwrap().is_empty() {
+            std::thread::yield_now();
+        }
+        assert_eq!(*requested.lock().unwrap(), vec![512]);
+
+        // Simulate TDLib stopping without delivering bytes at 512 (first stall -> retry).
+        let stalled_update = parsed_partial(11, "", 4096, 512, 0, false, false);
+        buf.on_file_update(&stalled_update);
+
+        // Wait until the retry request at 512 fires.
+        while requested.lock().unwrap().len() < 2 {
+            std::thread::yield_now();
+        }
+        assert_eq!(*requested.lock().unwrap(), vec![512, 512]);
+
+        // Second stall without progress -> transitions to Failed and unblocks reader.
+        buf.on_file_update(&stalled_update);
+        let res = reader.join().unwrap();
+        assert!(matches!(res, Err(StreamReadError::Failed(_))));
+        assert!(matches!(
+            buf.try_read(512, 64),
+            StreamReadOutcome::Err(StreamReadError::Failed(_))
+        ));
+    }
+
+    #[test]
+    fn stream_buffer_fails_immediately_when_file_cannot_be_downloaded() {
+        let buf = StreamBuffer::new(FileId(12), 4096, "video/mp4");
+        let unavailable = ParsedFile {
+            id: FileId(12),
+            size: 4096,
+            expected_size: 4096,
+            remote_unique_id: "r".into(),
+            local: LocalFileState::from_parts("", false, false, false, 0),
+        };
+        buf.on_file_update(&unavailable);
+        assert!(matches!(
+            buf.try_read(0, 64),
+            StreamReadOutcome::Err(StreamReadError::Failed(_))
+        ));
     }
 }

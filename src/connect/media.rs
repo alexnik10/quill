@@ -315,7 +315,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.session
             .media
             .downloads
-            .begin(file_id.0, DownloadOrigin::Auto);
+            .begin(file_id.0, DownloadOrigin::User);
         match self.sender.send_json(&download_file_at_request(
             extra,
             file_id,

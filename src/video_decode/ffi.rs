@@ -16,6 +16,7 @@ use crate::video_stream::StreamBuffer;
 /// `QV_ABI_VERSION` in `quillvideo.h`.
 const ABI_VERSION: i32 = 5;
 const QV_SEEK_SIZE: i32 = 0x10000;
+const QV_SEEK_FORCE: i32 = 0x20000;
 const QV_STREAM_EOF: i32 = -1;
 const QV_STREAM_ERR: i32 = -2;
 /// Ends the reason a shim of another ABI was passed over.
@@ -449,6 +450,7 @@ unsafe extern "C" fn stream_seek_cb(opaque: *mut c_void, offset: i64, whence: i3
         // SAFETY: `opaque` is a live `StreamIoContext` owned by `FfiDemuxer`.
         let io = unsafe { &mut *opaque.cast::<StreamIoContext>() };
         let total = io.stream.total_size();
+        let whence = whence & !QV_SEEK_FORCE;
         if whence == QV_SEEK_SIZE {
             return i64::try_from(total).unwrap_or(-1);
         }
@@ -864,5 +866,27 @@ mod load_tests {
         failure.failed("a: broken".into());
         failure.failed("b: broken".into());
         assert_eq!(failure.reason(), "b: broken");
+    }
+
+    #[test]
+    fn stream_seek_cb_handles_avseek_force_flag() {
+        use super::{QV_SEEK_FORCE, QV_SEEK_SIZE, StreamIoContext, stream_seek_cb};
+        use crate::ids::FileId;
+        use crate::video_stream::StreamBuffer;
+
+        let stream = StreamBuffer::new(FileId(1), 1024, "video/mp4");
+        let mut io = StreamIoContext {
+            stream,
+            cursor: 100,
+            cached_file: None,
+        };
+        let ptr: *mut std::ffi::c_void = (&mut io as *mut StreamIoContext).cast();
+        // SAFETY: `ptr` points to live `io` for the duration of this test.
+        unsafe {
+            assert_eq!(stream_seek_cb(ptr, 0, QV_SEEK_SIZE | QV_SEEK_FORCE), 1024);
+            assert_eq!(stream_seek_cb(ptr, 250, 0 | QV_SEEK_FORCE), 250);
+            assert_eq!(stream_seek_cb(ptr, 50, 1 | QV_SEEK_FORCE), 300);
+            assert_eq!(stream_seek_cb(ptr, -24, 2 | QV_SEEK_FORCE), 1000);
+        }
     }
 }

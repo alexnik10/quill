@@ -164,6 +164,7 @@ impl QuillApp {
     /// or hidden to the tray).
     pub(in crate::ui) fn close_video_pip(&mut self, cx: &mut App) {
         if let Some(link) = self.viewer.pip.take() {
+            self.cancel_pip_stream(&link);
             close_pip_window(link, cx);
         }
     }
@@ -171,6 +172,7 @@ impl QuillApp {
     /// Close Picture-in-Picture whichever window's viewer opened it.
     pub(in crate::ui) fn close_every_video_pip(&mut self, cx: &mut App) {
         for link in self.take_video_pips(cx, |_, _, _| true) {
+            self.cancel_pip_stream(&link);
             close_pip_window(link, cx);
         }
     }
@@ -201,6 +203,7 @@ impl QuillApp {
     ) {
         let ended = self.take_video_pips(cx, |_, link, _| link.account.as_ref() == Some(account));
         for link in ended {
+            self.cancel_pip_stream(&link);
             close_pip_window(link, cx);
         }
         self.live_pip_account_ended(account, cx);
@@ -214,18 +217,34 @@ impl QuillApp {
         // The live PiP's checks (`calls::live_pip`) run with the file's.
         self.check_live_pip(cx);
         // Closed: released, or let go of its player on the way out.
-        self.take_video_pips(cx, |_, link, cx| match &link.window {
+        let closed = self.take_video_pips(cx, |_, link, cx| match &link.window {
             PipWindowStage::Opening { .. } => false,
             PipWindowStage::Open(window) => window
                 .view
                 .upgrade()
                 .is_none_or(|view| view.read(cx).player().is_none()),
         });
+        for link in &closed {
+            self.cancel_pip_stream(link);
+        }
         let locked = self.account.passcode.is_locked();
         let ended =
             self.take_video_pips(cx, |app, link, _| locked || app.pip_message_deleted(link));
         for link in ended {
+            self.cancel_pip_stream(&link);
             close_pip_window(link, cx);
+        }
+    }
+
+    fn cancel_pip_stream(&mut self, link: &PipLink) {
+        if let Some(stream) = &link.stream
+            && !stream.buffer.is_completed()
+        {
+            let file_id = stream.buffer.file_id();
+            stream.buffer.cancel();
+            if let Some(live) = self.live.as_mut() {
+                let _ = live.driver.cancel_download(file_id);
+            }
         }
     }
 

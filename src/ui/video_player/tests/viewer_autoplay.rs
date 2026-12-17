@@ -138,6 +138,15 @@ fn chat_with_clip(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestConte
         );
     });
     set_clip(&app, &mut vcx, false, false);
+    app.update(&mut vcx, |app, _| {
+        if let Some(session) = app.demo_session.as_mut()
+            && let Some(history) = session.histories.get_mut(&CHAT.0)
+            && let Some(msg) = history.messages.get_mut(&CLIP.0)
+            && let quill::telegram::envelope::MessageContent::Video(video) = &mut msg.content
+        {
+            video.supports_streaming = false;
+        }
+    });
     settle(&mut vcx);
     (app, vcx)
 }
