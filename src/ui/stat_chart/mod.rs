@@ -515,6 +515,7 @@ fn legend(
                     .small()
                     .outline()
                     .checked(on)
+                    .accessibility_label(SharedString::from(line.name.clone()))
                     .tooltip(SharedString::from(line.name.clone()))
                     .child(
                         div()

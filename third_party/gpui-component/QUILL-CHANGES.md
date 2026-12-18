@@ -406,3 +406,29 @@ Changed by the Quill project in 2026 (`src/theme/registry.rs`):
 `DEFAULT_THEME_SET` parses `DEFAULT_THEME` JSON once in a `LazyLock`, shared
 between `DEFAULT_THEME_COLORS` and `ThemeRegistry::init_default_themes`
 instead of parsing the embedded theme JSON twice at launch.
+
+## Accessible tooltip naming and tab-bar focus reveal
+
+Changed by the Quill project in 2026 (`docs/decisions/a11y-kit-foundations.md`):
+
+- `src/button/{mod.rs,button.rs,toggle.rs}`: adds `Button::aria_description`,
+  `Toggle::accessibility_label`, and shared `resolve_tooltip_a11y` /
+  `same_text_ignore_case` helpers following W3C AccName and Chromium Views
+  rules: filters blank/whitespace tooltips and labels, promotes a non-empty
+  tooltip to `accessibility_label` only when there is no resolved label or
+  custom children (`children.is_empty()` on `Button`, `has_custom_children` on
+  `Toggle` since `Toggle::icon` pushes into `children`), lets explicit
+  `aria_description` win over `tooltip`, and drops duplicate tooltip
+  descriptions that match the resolved label (trimmed, Unicode
+  case-insensitive).
+- `src/pagination.rs`: `Pagination::render_nav_button` sets
+  `.accessibility_label(label.clone())` on the Previous/Next `Button` so
+  non-compact custom-child buttons remain named in AccessKit without
+  duplicating the matching tooltip.
+- `src/tab/tab_bar.rs`: adds `TabBar::aria_label` (forwarding to
+  `gpui_base::Tabs`'s `Role::TabList` node) and wires `TabReveal` into
+  `gpui_base::Tabs::on_focus_tab` alongside `Tabs::reversed_children(rtl)` so
+  keyboard navigation (`Left`/`Right`/`Home`/`End`) keeps logical order and
+  scrolls off-screen tabs into view in both LTR and RTL bars.
+
+Re-apply when re-vendoring.

@@ -418,3 +418,14 @@ Changed by the Quill project in 2026
 `shift-insert` to `Paste` everywhere but macOS, registered before `ctrl-v` so
 menus continue to show `Ctrl+V`; `input/base/text_spans.rs` tests both the
 binding and the displayed shortcut.
+
+## Tab focus callback and reversed-order tab lists
+
+Changed by the Quill project in 2026 (`docs/decisions/a11y-kit-foundations.md`):
+`src/tabs.rs` adds `Tabs::on_focus_tab`, invoked after keyboard navigation
+(`Left`/`Right`/`Up`/`Down`/`Home`/`End`) moves focus to a different enabled
+tab with its zero-based logical index (so scrolling tab bars and rails reveal
+off-screen tabs on keyboard focus), and `Tabs::reversed_children` so a
+right-to-left scrolling strip that reverses its rendered tabs for `ScrollHandle`
+keeps logical arrow/`Home`/`End` navigation, fallback tab-stop selection and
+`on_focus_tab` indices.
