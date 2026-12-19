@@ -93,28 +93,28 @@ fn input_for<'a>(chat: &'a ChatSummary) -> ChatRowA11yInput<'a> {
 }
 
 #[test]
-fn title_badge_labels_match_visual_badges_and_omit_channel_emoji_status() {
+fn title_badge_labels_match_visual_badges_and_omit_non_user_premium() {
     let user_chat = base_chat(ChatKind::Private { user_id: UserId(2) }, "Nora");
-    let mut channel = base_chat(
+    let channel = base_chat(
         ChatKind::Supergroup {
             supergroup_id: 22,
             is_channel: true,
         },
         "Quill News",
     );
-    channel.last = None;
+    let unknown = base_chat(ChatKind::Unknown, "FutureChat");
 
     for (badge, expected) in [
-        (TitleBadge::Scam, "Nora, SCAM, History cleared"),
-        (TitleBadge::Fake, "Nora, FAKE, History cleared"),
-        (TitleBadge::Verified, "Nora, Verified, History cleared"),
+        (TitleBadge::Scam, "Nora, Scam, No messages yet"),
+        (TitleBadge::Fake, "Nora, Fake, No messages yet"),
+        (TitleBadge::Verified, "Nora, Verified, No messages yet"),
         (
             TitleBadge::EmojiStatus(99),
-            "Nora, Premium account, History cleared",
+            "Nora, Premium account, No messages yet",
         ),
         (
             TitleBadge::PremiumStar,
-            "Nora, Premium account, History cleared",
+            "Nora, Premium account, No messages yet",
         ),
     ] {
         let mut input = input_for(&user_chat);
@@ -127,14 +127,28 @@ fn title_badge_labels_match_visual_badges_and_omit_channel_emoji_status() {
     ch_input.title_badge = Some(TitleBadge::EmojiStatus(99));
     assert_eq!(
         format_chat_row_label(&ch_input),
-        "Channel, Quill News, History cleared"
+        "Channel, Quill News, No messages yet"
     );
-
     ch_input.title_badge = Some(TitleBadge::Verified);
     assert_eq!(
         format_chat_row_label(&ch_input),
-        "Channel, Quill News, Verified, History cleared"
+        "Channel, Quill News, Verified, No messages yet"
     );
+
+    // Unknown kind announces Verified, but not Premium/EmojiStatus.
+    let mut unknown_input = input_for(&unknown);
+    unknown_input.title_badge = Some(TitleBadge::Verified);
+    assert_eq!(
+        format_chat_row_label(&unknown_input),
+        "FutureChat, Verified, This conversation type is not supported yet."
+    );
+    for badge in [TitleBadge::EmojiStatus(99), TitleBadge::PremiumStar] {
+        unknown_input.title_badge = Some(badge);
+        assert_eq!(
+            format_chat_row_label(&unknown_input),
+            "FutureChat, This conversation type is not supported yet."
+        );
+    }
 }
 
 #[test]
@@ -167,6 +181,28 @@ fn group_row_assembles_all_nine_segments_in_unigram_order() {
     assert_eq!(
         format_chat_row_label(&input),
         "Group, Design Team, Pinned, 3 new messages, 1 mention, New reaction, Muted, Alice: Photo, Look at the mockup, Received today at 14:30"
+    );
+}
+
+#[test]
+fn unread_indicator_matches_visual_mention_and_marked_rules() {
+    let mut chat = base_chat(ChatKind::BasicGroup { basic_group_id: 3 }, "Team");
+    chat.last = Some(last_msg("Ping", None, false, MessageSendState::Sent));
+
+    // Single unread message + mention: @ badge carries it, so no "1 new message".
+    chat.unread_count = 1;
+    chat.unread_mention_count = 1;
+    assert_eq!(
+        format_chat_row_label(&input_for(&chat)),
+        "Group, Team, 1 mention, Ping, Received today at 14:30"
+    );
+
+    // Marked as unread + mention: both dot and @ show.
+    chat.unread_count = 0;
+    chat.is_marked_as_unread = true;
+    assert_eq!(
+        format_chat_row_label(&input_for(&chat)),
+        "Group, Team, Marked as unread, 1 mention, Ping, Received today at 14:30"
     );
 }
 
@@ -208,7 +244,7 @@ fn media_without_caption_does_not_duplicate_media_label() {
 }
 
 #[test]
-fn secret_chat_uses_period_separator_shows_online_and_includes_last_message_preview() {
+fn secret_chat_uses_period_separator_and_includes_last_message_preview() {
     let mut chat = base_chat(
         ChatKind::Secret {
             secret_chat_id: 5,
@@ -224,22 +260,21 @@ fn secret_chat_uses_period_separator_shows_online_and_includes_last_message_prev
     ));
 
     let mut input = input_for(&chat);
-    input.online = true;
     input.date_audio = Some("today at 14:25");
 
     assert_eq!(
         format_chat_row_label(&input),
-        "Secret chat. Oleg, Online, Encrypted note, Sent today at 14:25"
+        "Secret chat. Oleg, Encrypted note, Sent today at 14:25"
     );
 
-    // Empty secret chat omits both preview and segment 9 (no "History cleared").
+    // Empty secret chat omits both preview and segment 9 (no "No messages yet").
     chat.last = None;
     let empty_input = input_for(&chat);
     assert_eq!(format_chat_row_label(&empty_input), "Secret chat. Oleg");
 }
 
 #[test]
-fn draft_suppresses_delivery_status_and_date_for_both_incoming_and_outgoing() {
+fn draft_suppresses_delivery_status_and_date() {
     let mut chat = base_chat(ChatKind::Private { user_id: UserId(3) }, "Ivan Petrov");
     chat.last = Some(last_msg(
         "Older message",
@@ -300,25 +335,22 @@ fn draft_suppresses_delivery_status_and_date_for_both_incoming_and_outgoing() {
 }
 
 #[test]
-fn saved_messages_uses_localized_title_you_sender_and_omits_identity_online_muted() {
+fn saved_messages_uses_localized_title_without_you_prefix() {
     let mut chat = base_chat(ChatKind::Private { user_id: UserId(1) }, "Alex");
     chat.last = Some(last_msg("Hello world", None, true, MessageSendState::Sent));
 
     let mut input = input_for(&chat);
     input.self_chat = true;
-    input.online = true;
-    input.muted = true;
-    input.title_badge = Some(TitleBadge::PremiumStar);
     input.date_audio = Some("yesterday at 09:10");
 
     assert_eq!(
         format_chat_row_label(&input),
-        "Saved Messages, You: Hello world, Sent yesterday at 09:10"
+        "Saved Messages, Hello world, Sent yesterday at 09:10"
     );
 }
 
 #[test]
-fn bot_channel_and_active_video_chat_and_archive_pinned_flag() {
+fn bot_row_announces_bot_prefix_and_verified_badge() {
     let mut bot_chat = base_chat(
         ChatKind::Private {
             user_id: UserId(77),
@@ -328,13 +360,15 @@ fn bot_channel_and_active_video_chat_and_archive_pinned_flag() {
     bot_chat.last = Some(last_msg("Ready", None, false, MessageSendState::Sent));
     let mut bot_input = input_for(&bot_chat);
     bot_input.is_bot = true;
-    bot_input.online = true; // bots never announce Online
     bot_input.title_badge = Some(TitleBadge::Verified);
     assert_eq!(
         format_chat_row_label(&bot_input),
         "bot, BotFather, Verified, Ready, Received today at 14:30"
     );
+}
 
+#[test]
+fn channel_announces_video_chat_archive_pin_and_marked_as_unread() {
     let mut channel = base_chat(
         ChatKind::Supergroup {
             supergroup_id: 22,
@@ -368,7 +402,7 @@ fn bot_channel_and_active_video_chat_and_archive_pinned_flag() {
 }
 
 #[test]
-fn forum_row_announces_unread_topics_active_topic_without_double_colons_and_empty_states() {
+fn forum_row_announces_unread_topics_and_active_topic() {
     let mut chat = base_chat(
         ChatKind::Supergroup {
             supergroup_id: 50,
@@ -377,7 +411,7 @@ fn forum_row_announces_unread_topics_active_topic_without_double_colons_and_empt
         "Rust Forum",
     );
     chat.is_forum = Some(true);
-    chat.unread_count = 12; // forum.unread_topics wins when > 0
+    chat.unread_count = 12; // forum.unread_topics wins
     chat.last = Some(last_msg(
         "Cargo clippy passed",
         None,
@@ -414,58 +448,127 @@ fn forum_row_announces_unread_topics_active_topic_without_double_colons_and_empt
     );
 
     // General topic strips leading "# " when selected as first topic.
+    let mut input = input_for(&chat);
+    input.preview_sender = Some("Dan");
     let general_forum = RowForum {
         jump: None,
         unread_topics: 1,
-        ..forum.clone()
+        ..forum
     };
     input.forum = Some(&general_forum);
     assert_eq!(
         format_chat_row_label(&input),
         "Forum, Rust Forum, 1 unread topic, Topic General, Dan: Cargo clippy passed, Received today at 14:30"
     );
+}
 
-    // Loading / Failed (no trailing "., ") / Listed([]) states.
-    let failed_forum = RowForum {
-        topics: RowTopicsView::Failed,
+#[test]
+fn forum_with_zero_unread_topics_ignores_chat_unread_and_marked_flags() {
+    let mut chat = base_chat(
+        ChatKind::Supergroup {
+            supergroup_id: 51,
+            is_channel: false,
+        },
+        "Quiet Forum",
+    );
+    chat.is_forum = Some(true);
+    chat.unread_count = 5;
+    chat.is_marked_as_unread = true;
+    chat.last = Some(last_msg("Hi", None, false, MessageSendState::Sent));
+
+    let forum = RowForum {
+        topics: RowTopicsView::Listed(vec![RowTopic {
+            id: 1,
+            name: "General".to_string(),
+            unread: false,
+            icon: 0,
+        }]),
         unread_topics: 0,
         badge_muted: false,
         jump: None,
     };
-    chat.unread_count = 0;
     let mut input = input_for(&chat);
-    input.forum = Some(&failed_forum);
+    input.forum = Some(&forum);
     assert_eq!(
         format_chat_row_label(&input),
-        "Forum, Rust Forum, Could not load the topics, Received today at 14:30"
+        "Forum, Quiet Forum, Topic General, Hi, Received today at 14:30"
     );
 
-    let loading_forum = RowForum {
-        topics: RowTopicsView::Loading,
-        ..failed_forum.clone()
-    };
-    input.forum = Some(&loading_forum);
-    assert_eq!(
-        format_chat_row_label(&input),
-        "Forum, Rust Forum, Loading topics…, Received today at 14:30"
+    // Private bot chat displayed as a forum follows the same rule.
+    let mut bot_forum_chat = base_chat(
+        ChatKind::Private {
+            user_id: UserId(88),
+        },
+        "HelperBot",
     );
-
-    let empty_forum = RowForum {
-        topics: RowTopicsView::Listed(Vec::new()),
-        ..failed_forum
-    };
-    input.forum = Some(&empty_forum);
+    bot_forum_chat.unread_count = 5;
+    bot_forum_chat.is_marked_as_unread = true;
+    bot_forum_chat.last = Some(last_msg("Done", None, false, MessageSendState::Sent));
+    let mut bot_input = input_for(&bot_forum_chat);
+    bot_input.is_bot = true;
+    bot_input.forum = Some(&forum);
     assert_eq!(
-        format_chat_row_label(&input),
-        "Forum, Rust Forum, No topics, Received today at 14:30"
+        format_chat_row_label(&bot_input),
+        "bot, HelperBot, Topic General, Done, Received today at 14:30"
     );
 }
 
 #[test]
-fn outgoing_delivery_statuses_and_activity_promotion_empty_chat() {
+fn forum_empty_topic_states_keep_last_message_preview_and_omit_redundant_empty_fallback() {
+    let mut chat = base_chat(
+        ChatKind::Supergroup {
+            supergroup_id: 52,
+            is_channel: false,
+        },
+        "Rust Forum",
+    );
+    chat.is_forum = Some(true);
+    chat.last = Some(last_msg(
+        "Cargo clippy passed",
+        None,
+        false,
+        MessageSendState::Sent,
+    ));
+
+    for (topics, expected_status) in [
+        (RowTopicsView::Failed, "Could not load the topics"),
+        (RowTopicsView::Loading, "Loading…"),
+        (RowTopicsView::Listed(Vec::new()), "No chats"),
+    ] {
+        let forum = RowForum {
+            topics,
+            unread_topics: 0,
+            badge_muted: false,
+            jump: None,
+        };
+        let mut input = input_for(&chat);
+        input.forum = Some(&forum);
+        input.preview_sender = Some("Dan");
+        assert_eq!(
+            format_chat_row_label(&input),
+            format!(
+                "Forum, Rust Forum, {expected_status}, Dan: Cargo clippy passed, Received today at 14:30"
+            )
+        );
+    }
+
+    // Without a last message, keep just the topic status (no "No messages yet").
+    chat.last = None;
+    let loading = RowForum {
+        topics: RowTopicsView::Loading,
+        unread_topics: 0,
+        badge_muted: false,
+        jump: None,
+    };
+    let mut input = input_for(&chat);
+    input.forum = Some(&loading);
+    assert_eq!(format_chat_row_label(&input), "Forum, Rust Forum, Loading…");
+}
+
+#[test]
+fn outgoing_delivery_statuses_format_sending_failed_and_read() {
     let mut chat = base_chat(ChatKind::Private { user_id: UserId(4) }, "Sam");
 
-    // Sending omits date.
     chat.last = Some(last_msg(
         "On the way",
         None,
@@ -477,7 +580,6 @@ fn outgoing_delivery_statuses_and_activity_promotion_empty_chat() {
         "Sam, On the way, Sending"
     );
 
-    // Failed includes comma + date.
     chat.last = Some(last_msg(
         "Retry me",
         None,
@@ -489,7 +591,6 @@ fn outgoing_delivery_statuses_and_activity_promotion_empty_chat() {
         "Sam, Retry me, Failed to send, today at 14:30"
     );
 
-    // Read uses "Read {date}" and falls back to "Seen" when dateless.
     chat.last = Some(last_msg("Done", None, true, MessageSendState::Sent));
     chat.last_read_outbox_message_id = MessageId(100);
     assert_eq!(
@@ -499,8 +600,12 @@ fn outgoing_delivery_statuses_and_activity_promotion_empty_chat() {
     let mut dateless = input_for(&chat);
     dateless.date_audio = None;
     assert_eq!(format_chat_row_label(&dateless), "Sam, Done, Seen");
+}
 
-    // Live activity suppresses segment 9.
+#[test]
+fn activity_and_promotion_suppress_status_and_date() {
+    let mut chat = base_chat(ChatKind::Private { user_id: UserId(4) }, "Sam");
+    chat.last = Some(last_msg("Done", None, true, MessageSendState::Sent));
     chat.set_sender_action(
         MessageSender::User { user_id: 4 },
         ChatAction::Typing,
@@ -508,7 +613,6 @@ fn outgoing_delivery_statuses_and_activity_promotion_empty_chat() {
     );
     assert_eq!(format_chat_row_label(&input_for(&chat)), "Sam, typing");
 
-    // Promotion announcement wins over activity and suppresses segment 9.
     let promo = RowBadge {
         label: "Proxy sponsor".to_string(),
         preview: Some("Fast MTProto proxy".to_string()),
@@ -519,13 +623,39 @@ fn outgoing_delivery_statuses_and_activity_promotion_empty_chat() {
         format_chat_row_label(&promo_input),
         "Proxy sponsor, Sam, Fast MTProto proxy"
     );
+}
 
-    // Empty non-secret chat announces "History cleared" with no segment 9.
-    chat.sender_actions.clear();
-    chat.last = None;
+#[test]
+fn empty_non_secret_chat_matches_sidebar_line() {
+    let mut chat = base_chat(ChatKind::Private { user_id: UserId(4) }, "Sam");
     assert_eq!(
         format_chat_row_label(&input_for(&chat)),
-        "Sam, History cleared"
+        "Sam, No messages yet"
+    );
+
+    // Unread count already describes the empty chat; do not append "No messages yet".
+    chat.unread_count = 3;
+    assert_eq!(
+        format_chat_row_label(&input_for(&chat)),
+        "Sam, 3 new messages"
+    );
+}
+
+#[test]
+fn display_text_filters_controls_tags_and_excess_zalgo_from_labels() {
+    let mut chat = base_chat(
+        ChatKind::Private { user_id: UserId(5) },
+        "Al\u{202A}ice\u{202C}\u{E0001}",
+    );
+    chat.last = Some(last_msg(
+        "He\u{0300}\u{0301}\u{0302}\u{0303}\u{0304}llo",
+        None,
+        false,
+        MessageSendState::Sent,
+    ));
+    assert_eq!(
+        format_chat_row_label(&input_for(&chat)),
+        "Alice, He\u{0300}\u{0301}llo, Received today at 14:30"
     );
 }
 
@@ -546,13 +676,13 @@ fn archive_and_community_row_labels_handle_plurals_and_optional_segments() {
             "Rustaceans",
             2,
             true,
-            Some("General, Announcements"),
+            "General, Announcements",
             Some("today at 11:00"),
         ),
         "Community, Rustaceans, 2 unread chats, has mentions, General, Announcements, today at 11:00"
     );
     assert_eq!(
-        format_community_row_label("Quiet Club", 0, false, Some(""), None),
+        format_community_row_label("Quiet Club", 0, false, "", None),
         "Community, Quiet Club"
     );
 }
@@ -577,18 +707,6 @@ fn outgoing_blank_preview_sender_does_not_fabricate_you() {
         format_chat_row_label(&named),
         "Group, Grp, You: Hi, Sent today at 14:30"
     );
-
-    // Saved Messages still emits "You: " for non-service outgoing messages
-    // even when preview_sender is blank.
-    let mut saved = base_chat(ChatKind::Private { user_id: UserId(1) }, "Alex");
-    saved.last = Some(last_msg("Note", None, true, MessageSendState::Sent));
-    let mut saved_input = input_for(&saved);
-    saved_input.self_chat = true;
-    saved_input.preview_sender = Some("   ");
-    assert_eq!(
-        format_chat_row_label(&saved_input),
-        "Saved Messages, You: Note, Sent today at 14:30"
-    );
 }
 
 #[test]
@@ -610,7 +728,6 @@ fn unsupported_chat_gate_reason_beats_activity_and_draft() {
     let expected = "FutureChat, This conversation type is not supported yet.";
     assert_eq!(format_chat_row_label(&input_for(&chat)), expected);
 
-    // Still beats draft when no live activity is present, and suppresses segment 9.
     chat.sender_actions.clear();
     assert_eq!(format_chat_row_label(&input_for(&chat)), expected);
 }

@@ -51,15 +51,6 @@ pub(in crate::ui) fn row_glyph(name: IconName, color: Hsla) -> impl IntoElement 
     Icon::new(name).size(px(14.)).flex_none().text_color(color)
 }
 
-/// Whether the chat is pinned in the list this row belongs to.
-pub(super) fn pinned_here(chat: &ChatSummary, archived: bool) -> bool {
-    if archived {
-        chat.archive_is_pinned()
-    } else {
-        chat.is_pinned()
-    }
-}
-
 /// Trailing title-line stamp: `(status mark for an outgoing last
 /// message, local time/day label)`, or `None` for an empty chat.
 pub(super) fn row_stamp(chat: &ChatSummary) -> Option<(RowStatusIcon, String)> {
@@ -92,22 +83,6 @@ pub(super) fn row_status_mark(status: RowStatusIcon, cx: &App) -> AnyElement {
             .into_any_element(),
         RowStatusIcon::Sent => row_glyph(IconName::Check, accent().into()).into_any_element(),
         RowStatusIcon::Read => row_glyph(IconName::CheckCheck, accent().into()).into_any_element(),
-    }
-}
-
-/// `(count, is_dot)` for a row's unread badge, or `None` when it shows
-/// none: a marked-as-unread chat shows a dot even with zero unread; the
-/// count wins when there are unread messages; with mentions and a single
-/// unread message the @ badge carries it (TGX `setCounter`).
-pub(in crate::ui) fn chat_unread_indicator(chat: &ChatSummary) -> Option<(i32, bool)> {
-    if chat.unread_count == 0 && chat.is_marked_as_unread {
-        Some((0, true))
-    } else if chat.unread_mention_count > 0 && chat.unread_count == 1 {
-        None
-    } else if chat.unread_count > 0 {
-        Some((chat.unread_count, false))
-    } else {
-        None
     }
 }
 

@@ -1,8 +1,7 @@
-//! Headless GPUI AccessKit tests for M2 chat-list row accessible labels:
-//! chat rows (effective mute, secret privacy, drafts, 9-segment group,
-//! Saved Messages), expanded/collapsed archive rows, collapsed community row
-//! and clear banner button, and forum rows with no dead inner badge nodes.
-#![cfg(test)]
+//! Headless GPUI AccessKit tests for chat-list row accessible label wiring:
+//! chat rows (effective mute, secret preview without Online, drafts, bot flag,
+//! single-unread mention deferral, Saved Messages filtering), archive rows,
+//! community row + clear button, and forum rows with no dead inner badge nodes.
 #![cfg(feature = "demo-capture")]
 
 use crate::ui::app::QuillApp;
@@ -64,12 +63,12 @@ fn node_by_tag<'a>(tree: &'a A11yTreeSnapshot, tag: &str) -> &'a A11yNodeSnapsho
 }
 
 #[gpui_kit::test]
-fn chat_rows_render_flat_a11y_labels_for_mute_secret_draft_group_and_saved(
+fn chat_rows_wire_effective_muted_secret_online_bot_saved_and_mention_rules(
     cx: &mut TestAppContext,
 ) {
     let (app, mut vcx) = open_demo(cx, "ready-chats");
-    let now = quill::local_time::now_unix();
-    let msg_date = now.saturating_sub(120);
+    // Fixed historical timestamp so the test does not depend on wall-clock drift.
+    let msg_date = 1_767_254_400; // 2026-01-01 08:00 UTC
     let seq = AtomicU64::new(50_000);
 
     const MY_ID: i64 = 919;
@@ -78,31 +77,36 @@ fn chat_rows_render_flat_a11y_labels_for_mute_secret_draft_group_and_saved(
         session.my_user_id = Some(MY_ID);
         let my_id = MY_ID;
         let setup = [
-            // Online peer for secret chat + Alice for group + Verified/Premium user for Saved check.
+            // Online peer for secret chat, online private peer, Alice for group, bot, and self.
             r#"{"@type":"updateUser","user":{"@type":"user","id":910,"first_name":"Oleg","last_name":"","type":{"@type":"userTypeRegular"},"status":{"@type":"userStatusOnline","expires":2147483647}}}"#.to_string(),
             r#"{"@type":"updateUser","user":{"@type":"user","id":911,"first_name":"Ivan","last_name":"Petrov","type":{"@type":"userTypeRegular"},"status":{"@type":"userStatusOnline","expires":2147483647}}}"#.to_string(),
             r#"{"@type":"updateUser","user":{"@type":"user","id":912,"first_name":"Alice","last_name":"","type":{"@type":"userTypeRegular"}}}"#.to_string(),
+            r#"{"@type":"updateUser","user":{"@type":"user","id":913,"first_name":"HelperBot","last_name":"","type":{"@type":"userTypeBot"},"status":{"@type":"userStatusOnline","expires":2147483647}}}"#.to_string(),
             format!(
                 r#"{{"@type":"updateUser","user":{{"@type":"user","id":{my_id},"first_name":"Self","last_name":"","is_premium":true,"verification_status":{{"@type":"verificationStatus","is_verified":true,"is_scam":false,"is_fake":false,"bot_verification_icon_custom_emoji_id":"0"}},"type":{{"@type":"userTypeRegular"}},"status":{{"@type":"userStatusOnline","expires":2147483647}}}}}}"#
             ),
             // 1. Scope-muted channel (`chat.is_muted() == false`, `effective_muted == true`).
             format!(
-                r#"{{"@type":"updateNewChat","chat":{{"id":920,"title":"Scope Muted Channel","type":{{"@type":"chatTypeSupergroup","supergroup_id":920,"is_channel":true}},"unread_count":2,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000005","is_pinned":false}}],"notification_settings":{{"@type":"chatNotificationSettings","use_default_mute_for":true,"mute_for":0}},"last_message":{{"id":9201,"chat_id":920,"date":{msg_date},"is_outgoing":false,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Channel post","entities":[]}}}}}}}}}}"#
+                r#"{{"@type":"updateNewChat","chat":{{"id":920,"title":"Scope Muted Channel","type":{{"@type":"chatTypeSupergroup","supergroup_id":920,"is_channel":true}},"unread_count":2,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000006","is_pinned":false}}],"notification_settings":{{"@type":"chatNotificationSettings","use_default_mute_for":true,"mute_for":0}},"last_message":{{"id":9201,"chat_id":920,"date":{msg_date},"is_outgoing":false,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Channel post","entities":[]}}}}}}}}}}"#
             ),
             r#"{"@type":"updateScopeNotificationSettings","scope":{"@type":"notificationSettingsScopeChannelChats"},"notification_settings":{"@type":"scopeNotificationSettings","mute_for":2147483647,"sound_id":"0","show_preview":true,"use_default_mute_stories":true,"mute_stories":false,"story_sound_id":"0","show_story_poster":true,"disable_pinned_message_notifications":false,"disable_mention_notifications":false}}"#.to_string(),
-            // 2. Secret chat with online peer and last message (preview matches visual row).
+            // 2. Secret chat with online peer: matches visual row (preview, no "Online").
             format!(
-                r#"{{"@type":"updateNewChat","chat":{{"id":921,"title":"Oleg","type":{{"@type":"chatTypeSecret","secret_chat_id":921,"user_id":910}},"unread_count":0,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000004","is_pinned":false}}],"last_message":{{"id":9211,"chat_id":921,"date":{msg_date},"is_outgoing":true,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Encrypted note","entities":[]}}}}}}}}}}"#
+                r#"{{"@type":"updateNewChat","chat":{{"id":921,"title":"Oleg","type":{{"@type":"chatTypeSecret","secret_chat_id":921,"user_id":910}},"unread_count":0,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000005","is_pinned":false}}],"last_message":{{"id":9211,"chat_id":921,"date":{msg_date},"is_outgoing":true,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Encrypted note","entities":[]}}}}}}}}}}"#
             ),
-            // 3. Private chat with draft (segment 9 Sent/Received MUST be omitted).
+            // 3. Private chat with online peer + draft (no status/date).
             format!(
-                r#"{{"@type":"updateNewChat","chat":{{"id":922,"title":"Ivan Petrov","type":{{"@type":"chatTypePrivate","user_id":911}},"unread_count":0,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000003","is_pinned":false}}],"last_message":{{"id":9221,"chat_id":922,"date":{msg_date},"is_outgoing":false,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Old message","entities":[]}}}}}},"draft_message":{{"@type":"draftMessage","date":0,"content":{{"@type":"draftMessageContentText","text":{{"@type":"formattedText","text":"Call me back","entities":[]}},"link_preview_options":null}}}}}}}}"#
+                r#"{{"@type":"updateNewChat","chat":{{"id":922,"title":"Ivan Petrov","type":{{"@type":"chatTypePrivate","user_id":911}},"unread_count":0,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000004","is_pinned":false}}],"last_message":{{"id":9221,"chat_id":922,"date":{msg_date},"is_outgoing":false,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Old message","entities":[]}}}}}},"draft_message":{{"@type":"draftMessage","date":0,"content":{{"@type":"draftMessageContentText","text":{{"@type":"formattedText","text":"Call me back","entities":[]}},"link_preview_options":null}}}}}}}}"#
             ),
-            // 4. Full 9-segment group: pinned + unread + mention + reaction + muted + sender + photo caption.
+            // 4. Group with 1 unread + 1 mention (defers count to @ badge) + sender.
             format!(
-                r#"{{"@type":"updateNewChat","chat":{{"id":923,"title":"Design Team","type":{{"@type":"chatTypeBasicGroup","basic_group_id":923}},"unread_count":3,"unread_mention_count":1,"unread_reaction_count":2,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000006","is_pinned":true}}],"notification_settings":{{"@type":"chatNotificationSettings","use_default_mute_for":false,"mute_for":2147483647}},"last_message":{{"id":9231,"chat_id":923,"date":{msg_date},"is_outgoing":false,"sender_id":{{"@type":"messageSenderUser","user_id":912}},"content":{{"@type":"messagePhoto","photo":{{"@type":"photo","has_stickers":false,"sizes":[]}},"caption":{{"@type":"formattedText","text":"Look at the mockup","entities":[]}}}}}}}}}}"#
+                r#"{{"@type":"updateNewChat","chat":{{"id":923,"title":"Design Team","type":{{"@type":"chatTypeBasicGroup","basic_group_id":923}},"unread_count":1,"unread_mention_count":1,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000007","is_pinned":true}}],"last_message":{{"id":9231,"chat_id":923,"date":{msg_date},"is_outgoing":false,"sender_id":{{"@type":"messageSenderUser","user_id":912}},"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Ping","entities":[]}}}}}}}}}}"#
             ),
-            // 5. Saved Messages (self chat): must read "Saved Messages", "You:", and omit Premium/Verified/Online.
+            // 5. Bot chat: announces "bot", never "Online" even when status is Online.
+            format!(
+                r#"{{"@type":"updateNewChat","chat":{{"id":924,"title":"HelperBot","type":{{"@type":"chatTypePrivate","user_id":913}},"unread_count":0,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000003","is_pinned":false}}],"last_message":{{"id":9242,"chat_id":924,"date":{msg_date},"is_outgoing":false,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Ready","entities":[]}}}}}}}}}}"#
+            ),
+            // 6. Saved Messages (self chat): omits "You:", Premium, Verified, and Online.
             format!(
                 r#"{{"@type":"updateNewChat","chat":{{"id":{my_id},"title":"Self","type":{{"@type":"chatTypePrivate","user_id":{my_id}}},"unread_count":0,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000002","is_pinned":false}}],"last_message":{{"id":9241,"chat_id":{my_id},"date":{msg_date},"is_outgoing":true,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Remember milk","entities":[]}}}}}}}}}}"#
             ),
@@ -117,7 +121,6 @@ fn chat_rows_render_flat_a11y_labels_for_mute_secret_draft_group_and_saved(
 
     let tree = draw_a11y_tree(&mut vcx);
 
-    // 1. Scope-muted channel announces "Muted" despite raw `chat.is_muted() == false`.
     let scope_label = node_by_tag(&tree, "chat=920")
         .label
         .as_deref()
@@ -129,45 +132,51 @@ fn chat_rows_render_flat_a11y_labels_for_mute_secret_draft_group_and_saved(
         "unexpected scope-muted channel label: {scope_label}"
     );
 
-    // 2. Secret chat announces "Secret chat.", "Online", preview, and status/date.
     let secret_label = node_by_tag(&tree, "chat=921")
         .label
         .as_deref()
         .expect("secret chat label");
     assert!(
-        secret_label.starts_with("Secret chat. Oleg, Online, Encrypted note, Sent "),
+        secret_label.starts_with("Secret chat. Oleg, Encrypted note, Sent "),
         "unexpected secret chat label: {secret_label}"
     );
+    assert!(!secret_label.contains("Online"));
 
-    // 3. Draft chat announces draft and omits segment 9 ("Sent"/"Received").
     let draft_label = node_by_tag(&tree, "chat=922")
         .label
         .as_deref()
         .expect("draft chat label");
     assert_eq!(draft_label, "Ivan Petrov, Online, Draft: Call me back");
 
-    // 4. Full 9-segment group order.
     let group_label = node_by_tag(&tree, "chat=923")
         .label
         .as_deref()
         .expect("group label");
     assert!(
-        group_label.starts_with(
-            "Group, Design Team, Pinned, 3 new messages, 1 mention, New reaction, Muted, Alice: Photo, Look at the mockup, Received "
-        ),
-        "unexpected 9-segment group label: {group_label}"
+        group_label.starts_with("Group, Design Team, Pinned, 1 mention, Alice: Ping, Received "),
+        "unexpected group label: {group_label}"
     );
 
-    // 5. Saved Messages omits identity badge and Online.
+    let bot_label = node_by_tag(&tree, "chat=924")
+        .label
+        .as_deref()
+        .expect("bot label");
+    assert!(
+        bot_label.starts_with("bot, HelperBot, Ready, Received "),
+        "unexpected bot label: {bot_label}"
+    );
+    assert!(!bot_label.contains("Online"));
+
     let saved_tag = format!("chat={MY_ID}");
     let saved_label = node_by_tag(&tree, &saved_tag)
         .label
         .as_deref()
         .expect("saved messages label");
     assert!(
-        saved_label.starts_with("Saved Messages, You: Remember milk, Sent "),
+        saved_label.starts_with("Saved Messages, Remember milk, Sent "),
         "unexpected Saved Messages label: {saved_label}"
     );
+    assert!(!saved_label.contains("You:"));
     assert!(!saved_label.contains("Premium"));
     assert!(!saved_label.contains("Verified"));
     assert!(!saved_label.contains("Online"));
@@ -283,8 +292,9 @@ fn forum_row_announces_forum_unread_topics_active_topic_and_no_inner_badge_nodes
         .as_deref()
         .expect("New Forum label");
     assert!(
-        loading_forum.starts_with("Forum, New Forum, Loading topics…, Received "),
-        "unexpected loading forum label: {loading_forum}"
+        loading_forum.starts_with("Forum, New Forum, Loading…, ")
+            && loading_forum.contains(", Received "),
+        "loading forum should keep both topic status and last message preview: {loading_forum}"
     );
 
     // No dead inner badge nodes (such as "2 unread" or "Marked as unread") exist as separate AccessKit nodes.

@@ -437,7 +437,7 @@ pub(super) fn session_chat_row(
         // tdesktop never marks a forum itself: only its topics count
         // (`history.cpp:2765-2770`, `data_thread.cpp:117-119`).
         Some(forum) => (forum.unread_topics > 0).then_some((forum.unread_topics, false)),
-        None => chat_unread_indicator(chat),
+        None => chat.unread_indicator(),
     };
     let has_reactions = chat.unread_reaction_count > 0;
     // The counters at the trailing edge: on the topics line of a forum row,
@@ -448,7 +448,7 @@ pub(super) fn session_chat_row(
     };
     let badges = row_badges::row_badges(
         ("unread-pill", id.0 as u64).into(),
-        pinned_here(chat, archived),
+        chat.is_pinned_in(archived),
         ink.badges,
         muted_fg,
         badge_muted,

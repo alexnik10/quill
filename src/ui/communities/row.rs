@@ -377,8 +377,8 @@ impl QuillApp {
         let row_label = quill::chat_row_a11y::format_community_row_label(
             &summary.name,
             summary.unread_chats,
-            summary.mentioned,
-            Some(&joined_names),
+            mentioned,
+            &joined_names,
             date_audio.as_deref(),
         );
         div()

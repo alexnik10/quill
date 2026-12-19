@@ -258,8 +258,8 @@
 
 // chat_row_a11y (screen-reader row labels for chat, archive, and community rows).
 "qll_chatlist_a11y_forum" = "Forum";
-"qll_chatlist_a11y_fake" = "FAKE";
-"qll_chatlist_a11y_scam" = "SCAM";
+"qll_chatlist_a11y_fake" = "Fake";
+"qll_chatlist_a11y_scam" = "Scam";
 "qll_chatlist_a11y_premium_account" = "Premium account";
 "qll_chatlist_a11y_verified" = "Verified";
 "qll_chatlist_a11y_video_chat_active" = "Video chat active";
@@ -272,11 +272,12 @@
 "qll_chatlist_a11y_draft_text" = "Draft: {text}";
 "qll_chatlist_a11y_draft_reply" = "Draft reply";
 "qll_chatlist_a11y_draft_reply_text" = "Draft reply: {text}";
-"qll_chatlist_a11y_history_cleared" = "History cleared";
-"qll_chatlist_a11y_loading_topics" = "Loading topics…";
-"qll_chatlist_a11y_no_topics" = "No topics";
+"qll_chatlist_a11y_no_messages_yet" = "No messages yet";
+"qll_chatlist_a11y_topics_could_not_load" = "Could not load the topics";
 "qll_chatlist_a11y_topic" = "Topic {topic}";
 "qll_chatlist_a11y_read_at" = "Read {date}";
+"qll_chatlist_a11y_sent_at" = "Sent {date}";
+"qll_chatlist_a11y_received_at" = "Received {date}";
 "qll_chatlist_a11y_unread_chats#one" = "{count} unread chat";
 "qll_chatlist_a11y_unread_chats#other" = "{count} unread chats";
 "qll_chatlist_a11y_has_mentions" = "has mentions";
