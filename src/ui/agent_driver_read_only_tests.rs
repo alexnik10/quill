@@ -31,7 +31,7 @@ fn the_chat_list_takes_clicks_while_a_read_only_chat_is_open(cx: &mut TestAppCon
     let row = tree
         .nodes
         .iter()
-        .find(|n| n.role == "Button" && n.tag.as_deref().and_then(chat_of_tag) == Some(13))
+        .find(|n| n.role == "ListBoxOption" && n.tag.as_deref().and_then(chat_of_tag) == Some(13))
         .map(|n| n.id.clone())
         .unwrap_or_else(|| panic!("chat 13's row"));
     let reply = drive(&app, vcx, click(Target::Node(row)));

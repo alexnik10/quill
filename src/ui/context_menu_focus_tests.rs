@@ -118,7 +118,7 @@ fn in_menu(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) -> bool {
 
 pub(super) fn focus_chat_list(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
     app.update_in(vcx, |app, window, cx| {
-        window.focus(&app.focus_sidebar.clone(), cx)
+        window.focus(&app.chat_list.focus_chat_list.clone(), cx)
     });
 }
 

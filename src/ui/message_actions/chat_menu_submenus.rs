@@ -422,6 +422,76 @@ impl QuillApp {
             .into_any_element(),
         )
     }
+
+    /// Keyboard-accessible alternatives to the inline forum row chips
+    /// (`forum-jump` and `forum-retry`): expose jumping to the latest unread
+    /// topic and retrying a failed topic-list load in the forum row's context
+    /// menu without adding inner tab stops to every chat row.
+    pub(super) fn push_forum_row_menu_items(
+        &self,
+        chat_id: ChatId,
+        row_hover: Hsla,
+        rows: &mut Vec<(u8, AnyElement)>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(forum) = self.session().and_then(|s| s.chat_row_forum(chat_id)) else {
+            return;
+        };
+        if let Some(topic_id) = forum.jump
+            && let Some(topic) = forum.topics.iter().find(|t| t.id == topic_id)
+        {
+            let already_open = self.open_chat_id() == Some(chat_id)
+                && self.session().and_then(|s| s.open_forum_topic()) == Some(topic_id);
+            if !already_open {
+                let label = tr_with(keys::Q_CHATLIST_OPEN_TOPIC, &[("topic", &topic.name)]);
+                rows.push((
+                    7,
+                    menu_row(
+                        "chat-menu-forum-jump",
+                        Some(IconName::ArrowRight),
+                        label,
+                        false,
+                        row_hover,
+                        row_key(7),
+                        &self.frame.menu.items,
+                        cx,
+                    )
+                    .menu_aim_row(row_key(7), cx)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.message_ui.menu.close_menu();
+                        let open =
+                            crate::ui::chat_window::ChatOpen::new(chat_id).in_topic(topic_id);
+                        if this.select_chat_request(open, window, cx) {
+                            this.focus_opened_chat(window, cx);
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+                ));
+            }
+        }
+        if matches!(forum.topics, quill::state::RowTopicsView::Failed) {
+            rows.push((
+                8,
+                menu_row(
+                    "chat-menu-forum-retry",
+                    Some(IconName::RefreshCw),
+                    tr(keys::Q_CHATLIST_RETRY_LOADING_TOPICS).to_string(),
+                    false,
+                    row_hover,
+                    row_key(8),
+                    &self.frame.menu.items,
+                    cx,
+                )
+                .menu_aim_row(row_key(8), cx)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.message_ui.menu.close_menu();
+                    this.retry_forum_topics(chat_id, cx);
+                }))
+                .into_any_element(),
+            ));
+        }
+    }
 }
 
 #[cfg(test)]
