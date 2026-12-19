@@ -173,7 +173,7 @@ impl QuillApp {
         // place beside the search field once the list scrolls the strip
         // away.
         self.refresh_story_tiles();
-        self.follow_story_pull(cx);
+        self.follow_story_pull(window, cx);
         let story_stack = if self.search_is_open() {
             None
         } else {
@@ -509,7 +509,7 @@ impl QuillApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let pull_gap = self.story_pull_gap(cx);
+        let pull_gap = self.story_pull_gap(window, cx);
         self.players.userpic_videos.begin_render(
             super::userpic_videos::Surface::ChatList,
             self.slices.current(),
@@ -526,10 +526,10 @@ impl QuillApp {
             cx.entity(),
             "chat-list",
             sizes,
-            |this: &mut QuillApp, range, _window, cx| {
+            |this: &mut QuillApp, range, window, cx| {
                 this.chat_list.keys.note_rendered_items(&range);
                 range
-                    .map(|ix| this.chat_list_item_element(ix, cx))
+                    .map(|ix| this.chat_list_item_element(ix, window, cx))
                     .collect::<Vec<_>>()
             },
         )

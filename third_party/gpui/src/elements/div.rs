@@ -18,7 +18,7 @@
 use crate::{
     Action, AnyDrag, AnyElement, AnyTooltip, AnyView, App, BackGestureEvent, Bounds, ClickEvent,
     DispatchPhase, Display, Element, ElementId, Entity, EntityId, ExternalDragPayload,
-    ExternalDragPayloadSource, FileDropEvent, FocusHandle, Global, GlobalElementId, Hitbox,
+    ExternalDragPayloadSource, FileDropEvent, FocusHandle, FocusId, Global, GlobalElementId, Hitbox,
     HitboxBehavior, HitboxId, InspectorElementId, IsZero, KeyContext, KeyDownEvent, KeyUpEvent,
     KeyboardButton, KeyboardClickEvent, LayoutId, LongPressEvent, ModifiersChangedEvent,
     MouseButton, MouseClickEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
@@ -1443,7 +1443,21 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// set unconditionally on the selected child — if the container isn't
     /// focused, the claim is ignored.
     fn aria_active_descendant(mut self) -> Self {
-        self.interactivity().report_active_descendant_focus = true;
+        self.interactivity().active_descendant_focus = Some(ActiveDescendantFocus::Ancestor);
+        self
+    }
+
+    /// Report this element as the focused node in the accessibility tree,
+    /// overriding the element that holds real keyboard focus — but only while
+    /// `owner` holds focus in the window.
+    ///
+    /// This supports composite widgets whose keyboard focus owner is not an
+    /// ancestor of the active option (for example, a combobox input whose
+    /// results list or popup is a sibling or deferred overlay). The element
+    /// must also have a [`role`][Self::role] (and an id) so it produces an
+    /// accessibility node; if `owner` is not focused, the claim is ignored.
+    fn aria_active_descendant_for(mut self, owner: &FocusHandle) -> Self {
+        self.interactivity().active_descendant_focus = Some(ActiveDescendantFocus::Owner(owner.id));
         self
     }
 
@@ -2271,6 +2285,14 @@ pub(crate) struct AriaProperties {
     pub(crate) column_count: Option<usize>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ActiveDescendantFocus {
+    /// Claim active descendant when an ancestor accessibility node is focused.
+    Ancestor,
+    /// Claim active descendant when this focus handle is focused in the window.
+    Owner(FocusId),
+}
+
 /// The interactivity struct. Powers all of the general-purpose
 /// interactivity in the `Div` element.
 #[derive(Default)]
@@ -2340,7 +2362,7 @@ pub struct Interactivity {
     pub(crate) a11y_action_listeners:
         Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
     pub(crate) a11y_synthetic_children: Option<Box<dyn FnOnce(&mut crate::A11ySubtreeBuilder)>>,
-    pub(crate) report_active_descendant_focus: bool,
+    pub(crate) active_descendant_focus: Option<ActiveDescendantFocus>,
     pub(crate) override_role: Option<accesskit::Role>,
     pub(crate) aria: AriaProperties,
 
@@ -2500,11 +2522,20 @@ impl Interactivity {
             }
         }
 
-        if self.report_active_descendant_focus && window.a11y.is_active() {
-            if let Some(global_id) = global_id {
-                window
-                    .a11y
-                    .set_active_descendant(global_id.accesskit_node_id());
+        if let Some(target) = self.active_descendant_focus
+            && window.a11y.is_active()
+            && let Some(global_id) = global_id
+        {
+            let node_id = global_id.accesskit_node_id();
+            match target {
+                ActiveDescendantFocus::Ancestor => {
+                    window.a11y.set_active_descendant(node_id);
+                }
+                ActiveDescendantFocus::Owner(owner) => {
+                    if owner.is_focused(window) {
+                        window.a11y.set_active_descendant_for_owner(node_id);
+                    }
+                }
             }
         }
         window.with_optional_element_state::<InteractiveElementState, _>(

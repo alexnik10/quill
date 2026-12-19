@@ -32,6 +32,7 @@ impl QuillApp {
     pub(in crate::ui) fn chat_list_item_element(
         &mut self,
         ix: usize,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let item = self.chat_list.items.get(ix).cloned();
@@ -46,7 +47,7 @@ impl QuillApp {
                 self.archive_row_element(height, selecting, pos_in_set, cx)
             }
             Some(ChatListItem::ArchiveBar) => self.archive_bar_element(selecting, pos_in_set, cx),
-            Some(ChatListItem::StoryStrip) => self.story_strip_element(cx),
+            Some(ChatListItem::StoryStrip) => self.story_strip_element(true, window, cx),
             Some(ChatListItem::Community {
                 community_id,
                 height,
