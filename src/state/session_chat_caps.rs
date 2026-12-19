@@ -240,7 +240,7 @@ impl Session {
         self.sender_status(message).filter(|id| *id != 0)
     }
 
-    fn chat_badge_inputs(
+    pub fn chat_badge_inputs(
         &self,
         chat: &ChatSummary,
     ) -> Option<(crate::peer_badge::VerificationStatus, bool, i64)> {

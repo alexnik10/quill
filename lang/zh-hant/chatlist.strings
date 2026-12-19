@@ -126,8 +126,6 @@
 "qll_chatlist_topics" = "話題";
 "qll_chatlist_unarchiving" = "取消封存中…";
 "qll_chatlist_unpinning" = "正在取消置頂…";
-"qll_chatlist_unread_chats" = "{text} 個未讀聊天";
-"qll_chatlist_unread_chats_2" = "{count} 個未讀聊天";
 "qll_chatlist_waiting_for_the_qr_payload" = "正在等 Telegram 送出 QR 碼…";
 "qll_chatlist_yesterday" = "昨天";
 "qll_chatlist_you_are_all_caught_up" = "全部都看完了。";
