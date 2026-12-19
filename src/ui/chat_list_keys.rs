@@ -48,6 +48,10 @@ actions!(
         ChatListEnd,
         /// Chat list focused: open the selected row (the first when none is).
         ChatListOpen,
+        /// Chat list focused in multi-select mode: toggle the highlighted chat's check.
+        ChatListToggleSelect,
+        /// Chat list focused: open the highlighted chat in a new window.
+        ChatListOpenNewWindow,
         /// Search field focused: step left in the top-people strip.
         ChatListLeft,
         /// Search field focused: step right in the top-people strip.
@@ -55,9 +59,13 @@ actions!(
     ]
 );
 
-/// Key context of the chat list column (the sidebar that tracks
-/// `QuillApp::focus_sidebar`).
-pub(super) const CHAT_LIST_CONTEXT: &str = "QuillChatList";
+#[cfg(target_os = "macos")]
+const OPEN_NEW_WINDOW_CHORD: &str = "cmd-enter";
+#[cfg(not(target_os = "macos"))]
+const OPEN_NEW_WINDOW_CHORD: &str = "ctrl-enter";
+
+/// Key context of `#chat-rows` (tracked by `ChatListUi::focus_chat_list`).
+pub(in crate::ui) const CHAT_LIST_CONTEXT: &str = "QuillChatList";
 /// Key context of the wrapper around the chat list's search field.
 pub(super) const CHAT_SEARCH_CONTEXT: &str = "QuillChatSearch";
 /// The search field itself. These bindings tie with the field's own
@@ -79,12 +87,17 @@ pub(super) fn chat_list_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("home", ChatListHome, list),
         KeyBinding::new("end", ChatListEnd, list),
         KeyBinding::new("enter", ChatListOpen, list),
-        // The field keeps Home and End for its caret, and its own Enter
-        // (`PressEnter`) opens the selected result.
+        KeyBinding::new("space", ChatListToggleSelect, list),
+        KeyBinding::new(OPEN_NEW_WINDOW_CHORD, ChatListOpenNewWindow, list),
+        // The field keeps Home and End for its caret. Enter opens the
+        // selected result and consumes the keystroke (propagating only when
+        // an IME composition is active) so GPUI never falls through to
+        // inserting a literal newline into the multi-line search Textarea.
         KeyBinding::new("up", ChatListUp, search),
         KeyBinding::new("down", ChatListDown, search),
         KeyBinding::new("pageup", ChatListPageUp, search),
         KeyBinding::new("pagedown", ChatListPageDown, search),
+        KeyBinding::new("enter", ChatListOpen, search),
         KeyBinding::new("left", ChatListLeft, search),
         KeyBinding::new("right", ChatListRight, search),
     ]
@@ -121,6 +134,16 @@ pub(super) enum SearchRow {
     Top(ChatId),
 }
 
+/// Follow-up highlight/scroll adjustment to apply on the next `sidebar_chats`
+/// pass once `self.chat_list.items` has been rebuilt for the active view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::ui) enum ListViewFocus {
+    #[default]
+    None,
+    Reveal(ListRow),
+    ReenterView,
+}
+
 /// The selection state (a `ChatListUi` field).
 #[derive(Default)]
 pub(crate) struct ChatListKeys {
@@ -132,6 +155,13 @@ pub(crate) struct ChatListKeys {
     search: Pick<SearchRow>,
     /// The item indexes the chat list's last frame laid out (start, end).
     rendered_items: Cell<(usize, usize)>,
+    /// Last known selectable index of `list.keys()`, used to clamp to a
+    /// neighbor when the highlighted row disappears from the current view.
+    list_index: Option<usize>,
+    /// Follow-up focus/scroll action once the next `items` build completes
+    /// (`Reveal` for restoring `Archive`/`Community` highlight on `Escape`,
+    /// `ReenterView` when `#chat-rows` stays focused across a view switch).
+    view_focus: ListViewFocus,
     /// The results in the order the last frame drew them. A `Cell` that is
     /// taken and put back, so there is no borrow to clash with the render
     /// that fills it.
@@ -147,9 +177,75 @@ impl ChatListKeys {
         self.rendered_items.set((range.start, range.end));
     }
 
+    pub(super) fn rendered_item_range(&self) -> std::ops::Range<usize> {
+        let (start, end) = self.rendered_items.get();
+        start..end
+    }
+
     /// The keys put the selection on `row`.
     pub(super) fn list_highlighted(&self, row: ListRow) -> bool {
         self.list.keys() == Some(row)
+    }
+
+    pub(super) fn list_keyboard(&self) -> Option<ListRow> {
+        self.list.keys()
+    }
+
+    pub(super) fn list_index(&self) -> Option<usize> {
+        self.list_index
+    }
+
+    pub(super) fn set_list_index(&mut self, index: Option<usize>) {
+        self.list_index = index;
+    }
+
+    pub(super) fn select_list_keyboard(
+        &mut self,
+        row: ListRow,
+        index: Option<usize>,
+        window: &Window,
+    ) {
+        self.list
+            .select_by_keys(row, Some(point_anchor(window.mouse_position())));
+        self.list_index = index;
+        self.clear_reenter_view();
+    }
+
+    pub(super) fn replace_list_keyboard(&mut self, row: ListRow, index: usize) {
+        self.list.replace_keys_row(row);
+        self.list_index = Some(index);
+        self.clear_reenter_view();
+    }
+
+    pub(super) fn drop_list_keyboard(&mut self) {
+        self.list.drop_keys();
+        self.list_index = None;
+    }
+
+    pub(super) fn select_and_reveal(&mut self, row: ListRow, window: &Window) {
+        self.select_list_keyboard(row, None, window);
+        self.view_focus = ListViewFocus::Reveal(row);
+    }
+
+    pub(super) fn request_reenter_view(&mut self) {
+        self.view_focus = ListViewFocus::ReenterView;
+    }
+
+    pub(super) fn clear_reenter_view(&mut self) {
+        if matches!(self.view_focus, ListViewFocus::ReenterView) {
+            self.view_focus = ListViewFocus::None;
+        }
+    }
+
+    pub(super) fn take_view_focus(&mut self) -> ListViewFocus {
+        std::mem::take(&mut self.view_focus)
+    }
+
+    /// Forget view-local keyboard highlight and index when switching chat-list
+    /// views, and request focus-in reconciliation if `#chat-rows` stays focused.
+    pub(in crate::ui) fn on_view_changed(&mut self) {
+        self.drop_list_keyboard();
+        self.view_focus = ListViewFocus::ReenterView;
     }
 
     /// Whether the keys have selected a chat row.
@@ -179,7 +275,7 @@ impl ChatListKeys {
 
     pub(in crate::ui) fn set_search_keyboard(&mut self, row: Option<SearchRow>) {
         match row {
-            Some(row) => self.search.select_by_keys(row),
+            Some(row) => self.search.select_by_keys(row, None),
             None => self.search.drop_keys(),
         }
     }
@@ -333,7 +429,7 @@ impl ChatListItem {
 
 /// The selectable rows of the chat list with their item index, top to
 /// bottom.
-fn list_rows(items: &[ChatListItem]) -> Vec<(usize, ListRow)> {
+pub(super) fn list_rows(items: &[ChatListItem]) -> Vec<(usize, ListRow)> {
     items
         .iter()
         .enumerate()
@@ -341,9 +437,13 @@ fn list_rows(items: &[ChatListItem]) -> Vec<(usize, ListRow)> {
         .collect()
 }
 
+pub(super) fn point_anchor(pos: Point<Pixels>) -> (f32, f32) {
+    (f32::from(pos.x), f32::from(pos.y))
+}
+
 /// Which list the keys drive.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Scope {
+pub(super) enum Scope {
     List,
     Search,
 }
@@ -351,11 +451,14 @@ enum Scope {
 impl QuillApp {
     /// The list the keys drive now, or `None` when the chat list does not
     /// have the keyboard (the key then goes to the next binding).
-    fn chat_list_key_scope(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<Scope> {
+    pub(super) fn chat_list_key_scope(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Scope> {
         if self.shortcut_blocked(window, cx) || self.chat_list.tab != SidebarTab::Chats {
             return None;
         }
-        let list_focused = self.focus_sidebar.is_focused(window);
         if self.search_is_open() {
             let field_focused = self
                 .search_ui
@@ -363,9 +466,13 @@ impl QuillApp {
                 .read(cx)
                 .focus_handle(cx)
                 .is_focused(window);
-            return (list_focused || field_focused).then_some(Scope::Search);
+            let sidebar_focused = self.focus_sidebar.is_focused(window);
+            return (sidebar_focused || field_focused).then_some(Scope::Search);
         }
-        list_focused.then_some(Scope::List)
+        self.chat_list
+            .focus_chat_list
+            .is_focused(window)
+            .then_some(Scope::List)
     }
 
     /// Up, Down, Page Up, Page Down, Home or End in the chat list.
@@ -376,10 +483,10 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         match self.chat_list_key_scope(window, cx) {
-            Some(Scope::List) => self.step_list_selection(key, cx),
+            Some(Scope::List) => self.step_list_selection(key, window, cx),
             Some(Scope::Search) => {
                 if !self.nav_top_people(key, cx) {
-                    self.step_search_selection(key, cx);
+                    self.step_search_selection(key, window, cx);
                 }
             }
             None => cx.propagate(),
@@ -402,13 +509,68 @@ impl QuillApp {
         cx.propagate();
     }
 
-    /// Enter in the chat list: open the selected row, or select and open
-    /// the first one.
+    /// Enter in the chat list or search field: open the selected row, or
+    /// select and open the first one.
     pub(super) fn chat_list_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.chat_list_key_scope(window, cx) {
             Some(Scope::List) => self.open_list_selection(window, cx),
-            Some(Scope::Search) => self.activate_first_search_result(window, cx),
+            Some(Scope::Search) => {
+                if self
+                    .search_ui
+                    .input
+                    .update(cx, |input, cx| input.marked_text_range(window, cx))
+                    .is_some()
+                {
+                    cx.propagate();
+                    return;
+                }
+                self.activate_first_search_result(window, cx);
+            }
             None => cx.propagate(),
+        }
+    }
+
+    /// Space in the chat list: toggle the highlighted chat's check in
+    /// multi-select mode; otherwise propagate so global bindings (Quick Look,
+    /// story pause) keep working.
+    pub(super) fn chat_list_toggle_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chat_list_key_scope(window, cx) != Some(Scope::List) || !self.selecting_chats() {
+            cx.propagate();
+            return;
+        }
+        let rows = list_rows(&self.chat_list.items);
+        match self
+            .list_current(&rows)
+            .filter(|row| rows.iter().any(|(_, candidate)| candidate == row))
+        {
+            Some(ListRow::Chat(id)) => {
+                self.toggle_chat_selected(id, cx);
+                self.notify_sidebar(cx);
+            }
+            _ => cx.propagate(),
+        }
+    }
+
+    /// Cmd/Ctrl+Enter in the chat list: open the highlighted chat in a new
+    /// window (inactive in multi-select mode and on Archive/Community rows).
+    pub(super) fn chat_list_open_new_window(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.chat_list_key_scope(window, cx) != Some(Scope::List) {
+            cx.propagate();
+            return;
+        }
+        if self.selecting_chats() {
+            return;
+        }
+        let rows = list_rows(&self.chat_list.items);
+        if let Some(ListRow::Chat(id)) = self
+            .list_current(&rows)
+            .filter(|row| rows.iter().any(|(_, candidate)| candidate == row))
+        {
+            self.open_chat_in_new_window(id, window, cx);
         }
     }
 
@@ -416,7 +578,7 @@ impl QuillApp {
     /// the pointer's while that row is still laid out. A virtual list unmounts
     /// a row that scrolls away without a hover-out, so the pointer's row is
     /// trusted only inside the window of items the last frame drew.
-    fn list_current(&self, rows: &[(usize, ListRow)]) -> Option<ListRow> {
+    pub(super) fn list_current(&self, rows: &[(usize, ListRow)]) -> Option<ListRow> {
         let pick = self.chat_list.keys.list;
         pick.keys().or_else(|| {
             let row = pick.pointer()?;
@@ -426,7 +588,7 @@ impl QuillApp {
         })
     }
 
-    fn step_list_selection(&mut self, key: NavKey, cx: &mut Context<Self>) {
+    fn step_list_selection(&mut self, key: NavKey, window: &Window, cx: &mut Context<Self>) {
         let rows = list_rows(&self.chat_list.items);
         let current = self
             .list_current(&rows)
@@ -435,12 +597,15 @@ impl QuillApp {
             self.chat_list.scroll.bounds().size.height,
             chat_row_height(false, self.appearance.preview_lines, self.row_density()),
         );
-        let Some(&(item, row)) =
-            step(key, current, rows.len(), page, false).and_then(|next| rows.get(next))
-        else {
+        let Some(next) = step(key, current, rows.len(), page, false) else {
             return;
         };
-        self.chat_list.keys.list.select_by_keys(row);
+        let Some(&(item, row)) = rows.get(next) else {
+            return;
+        };
+        self.chat_list
+            .keys
+            .select_list_keyboard(row, Some(next), window);
         // tdesktop `scrollToDefaultSelected`: the least scroll that shows
         // the row.
         self.chat_list
@@ -451,12 +616,15 @@ impl QuillApp {
 
     /// Put the keyboard selection on `row` and scroll it into view when the
     /// list shows it.
-    fn select_list_row(&mut self, row: ListRow) {
-        self.chat_list.keys.list.select_by_keys(row);
-        if let Some((item, _)) = list_rows(&self.chat_list.items)
+    pub(super) fn select_list_row(&mut self, row: ListRow, window: &Window) {
+        let found = list_rows(&self.chat_list.items)
             .into_iter()
-            .find(|(_, candidate)| *candidate == row)
-        {
+            .enumerate()
+            .find(|(_, (_, candidate))| *candidate == row);
+        self.chat_list
+            .keys
+            .select_list_keyboard(row, found.map(|(sel_ix, _)| sel_ix), window);
+        if let Some((_, (item, _))) = found {
             self.chat_list
                 .scroll
                 .scroll_to_item(item, ScrollStrategy::Nearest);
@@ -465,17 +633,28 @@ impl QuillApp {
 
     fn open_list_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let rows = list_rows(&self.chat_list.items);
-        let selected = self
-            .list_current(&rows)
-            .filter(|row| rows.iter().any(|(_, candidate)| candidate == row));
+        let selected = self.list_current(&rows).and_then(|row| {
+            rows.iter()
+                .copied()
+                .find(|(_, candidate)| *candidate == row)
+        });
         let row = match selected {
-            Some(row) => row,
+            Some((item, row)) => {
+                if !self.chat_list.keys.rendered_item_range().contains(&item) {
+                    self.chat_list
+                        .scroll
+                        .scroll_to_item(item, ScrollStrategy::Nearest);
+                }
+                row
+            }
             None => {
                 // `Widget::submit`: `selectSkip(1)`, then `chooseRow`.
                 let Some(&(item, first)) = rows.first() else {
                     return;
                 };
-                self.chat_list.keys.list.select_by_keys(first);
+                self.chat_list
+                    .keys
+                    .select_list_keyboard(first, Some(0), window);
                 self.chat_list
                     .scroll
                     .scroll_to_item(item, ScrollStrategy::Nearest);
@@ -484,20 +663,7 @@ impl QuillApp {
         };
         // The selection stays where it is (tdesktop keeps `_selected`), so
         // Escape from the chat comes back to it.
-        match row {
-            ListRow::Archive => self.open_archive_folder(cx),
-            ListRow::Community(community_id) => {
-                self.enter_community_chat_list_mode(community_id, cx)
-            }
-            ListRow::Chat(id) if self.selecting_chats() => {
-                self.toggle_chat_selected(id, cx);
-            }
-            ListRow::Chat(id) => {
-                self.select_listed_chat(id, window, cx);
-                self.focus_opened_chat(window, cx);
-            }
-        }
-        self.notify_sidebar(cx);
+        self.activate_list_row(row, window, cx);
     }
 
     /// `HistoryWidget::setInnerFocus`: a chat opened by key, click or
@@ -528,7 +694,7 @@ impl QuillApp {
         }
     }
 
-    fn step_search_selection(&mut self, key: NavKey, cx: &mut Context<Self>) {
+    fn step_search_selection(&mut self, key: NavKey, window: &Window, cx: &mut Context<Self>) {
         let order: Vec<SearchRow> = self
             .chat_list
             .keys
@@ -556,7 +722,10 @@ impl QuillApp {
         else {
             return;
         };
-        self.chat_list.keys.search.select_by_keys(row);
+        self.chat_list
+            .keys
+            .search
+            .select_by_keys(row, Some(point_anchor(window.mouse_position())));
         self.reveal_search_row(row);
         self.notify_sidebar(cx);
     }
@@ -612,9 +781,9 @@ impl QuillApp {
             // The closed chat's row becomes the selection (tdesktop
             // keeps `_selected` on it), the one state the list paints
             // and the next key steps from.
-            self.select_list_row(ListRow::Chat(chat));
+            self.select_list_row(ListRow::Chat(chat), window);
             self.leave_open_chat(window, cx);
-            window.focus(&self.focus_sidebar, cx);
+            self.focus_chat_list(window, cx);
         }
     }
 
@@ -636,9 +805,18 @@ impl QuillApp {
         // folder.
         if self.chat_list.view.filter() == ChatListFilter::Archived {
             self.set_chat_list_view(ChatListFilter::All, self.chat_list.view.folder());
+            self.chat_list
+                .keys
+                .select_and_reveal(ListRow::Archive, window);
+            self.focus_chat_list(window, cx);
             cx.notify();
-        } else if matches!(self.chat_list.view.filter(), ChatListFilter::Community(_)) {
+        } else if let ChatListFilter::Community(community_id) = self.chat_list.view.filter() {
             self.exit_community_chat_list_mode(cx);
+            self.chat_list
+                .keys
+                .select_and_reveal(ListRow::Community(community_id), window);
+            self.focus_chat_list(window, cx);
+            cx.notify();
         } else if open.is_some() {
             self.focus_opened_chat(window, cx);
         } else if self.chat_list.view.folder().is_some() {
@@ -646,12 +824,14 @@ impl QuillApp {
         }
     }
 
-    /// Paint a list row the keys selected, and track the pointer's row.
+    /// Paint a list row the keys selected, attach its AccessKit set position,
+    /// active-descendant marker and actions, and track the pointer's row.
     pub(super) fn chat_list_nav_row<E>(
         &self,
         row: E,
         key: ListRow,
         open: bool,
+        pos_in_set: usize,
         cx: &mut Context<Self>,
     ) -> E
     where
@@ -659,11 +839,13 @@ impl QuillApp {
     {
         let highlighted = self.chat_list.keys.list_highlighted(key);
         let open = open.then(|| self.selected_row());
-        row.when(highlighted, |row| row.bg(nav_fill(open, cx.theme())))
+        let row = row
+            .when(highlighted, |row| row.bg(nav_fill(open, cx.theme())))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, _| {
                 this.chat_list.keys.list.hover(key, *hovered);
-            }))
+            }));
+        self.attach_chat_list_row_a11y(row, key, pos_in_set, highlighted, cx)
     }
 
     /// Paint a search result the keys selected, and track the pointer's.
@@ -683,56 +865,72 @@ impl QuillApp {
     }
 
     /// A mouse move over the list or the results hands the selection back
-    /// to the pointer (tdesktop `mouseMoveEvent` → `selectByMouse`).
-    pub(super) fn chat_list_mouse_moved(&mut self, cx: &mut Context<Self>) {
+    /// to the pointer once it exceeds the jitter threshold (tdesktop
+    /// `mouseMoveEvent` → `selectByMouse`).
+    pub(super) fn chat_list_mouse_moved(
+        &mut self,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let pos = point_anchor(position);
         let keys = &mut self.chat_list.keys;
-        let list = keys.list.mouse_moved();
-        let search = keys.search.mouse_moved();
+        let list = keys.list.mouse_moved_at(pos);
+        let search = keys.search.mouse_moved_at(pos);
         if list || search {
             self.notify_sidebar(cx);
         }
     }
 
-    /// The chat list column's key context and handlers.
+    /// The sidebar root's chat-list and search action handlers.
+    ///
+    /// `CHAT_LIST_CONTEXT` itself lives on `#chat-rows` so keys only match
+    /// when the chat list (or search input via `CHAT_SEARCH_INPUT_CONTEXT`)
+    /// holds focus, while bubbling reaches this outer root across normal,
+    /// Glass Bar, and folder-rail layouts.
     pub(super) fn chat_list_key_handlers(
         &self,
         list: Stateful<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        list.key_context(CHAT_LIST_CONTEXT)
-            .on_action(cx.listener(|this, _: &ChatListUp, window, cx| {
-                this.chat_list_nav(NavKey::Up, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ChatListDown, window, cx| {
-                this.chat_list_nav(NavKey::Down, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ChatListPageUp, window, cx| {
-                this.chat_list_nav(NavKey::PageUp, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ChatListPageDown, window, cx| {
-                this.chat_list_nav(NavKey::PageDown, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ChatListHome, window, cx| {
-                this.chat_list_nav(NavKey::Home, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ChatListEnd, window, cx| {
-                this.chat_list_nav(NavKey::End, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ChatListOpen, window, cx| {
-                this.chat_list_open(window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ChatListLeft, window, cx| {
-                this.chat_list_sideways(StripKey::Left, window, cx);
-            }))
-            .on_action(cx.listener(|this, _: &ChatListRight, window, cx| {
-                this.chat_list_sideways(StripKey::Right, window, cx);
-            }))
+        list.on_action(cx.listener(|this, _: &ChatListUp, window, cx| {
+            this.chat_list_nav(NavKey::Up, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ChatListDown, window, cx| {
+            this.chat_list_nav(NavKey::Down, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ChatListPageUp, window, cx| {
+            this.chat_list_nav(NavKey::PageUp, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ChatListPageDown, window, cx| {
+            this.chat_list_nav(NavKey::PageDown, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ChatListHome, window, cx| {
+            this.chat_list_nav(NavKey::Home, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ChatListEnd, window, cx| {
+            this.chat_list_nav(NavKey::End, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ChatListOpen, window, cx| {
+            this.chat_list_open(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ChatListToggleSelect, window, cx| {
+            this.chat_list_toggle_select(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ChatListOpenNewWindow, window, cx| {
+            this.chat_list_open_new_window(window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ChatListLeft, window, cx| {
+            this.chat_list_sideways(StripKey::Left, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ChatListRight, window, cx| {
+            this.chat_list_sideways(StripKey::Right, window, cx);
+        }))
     }
 
-    /// Whether the list column has the keyboard and the last input came
-    /// from it: the list (or the results) then shows the focus ring.
+    /// Whether `#chat-rows` has keyboard focus and the last input came from
+    /// the keyboard: `#chat-rows` then shows its focus ring.
     pub(super) fn chat_list_focus_visible(&self, window: &Window) -> bool {
-        self.focus_sidebar.is_focused(window) && window.last_input_was_keyboard()
+        self.chat_list.focus_chat_list.is_focused(window) && window.last_input_was_keyboard()
     }
 }
 

@@ -46,9 +46,9 @@ impl QuillApp {
         } else {
             list
         };
-        if mode == PaneMode::Ready {
+        let root = if mode == PaneMode::Ready {
             if self.folder_rail_active() {
-                return div()
+                div()
                     .id("sidebar-with-folder-rail")
                     .flex()
                     .w(self.list_width() + px(self.folder_rail_width()))
@@ -56,19 +56,23 @@ impl QuillApp {
                     .h_full()
                     .child(self.folder_rail(cx))
                     .child(list)
-                    .into_any_element();
+            } else {
+                list
             }
-            return list.into_any_element();
-        }
-        self.sidebar_auth(
-            list,
-            auth,
-            show_phone,
-            show_code,
-            show_password,
-            show_qr,
-            cx,
-        )
+        } else {
+            self.sidebar_auth(
+                list,
+                auth,
+                show_phone,
+                show_code,
+                show_password,
+                show_qr,
+                cx,
+            )
+        };
+        root.track_focus(&self.focus_sidebar)
+            .map(|this| self.chat_list_key_handlers(this, cx))
+            .into_any_element()
     }
 
     /// The column itself: its frame, the header and the list caption.
@@ -79,8 +83,6 @@ impl QuillApp {
         div()
             .id("sidebar")
             .when(mode != PaneMode::Ready, |this| this.overflow_y_scroll())
-            .track_focus(&self.focus_sidebar)
-            .map(|this| self.chat_list_key_handlers(this, cx))
             .w(self.list_width())
             .flex_none()
             .h_full()
@@ -180,7 +182,9 @@ impl QuillApp {
         };
         list = list.child(self.sidebar_search_field(story_stack, motion, cx));
         if self.search_is_open() {
-            let results = self.search_results(focus_visible, window, cx);
+            let search_focus_visible =
+                self.focus_sidebar.is_focused(window) && window.last_input_was_keyboard();
+            let results = self.search_results(search_focus_visible, window, cx);
             // The results fade in as the folder strip folds away.
             let results = div()
                 .flex()
@@ -267,6 +271,13 @@ impl QuillApp {
         };
         let default_height = chat_row_height(false, self.appearance.preview_lines, m);
         let mut items: Vec<ChatListItem> = Vec::with_capacity(chats.len() + 2);
+        let mut seen_rows: std::collections::HashSet<crate::ui::chat_list_keys::ListRow> =
+            std::collections::HashSet::with_capacity(chats.len() + archived.len() + 2);
+        let mut push_item = |item: ChatListItem| {
+            if item.list_row().is_none_or(|row| seen_rows.insert(row)) {
+                items.push(item);
+            }
+        };
         // tdesktop: "Archived chats" is a pinned-top entry of the
         // unfiltered main list, a full row or (with `archiveCollapsed`) a
         // slim bar, and absent when `archiveInMainMenu` moved it to the
@@ -277,7 +288,7 @@ impl QuillApp {
         // top of the list, then the first row (it scrolls away with the
         // list and collapses).
         if self.stories.strip.pull.expanded() {
-            items.push(ChatListItem::StoryStrip);
+            push_item(ChatListItem::StoryStrip);
         }
         match quill::chatlist_archive::row_mode(
             has_archived,
@@ -286,12 +297,12 @@ impl QuillApp {
             filter == ChatListFilter::All && folder.is_none() && !self.search_is_open(),
         ) {
             quill::chatlist_archive::ArchiveRowMode::Row => {
-                items.push(ChatListItem::ArchiveRow {
+                push_item(ChatListItem::ArchiveRow {
                     height: default_height,
                 });
             }
             quill::chatlist_archive::ArchiveRowMode::Collapsed => {
-                items.push(ChatListItem::ArchiveBar);
+                push_item(ChatListItem::ArchiveBar);
             }
             quill::chatlist_archive::ArchiveRowMode::Hidden => {}
         }
@@ -326,7 +337,7 @@ impl QuillApp {
                 match entry {
                     GroupedEntry::Chat(index) => {
                         if let Some(chat) = chats.get(index) {
-                            items.push(ChatListItem::Chat {
+                            push_item(ChatListItem::Chat {
                                 id: chat.id,
                                 archived: false,
                                 height: row_height(chat),
@@ -335,7 +346,7 @@ impl QuillApp {
                     }
                     GroupedEntry::Community(index) => {
                         if let Some(row) = communities.get(index) {
-                            items.push(ChatListItem::Community {
+                            push_item(ChatListItem::Community {
                                 community_id: row.community_id,
                                 height: default_height,
                             });
@@ -365,7 +376,7 @@ impl QuillApp {
                 );
             }
             for chat in archived {
-                items.push(ChatListItem::Chat {
+                push_item(ChatListItem::Chat {
                     id: chat.id,
                     archived: true,
                     height: row_height(chat),
@@ -395,8 +406,22 @@ impl QuillApp {
         self.restore_chat_list_top(&items);
         self.chat_list.begin_row_pass();
         self.chat_list.items = items;
+        self.reconcile_list_highlight(window);
+        let total_selectable_rows = self
+            .chat_list
+            .items
+            .iter()
+            .filter(|item| item.list_row().is_some())
+            .count();
         self.chat_list.folder_tags = folder_tags;
-        let rows = self.chat_list_rows(sizes, focus_visible, window, cx);
+        let rows = self.chat_list_rows(
+            sizes,
+            focus_visible,
+            selecting,
+            total_selectable_rows,
+            window,
+            cx,
+        );
         let rows = self.folder_slide_rows(rows, window, cx);
         // Over the empty state too: an empty folder can be swiped away.
         let swipe = self.section_swipe_layer(SwipeSurface::ChatList, cx);
@@ -479,6 +504,8 @@ impl QuillApp {
         &mut self,
         sizes: Rc<Vec<ItemSize<Pixels>>>,
         focus_visible: bool,
+        selecting: bool,
+        total_selectable_rows: usize,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -488,6 +515,13 @@ impl QuillApp {
             self.slices.current(),
             cx,
         );
+        // GPUI reads `FocusHandle::tab_stop` directly when `.track_focus(...)`
+        // is attached (`div().tab_stop(...)` is ignored on tracked handles).
+        self.chat_list.focus_chat_list = self
+            .chat_list
+            .focus_chat_list
+            .clone()
+            .tab_stop(total_selectable_rows > 0);
         let rows = v_virtual_list(
             cx.entity(),
             "chat-list",
@@ -519,11 +553,26 @@ impl QuillApp {
                 .children(pull_gap),
         );
         let reordering = self.chat_list.pin.held().is_some();
+        let list_role = if selecting {
+            gpui_kit::Role::List
+        } else {
+            gpui_kit::Role::ListBox
+        };
         div()
             .id("chat-rows")
             .debug_selector(|| "chat-list-rows".into())
-            .role(gpui_kit::Role::Group)
+            .role(list_role)
+            .aria_size_of_set(total_selectable_rows)
             .a11y_tag(quill::agent::ui_driver::redact::PART_ROWS)
+            .track_focus(&self.chat_list.focus_chat_list)
+            .key_context(crate::ui::chat_list_keys::CHAT_LIST_CONTEXT)
+            .map(|el| {
+                crate::ui::chat_list_a11y::on_context_menu_shortcut(
+                    el,
+                    QuillApp::open_highlighted_row_context_menu,
+                    cx,
+                )
+            })
             .relative()
             .flex()
             .flex_col()
@@ -539,7 +588,7 @@ impl QuillApp {
                 if event.pressed_button != Some(MouseButton::Left) {
                     this.cancel_pin_drag(cx);
                 }
-                this.chat_list_mouse_moved(cx)
+                this.chat_list_mouse_moved(event.position, cx)
             }))
             // Pinned drag: the pointer position drives the live reorder; a
             // release anywhere ends it.
@@ -585,7 +634,7 @@ impl QuillApp {
         show_password: bool,
         show_qr: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let list = list
             .child(
                 div()
@@ -741,7 +790,6 @@ impl QuillApp {
                     .child(tr(keys::Q_CHATLIST_SCAN_WITH_A_LOGGED_IN)),
             )
         })
-        .into_any_element()
     }
 }
 

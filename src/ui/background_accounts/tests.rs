@@ -227,17 +227,47 @@ fn the_end_chime_of_a_call_does_not_cut_another_accounts_ring(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn the_main_menu_counts_the_other_accounts(cx: &mut TestAppContext) {
+    quill::lang::isolate_thread();
     let (app, mut vcx) = new_app(cx);
+    let draw_main_menu = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.set_a11y_forced(true);
+            window.draw(cx).clear(cx);
+            let tree = window.a11y_tree_snapshot().expect("a11y tree");
+            tree.nodes
+                .into_iter()
+                .find(|n| {
+                    n.role == gpui_kit::accesskit::Role::Button
+                        && n.label
+                            .as_deref()
+                            .is_some_and(|l| l.starts_with("Main menu"))
+                })
+                .expect("main-menu button")
+        })
+    };
+    let idle = draw_main_menu(&mut vcx);
+    assert_eq!(idle.label.as_deref(), Some("Main menu"));
+    assert_eq!(idle.description, None);
+    assert_eq!(idle.expanded, None);
+    assert_eq!(idle.has_popup, None);
     app.update_in(&mut vcx, |app, _, cx| {
         assert!(app.other_accounts_unread().is_none());
         app.background.clients.push(client(Down::SignedOut, 4));
         assert_eq!(app.other_accounts_unread().map(|u| u.count), Some(4));
         // Not signed in on screen (demo): no account name in the title.
         assert!(app.title_account_name().is_none());
+        app.notify_sidebar(cx);
         cx.notify();
     });
-    // The menu button with its dot draws.
     vcx.run_until_parked();
+    let unread = draw_main_menu(&mut vcx);
+    assert_eq!(
+        unread.label.as_deref(),
+        Some("Main menu, unread messages in other accounts")
+    );
+    assert_eq!(unread.description, None);
+    assert_eq!(unread.expanded, None);
+    assert_eq!(unread.has_popup, None);
 }
 
 /// A demo chat that is not the open one.

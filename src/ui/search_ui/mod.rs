@@ -387,7 +387,7 @@ impl QuillApp {
         self.search_ui
             .input
             .update(cx, |input, cx| input.set_value("", window, cx));
-        window.focus(&self.focus_sidebar, cx);
+        self.focus_chat_list(window, cx);
         self.set_note(StatusNote::silent(tr(keys::Q_CHAT_SEARCH_CLOSED)));
         cx.notify();
     }

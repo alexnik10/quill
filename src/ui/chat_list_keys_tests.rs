@@ -59,7 +59,7 @@ fn open_long(
 }
 
 fn focus_list(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
-    app.update_in(vcx, |app, window, cx| window.focus(&app.focus_sidebar, cx));
+    app.update_in(vcx, |app, window, cx| app.focus_chat_list(window, cx));
     frames(vcx);
 }
 
@@ -95,7 +95,9 @@ fn open_chat(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) -> Option<Chat
 }
 
 fn list_focused(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) -> bool {
-    app.update_in(vcx, |app, window, _| app.focus_sidebar.is_focused(window))
+    app.update_in(vcx, |app, window, _| {
+        app.chat_list.focus_chat_list.is_focused(window)
+    })
 }
 
 fn composer_focused(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) -> bool {
@@ -347,4 +349,31 @@ fn arrows_in_the_search_field_walk_the_results_and_enter_opens_one(cx: &mut Test
     press(vcx, "enter");
     assert_eq!(open_chat(&app, vcx), Some(target));
     assert!(!app.update(vcx, |app, _| app.search_is_open()));
+    assert!(
+        app.read_with(vcx, |app, cx| app
+            .search_ui
+            .input
+            .read(cx)
+            .value()
+            .is_empty()),
+        "Enter must not leak a newline into the search field"
+    );
+
+    // Pressing Enter with no matching results must also consume Enter without
+    // inserting a literal newline into the single-row search field.
+    app.update_in(vcx, |app, window, cx| app.open_search_ui(window, cx));
+    frames(vcx);
+    vcx.simulate_input("zzzz-no-match");
+    frames(vcx);
+    press(vcx, "enter");
+    assert_eq!(
+        app.read_with(vcx, |app, cx| app
+            .search_ui
+            .input
+            .read(cx)
+            .value()
+            .to_string()),
+        "zzzz-no-match"
+    );
+    assert!(app.update(vcx, |app, _| app.search_is_open()));
 }

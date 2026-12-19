@@ -133,7 +133,7 @@ fn chat_rows(tree: &UiTree) -> Vec<i64> {
     let mut ids: Vec<i64> = tree
         .nodes
         .iter()
-        .filter(|node| node.role == "Button")
+        .filter(|node| node.role == "ListBoxOption")
         .filter_map(|node| node.tag.as_deref())
         .filter_map(quill::agent::ui_driver::redact::chat_of_tag)
         .collect();
@@ -1035,7 +1035,7 @@ fn open_menu_answers_with_the_rows_menu(cx: &mut TestAppContext) {
         .nodes
         .iter()
         .find(|node| {
-            node.role == "Button"
+            node.role == "ListBoxOption"
                 && node
                     .tag
                     .as_deref()
