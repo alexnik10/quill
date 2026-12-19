@@ -2,8 +2,31 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::row_input::ChatRowInput;
+use gpui_kit::accesskit::Toggled;
+use gpui_kit::{Div, Role, Stateful, StatefulInteractiveElement};
 use quill::chat_row_a11y::{ChatRowA11yInput, format_chat_row_label};
 use quill::local_time::list_audio_stamp;
+
+/// Apply the normal vs. multi-select AccessKit role and state contract to a
+/// rendered chat row:
+/// - Normal mode: `Role::ListBoxOption` + `aria_selected(is_open_chat)` (no `aria_toggled`).
+/// - Multi-select mode: `Role::CheckBox` + `aria_toggled(True/False)` (no `aria_selected`).
+pub(super) fn chat_row_role_and_state(
+    row: Stateful<Div>,
+    selecting: bool,
+    selected: bool,
+    checked: bool,
+) -> Stateful<Div> {
+    if selecting {
+        row.role(Role::CheckBox).aria_toggled(if checked {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
+    } else {
+        row.role(Role::ListBoxOption).aria_selected(selected)
+    }
+}
 
 /// Build the cohesive flat screen-reader label for one rendered chat row.
 pub(super) fn chat_row_label(input: &ChatRowInput<'_>) -> String {

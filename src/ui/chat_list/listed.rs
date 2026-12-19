@@ -117,6 +117,7 @@ impl QuillApp {
             .checked_among(main.iter().chain(archived).map(|chat| chat.id))
             .collect();
         ids.sort_by_key(|id| id.0);
+        ids.dedup();
         ids
     }
 

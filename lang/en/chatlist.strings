@@ -281,3 +281,11 @@
 "qll_chatlist_a11y_unread_chats#one" = "{count} unread chat";
 "qll_chatlist_a11y_unread_chats#other" = "{count} unread chats";
 "qll_chatlist_a11y_has_mentions" = "has mentions";
+
+// chat-list-a11y-focus-nav (multi-select bar, header status, forum row menu).
+"qll_chatlist_selected_count#one" = "{count} selected";
+"qll_chatlist_selected_count#other" = "{count} selected";
+"qll_chatlist_a11y_selected_actions" = "Selected chat actions";
+"qll_chatlist_a11y_main_menu_unread" = "Main menu, unread messages in other accounts";
+"qll_chatlist_open_topic" = "Open topic {topic}";
+"qll_chatlist_retry_loading_topics" = "Retry loading topics";

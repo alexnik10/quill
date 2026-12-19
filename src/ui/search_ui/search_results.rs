@@ -424,7 +424,9 @@ impl QuillApp {
             .min_h_0()
             .rounded_md()
             .when(focus_visible, |this| this.focus_ring_style(window, cx))
-            .on_mouse_move(cx.listener(|this, _, _, cx| this.chat_list_mouse_moved(cx)))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                this.chat_list_mouse_moved(event.position, cx)
+            }))
             .children(bar)
             .child(body)
     }

@@ -249,6 +249,7 @@ impl Render for QuillApp {
                 .into_iter()
                 .chain([
                     app.composer.read(cx).focus_handle(cx),
+                    app.chat_list.focus_chat_list.clone(),
                     app.focus_sidebar.clone(),
                 ])
                 .collect()
@@ -369,7 +370,7 @@ impl Render for QuillApp {
                     cx.propagate();
                     return;
                 }
-                window.focus(&this.focus_sidebar, cx);
+                this.focus_sidebar_action(window, cx);
             }))
             // Shortcut pack (see `shortcut_pack.rs`): a handler that has no
             // use for the key propagates it to the focused input. The chat

@@ -474,7 +474,7 @@ pub(super) fn session_chat_row(
         .a11y_tag(quill::agent::ui_driver::redact::chat_tag(id.0))
         .w_full()
         .px(px(m.row_inset))
-        .role(Role::Button)
+        .map(|row| a11y::chat_row_role_and_state(row, selecting, selected, checked))
         .aria_label(row_label)
         // kit Phase 3: fixed height (`chat_row_height`) — the `VirtualList`
         // positions rows from declared sizes, so the row enforces the same
@@ -494,7 +494,6 @@ pub(super) fn session_chat_row(
         .when(!selected, |this| this.pressable(cx.theme()))
         // UI tests find the row by its id (inert outside test support).
         .test_support()
-        .aria_selected(selected)
         .when_some(ink.open_hover, |this, (hover, pressed)| {
             this.hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))

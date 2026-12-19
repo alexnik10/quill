@@ -359,6 +359,7 @@ impl QuillApp {
                 }
             );
         }
+        self.push_forum_row_menu_items(chat_id, row_hover, &mut rows, cx);
         if promotion.is_none() {
             if chat.is_channel() && self.newsfeed_tab_visible() {
                 let hidden = self
