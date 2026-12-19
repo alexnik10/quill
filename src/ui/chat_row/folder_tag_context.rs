@@ -122,6 +122,25 @@ impl QuillApp {
                 if fx.animating {
                     self.request_animation_tick(60, cx);
                 }
+                let a11y_online = !saved
+                    && matches!(
+                        chat.kind,
+                        ChatKind::Private { user_id } | ChatKind::Secret { user_id, .. }
+                        if self.session().is_some_and(|s| {
+                            Some(user_id.0) != s.my_user_id
+                                && s.user(user_id.0)
+                                    .is_some_and(|u| !u.is_bot && u.status.is_online())
+                        })
+                    );
+                let is_bot = !saved
+                    && matches!(
+                        chat.kind,
+                        ChatKind::Private { user_id }
+                        if self
+                            .session()
+                            .and_then(|s| s.user(user_id.0))
+                            .is_some_and(|u| u.is_bot)
+                    );
                 let title_badge = if saved {
                     None
                 } else {
@@ -196,6 +215,8 @@ impl QuillApp {
                         ),
                         height,
                         saved,
+                        online: a11y_online,
+                        is_bot,
                         muted: !saved && self.session().is_some_and(|s| s.effective_muted(chat)),
                         preview_sender: self.session().and_then(|s| s.chat_preview_sender(chat)),
                         preview_emoji: self.preview_emoji_images(chat, cx),

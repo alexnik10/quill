@@ -126,8 +126,6 @@
 "qll_chatlist_topics" = "Topic";
 "qll_chatlist_unarchiving" = "Rimozione dall’archivio…";
 "qll_chatlist_unpinning" = "Sblocco…";
-"qll_chatlist_unread_chats" = "{text} chat non lette";
-"qll_chatlist_unread_chats_2" = "{count} chat non lette";
 "qll_chatlist_waiting_for_the_qr_payload" = "In attesa del codice QR da Telegram…";
 "qll_chatlist_yesterday" = "Ieri";
 "qll_chatlist_you_are_all_caught_up" = "Hai letto tutto.";

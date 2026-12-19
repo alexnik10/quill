@@ -18,7 +18,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::folder_icons::{FolderTabsMode, FolderTabsView};
-use quill::lang::{keys, tr, tr_with};
+use quill::lang::{keys, tr};
 use quill::state::FolderBadge;
 
 /// Column width (tdesktop `windowFiltersWidth` is 72px; the topic column
@@ -133,10 +133,6 @@ fn folder_badge_pill(badge: FolderBadge, on_accent: bool, cx: &App) -> AnyElemen
         .text_color(fg)
         .text_size(px(10.))
         .font_semibold()
-        .aria_label(tr_with(
-            keys::Q_CHATLIST_UNREAD_CHATS_2,
-            &[("count", &badge.count.to_string())],
-        ))
         .child(label)
         .into_any_element()
 }

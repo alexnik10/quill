@@ -88,7 +88,6 @@ pub(super) fn row_status_mark(status: RowStatusIcon, cx: &App) -> AnyElement {
             .text_size(px(10.))
             .line_height(px(14.))
             .font_bold()
-            .aria_label(tr(keys::Q_CHATLIST_FAILED_TO_SEND))
             .child("!")
             .into_any_element(),
         RowStatusIcon::Sent => row_glyph(IconName::Check, accent().into()).into_any_element(),
@@ -235,11 +234,6 @@ pub(super) fn unread_pill(
         .text_color(fg)
         .text_xs()
         .font_semibold()
-        .aria_label(if dot {
-            tr(keys::Q_CHATLIST_MARKED_AS_UNREAD_2).to_string()
-        } else {
-            format!("{count} unread")
-        })
         .when(!dot, |this| this.child(label))
         .into_any_element()
 }

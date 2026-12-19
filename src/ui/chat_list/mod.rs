@@ -359,6 +359,7 @@ impl QuillApp {
                 Button::new("community-mode-clear")
                     .label("✕")
                     .ghost()
+                    .accessibility_label(tr(keys::Q_CHATLIST_SHOW_ALL_CHATS))
                     .tooltip(tr(keys::Q_CHATLIST_SHOW_ALL_CHATS))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.exit_community_chat_list_mode(cx);
