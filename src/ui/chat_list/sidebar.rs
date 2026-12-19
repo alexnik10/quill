@@ -133,6 +133,12 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        if (self.chat_list.tab != SidebarTab::Chats || self.newsfeed.is_open())
+            && (self.stories.strip.focus_story_tray.is_focused(window)
+                || self.stories.strip.story_compact_focus.is_focused(window))
+        {
+            self.focus_chat_list(window, cx);
+        }
         if self.chat_list.tab == SidebarTab::Contacts {
             let contacts = self.contacts_panel(cx);
             return self.chat_list_header_over(list, contacts, cx);
@@ -176,7 +182,7 @@ impl QuillApp {
         // place beside the search field once the list scrolls the strip
         // away.
         self.refresh_story_tiles();
-        self.follow_story_pull(cx);
+        self.follow_story_pull(window, cx);
         let story_stack = if self.search_is_open() {
             None
         } else {
@@ -539,7 +545,9 @@ impl QuillApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let pull_gap = self.story_pull_gap(cx);
+        let content_height = sizes.iter().fold(px(0.), |acc, s| acc + s.height);
+        let story_tray_overlay = self.story_tray_overlay(content_height, window, cx);
+        let pull_gap = self.story_pull_gap(window, cx);
         self.players.userpic_videos.begin_render(
             super::userpic_videos::Surface::ChatList,
             self.slices.current(),
@@ -579,26 +587,12 @@ impl QuillApp {
         .flex_1()
         .min_h_0()
         .w_full();
-        // The kit's bounce stretches either end of the list; a pull at the
-        // top also opens the stories strip.
-        let bounce = self.chat_list_bounce(
-            div()
-                .relative()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .child(rows)
-                .children(pull_gap),
-        );
-        let reordering = self.chat_list.pin.held().is_some();
         let list_role = if selecting {
             gpui_kit::Role::List
         } else {
             gpui_kit::Role::ListBox
         };
-        div()
+        let chat_rows = div()
             .id("chat-rows")
             .debug_selector(|| "chat-list-rows".into())
             .role(list_role)
@@ -614,6 +608,31 @@ impl QuillApp {
                     }
                 },
             ))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(rows);
+        // The kit's bounce stretches either end of the list; a pull at the
+        // top also opens the stories strip. `#story-tray` mounts as a sibling
+        // before `#chat-rows` inside `ScrollBounce` so visual, `Tab`, and
+        // AccessKit order match top-to-bottom while staying outside the
+        // `ListBox` accessibility subtree.
+        let bounce = self.chat_list_bounce(
+            div()
+                .relative()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .children(story_tray_overlay)
+                .child(chat_rows)
+                .children(pull_gap),
+        );
+        let reordering = self.chat_list.pin.held().is_some();
+        div()
             .relative()
             .flex()
             .flex_col()

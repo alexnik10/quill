@@ -286,6 +286,11 @@ impl QuillApp {
         {
             return false;
         }
+        if matches!(key, HistoryKey::Top | HistoryKey::Bottom)
+            && self.focus_sidebar.contains_focused(window, cx)
+        {
+            return false;
+        }
         if Self::any_input_has_focus(window) {
             match key {
                 HistoryKey::Top | HistoryKey::Bottom => return false,
@@ -517,6 +522,9 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.focus_sidebar.contains_focused(window, cx) {
+            return false;
+        }
         let Some(chat_id) = self.session().and_then(|s| s.open_chat_id()) else {
             return false;
         };

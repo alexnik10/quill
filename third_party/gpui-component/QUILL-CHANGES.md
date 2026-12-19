@@ -444,3 +444,17 @@ Changed by the Quill project in 2026 (`src/menu/context_menu.rs`):
   disambiguate by `bounds.contains(&position)`, and if no trigger claims the
   open menu during prepaint, a deferred check closes it and restores focus
   instead of stranding `open = true` invisible.
+
+## `TabBar::aria_label` and keyboard focus reveal
+
+Changed by the Quill project in 2026 (`src/tab/tab_bar.rs`):
+
+- `src/tab/tab_bar.rs`: adds `TabBar::aria_label` (forwarding to
+  `gpui_base::Tabs`'s `Role::TabList` node) and wires `TabReveal` into
+  `gpui_base::Tabs::on_focus_tab` (relying on each tab's `set_position` for
+  logical order in RTL) so non-pointer focus (`Tab`/`Shift+Tab`,
+  `Left`/`Right`/`Home`/`End`, AccessKit `Action::Focus`) keeps logical order
+  and scrolls off-screen tabs into view in both LTR and RTL bars without
+  scrolling on right-clicks (covered by `src/ui/folder_tabs_tests.rs`).
+
+Re-apply when re-vendoring.

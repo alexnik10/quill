@@ -215,8 +215,6 @@ impl QuillApp {
                 // click-through-ok: the hover cancel button over the avatar.
                 div()
                     .id(("story-upload-cancel", chat_id as u64))
-                    .role(gpui_kit::Role::Button)
-                    .aria_label(tr(keys::STORY_SURE_STOP_TITLE))
                     .absolute()
                     .inset_0()
                     .rounded_full()
@@ -244,8 +242,6 @@ impl QuillApp {
             wrap = wrap.child(
                 div()
                     .id("story-add-badge")
-                    .role(gpui_kit::Role::Button)
-                    .aria_label(tr(keys::STORY_ADD_BUTTON))
                     .absolute()
                     .left(px(at))
                     .top(px(at))
