@@ -228,8 +228,8 @@ impl QuillApp {
         menu: ChatMenuState,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        if menu.kind == crate::ui::menu_states::ChatMenuKind::TopPerson {
-            return self.top_person_menu_overlay(menu, cx);
+        if let Some(overlay) = self.search_menu_overlay(menu, cx) {
+            return overlay;
         }
         let chat_id = menu.chat_id;
         let chat = self

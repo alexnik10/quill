@@ -351,7 +351,6 @@
 "qll_chat_reminder" = "Promemoria";
 "qll_chat_remove_all_disable" = "Rimuovi tutto e disattiva";
 "qll_chat_remove_from_recent_2" = "Rimuovi dai recenti";
-"qll_chat_remove_from_recent_3" = "Rimuovi {row_title} dai recenti";
 "qll_chat_remove_spoiler" = "Rimuovi spoiler";
 "qll_chat_removed_from_favorites" = "Rimosso dai preferiti";
 "qll_chat_replace" = "Sostituisci";

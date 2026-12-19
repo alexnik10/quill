@@ -957,3 +957,127 @@ fn story_compact_and_tile_labels_cover_all_states() {
         "My Story, Failed"
     );
 }
+
+#[test]
+fn search_top_label_formats_saved_online_unread_and_marked() {
+    assert_eq!(
+        format_search_top_label("Alice", false, true, 3, false),
+        "Alice, Online, 3 new messages"
+    );
+    assert_eq!(
+        format_search_top_label("Bob", false, false, 1, true),
+        "Bob, 1 new message"
+    );
+    assert_eq!(
+        format_search_top_label("Carol", false, false, 0, true),
+        "Carol, Marked as unread"
+    );
+    // Saved Messages omits online presence and uses localized name.
+    assert_eq!(
+        format_search_top_label("Alice Park", true, true, 0, false),
+        "Saved Messages"
+    );
+}
+
+#[test]
+fn search_chat_label_handles_kinds_badges_secret_privacy_and_uncreated_saved() {
+    let channel_kind = ChatKind::Supergroup {
+        supergroup_id: 1,
+        is_channel: true,
+    };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&channel_kind),
+            is_forum: false,
+            title: "Quill News",
+            self_chat: false,
+            is_bot: false,
+            title_badge: Some(TitleBadge::Verified),
+            preview: "Release 1.0",
+        }),
+        "Channel, Quill News, Verified, Release 1.0"
+    );
+
+    let forum_kind = ChatKind::Supergroup {
+        supergroup_id: 2,
+        is_channel: false,
+    };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&forum_kind),
+            is_forum: true,
+            title: "Rust Guild",
+            self_chat: false,
+            is_bot: false,
+            title_badge: None,
+            preview: "Welcome",
+        }),
+        "Forum, Rust Guild, Welcome"
+    );
+
+    let bot_kind = ChatKind::Private { user_id: UserId(7) };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&bot_kind),
+            is_forum: false,
+            title: "HelperBot",
+            self_chat: false,
+            is_bot: true,
+            title_badge: Some(TitleBadge::Fake),
+            preview: "/start",
+        }),
+        "bot, HelperBot, Fake, /start"
+    );
+
+    // Secret chats hide message preview and use period separator after Secret chat.
+    let secret_kind = ChatKind::Secret {
+        secret_chat_id: 42,
+        user_id: UserId(8),
+    };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&secret_kind),
+            is_forum: false,
+            title: "Eve",
+            self_chat: false,
+            is_bot: false,
+            title_badge: Some(TitleBadge::PremiumStar),
+            preview: "Top secret text",
+        }),
+        "Secret chat. Eve, Premium account"
+    );
+
+    // Uncreated Saved Messages (`kind: None`, `saved: true`) omits title badge.
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: None,
+            is_forum: false,
+            title: "Alice Park",
+            self_chat: true,
+            is_bot: false,
+            title_badge: Some(TitleBadge::PremiumStar),
+            preview: "",
+        }),
+        "Saved Messages"
+    );
+}
+
+#[test]
+fn search_message_and_media_labels_include_readable_dates_and_saved_name() {
+    assert_eq!(
+        format_search_message_label("Design Team", false, "Ship\nMonday", Some("today at 14:30")),
+        "Message in Design Team, Ship Monday, today at 14:30"
+    );
+    assert_eq!(
+        format_search_message_label("Alice Park", true, "Bookmark note", None),
+        "Message in Saved Messages, Bookmark note"
+    );
+    assert_eq!(
+        format_search_media_label("Quarterly.pdf", "Work", false, Some("yesterday at 09:15")),
+        "Quarterly.pdf, Work, yesterday at 09:15"
+    );
+    assert_eq!(
+        format_search_media_label("Photo", "Alice Park", true, None),
+        "Photo, Saved Messages"
+    );
+}

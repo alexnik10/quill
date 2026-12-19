@@ -31,3 +31,5 @@
 "lng_search_filter_private" = "Private chats";
 "lng_search_filter_group" = "Group chats";
 "lng_search_filter_channel" = "Channels";
+"qll_search_a11y_tabs" = "Search categories";
+"qll_search_a11y_message_in" = "Message in {chat}";

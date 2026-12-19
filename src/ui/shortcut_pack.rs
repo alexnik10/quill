@@ -16,6 +16,7 @@ use super::chat_ui_state::A11yFocus;
 use super::folder_tabs::{FOLDER_RAIL_CONTEXT, FOLDER_TABS_CONTEXT};
 use super::history_a11y::A11yKey;
 use super::menu_states::ChatMenuState;
+use super::search_ui::SEARCH_TABS_CONTEXT;
 use super::stories_strip_ui::STORY_TRAY_CONTEXT;
 use gpui_kit::component::*;
 use gpui_kit::*;
@@ -290,7 +291,12 @@ impl QuillApp {
         if matches!(key, HistoryKey::Top | HistoryKey::Bottom)
             && Self::focus_is_within(
                 window,
-                &[FOLDER_TABS_CONTEXT, FOLDER_RAIL_CONTEXT, STORY_TRAY_CONTEXT],
+                &[
+                    FOLDER_TABS_CONTEXT,
+                    FOLDER_RAIL_CONTEXT,
+                    STORY_TRAY_CONTEXT,
+                    SEARCH_TABS_CONTEXT,
+                ],
             )
         {
             return false;

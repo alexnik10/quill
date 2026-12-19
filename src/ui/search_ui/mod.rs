@@ -97,9 +97,6 @@ pub(super) fn search_result_row(
         .px(px(m.row_inset))
         .py(px(m.search_inset_y))
         .rounded(corners)
-        .role(gpui_kit::Role::Button)
-        .aria_label(format!("{title} · {preview}"))
-        .tab_index(0)
         .cursor_pointer()
         .pressable(cx.theme())
         .on_click(cx.listener(move |this, _, window, cx| on_pick(this, window, cx)))
@@ -355,6 +352,7 @@ impl QuillApp {
         }
         // The results take the place of the rows.
         self.chat_list.leave_rows();
+        self.chat_list.keys.set_search_keyboard(None);
         if let Some(live) = self.live.as_mut() {
             match live.driver.open_search() {
                 Ok(Some(_)) => self.set_note(StatusNote::silent(tr(keys::Q_CHAT_SEARCHING_2))),
@@ -376,6 +374,7 @@ impl QuillApp {
     }
 
     pub(in crate::ui) fn close_search_ui(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat_list.keys.clear_search();
         if let Some(live) = self.live.as_mut() {
             live.driver.close_search();
         } else if let Some(session) = self.demo_session.as_mut() {
@@ -580,6 +579,7 @@ impl QuillApp {
         community_id: Option<i64>,
         cx: &mut Context<Self>,
     ) {
+        self.chat_list.keys.set_search_keyboard(None);
         if let Some(live) = self.live.as_mut() {
             if let Err(err) = live.driver.set_search_community_filter(community_id) {
                 self.set_note(StatusNote::error(user_error_for(
@@ -926,6 +926,7 @@ impl QuillApp {
         filters: quill::search_filters::GlobalSearchFilters,
         cx: &mut Context<Self>,
     ) {
+        self.chat_list.keys.set_search_keyboard(None);
         if let Some(live) = self.live.as_mut() {
             if let Err(err) = live.driver.set_search_filters(filters) {
                 self.screen.connection.set_note_for(
@@ -976,14 +977,21 @@ impl QuillApp {
     }
 }
 
+mod a11y;
 mod chat_search_bar;
 mod filter_menus;
 mod global_search_for;
 mod search_results;
 mod tab_results;
 mod tab_strip;
+pub(in crate::ui) use tab_strip::SEARCH_TABS_CONTEXT;
 mod top_people;
 mod top_people_demo;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "a11y_tests.rs"]
+mod a11y_tests;
 
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]

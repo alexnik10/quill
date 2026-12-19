@@ -78,17 +78,29 @@ fn seed_self_user(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
     frames(vcx);
 }
 
-fn find_button_matching(vcx: &mut VisualTestContext, needle: &str) -> Option<A11yNodeSnapshot> {
+fn find_role_matching(
+    vcx: &mut VisualTestContext,
+    role: Role,
+    needle: &str,
+) -> Option<A11yNodeSnapshot> {
     vcx.update(|window, _| {
         let tree = window.a11y_tree_snapshot()?;
         tree.nodes.into_iter().find(|node| {
-            node.role == Role::Button
+            node.role == role
                 && node
                     .label
                     .as_deref()
                     .is_some_and(|label| label.contains(needle))
         })
     })
+}
+
+fn find_button_matching(vcx: &mut VisualTestContext, needle: &str) -> Option<A11yNodeSnapshot> {
+    find_role_matching(vcx, Role::Button, needle)
+}
+
+fn find_option_matching(vcx: &mut VisualTestContext, needle: &str) -> Option<A11yNodeSnapshot> {
+    find_role_matching(vcx, Role::ListBoxOption, needle)
 }
 
 #[gpui_kit::test]
@@ -112,8 +124,8 @@ fn searching_saved_messages_shows_bookmark_row_and_opens_it(cx: &mut TestAppCont
             .unwrap_or_default()
     });
     assert_eq!(chat_ids, vec![ChatId(11)]);
-    assert!(find_button_matching(vcx, "Saved Messages").is_some());
-    assert!(find_button_matching(vcx, "Alice Park").is_none());
+    assert!(find_option_matching(vcx, "Saved Messages").is_some());
+    assert!(find_option_matching(vcx, "Alice Park").is_none());
 
     // Own @username also finds Saved Messages and displays "Saved Messages".
     app.update_in(vcx, |app, window, cx| {
@@ -131,7 +143,7 @@ fn searching_saved_messages_shows_bookmark_row_and_opens_it(cx: &mut TestAppCont
         }),
         vec![ChatId(11)]
     );
-    assert!(find_button_matching(vcx, "Saved Messages").is_some());
+    assert!(find_option_matching(vcx, "Saved Messages").is_some());
 
     // Pressing Enter opens Saved Messages.
     app.update_in(vcx, |app, window, cx| {
@@ -200,7 +212,7 @@ fn clicking_uncreated_saved_messages_in_search_falls_back_cleanly(cx: &mut TestA
         }),
         vec![ChatId(999)]
     );
-    assert!(find_button_matching(vcx, "Saved Messages").is_some());
+    assert!(find_option_matching(vcx, "Saved Messages").is_some());
 
     app.update_in(vcx, |app, window, cx| {
         app.select_search_chat(ChatId(999), window, cx);

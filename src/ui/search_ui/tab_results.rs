@@ -4,11 +4,13 @@
 //! and the "Load more" row of a paged list.
 
 use super::*;
+use crate::ui::chat_list_keys::SearchRow;
 use crate::ui::scroll_load::scrolled_near_end;
 use crate::ui::status_note::StatusNote;
 use quill::agent::ui_driver::redact;
 use quill::lang::{keys, tr, tr_with};
 use quill::state::{SearchConfirm, SearchMediaRow, SharedMediaTab, media_month_starts};
+use std::collections::HashSet;
 
 /// tdesktop `kCollapsedChannelsCount`.
 const COLLAPSED_CHANNELS: usize = 5;
@@ -27,7 +29,12 @@ fn list_controls(id: &'static str) -> Stateful<Div> {
 impl QuillApp {
     /// Channels tab on an empty field: the channels you joined (five, then
     /// "Show more") and the recommended ones (`getRecommendedChats`).
-    pub(super) fn channels_tab_block(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn channels_tab_block(
+        &self,
+        seen: &mut HashSet<SearchRow>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let session = self.session()?;
         let mut joined: Vec<_> = session
             .chats
@@ -45,6 +52,7 @@ impl QuillApp {
         let joined_rows: Vec<(ChatId, String, String)> = joined
             .iter()
             .take(shown)
+            .filter(|chat| seen.insert(SearchRow::Chat(chat.id)))
             .map(|chat| (chat.id, chat.title.clone(), chat.sidebar_preview()))
             .collect();
         let tabs = &session.search.search.tabs;
@@ -55,44 +63,78 @@ impl QuillApp {
             .flatten()
             .filter(|id| !joined.iter().any(|chat| chat.id == **id))
             .filter_map(|id| session.chats.get(&id.0))
+            .filter(|chat| seen.insert(SearchRow::Chat(chat.id)))
             .map(|chat| (chat.id, chat.title.clone(), chat.sidebar_preview()))
             .collect();
         let loading = tabs.recommended.is_loading();
         let muted = cx.theme().muted_foreground;
         let section = |id: &'static str,
+                       heading_id: &'static str,
+                       list_id: &'static str,
                        prefix: &'static str,
-                       heading: &str,
+                       heading: &'static str,
                        rows: Vec<(ChatId, String, String)>,
                        cx: &mut Context<Self>| {
-            let mut block = div()
+            let keys: Vec<SearchRow> = rows.iter().map(|(id, ..)| SearchRow::Chat(*id)).collect();
+            let first_key = keys.first().copied();
+            let count = rows.len();
+            let gap = px(self.density().search_gap);
+            let mut list = div()
+                .on_children_prepainted(self.chat_list.keys.tiles_bounds_recorder(keys))
+                .id(list_id)
+                .role(gpui_kit::Role::ListBox)
+                .aria_label(heading)
+                .aria_size_of_set(count)
+                .flex()
+                .flex_col()
+                .gap(gap);
+            for (index, (chat_id, title, preview)) in rows.into_iter().enumerate() {
+                let photo = self.chat_photo_for_row(chat_id);
+                let a11y_label = self.search_chat_a11y_label(chat_id, &title, &preview, false);
+                let row = search_result_row(
+                    (prefix, chat_id.0 as u64),
+                    title,
+                    preview,
+                    None,
+                    "",
+                    photo,
+                    false,
+                    self.list_row_corners(cx),
+                    self.density(),
+                    cx,
+                    move |this, window, cx| {
+                        this.select_search_chat(chat_id, window, cx);
+                        this.focus_clicked_chat(chat_id, window, cx);
+                    },
+                )
+                .aria_label(a11y_label)
+                .a11y_tag(redact::chat_tag(chat_id.0));
+                list = list.child(self.chat_search_nav_row(
+                    row,
+                    SearchRow::Chat(chat_id),
+                    index + 1,
+                    window,
+                    cx,
+                ));
+            }
+            div()
+                .when_some(first_key, |block, first| {
+                    block.on_children_prepainted(self.chat_list.keys.heading_bounds_recorder(first))
+                })
                 .id(id)
                 .flex()
                 .flex_col()
-                .gap(px(self.density().search_gap))
-                .child(div().text_xs().font_semibold().child(heading.to_string()));
-            for (chat_id, title, preview) in rows {
-                let photo = self.chat_photo_for_row(chat_id);
-                block = block.child(
-                    search_result_row(
-                        (prefix, chat_id.0 as u64),
-                        title,
-                        preview,
-                        None,
-                        "",
-                        photo,
-                        false,
-                        self.list_row_corners(cx),
-                        self.density(),
-                        cx,
-                        move |this, window, cx| {
-                            this.select_search_chat(chat_id, window, cx);
-                            this.focus_clicked_chat(chat_id, window, cx);
-                        },
-                    )
-                    .a11y_tag(redact::chat_tag(chat_id.0)),
-                );
-            }
-            block
+                .gap(gap)
+                .child(
+                    div()
+                        .id(heading_id)
+                        .role(gpui_kit::Role::Heading)
+                        .aria_label(heading)
+                        .text_xs()
+                        .font_semibold()
+                        .child(heading),
+                )
+                .child(list)
         };
         let mut tab = div()
             .id("search-channels")
@@ -102,6 +144,8 @@ impl QuillApp {
         if !joined_rows.is_empty() {
             let mut block = section(
                 "search-channels-joined",
+                "search-channels-joined-heading",
+                "search-channels-joined-list",
                 "search-channel",
                 tr(keys::Q_CHAT_CHANNELS_YOU_JOINED),
                 joined_rows,
@@ -131,6 +175,8 @@ impl QuillApp {
         if !recommended.is_empty() {
             tab = tab.child(section(
                 "search-channels-similar",
+                "search-channels-similar-heading",
+                "search-channels-similar-list",
                 "search-channel-similar",
                 tr(keys::Q_CHAT_SIMILAR_CHANNELS),
                 recommended,
@@ -159,34 +205,109 @@ impl QuillApp {
     pub(super) fn search_media_block(
         &self,
         tab: SharedMediaTab,
+        tab_label: &str,
+        seen: &mut HashSet<SearchRow>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let session = self.session()?;
-        let rows = session.search.search.media_rows(tab);
+        let rows: Vec<SearchMediaRow> = session
+            .search
+            .search
+            .media_rows(tab)
+            .into_iter()
+            .filter(|row| seen.insert(SearchRow::Message(row.chat_id, row.message_id)))
+            .collect();
         if rows.is_empty() {
             return None;
         }
         let starts = media_month_starts(&rows);
         let muted = cx.theme().muted_foreground;
         let mut block = div().id("search-media").flex().flex_col();
-        for (index, row) in rows.into_iter().enumerate() {
-            if let Some((_, month)) = starts.iter().find(|(start, _)| *start == index) {
-                block = block.child(
-                    div()
-                        .id(("search-media-month", index as u64))
-                        .role(gpui_kit::Role::Heading)
-                        .aria_label(month.title())
-                        .px_2()
-                        .pt_2()
-                        .pb_1()
-                        .text_xs()
-                        .font_semibold()
-                        .text_color(muted)
-                        .child(month.title()),
-                );
+        let first_month_start = starts.first().map_or(rows.len(), |(start, _)| *start);
+        if first_month_start > 0
+            && let Some(undated) = rows.get(..first_month_start)
+        {
+            let keys: Vec<SearchRow> = undated
+                .iter()
+                .map(|row| SearchRow::Message(row.chat_id, row.message_id))
+                .collect();
+            let mut list = div()
+                .on_children_prepainted(self.chat_list.keys.tiles_bounds_recorder(keys))
+                .id("search-media-undated-list")
+                .role(gpui_kit::Role::ListBox)
+                .aria_label(tab_label.to_string())
+                .aria_size_of_set(undated.len())
+                .flex()
+                .flex_col();
+            for (offset, row) in undated.iter().enumerate() {
+                let chat_title = session.chat_title_for_id(row.chat_id);
+                list = list.child(self.search_media_row(
+                    row.clone(),
+                    chat_title,
+                    offset + 1,
+                    window,
+                    cx,
+                ));
             }
-            let chat_title = session.chat_title_for_id(row.chat_id);
-            block = block.child(self.search_media_row(row, chat_title, cx));
+            block = block.child(list);
+        }
+        for (bucket_ix, (start, month)) in starts.iter().enumerate() {
+            let end = starts.get(bucket_ix + 1).map_or(rows.len(), |(s, _)| *s);
+            let Some(slice) = rows.get(*start..end) else {
+                continue;
+            };
+            if slice.is_empty() {
+                continue;
+            }
+            let keys: Vec<SearchRow> = slice
+                .iter()
+                .map(|row| SearchRow::Message(row.chat_id, row.message_id))
+                .collect();
+            let first_key = keys.first().copied();
+            let month_title = month.title();
+            let mut list = div()
+                .on_children_prepainted(self.chat_list.keys.tiles_bounds_recorder(keys))
+                .id(("search-media-month-list", *start as u64))
+                .role(gpui_kit::Role::ListBox)
+                .aria_label(month_title.clone())
+                .aria_size_of_set(slice.len())
+                .flex()
+                .flex_col();
+            for (offset, row) in slice.iter().enumerate() {
+                let chat_title = session.chat_title_for_id(row.chat_id);
+                list = list.child(self.search_media_row(
+                    row.clone(),
+                    chat_title,
+                    offset + 1,
+                    window,
+                    cx,
+                ));
+            }
+            block = block.child(
+                div()
+                    .when_some(first_key, |section, first| {
+                        section.on_children_prepainted(
+                            self.chat_list.keys.heading_bounds_recorder(first),
+                        )
+                    })
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id(("search-media-month", *start as u64))
+                            .role(gpui_kit::Role::Heading)
+                            .aria_label(month_title.clone())
+                            .px_2()
+                            .pt_2()
+                            .pb_1()
+                            .text_xs()
+                            .font_semibold()
+                            .text_color(muted)
+                            .child(month_title),
+                    )
+                    .child(list),
+            );
         }
         Some(block.into_any_element())
     }
@@ -195,8 +316,10 @@ impl QuillApp {
         &self,
         row: SearchMediaRow,
         chat_title: String,
+        pos_in_set: usize,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> Stateful<Div> {
         let SearchMediaRow {
             chat_id,
             message_id,
@@ -216,8 +339,9 @@ impl QuillApp {
             None => chat_title.clone(),
         };
         let label = one_line_preview(&label);
+        let a11y_label = self.search_media_a11y_label(chat_id, &label, &chat_title, date);
         let m = self.density();
-        div()
+        let item = div()
             .id(super::search_hit_id(
                 "search-media-item",
                 chat_id,
@@ -229,10 +353,8 @@ impl QuillApp {
             .px(px(m.row_inset))
             .py(px(m.search_inset_y))
             .rounded(self.list_row_corners(cx))
-            .role(gpui_kit::Role::Button)
             .a11y_tag(redact::chat_tag(chat_id.0))
-            .aria_label(format!("{label} · {chat_title}"))
-            .tab_index(0)
+            .aria_label(a11y_label)
             .cursor_pointer()
             .pressable(cx.theme())
             .on_click(cx.listener(move |this, _, window, cx| {
@@ -258,7 +380,14 @@ impl QuillApp {
                             .text_color(cx.theme().muted_foreground)
                             .child(crate::ui::bidi_line::one_line_plain(subtitle)),
                     ),
-            )
+            );
+        self.chat_search_nav_row(
+            item,
+            SearchRow::Message(chat_id, message_id),
+            pos_in_set,
+            window,
+            cx,
+        )
     }
 
     /// The Posts tab's "N free searches left today".

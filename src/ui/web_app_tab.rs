@@ -106,6 +106,7 @@ impl QuillApp {
                     } else {
                         row.subtitle
                     };
+                    let a11y_label = format!("{} · {subtitle}", row.title);
                     section = section.child(
                         search_result_row(
                             (prefix, bot_id as u64),
@@ -120,6 +121,9 @@ impl QuillApp {
                             cx,
                             move |this, _, cx| this.open_main_web_app(bot_id, "", cx),
                         )
+                        .role(gpui_kit::Role::Button)
+                        .aria_label(a11y_label)
+                        .tab_index(0)
                         // A bot's chat id is its user id.
                         .a11y_tag(quill::agent::ui_driver::redact::chat_tag(bot_id)),
                     );

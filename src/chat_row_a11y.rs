@@ -511,6 +511,152 @@ pub fn format_story_tile_label(input: &StoryTileA11yInput<'_>) -> String {
     parts.join(", ")
 }
 
+/// Format the screen-reader label for one `#search-frequent-strip` tile
+/// (`SearchRow::Top`): `"{name}[, online][, {N} new message(s)|, Marked as unread]"`.
+pub fn format_search_top_label(
+    name: &str,
+    saved: bool,
+    online: bool,
+    unread_count: i32,
+    marked_unread: bool,
+) -> String {
+    let mut parts = Vec::new();
+    let base = if saved {
+        tr(keys::SAVED_MESSAGES).to_string()
+    } else {
+        one_line_trimmed(name)
+    };
+    push_non_empty(&mut parts, base);
+    if !saved && online {
+        parts.push(tr(keys::Q_PREFS_ONLINE).to_string());
+    }
+    if unread_count > 0 {
+        parts.push(trn(keys::Q_CHATLIST_A11Y_NEW_MESSAGES, unread_count));
+    } else if marked_unread {
+        parts.push(tr(keys::Q_CHATLIST_MARKED_AS_UNREAD_2).to_string());
+    }
+    parts.join(", ")
+}
+
+/// Pure inputs for [`format_search_chat_label`].
+#[derive(Debug, Clone, Copy)]
+pub struct SearchChatA11yInput<'a> {
+    /// `None` for chats not yet created locally (e.g. uncreated Saved Messages).
+    pub kind: Option<&'a ChatKind>,
+    pub is_forum: bool,
+    pub title: &'a str,
+    /// True for the account's own Saved Messages chat.
+    pub self_chat: bool,
+    pub is_bot: bool,
+    /// Visual title badge from [`crate::peer_badge::title_badge`] (`None` for Saved Messages).
+    pub title_badge: Option<TitleBadge>,
+    pub preview: &'a str,
+}
+
+/// Format the flat screen-reader label for a search chat/channel row
+/// (`Recents`, `Chats`, `Public chats`, `Channels you joined`, `Similar channels`)
+/// without repeating the section name and omitting previews for secret chats.
+pub fn format_search_chat_label(input: &SearchChatA11yInput<'_>) -> String {
+    let is_secret = matches!(input.kind, Some(ChatKind::Secret { .. }));
+    let is_user = matches!(
+        input.kind,
+        Some(ChatKind::Private { .. } | ChatKind::Secret { .. })
+    );
+    let mut parts = Vec::new();
+    match input.kind {
+        Some(ChatKind::Private { .. }) if input.is_bot && !input.self_chat => {
+            parts.push(tr(keys::STATUS_BOT).to_string());
+        }
+        Some(kind @ (ChatKind::BasicGroup { .. } | ChatKind::Supergroup { .. })) => {
+            let kind_label = if kind.is_channel() {
+                tr(keys::Q_MISC_CHANNEL)
+            } else if input.is_forum {
+                tr(keys::Q_CHATLIST_A11Y_FORUM)
+            } else {
+                tr(keys::Q_MISC_GROUP)
+            };
+            parts.push(kind_label.to_string());
+        }
+        _ => {}
+    }
+    let title = if input.self_chat {
+        tr(keys::SAVED_MESSAGES).to_string()
+    } else {
+        one_line_trimmed(input.title)
+    };
+    push_non_empty(&mut parts, title);
+    if !input.self_chat
+        && let Some(label) = input
+            .title_badge
+            .and_then(|badge| title_badge_label(badge, is_user))
+    {
+        parts.push(label.to_string());
+    }
+    if !is_secret {
+        push_non_empty(&mut parts, one_line_trimmed(input.preview));
+    }
+    let body = parts.join(", ");
+    if is_secret {
+        let secret = tr(keys::Q_PEOPLE_SECRET_CHAT);
+        if body.is_empty() {
+            secret.to_string()
+        } else {
+            format!("{secret}. {body}")
+        }
+    } else {
+        body
+    }
+}
+
+/// Format the flat screen-reader label for a found message row
+/// (`SearchRow::Message`): `"Message in {chat}, {preview}[, {date_audio}]"`.
+pub fn format_search_message_label(
+    chat_title: &str,
+    saved: bool,
+    preview: &str,
+    date_audio: Option<&str>,
+) -> String {
+    let mut parts = Vec::new();
+    let chat_name = if saved {
+        tr(keys::SAVED_MESSAGES).to_string()
+    } else {
+        one_line_trimmed(chat_title)
+    };
+    if !chat_name.is_empty() {
+        parts.push(tr_with(
+            keys::Q_SEARCH_A11Y_MESSAGE_IN,
+            &[("chat", &chat_name)],
+        ));
+    }
+    push_non_empty(&mut parts, one_line_trimmed(preview));
+    if let Some(date) = date_audio.map(one_line_trimmed).filter(|s| !s.is_empty()) {
+        parts.push(date);
+    }
+    parts.join(", ")
+}
+
+/// Format the flat screen-reader label for a shared-media search row
+/// (`search_media_row`): `"{label}, {chat_title}[, {date_audio}]"`.
+pub fn format_search_media_label(
+    label: &str,
+    chat_title: &str,
+    saved: bool,
+    date_audio: Option<&str>,
+) -> String {
+    let mut parts = Vec::new();
+    push_non_empty(&mut parts, one_line_trimmed(label));
+    let chat_name = if saved {
+        tr(keys::SAVED_MESSAGES).to_string()
+    } else {
+        one_line_trimmed(chat_title)
+    };
+    push_non_empty(&mut parts, chat_name);
+    if let Some(date) = date_audio.map(one_line_trimmed).filter(|s| !s.is_empty()) {
+        parts.push(date);
+    }
+    parts.join(", ")
+}
+
 #[cfg(test)]
 #[path = "chat_row_a11y_tests.rs"]
 mod tests;

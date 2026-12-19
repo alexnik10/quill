@@ -485,7 +485,6 @@
 "qll_chat_reminder" = "Reminder";
 "qll_chat_remove_all_disable" = "Remove all & Disable";
 "qll_chat_remove_from_recent_2" = "Remove from Recent";
-"qll_chat_remove_from_recent_3" = "Remove {row_title} from Recent";
 "qll_chat_remove_spoiler" = "Remove spoiler";
 "qll_chat_removed_from_favorites" = "Removed from favorites";
 "qll_chat_replace" = "Replace";

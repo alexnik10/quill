@@ -307,7 +307,7 @@ impl OnScreen {
                 let text = state.read(cx).value().to_string();
                 match event {
                     InputEvent::Change => this.sync_search_query(&text, cx),
-                    InputEvent::Focus if !this.search_is_open() => this.open_search_ui(window, cx),
+                    InputEvent::Focus | InputEvent::Blur => this.search_focus(event, window, cx),
                     _ => {}
                 }
                 if let InputEvent::PressEnter { secondary, shift } = event {

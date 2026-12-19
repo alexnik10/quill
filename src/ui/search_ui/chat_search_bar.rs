@@ -315,6 +315,10 @@ impl QuillApp {
         if !self.search_is_open() && query.trim().is_empty() {
             return;
         }
+        self.chat_list.keys.set_search_keyboard(None);
+        if !self.search_is_open() {
+            self.chat_list.leave_rows();
+        }
         if let Some(live) = self.live.as_mut() {
             match live.driver.set_search_query(query) {
                 Ok(SearchQueryOutcome::Sent(_)) => {
@@ -385,9 +389,15 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         if !self.search_is_open() {
+            self.open_search_ui(window, cx);
             return;
         }
-        if let Some(row) = self.chat_list.keys.search_selection() {
+        if let Some(row) = self
+            .chat_list
+            .keys
+            .search_selection()
+            .or_else(|| self.chat_list.keys.search_order().into_iter().next())
+        {
             self.open_search_row(row, window, cx);
             return;
         }
@@ -422,6 +432,7 @@ impl QuillApp {
             .session()
             .is_some_and(|s| s.is_saved_messages(chat_id) && !s.chats.contains_key(&chat_id.0))
         {
+            self.chat_list.keys.clear_search();
             if let Some(live) = self.live.as_mut() {
                 live.driver.close_search();
             } else if let Some(session) = self.demo_session.as_mut() {
@@ -480,6 +491,7 @@ impl QuillApp {
             session.open_chat(chat_id);
             self.set_note(StatusNote::silent(tr(keys::Q_CHAT_CHAT_SELECTED)));
         }
+        self.chat_list.keys.clear_search();
         self.enter_chat_ui(chat_id, cx);
         self.restore_open_draft(window, cx);
         self.search_ui
@@ -541,6 +553,7 @@ impl QuillApp {
             session.open_chat(chat_id);
             self.set_note(StatusNote::silent(tr(keys::Q_CHAT_OPENED_CHAT)));
         }
+        self.chat_list.keys.clear_search();
         self.enter_chat_ui(chat_id, cx);
         self.restore_open_draft(window, cx);
         self.search_ui
@@ -635,6 +648,21 @@ impl QuillApp {
                     .id("sidebar-search-field")
                     .key_context(crate::ui::chat_list_keys::CHAT_SEARCH_CONTEXT)
                     .flex_1()
+                    .on_action(cx.listener(
+                        |this, _: &gpui_kit::component::menu::ShowContextMenu, window, cx| {
+                            if !this.open_highlighted_search_context_menu(window, cx) {
+                                cx.propagate();
+                            }
+                        },
+                    ))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            if !this.search_is_open() {
+                                this.open_search_ui(window, cx);
+                            }
+                        }),
+                    )
                     .on_click(cx.listener(|this, _, window, cx| {
                         if !this.search_is_open() {
                             this.open_search_ui(window, cx);
@@ -642,7 +670,8 @@ impl QuillApp {
                     }))
                     .child(crate::ui::chrome::list_parts::search_field(
                         Textarea::new(&self.search_ui.input)
-                            .aria_label(tr(keys::Q_CHAT_SEARCH))
+                            .role(gpui_kit::Role::SearchInput)
+                            .aria_label(tr(keys::Q_CHAT_SEARCH_CHATS_AND_MESSAGES))
                             .with_size(self.control_size())
                             .h(px(self.row_density().search_field))
                             .center_line(true)
@@ -719,6 +748,8 @@ impl QuillApp {
         chips = chips.child(
             Button::new("search-community-filter-all")
                 .label(all_label)
+                .accessibility_label(tr(keys::SEARCH_FILTER_ALL))
+                .toggled(selected.is_none())
                 .ghost()
                 .with_size(size)
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -729,11 +760,13 @@ impl QuillApp {
             let label = if selected == Some(id) {
                 format!("✓ {name}")
             } else {
-                name
+                name.clone()
             };
             chips = chips.child(
                 Button::new(("search-community-filter", id as u64))
                     .label(label)
+                    .accessibility_label(name)
+                    .toggled(selected == Some(id))
                     .ghost()
                     .with_size(size)
                     .on_click(cx.listener(move |this, _, _, cx| {

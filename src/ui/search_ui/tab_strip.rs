@@ -6,6 +6,31 @@
 //! onto it ([`SearchTab::apply`]) and the driver reruns the query.
 
 use super::*;
+use gpui_kit::base::{Tab as BaseTab, Tabs as BaseTabs};
+
+/// Key context over the search category tabs, so history shortcuts (`Home`/`End`)
+/// let the focused tab strip handle those keys itself.
+pub(in crate::ui) const SEARCH_TABS_CONTEXT: &str = "QuillSearchTabs";
+
+/// Block roving tab navigation and keyboard activation while an overlay,
+/// viewer, menu, or Settings covers the sidebar (mirrors `folder_tabs.rs`).
+fn block_search_tabs_key_under_overlay(
+    this: &mut QuillApp,
+    event: &KeyDownEvent,
+    window: &mut Window,
+    cx: &mut Context<QuillApp>,
+) {
+    if !event.keystroke.modifiers.modified()
+        && matches!(
+            event.keystroke.key.as_str(),
+            "left" | "right" | "up" | "down" | "home" | "end" | "enter" | "space"
+        )
+        && this.sidebar_overlay_blocked(window, cx)
+    {
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+}
 
 impl QuillApp {
     pub(in crate::ui) fn search_tab_strip(
@@ -14,19 +39,76 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let handle = self.search_ui.tabs_scroll.clone();
-        let chips: Vec<AnyElement> = SearchTab::strip(self.has_downloads())
+        let tab_list = SearchTab::strip(self.has_downloads());
+        let tab_count = tab_list.len();
+        let theme = cx.theme();
+        let rounding = match crate::ui::chrome::bars::action_rounding(self.chrome_metrics()) {
+            ButtonRounded::Size(radius) => radius,
+            _ => theme.radius,
+        };
+        let fg = theme.secondary_foreground;
+        let hover_bg = if theme.mode.is_dark() {
+            theme.accent.opacity(0.5)
+        } else {
+            theme.accent
+        };
+        let hover_fg = theme.accent_foreground;
+        let active_bg = theme.button_active;
+        let selected_bg = theme.secondary_active;
+        let transparent = theme.transparent;
+        let tabs: Vec<BaseTab> = tab_list
             .into_iter()
-            .map(|tab| {
-                div()
+            .enumerate()
+            .map(|(ix, tab)| {
+                let is_active = tab == active;
+                let label = tab.label();
+                BaseTab::new(("search-tab", tab as u64))
                     .flex_none()
-                    .child(self.filter_chip(
-                        ("search-tab", tab as u64),
-                        tab.label(),
-                        tab == active,
-                        move |this, _, cx| this.pick_search_tab(tab, cx),
-                        cx,
-                    ))
-                    .into_any_element()
+                    .h_5()
+                    .px_1()
+                    .rounded(rounding)
+                    .text_xs()
+                    .line_height(relative(1.25))
+                    .whitespace_nowrap()
+                    .cursor_default()
+                    .bg(transparent)
+                    .text_color(fg)
+                    .hover(move |style| {
+                        if is_active {
+                            style
+                        } else {
+                            style.bg(hover_bg).text_color(hover_fg)
+                        }
+                    })
+                    .active(move |style| {
+                        if is_active {
+                            style
+                        } else {
+                            style.bg(active_bg).text_color(fg)
+                        }
+                    })
+                    .styles(move |styles| {
+                        styles.selected(move |style| style.bg(selected_bg).text_color(fg))
+                    })
+                    .focus_ring_visible(theme)
+                    .selected(is_active)
+                    .set_position(ix + 1, tab_count)
+                    .accessibility_label(label)
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        window.prevent_default();
+                    })
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        if this.sidebar_overlay_blocked(window, cx) {
+                            return;
+                        }
+                        this.pick_search_tab(tab, cx);
+                        if matches!(event, ClickEvent::Mouse(_)) {
+                            this.search_ui
+                                .input
+                                .update(cx, |input, cx| input.focus(window, cx));
+                        }
+                    }))
+                    .child(label)
             })
             .collect();
         let wheel_handle = handle.clone();
@@ -43,7 +125,7 @@ impl QuillApp {
         } else {
             let entity = cx.entity();
             cx.defer(move |cx| entity.update(cx, |_, cx| cx.notify()));
-            chips.len() >= 6
+            tab_count >= 6
         };
         // The fades are the list's own fill; on a glass card there is no
         // fill to fade into, and the clipped edge is the cue.
@@ -76,14 +158,17 @@ impl QuillApp {
                     linear_color_stop(to, 1.),
                 ))
         };
-        let strip = div()
-            .id("search-tabs")
+        let strip = BaseTabs::new("search-tabs")
+            .key_context(SEARCH_TABS_CONTEXT)
+            .axis(Axis::Horizontal)
+            .aria_label(tr(keys::Q_SEARCH_A11Y_TABS))
             .w_full()
             .flex()
             .items_center()
             .gap_1()
             .overflow_x_scroll()
             .track_scroll(&handle)
+            .capture_key_down(cx.listener(block_search_tabs_key_under_overlay))
             .on_scroll(move |event, window, cx| {
                 // A vertical wheel moves the strip sideways.
                 let delta = event.delta.pixel_delta(window.line_height());
@@ -96,7 +181,15 @@ impl QuillApp {
                     cx.stop_propagation();
                 }
             })
-            .children(chips);
+            .on_focus_tab({
+                let scroll = handle.clone();
+                let weak = cx.weak_entity();
+                move |ix, _, cx| {
+                    scroll.scroll_to_item(ix);
+                    let _ = weak.update(cx, |this, cx| this.notify_sidebar(cx));
+                }
+            })
+            .children(tabs);
         div()
             .id("search-tabs-frame")
             .relative()
