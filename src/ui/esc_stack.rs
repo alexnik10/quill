@@ -321,6 +321,17 @@ pub(super) static ESC_LAYERS: &[EscLayer] = &[
             app.sync_search_query("", cx);
         }
     }),
+    layer!(
+        "chat-select",
+        |app| app.selecting_chats(),
+        |app, window, cx| {
+            let in_sidebar = app.focus_sidebar.contains_focused(window, cx);
+            app.exit_select_mode(cx);
+            if in_sidebar {
+                app.focus_chat_list(window, cx);
+            }
+        }
+    ),
     // Selection mode first: Escape leaves it before a reply or edit header
     // goes (tdesktop `HistoryWidget::escape`).
     layer!(
@@ -390,6 +401,7 @@ const MENU_BAR_OPEN_LAYERS: &[&str] = &[
     "chat-search-list",
     "chat-search",
     "search",
+    "chat-select",
     "selection-mode",
     "pending-reply",
     "pending-edit",

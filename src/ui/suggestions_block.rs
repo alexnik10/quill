@@ -4,6 +4,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
+use super::pressable::PressableDiv;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -201,6 +202,9 @@ impl QuillApp {
             .gap_0p5()
             .when(!phone_check, |this| {
                 this.cursor_pointer()
+                    .tab_index(0)
+                    .rounded_sm()
+                    .focus_ring_visible(cx.theme())
                     .role(gpui_kit::Role::Button)
                     .aria_label(title.clone())
             })

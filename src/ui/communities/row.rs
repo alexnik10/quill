@@ -363,6 +363,8 @@ impl QuillApp {
         &mut self,
         community_id: i64,
         height: Pixels,
+        selecting: bool,
+        pos_in_set: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(summary) = self.community_row_summary(community_id) else {
@@ -392,7 +394,7 @@ impl QuillApp {
             .rounded(self.list_row_corners(cx))
             .cursor_pointer()
             .pressable(cx.theme())
-            .role(Role::Button)
+            .map(|row| crate::ui::chat_list_a11y::chat_list_aux_row_role(row, selecting))
             .aria_label(row_label)
             .bg(cx.theme().sidebar)
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -463,7 +465,9 @@ impl QuillApp {
                             ),
                     ),
             )
-            .map(|row| self.chat_list_nav_row(row, ListRow::Community(community_id), false, cx))
+            .map(|row| {
+                self.chat_list_nav_row(row, ListRow::Community(community_id), false, pos_in_set, cx)
+            })
             .into_any_element()
     }
 }

@@ -7,7 +7,7 @@
 use super::*;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
-use quill::lang::{keys, tr};
+use quill::lang::{keys, tr, trn};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SelectBarAction {
@@ -142,12 +142,14 @@ impl QuillApp {
         let facts = self.selection_facts();
         let mut actions = div().flex().flex_none().items_center();
         for action in SelectBarAction::INLINE {
+            let label = action.label(facts);
             actions = actions.child(
                 Button::new(action.id())
                     .icon(action.icon(facts))
                     .ghost()
                     .xsmall()
-                    .tooltip(action.label(facts))
+                    .tooltip(label)
+                    .accessibility_label(label)
                     .on_click(cx.listener(move |this, _, _, cx| action.run(this, cx))),
             );
         }
@@ -157,6 +159,8 @@ impl QuillApp {
             .ghost()
             .xsmall()
             .tooltip(tr(keys::PROFILE_ACTION_SHORT_MORE))
+            .accessibility_label(tr(keys::PROFILE_ACTION_SHORT_MORE))
+            .aria_has_popup(gpui_kit::accesskit::HasPopup::Menu)
             .dropdown_menu(move |mut menu, _, _| {
                 for action in SelectBarAction::OVERFLOW {
                     let owner = owner.clone();
@@ -174,6 +178,8 @@ impl QuillApp {
             });
         div()
             .id("select-bar")
+            .role(gpui_kit::Role::Toolbar)
+            .aria_label(tr(keys::Q_CHATLIST_A11Y_SELECTED_ACTIONS))
             .flex()
             .items_center()
             .gap_0p5()
@@ -188,7 +194,7 @@ impl QuillApp {
                     .truncate()
                     .text_xs()
                     .font_semibold()
-                    .child(format!("{count} selected")),
+                    .child(trn(keys::Q_CHATLIST_SELECTED_COUNT, count)),
             )
             .child(actions)
             .child(more)
@@ -198,7 +204,14 @@ impl QuillApp {
                     .ghost()
                     .xsmall()
                     .tooltip(tr(keys::Q_CHATLIST_EXIT_SELECTION))
-                    .on_click(cx.listener(|this, _, _, cx| this.exit_select_mode(cx))),
+                    .accessibility_label(tr(keys::Q_CHATLIST_EXIT_SELECTION))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let in_sidebar = this.focus_sidebar.contains_focused(window, cx);
+                        this.exit_select_mode(cx);
+                        if in_sidebar {
+                            this.focus_chat_list(window, cx);
+                        }
+                    })),
             )
     }
 }

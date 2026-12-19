@@ -231,7 +231,7 @@ fn community_row_label_and_community_mode_clear_deduplicated_tooltip(cx: &mut Te
         .nodes
         .iter()
         .find(|node| {
-            node.role == Role::Button
+            node.role == Role::ListBoxOption
                 && node
                     .label
                     .as_deref()

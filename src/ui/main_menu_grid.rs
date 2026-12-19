@@ -230,7 +230,12 @@ impl QuillApp {
                     .ghost()
                     .with_size(self.control_size())
                     .tooltip(tr(keys::MAIN_MENU))
-                    .accessibility_label(tr(keys::MAIN_MENU)),
+                    .accessibility_label(if self.other_accounts_unread().is_some() {
+                        tr(keys::Q_CHATLIST_A11Y_MAIN_MENU_UNREAD)
+                    } else {
+                        tr(keys::MAIN_MENU)
+                    })
+                    .aria_description(""),
             )
             .content(move |_, window, cx| {
                 content_view
