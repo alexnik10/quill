@@ -25,26 +25,36 @@ pub struct CivilTime {
 }
 
 impl CivilTime {
-    /// Days since 1970-01-01 of this civil date; equal dates compare equal
-    /// regardless of time of day.
-    pub fn day_number(&self) -> i64 {
+    /// Exact days since 1970-01-01 when the date fits in `i64` day arithmetic,
+    /// or `None` for extreme out-of-range years.
+    fn checked_day_number(&self) -> Option<i64> {
         let (y, m, d) = (self.year, i64::from(self.month), i64::from(self.day));
-        let y = if m <= 2 { y - 1 } else { y };
+        let y = if m <= 2 { y.checked_sub(1)? } else { y };
         let era = y.div_euclid(400);
         let yoe = y.rem_euclid(400);
         let mp = (m + 9) % 12;
         let doy = (153 * mp + 2) / 5 + d - 1;
         let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        era * 146_097 + doe - 719_468
+        era.checked_mul(146_097)?
+            .checked_add(doe)?
+            .checked_sub(719_468)
+    }
+
+    /// Days since 1970-01-01 of this civil date; equal dates compare equal
+    /// regardless of time of day. Saturates to `i64::MAX` / `i64::MIN` on
+    /// extreme out-of-range years.
+    pub fn day_number(&self) -> i64 {
+        self.checked_day_number()
+            .unwrap_or(if self.year >= 0 { i64::MAX } else { i64::MIN })
     }
 }
 
 /// Wall-clock time of `unix` seconds at `offset_secs` east of UTC.
 pub fn civil_at(unix: i64, offset_secs: i32) -> CivilTime {
-    let local = unix + i64::from(offset_secs);
+    let local = unix.saturating_add(i64::from(offset_secs));
     let days = local.div_euclid(86_400);
     let secs_of_day = local.rem_euclid(86_400);
-    let z = days + 719_468;
+    let z = days.saturating_add(719_468);
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
@@ -52,7 +62,10 @@ pub fn civil_at(unix: i64, offset_secs: i32) -> CivilTime {
     let mp = (5 * doy + 2) / 153;
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    let year = era
+        .saturating_mul(400)
+        .saturating_add(yoe)
+        .saturating_add(i64::from(month <= 2));
     CivilTime {
         year,
         month: month as u8,
@@ -60,7 +73,7 @@ pub fn civil_at(unix: i64, offset_secs: i32) -> CivilTime {
         hour: (secs_of_day / 3600) as u8,
         minute: ((secs_of_day % 3600) / 60) as u8,
         // 1970-01-01 was a Thursday (index 3).
-        weekday: (days + 3).rem_euclid(7) as u8,
+        weekday: days.saturating_add(3).rem_euclid(7) as u8,
     }
 }
 
@@ -98,8 +111,14 @@ impl HourOffset {
         if hour == self.hour {
             return self.offset;
         }
-        let start = lookup(hour * 3600);
-        if lookup(hour * 3600 + 3599) != start {
+        let Some(hour_start) = hour.checked_mul(3600) else {
+            return lookup(unix);
+        };
+        let Some(hour_end) = hour_start.checked_add(3599) else {
+            return lookup(unix);
+        };
+        let start = lookup(hour_start);
+        if lookup(hour_end) != start {
             return lookup(unix);
         }
         *self = Self {
@@ -145,7 +164,16 @@ fn windows_utc_offset_at(unix: i64) -> i32 {
         FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
     };
     // FILETIME counts 100 ns ticks since 1601-01-01.
-    let ticks = (unix + 11_644_473_600).max(0) as u64 * 10_000_000;
+    let Some(secs_since_1601) = unix
+        .checked_add(11_644_473_600)
+        .filter(|&secs| secs >= 0)
+        .and_then(|secs| u64::try_from(secs).ok())
+    else {
+        return 0;
+    };
+    let Some(ticks) = secs_since_1601.checked_mul(10_000_000) else {
+        return 0;
+    };
     let utc_file = FILETIME {
         dwLowDateTime: ticks as u32,
         dwHighDateTime: (ticks >> 32) as u32,
@@ -164,7 +192,7 @@ fn windows_utc_offset_at(unix: i64) -> i32 {
         }
         let local_ticks =
             (u64::from(local_file.dwHighDateTime) << 32) | u64::from(local_file.dwLowDateTime);
-        ((local_ticks as i64 - ticks as i64) / 10_000_000) as i32
+        ((i128::from(local_ticks) - i128::from(ticks)) / 10_000_000) as i32
     }
 }
 
@@ -390,6 +418,67 @@ pub fn viewer_stamp(date: &CivilTime, now: &CivilTime) -> String {
     }
 }
 
+/// Readable audio date/time for screen readers (Unigram `Locale.FormatDateAudio`):
+/// - Same civil day as `now`: `"today at 14:30"` (`lng_mediaview_today`)
+/// - Previous civil day: `"yesterday at 09:10"` (`lng_mediaview_yesterday`)
+/// - Same calendar year (other days, including future days): `"December 12 at 18:00"`
+/// - Different calendar year: `"December 12, 2025 at 18:00"`
+///
+/// Pure over `CivilTime` so unit tests are deterministic in every timezone.
+/// Time-of-day respects [`crate::clock_style::ClockStyle::current`] (12h/24h).
+pub fn format_date_audio_civil(date: &CivilTime, now: &CivilTime) -> String {
+    let time = hhmm(date);
+    let day_diff = date
+        .checked_day_number()
+        .zip(now.checked_day_number())
+        .and_then(|(date_day, now_day)| now_day.checked_sub(date_day));
+    match day_diff {
+        Some(0) => tr_with(keys::MEDIAVIEW_TODAY, &[("time", &time)]),
+        Some(1) => tr_with(keys::MEDIAVIEW_YESTERDAY, &[("time", &time)]),
+        _ => {
+            let day = date.day.to_string();
+            let date_text = if date.year == now.year {
+                tr_with(
+                    keys::MONTH_DAY,
+                    &[("month", month_name(date.month)), ("day", &day)],
+                )
+            } else {
+                let year = date.year.to_string();
+                tr_with(
+                    keys::MONTH_DAY_YEAR,
+                    &[
+                        ("month", month_name(date.month)),
+                        ("day", &day),
+                        ("year", &year),
+                    ],
+                )
+            };
+            tr_with(
+                keys::MEDIAVIEW_DATE_TIME,
+                &[("date", &date_text), ("time", &time)],
+            )
+        }
+    }
+}
+
+/// Readable audio date/time for `unix_secs` relative to `now_unix_secs` in the
+/// local timezone (each instant resolves its own UTC offset, honoring DST).
+/// Returns an empty string when `unix_secs <= 0`.
+pub fn format_date_audio(unix_secs: i64, now_unix_secs: i64) -> String {
+    if unix_secs <= 0 {
+        return String::new();
+    }
+    let date = civil_local(unix_secs);
+    let now = civil_local(now_unix_secs);
+    format_date_audio_civil(&date, &now)
+}
+
+/// Convenience wrapper mirroring [`list_stamp`] for TDLib `i32` timestamps:
+/// `None` when `date <= 0`, otherwise [`format_date_audio`] against [`now_unix`].
+pub fn list_audio_stamp(date: i32) -> Option<String> {
+    (date > 0).then(|| format_date_audio(i64::from(date), now_unix()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -537,5 +626,145 @@ mod tests {
     #[test]
     fn full_stamp_reads_naturally() {
         assert_eq!(full_stamp(&civil_at(T, 0)), "28 September 2026, 21:42");
+    }
+
+    #[test]
+    fn format_date_audio_covers_today_yesterday_same_year_and_prior_year() {
+        let now = civil_at(T, 0); // 2026-09-28 21:42 UTC
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T - 3600, 0), &now),
+            "today at 20:42"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T - 86_400, 0), &now),
+            "yesterday at 21:42"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T - 5 * 86_400, 0), &now),
+            "September 23 at 21:42"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(951_782_400 + 3600, 0), &now),
+            "February 29, 2000 at 01:00"
+        );
+    }
+
+    #[test]
+    fn format_date_audio_handles_year_rollover_and_future_dates() {
+        // 2026-01-01 08:00 UTC: Dec 31 is yesterday; Dec 30 carries its year
+        // (unlike `day_label`'s 3-month rule).
+        let jan1 = civil_at(1_767_254_400, 0);
+        assert_eq!((jan1.year, jan1.month, jan1.day), (2026, 1, 1));
+        assert_eq!(
+            format_date_audio_civil(&civil_at(1_767_254_400 - 8 * 3600 - 30 * 60, 0), &jan1),
+            "yesterday at 23:30"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(1_767_254_400 - 2 * 86_400, 0), &jan1),
+            "December 30, 2025 at 08:00"
+        );
+
+        // Future timestamps: same civil day -> today; tomorrow -> same-year
+        // date; next calendar year -> full date with year.
+        let now = civil_at(T, 0); // 2026-09-28 21:42 UTC
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T + 3600, 0), &now),
+            "today at 22:42"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T + 86_400, 0), &now),
+            "September 29 at 21:42"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(1_799_143_200, 0), &now),
+            "January 5, 2027 at 10:00"
+        );
+    }
+
+    #[test]
+    fn format_date_audio_handles_zero_negative_dst_and_12h_clock() {
+        assert_eq!(format_date_audio(0, T), "");
+        assert_eq!(format_date_audio(-120, T), "");
+        assert_eq!(list_audio_stamp(0), None);
+        assert_eq!(list_audio_stamp(-1), None);
+
+        // Spring-forward DST shift: 2026-03-07 22:00 EST (-5h) vs 2026-03-08 21:00 EDT (-4h)
+        // is 22 real hours apart, yet crosses one civil day.
+        let before_dst = civil_at(1_772_938_800, -5 * 3600);
+        let after_dst = civil_at(1_773_018_000, -4 * 3600);
+        assert_eq!(
+            format_date_audio_civil(&before_dst, &after_dst),
+            "yesterday at 22:00"
+        );
+
+        let _clock = crate::clock_style::ClockStyle::Hour12.pin();
+        let now = civil_at(T, 0); // 2026-09-28 21:42 UTC -> 9:42 PM
+        assert_eq!(format_date_audio_civil(&now, &now), "today at 9:42 PM");
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T - 86_400 - 12 * 3600, 0), &now),
+            "yesterday at 9:42 AM"
+        );
+    }
+
+    #[test]
+    fn extreme_timestamps_and_years_do_not_panic() {
+        for (unix, now) in [
+            (i64::MAX, T),
+            (i64::MAX - 100, T),
+            (T, i64::MIN),
+            (T, i64::MAX),
+        ] {
+            assert!(!format_date_audio(unix, now).is_empty());
+        }
+        assert_eq!(format_date_audio(i64::MIN, T), "");
+
+        let max_civil = civil_at(i64::MAX, 3600);
+        let min_civil = civil_at(i64::MIN, -3600);
+        for c in [max_civil, min_civil] {
+            assert!((1..=12).contains(&c.month));
+            assert!((1..=31).contains(&c.day));
+            assert!(c.hour < 24);
+            assert!(c.minute < 60);
+            assert!(c.weekday < 7);
+        }
+
+        let now = civil_at(T, 0);
+        let max_year = CivilTime {
+            year: i64::MAX,
+            month: 6,
+            day: 1,
+            hour: 12,
+            minute: 0,
+            weekday: 0,
+        };
+        let min_year = CivilTime {
+            year: i64::MIN,
+            month: 1,
+            day: 1,
+            hour: 0,
+            minute: 0,
+            weekday: 0,
+        };
+        let near_max_year = CivilTime {
+            year: i64::MAX - 10,
+            ..max_year
+        };
+        assert_eq!(
+            format_date_audio_civil(&max_year, &now),
+            format!("June 1, {} at 12:00", i64::MAX)
+        );
+        assert_eq!(
+            format_date_audio_civil(&min_year, &now),
+            format!("January 1, {} at 00:00", i64::MIN)
+        );
+        // Two distinct out-of-range years must not saturate to the same day_number
+        // and falsely announce "today" or "yesterday".
+        assert_eq!(
+            format_date_audio_civil(&max_year, &near_max_year),
+            format!("June 1, {} at 12:00", i64::MAX)
+        );
+        // Direct day_number() calls on extreme years saturate without panicking.
+        assert_eq!(max_year.day_number(), i64::MAX);
+        assert_eq!(min_year.day_number(), i64::MIN);
     }
 }

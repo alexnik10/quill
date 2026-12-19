@@ -51,6 +51,14 @@ pub(in crate::ui) struct ChatRowInput<'a> {
     pub(in crate::ui) height: Pixels,
     /// The chat with yourself: "Saved Messages" with a bookmark avatar.
     pub(in crate::ui) saved: bool,
+    /// True when a non-bot, non-saved private/secret peer is currently online
+    /// (unanimated boolean for screen readers; visual dot uses `fx.online`).
+    pub(in crate::ui) online: bool,
+    /// True when a private chat's peer is a bot (`user.is_bot`).
+    pub(in crate::ui) is_bot: bool,
+    /// Screen-reader identity badge resolved in Unigram priority
+    /// (`FAKE > SCAM > Premium > Verified`; `None` for Saved Messages).
+    pub(in crate::ui) identity: Option<quill::chat_row_a11y::IdentityBadge>,
     /// Effective mute state (`Session::effective_muted`), resolving chat
     /// override, community fallback, and scope default.
     pub(in crate::ui) muted: bool,

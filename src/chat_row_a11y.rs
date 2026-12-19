@@ -1,0 +1,407 @@
+//! Screen-reader accessible names for chat-list rows (`session_chat_row`,
+//! `archive-row`, `archive-bar`, `community-row`), following Unigram's flat
+//! `ChatCell.UpdateAutomation` 9-segment order.
+#![deny(clippy::indexing_slicing)]
+
+use crate::lang::{Key, keys, tr, tr_with, trn};
+use crate::peer_badge::{VerificationStatus, shows_call_badge};
+use crate::promotion::RowBadge;
+use crate::state::{ChatSummary, RowForum, RowStatusIcon, RowTopicsView};
+use crate::telegram::envelope::ChatKind;
+
+/// Mutually exclusive identity badge for screen-reader announcement,
+/// resolved in Unigram's priority order: `Fake > Scam > Premium > Verified`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityBadge {
+    Fake,
+    Scam,
+    Premium,
+    Verified,
+}
+
+impl IdentityBadge {
+    /// Resolve from raw peer verification + premium flags (Unigram priority:
+    /// `FAKE > SCAM > Premium > Verified`). This intentionally differs from
+    /// visual [`crate::peer_badge::title_badge`] (`Scam > Fake > Verified > Premium`).
+    pub fn resolve(verification: VerificationStatus, is_premium: bool) -> Option<Self> {
+        if verification.is_fake {
+            Some(Self::Fake)
+        } else if verification.is_scam {
+            Some(Self::Scam)
+        } else if is_premium {
+            Some(Self::Premium)
+        } else if verification.is_verified {
+            Some(Self::Verified)
+        } else {
+            None
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Fake => tr(keys::Q_CHATLIST_A11Y_FAKE),
+            Self::Scam => tr(keys::Q_CHATLIST_A11Y_SCAM),
+            Self::Premium => tr(keys::Q_CHATLIST_A11Y_PREMIUM_ACCOUNT),
+            Self::Verified => tr(keys::Q_CHATLIST_A11Y_VERIFIED),
+        }
+    }
+}
+
+/// All resolved facts needed to format one chat row's flat `aria_label`.
+#[derive(Debug, Clone)]
+pub struct ChatRowA11yInput<'a> {
+    pub chat: &'a ChatSummary,
+    /// Displayed title (`"Saved Messages"` when `self_chat` is true, else `chat.title`).
+    pub title: &'a str,
+    /// True for the account's own Saved Messages chat.
+    pub self_chat: bool,
+    /// True when rendered inside the Archive list (controls pinned check).
+    pub archived: bool,
+    /// True when the peer of a private chat is a bot (`user.is_bot`).
+    pub is_bot: bool,
+    /// True when a non-bot, non-saved private/secret peer is currently online.
+    pub online: bool,
+    /// Resolved identity badge (`None` for Saved Messages).
+    pub identity: Option<IdentityBadge>,
+    /// Effective mute state (`!saved && session.effective_muted(chat)`).
+    /// Callers must never pass raw `chat.is_muted()`.
+    pub muted: bool,
+    /// Visible sender prefix for the last message (e.g. `"You"`, `"Alice"`), when shown.
+    pub preview_sender: Option<&'a str>,
+    /// Forum row state (`session.chat_row_forum(chat.id)`), if displayed as a forum.
+    pub forum: Option<&'a RowForum>,
+    /// Active promotion badge (`RowBadge { label, preview }`), if any.
+    pub promotion: Option<&'a RowBadge>,
+    /// Pre-formatted readable audio timestamp of `chat.last_message().date`
+    /// (from [`crate::local_time::format_date_audio`] / [`crate::local_time::list_audio_stamp`]).
+    pub date_audio: Option<&'a str>,
+}
+
+fn one_line_trimmed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn push_non_empty(parts: &mut Vec<String>, text: impl Into<String>) {
+    let text = text.into();
+    if !text.is_empty() {
+        parts.push(text);
+    }
+}
+
+fn media_label_and_fallback(icon: &str) -> Option<(Key, &'static str)> {
+    match icon {
+        "\u{1F5BC}" => Some((keys::IN_DLG_PHOTO, "Photo")),
+        "\u{1F3AC}" => Some((keys::IN_DLG_VIDEO, "Video")),
+        "\u{1F3A5}" => Some((keys::IN_DLG_VIDEO_MESSAGE, "Video note")),
+        "\u{1F39E}" => Some((keys::Q_MEDIA_GIF, "GIF")),
+        "\u{1F399}" => Some((keys::IN_DLG_AUDIO, "Voice message")),
+        "\u{1F3B5}" => Some((keys::IN_DLG_AUDIO_FILE, "Audio")),
+        "\u{1F4CE}" => Some((keys::IN_DLG_FILE, "Document")),
+        "\u{1F4CA}" => Some((keys::IN_DLG_POLL, "Poll")),
+        _ => None,
+    }
+}
+
+fn format_last_message_summary(chat: &ChatSummary) -> String {
+    let text = one_line_trimmed(chat.last_preview());
+    let Some((media_key, fallback)) = chat
+        .last_preview_style()
+        .icon
+        .and_then(media_label_and_fallback)
+    else {
+        return text;
+    };
+    let media_label = tr(media_key);
+    if text.is_empty()
+        || text.eq_ignore_ascii_case(fallback)
+        || text.eq_ignore_ascii_case(media_label)
+    {
+        media_label.to_string()
+    } else {
+        format!("{media_label}, {text}")
+    }
+}
+
+fn active_forum_topic_name(forum: &RowForum) -> Option<String> {
+    let topic = forum
+        .jump
+        .and_then(|id| forum.topics.iter().find(|topic| topic.id == id))
+        .or_else(|| forum.topics.first())?;
+    let stripped = topic.name.strip_prefix("# ").unwrap_or(&topic.name);
+    let cleaned = one_line_trimmed(stripped);
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
+/// Format a chat-list row's cohesive flat `aria_label` in Unigram's 9-segment order:
+///
+/// 1. Secret chat (`"Secret chat. "` period separator) / promotion label
+/// 2. Type + title + identity badge + online / active video chat
+/// 3. Pinned
+/// 4. Unread (forum unread topics / new messages / marked as unread)
+/// 5. Unread mentions
+/// 6. Unread reactions (singular `"New reaction"`)
+/// 7. Muted (`effective_muted`, omitted for Saved Messages)
+/// 8. Preview (promo announcement / unsupported gate / activity / draft /
+///    secret-chat privacy omission / forum empty state / history cleared /
+///    optional forum topic + optional sender + media-enriched summary)
+/// 9. Delivery status & readable audio date/time (omitted when draft, activity,
+///    promotion, unsupported gate, or empty chat is shown)
+pub fn format_chat_row_label(input: &ChatRowA11yInput<'_>) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let is_secret = matches!(input.chat.kind, ChatKind::Secret { .. });
+
+    // Segment 1: promotion label (secret chat prefix joins with ". " at the end).
+    if let Some(promo) = input.promotion {
+        push_non_empty(&mut parts, one_line_trimmed(&promo.label));
+    }
+
+    // Segment 2: type + title + identity + presence / active video chat.
+    match input.chat.kind {
+        ChatKind::Private { .. } | ChatKind::Secret { .. } | ChatKind::Unknown => {
+            if input.is_bot && !input.self_chat {
+                parts.push(tr(keys::STATUS_BOT).to_string());
+            }
+            let title = if input.self_chat {
+                tr(keys::SAVED_MESSAGES).to_string()
+            } else {
+                one_line_trimmed(input.title)
+            };
+            push_non_empty(&mut parts, title);
+            if !input.self_chat {
+                if let Some(badge) = input.identity {
+                    parts.push(badge.label().to_string());
+                }
+                if input.online && !input.is_bot {
+                    parts.push(tr(keys::Q_PREFS_ONLINE).to_string());
+                }
+            }
+        }
+        ChatKind::BasicGroup { .. } | ChatKind::Supergroup { .. } => {
+            let kind_label = if input.chat.kind.is_channel() {
+                tr(keys::Q_MISC_CHANNEL)
+            } else if input.chat.is_forum_chat() {
+                tr(keys::Q_CHATLIST_A11Y_FORUM)
+            } else {
+                tr(keys::Q_MISC_GROUP)
+            };
+            parts.push(kind_label.to_string());
+            push_non_empty(&mut parts, one_line_trimmed(input.title));
+            if let Some(badge) = input.identity {
+                parts.push(badge.label().to_string());
+            }
+            if shows_call_badge(input.chat.video_chat.as_ref()) {
+                parts.push(tr(keys::Q_CHATLIST_A11Y_VIDEO_CHAT_ACTIVE).to_string());
+            }
+        }
+    }
+
+    // Segment 3: pinned in the current list.
+    let pinned = if input.archived {
+        input.chat.archive_is_pinned()
+    } else {
+        input.chat.is_pinned()
+    };
+    if pinned {
+        parts.push(tr(keys::SR_CHAT_PINNED).to_string());
+    }
+
+    // Segment 4: unread (mutually exclusive).
+    if let Some(forum) = input.forum
+        && forum.unread_topics > 0
+    {
+        parts.push(trn(
+            keys::Q_CHATLIST_A11Y_UNREAD_TOPICS,
+            forum.unread_topics,
+        ));
+    } else if input.chat.unread_count > 0 {
+        parts.push(trn(
+            keys::Q_CHATLIST_A11Y_NEW_MESSAGES,
+            input.chat.unread_count,
+        ));
+    } else if input.chat.is_marked_as_unread {
+        parts.push(tr(keys::Q_CHATLIST_MARKED_AS_UNREAD_2).to_string());
+    }
+
+    // Segment 5: unread mentions.
+    if input.chat.unread_mention_count > 0 {
+        parts.push(trn(
+            keys::Q_PEOPLE_TOPIC_INFO_MENTIONS_COUNT,
+            input.chat.unread_mention_count,
+        ));
+    }
+
+    // Segment 6: unread reactions (singular, no count).
+    if input.chat.unread_reaction_count > 0 {
+        parts.push(tr(keys::Q_CHATLIST_A11Y_NEW_REACTION).to_string());
+    }
+
+    // Segment 7: effective mute state (omitted on Saved Messages).
+    if input.muted && !input.self_chat {
+        parts.push(tr(keys::NOTIFICATION_EXCEPTIONS_MUTED).to_string());
+    }
+
+    // Segment 8: preview (mutually exclusive) + status/date suppression.
+    let mut suppress_status_date = input.promotion.is_some();
+    let promo_preview = input
+        .promotion
+        .and_then(|promo| promo.preview.as_deref())
+        .map(one_line_trimmed)
+        .filter(|text| !text.is_empty());
+
+    if let Some(text) = promo_preview {
+        parts.push(text);
+        suppress_status_date = true;
+    } else if let Some(reason) = input.chat.kind.gate_reason() {
+        push_non_empty(&mut parts, one_line_trimmed(reason));
+        suppress_status_date = true;
+    } else if let Some(activity) = input
+        .chat
+        .peer_activity_label()
+        .map(|text| one_line_trimmed(&text))
+        .filter(|text| !text.is_empty())
+    {
+        parts.push(activity);
+        suppress_status_date = true;
+    } else if let Some(draft) = input.chat.draft_preview() {
+        let text = one_line_trimmed(&draft.text);
+        let formatted = match (draft.reply, text.is_empty()) {
+            (true, true) => tr(keys::Q_CHATLIST_A11Y_DRAFT_REPLY).to_string(),
+            (true, false) => tr_with(keys::Q_CHATLIST_A11Y_DRAFT_REPLY_TEXT, &[("text", &text)]),
+            (false, true) => tr(keys::Q_CHATLIST_A11Y_DRAFT).to_string(),
+            (false, false) => tr_with(keys::Q_CHATLIST_A11Y_DRAFT_TEXT, &[("text", &text)]),
+        };
+        parts.push(formatted);
+        suppress_status_date = true;
+    } else if is_secret {
+        // Unigram privacy rule: never include last-message preview for secret chats.
+    } else if let Some(forum) = input.forum
+        && forum.topics.is_empty()
+    {
+        match &forum.topics {
+            RowTopicsView::Loading => {
+                parts.push(tr(keys::Q_CHATLIST_A11Y_LOADING_TOPICS).to_string());
+            }
+            RowTopicsView::Failed => {
+                let failed = tr(keys::Q_CHATLIST_TOPICS_COULD_NOT_LOAD).trim_end_matches('.');
+                push_non_empty(&mut parts, failed);
+            }
+            RowTopicsView::Listed(_) => {
+                parts.push(tr(keys::Q_CHATLIST_A11Y_NO_TOPICS).to_string());
+            }
+        }
+    } else if let Some(last) = input.chat.last_message() {
+        if let Some(forum) = input.forum
+            && let Some(topic) = active_forum_topic_name(forum)
+        {
+            parts.push(tr_with(keys::Q_CHATLIST_A11Y_TOPIC, &[("topic", &topic)]));
+        }
+        let preview_sender = input
+            .preview_sender
+            .map(one_line_trimmed)
+            .filter(|name| !name.is_empty());
+        let sender = if last.is_outgoing
+            && (preview_sender.is_some()
+                || (input.self_chat && !input.chat.last_preview_style().service))
+        {
+            Some(tr(keys::FROM_YOU).to_string())
+        } else {
+            preview_sender
+        };
+        let summary = format_last_message_summary(input.chat);
+        let preview_line = match (sender, summary.is_empty()) {
+            (Some(sender), false) => format!("{sender}: {summary}"),
+            (Some(sender), true) => sender,
+            (None, false) => summary,
+            (None, true) => String::new(),
+        };
+        push_non_empty(&mut parts, preview_line);
+    } else {
+        parts.push(tr(keys::Q_CHATLIST_A11Y_HISTORY_CLEARED).to_string());
+        suppress_status_date = true;
+    }
+
+    // Segment 9: delivery status & readable audio date/time.
+    if !suppress_status_date && let Some(last) = input.chat.last_message() {
+        let date = input
+            .date_audio
+            .map(one_line_trimmed)
+            .filter(|text| !text.is_empty());
+        let status_date = if last.is_outgoing {
+            match input.chat.row_status() {
+                RowStatusIcon::Sending => tr(keys::SR_CHAT_SENDING).to_string(),
+                RowStatusIcon::Failed => match date {
+                    Some(date) => format!("{}, {date}", tr(keys::Q_CHATLIST_FAILED_TO_SEND)),
+                    None => tr(keys::Q_CHATLIST_FAILED_TO_SEND).to_string(),
+                },
+                RowStatusIcon::Read => match date {
+                    Some(date) => tr_with(keys::Q_CHATLIST_A11Y_READ_AT, &[("date", &date)]),
+                    None => tr(keys::SR_MESSAGE_SEEN).to_string(),
+                },
+                RowStatusIcon::Sent | RowStatusIcon::None => match date {
+                    Some(date) => format!("{} {date}", tr(keys::SR_CHAT_SENT)),
+                    None => tr(keys::SR_CHAT_SENT).to_string(),
+                },
+            }
+        } else {
+            match date {
+                Some(date) => format!("{} {date}", tr(keys::SR_CHAT_RECEIVED)),
+                None => tr(keys::SR_CHAT_RECEIVED).to_string(),
+            }
+        };
+        push_non_empty(&mut parts, status_date);
+    }
+
+    let body = parts.join(", ");
+    if is_secret {
+        let secret = tr(keys::Q_PEOPLE_SECRET_CHAT);
+        if body.is_empty() {
+            secret.to_string()
+        } else {
+            format!("{secret}. {body}")
+        }
+    } else {
+        body
+    }
+}
+
+/// Format the screen-reader label for the expanded `archive-row` (`summary: Some(...)`)
+/// and the collapsed `archive-bar` (`summary: None`).
+pub fn format_archive_row_label(unread_chats: usize, summary: Option<&str>) -> String {
+    let mut parts = vec![tr(keys::ARCHIVED_NAME).to_string()];
+    if unread_chats > 0 {
+        parts.push(trn(keys::Q_CHATLIST_A11Y_UNREAD_CHATS, unread_chats));
+    }
+    if let Some(summary) = summary.map(one_line_trimmed).filter(|s| !s.is_empty()) {
+        parts.push(summary);
+    }
+    parts.join(", ")
+}
+
+/// Format the screen-reader label for a collapsed `community-row`.
+pub fn format_community_row_label(
+    title: &str,
+    unread: usize,
+    has_mentions: bool,
+    joined_names: Option<&str>,
+    date_audio: Option<&str>,
+) -> String {
+    let mut parts = vec![tr(keys::COMMUNITY_TITLE).to_string()];
+    push_non_empty(&mut parts, one_line_trimmed(title));
+    if unread > 0 {
+        parts.push(trn(keys::Q_CHATLIST_A11Y_UNREAD_CHATS, unread));
+    }
+    if has_mentions {
+        parts.push(tr(keys::Q_CHATLIST_A11Y_HAS_MENTIONS).to_string());
+    }
+    if let Some(names) = joined_names.map(one_line_trimmed).filter(|s| !s.is_empty()) {
+        parts.push(names);
+    }
+    if let Some(date) = date_audio.map(one_line_trimmed).filter(|s| !s.is_empty()) {
+        parts.push(date);
+    }
+    parts.join(", ")
+}
+
+#[cfg(test)]
+#[path = "chat_row_a11y_tests.rs"]
+mod tests;
