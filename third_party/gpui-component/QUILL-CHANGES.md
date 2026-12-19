@@ -427,3 +427,15 @@ Changed by the Quill project in 2026 (`docs/decisions/chat-list-a11y-focus-nav.m
   duplicating the matching tooltip.
 
 Re-apply when re-vendoring.
+
+## `TabBar::aria_label` and keyboard focus reveal
+
+Changed by the Quill project in 2026 (`docs/decisions/chat-list-a11y-folders-stories.md`):
+
+- `src/tab/tab_bar.rs`: adds `TabBar::aria_label` (forwarding to
+  `gpui_base::Tabs`'s `Role::TabList` node) and wires `TabReveal` into
+  `gpui_base::Tabs::on_focus_tab` alongside `Tabs::reversed_children(rtl)` so
+  keyboard navigation (`Left`/`Right`/`Home`/`End`) keeps logical order and
+  scrolls off-screen tabs into view in both LTR and RTL bars.
+
+Re-apply when re-vendoring.

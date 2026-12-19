@@ -288,3 +288,14 @@
 "qll_chatlist_a11y_main_menu_unread" = "Main menu, unread messages in other accounts";
 "qll_chatlist_open_topic" = "Open topic {topic}";
 "qll_chatlist_retry_loading_topics" = "Retry loading topics";
+
+// chat-list-a11y-folders-stories (folder tabs, folder rail, and stories strip).
+"qll_chatlist_all_folders" = "All folders";
+"qll_chatlist_a11y_stories_compact" = "Stories, {count}";
+"qll_chatlist_a11y_stories_compact_unseen" = "Stories, {count}, {unseen}";
+"qll_chatlist_a11y_stories_unseen#one" = "{count} unseen";
+"qll_chatlist_a11y_stories_unseen#other" = "{count} unseen";
+"qll_chatlist_a11y_my_story_add" = "My Story, add story";
+"qll_chatlist_a11y_story_from" = "Story from {name}";
+"qll_chatlist_a11y_story_unseen" = "unseen";
+"qll_chatlist_a11y_story_uploading" = "uploading";

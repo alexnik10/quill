@@ -7,6 +7,7 @@
 )]
 
 mod a11y_replay_tests;
+mod a11y_tab_descendant_tests;
 mod account_export_box;
 mod account_export_progress;
 mod account_job;
@@ -396,6 +397,7 @@ mod folder_tabs_drag;
 mod folder_tabs_fit;
 mod folder_tabs_underline;
 mod folders;
+mod folders_stories_a11y_tests;
 mod forum_extras;
 mod forward;
 mod forward_box;

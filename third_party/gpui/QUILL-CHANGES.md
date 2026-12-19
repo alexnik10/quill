@@ -1104,3 +1104,22 @@ uploaded to the GPU atlas:
   `sprite_atlas.get_or_insert_with` and returns an explicit `Err` when CPU
   pixels were already released on an atlas miss instead of panicking with
   `expect`.
+
+## `aria_active_descendant_for` for non-ancestor or nested focus owners
+
+Added by the Quill project in 2026 (`docs/decisions/chat-list-a11y-folders-stories.md`)
+so composite widgets such as nested `#story-tray` (inside `#chat-rows`) and
+comboboxes whose options live in a sibling list or deferred overlay can report
+an active descendant while keyboard focus stays on their dedicated owner handle:
+
+- `src/elements/div.rs`: `StatefulInteractiveElement::aria_active_descendant_for(&FocusHandle)`
+  and `Interactivity::active_descendant_focus: Option<ActiveDescendantFocus>`
+  (replacing `report_active_descendant_focus: bool`). During
+  `Interactivity::prepaint`, `ActiveDescendantFocus::Owner(FocusId)` checks
+  `owner.is_focused(window)` and calls `A11y::set_active_descendant_for_owner`.
+- `src/window/a11y.rs`: `A11y::set_active_descendant_for_owner` preserves the
+  `node_is_focused`, `has_node`, and single-claim-per-frame guards and records
+  `FocusClaim::ActiveDescendant` so `A11y::replay` keeps the claim across cached
+  view frames.
+
+Tests: `src/ui/a11y_tab_descendant_tests.rs`.

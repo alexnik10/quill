@@ -15,6 +15,7 @@ use crate::{
 };
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+type FocusTabHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
 /// An unstyled tab that owns pointer activation and accessibility behavior.
 ///
@@ -249,6 +250,8 @@ pub struct Tabs {
     axis: Axis,
     synthetic_children: Option<Box<dyn FnOnce(&mut gpui::A11ySubtreeBuilder)>>,
     tab_stop: bool,
+    reversed_children: bool,
+    on_focus_tab: Option<FocusTabHandler>,
     children: SmallVec<[AnyElement; 2]>,
 }
 
@@ -261,6 +264,8 @@ impl Tabs {
             axis: Axis::Horizontal,
             synthetic_children: None,
             tab_stop: true,
+            reversed_children: false,
+            on_focus_tab: None,
             children: SmallVec::new(),
             id,
         }
@@ -279,6 +284,27 @@ impl Tabs {
     /// press and the arrow keys still move focus between its tabs.
     pub fn tab_stop(mut self, tab_stop: bool) -> Self {
         self.tab_stop = tab_stop;
+        self
+    }
+
+    /// Called when keyboard navigation (`Left`/`Right`/`Up`/`Down`/`Home`/`End`)
+    /// moves focus to a different enabled tab, with its zero-based logical index.
+    pub fn on_focus_tab(
+        mut self,
+        listener: impl Fn(usize, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_focus_tab = Some(Rc::new(listener));
+        self
+    }
+
+    /// Declares that the rendered children are laid out in reverse logical order
+    /// (for example, a right-to-left scrolling strip that reverses its DOM items
+    /// so `ScrollHandle` scrolls from the right edge). Reverses the registered
+    /// tab list back into logical order so arrow keys, `Home`/`End`, fallback
+    /// tab-stop selection and [`Tabs::on_focus_tab`] indices stay logical.
+    #[doc(hidden)]
+    pub fn reversed_children(mut self, reversed: bool) -> Self {
+        self.reversed_children = reversed;
         self
     }
 }
@@ -310,6 +336,7 @@ thread_local! {
 struct TabListScope {
     registry: TabRegistry,
     tab_stop: bool,
+    reversed_children: bool,
     inner: AnyElement,
 }
 
@@ -342,6 +369,9 @@ impl Element for TabListScope {
         TAB_LIST_STACK.with(|stack| stack.borrow_mut().push(self.registry.clone()));
         let layout_id = self.inner.request_layout(window, cx);
         TAB_LIST_STACK.with(|stack| stack.borrow_mut().pop());
+        if self.reversed_children {
+            self.registry.borrow_mut().reverse();
+        }
         (layout_id, ())
     }
 
@@ -421,6 +451,7 @@ fn handle_key_down(
     axis: Axis,
     tab_stop: bool,
     registry: &TabRegistry,
+    on_focus_tab: Option<&FocusTabHandler>,
     event: &KeyDownEvent,
     window: &mut Window,
     cx: &mut App,
@@ -442,7 +473,7 @@ fn handle_key_down(
         _ => return,
     };
 
-    let target = {
+    let (current, target, focus_target) = {
         let entries = registry.borrow();
         let Some(current) = entries
             .iter()
@@ -450,8 +481,10 @@ fn handle_key_down(
         else {
             return;
         };
-        let enabled: Vec<usize> = (0..entries.len())
-            .filter(|&ix| !entries[ix].disabled)
+        let enabled: Vec<usize> = entries
+            .iter()
+            .enumerate()
+            .filter_map(|(ix, entry)| (!entry.disabled).then_some(ix))
             .collect();
         let (Some(&first), Some(&last)) = (enabled.first(), enabled.last()) else {
             return;
@@ -471,12 +504,21 @@ fn handle_key_down(
                 .find(|&ix| ix < current)
                 .unwrap_or(last),
         };
-        entries[target].focus_handle.clone()
+        let Some(focus_target) = entries.get(target).map(|entry| entry.focus_handle.clone()) else {
+            return;
+        };
+        (current, target, focus_target)
     };
 
-    window.focus(&target, cx);
-    if sync_tab_stops(&registry.borrow(), tab_stop, window, cx) {
-        window.refresh();
+    if target != current {
+        window.focus(&focus_target, cx);
+        let tab_stops_changed = sync_tab_stops(&registry.borrow(), tab_stop, window, cx);
+        if tab_stops_changed {
+            window.refresh();
+        }
+        if let Some(on_focus_tab) = on_focus_tab {
+            on_focus_tab(target, window, cx);
+        }
     }
     cx.stop_propagation();
 }
@@ -518,6 +560,8 @@ impl RenderOnce for Tabs {
             axis,
             synthetic_children,
             tab_stop,
+            reversed_children,
+            on_focus_tab,
             children,
         } = self;
 
@@ -530,13 +574,22 @@ impl RenderOnce for Tabs {
         let key_handler = {
             let registry = registry.clone();
             move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
-                handle_key_down(axis, tab_stop, &registry, event, window, cx);
+                handle_key_down(
+                    axis,
+                    tab_stop,
+                    &registry,
+                    on_focus_tab.as_ref(),
+                    event,
+                    window,
+                    cx,
+                );
             }
         };
 
         TabListScope {
             registry: registry.clone(),
             tab_stop,
+            reversed_children,
             inner: tab_list(base, axis)
                 .on_key_down(key_handler)
                 // The items register during layout. Use their declared total
@@ -1035,6 +1088,147 @@ mod tests {
                 window.focus_next(cx);
                 assert!(after.is_focused(window));
             });
+        }
+
+        struct CallbackHarness {
+            axis: Axis,
+            selected: usize,
+            disabled: Vec<usize>,
+            reversed: bool,
+            focused: Rc<RefCell<Vec<usize>>>,
+            activated: Rc<RefCell<Vec<usize>>>,
+            before: FocusHandle,
+        }
+
+        impl Render for CallbackHarness {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let mut order: Vec<usize> = (0..4).collect();
+                if self.reversed {
+                    order.reverse();
+                }
+                let tabs = order.into_iter().map(|ix| {
+                    let activated = self.activated.clone();
+                    Tab::new(("cb-tab", ix))
+                        .size(px(20.))
+                        .selected(self.selected == ix)
+                        .disabled(self.disabled.contains(&ix))
+                        .on_click(move |_, _, _| activated.borrow_mut().push(ix))
+                });
+                let focused = self.focused.clone();
+                div()
+                    .child(div().id("before").size(px(10.)).track_focus(&self.before))
+                    .child(
+                        Tabs::new("cb-tabs")
+                            .axis(self.axis)
+                            .reversed_children(self.reversed)
+                            .on_focus_tab(move |ix, _, _| focused.borrow_mut().push(ix))
+                            .children(tabs),
+                    )
+            }
+        }
+
+        fn open_callback_harness(
+            cx: &mut TestAppContext,
+            axis: Axis,
+            selected: usize,
+            disabled: Vec<usize>,
+            reversed: bool,
+        ) -> (
+            &mut VisualTestContext,
+            Rc<RefCell<Vec<usize>>>,
+            Rc<RefCell<Vec<usize>>>,
+        ) {
+            let focused: Rc<RefCell<Vec<usize>>> = Rc::default();
+            let activated: Rc<RefCell<Vec<usize>>> = Rc::default();
+            let (_, vcx) = cx.add_window_view({
+                let focused = focused.clone();
+                let activated = activated.clone();
+                move |window, cx| {
+                    let before = cx.focus_handle().tab_stop(true);
+                    before.focus(window, cx);
+                    CallbackHarness {
+                        axis,
+                        selected,
+                        disabled,
+                        reversed,
+                        focused,
+                        activated,
+                        before,
+                    }
+                }
+            });
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+            vcx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+            vcx.update(|window, cx| window.focus_next(cx));
+            (vcx, focused, activated)
+        }
+
+        #[gpui::test]
+        fn on_focus_tab_reports_keyboard_moves_and_ignores_no_ops(cx: &mut TestAppContext) {
+            let (vcx, focused, _) = open_callback_harness(cx, Axis::Horizontal, 0, vec![2], false);
+            vcx.simulate_keystrokes("right");
+            vcx.simulate_keystrokes("right");
+            vcx.simulate_keystrokes("right");
+            vcx.simulate_keystrokes("left");
+            vcx.simulate_keystrokes("home");
+            // Already on the first enabled tab: must not re-fire.
+            vcx.simulate_keystrokes("home");
+            vcx.simulate_keystrokes("end");
+            // Already on the last enabled tab: must not re-fire.
+            vcx.simulate_keystrokes("end");
+            // Wrong axis for horizontal tabs: ignored.
+            vcx.simulate_keystrokes("down");
+            assert_eq!(*focused.borrow(), vec![1, 3, 0, 3, 0, 3]);
+
+            // Vertical axis reports Up/Down moves.
+            let (vcx, focused, _) = open_callback_harness(cx, Axis::Vertical, 0, vec![2], false);
+            vcx.simulate_keystrokes("down");
+            vcx.simulate_keystrokes("down");
+            vcx.simulate_keystrokes("up");
+            assert_eq!(*focused.borrow(), vec![1, 3, 1]);
+
+            // Single enabled tab: no key changes focus, so callback never fires.
+            let (vcx, focused, _) =
+                open_callback_harness(cx, Axis::Horizontal, 0, vec![1, 2, 3], false);
+            vcx.simulate_keystrokes("right");
+            vcx.simulate_keystrokes("left");
+            vcx.simulate_keystrokes("home");
+            vcx.simulate_keystrokes("end");
+            assert!(focused.borrow().is_empty());
+        }
+
+        #[gpui::test]
+        fn reversed_children_keeps_logical_navigation_and_indices_in_rtl(cx: &mut TestAppContext) {
+            cx.update(|cx| crate::LayoutDirection::Rtl.set_global(cx));
+            let (vcx, focused, activated) =
+                open_callback_harness(cx, Axis::Horizontal, 0, vec![2], true);
+
+            // Tab entered on logical tab 0 even though DOM order is [3, 2, 1, 0].
+            vcx.simulate_keystrokes("enter");
+            vcx.simulate_event(gpui::KeyUpEvent {
+                keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            });
+            assert_eq!(*activated.borrow(), vec![0]);
+
+            // In RTL, Left moves to the next logical tab; disabled tab 2 is skipped.
+            vcx.simulate_keystrokes("left");
+            vcx.simulate_keystrokes("left");
+            // Already on last logical enabled tab (3): End is a no-op.
+            vcx.simulate_keystrokes("end");
+            // Home returns to logical tab 0; Right wraps back to logical tab 3.
+            vcx.simulate_keystrokes("home");
+            vcx.simulate_keystrokes("right");
+            assert_eq!(*focused.borrow(), vec![1, 3, 0, 3]);
+
+            activated.borrow_mut().clear();
+            vcx.simulate_keystrokes("enter");
+            vcx.simulate_event(gpui::KeyUpEvent {
+                keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            });
+            assert_eq!(*activated.borrow(), vec![3]);
         }
     }
 
