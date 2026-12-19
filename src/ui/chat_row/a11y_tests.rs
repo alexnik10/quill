@@ -90,9 +90,9 @@ fn chat_rows_render_flat_a11y_labels_for_mute_secret_draft_group_and_saved(
                 r#"{{"@type":"updateNewChat","chat":{{"id":920,"title":"Scope Muted Channel","type":{{"@type":"chatTypeSupergroup","supergroup_id":920,"is_channel":true}},"unread_count":2,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000005","is_pinned":false}}],"notification_settings":{{"@type":"chatNotificationSettings","use_default_mute_for":true,"mute_for":0}},"last_message":{{"id":9201,"chat_id":920,"date":{msg_date},"is_outgoing":false,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Channel post","entities":[]}}}}}}}}}}"#
             ),
             r#"{"@type":"updateScopeNotificationSettings","scope":{"@type":"notificationSettingsScopeChannelChats"},"notification_settings":{"@type":"scopeNotificationSettings","mute_for":2147483647,"sound_id":"0","show_preview":true,"use_default_mute_stories":true,"mute_stories":false,"story_sound_id":"0","show_story_poster":true,"disable_pinned_message_notifications":false,"disable_mention_notifications":false}}"#.to_string(),
-            // 2. Secret chat with online peer and secret last message (preview MUST be omitted).
+            // 2. Secret chat with online peer and last message (preview matches visual row).
             format!(
-                r#"{{"@type":"updateNewChat","chat":{{"id":921,"title":"Oleg","type":{{"@type":"chatTypeSecret","secret_chat_id":921,"user_id":910}},"unread_count":0,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000004","is_pinned":false}}],"last_message":{{"id":9211,"chat_id":921,"date":{msg_date},"is_outgoing":true,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Secret payload should never speak","entities":[]}}}}}}}}}}"#
+                r#"{{"@type":"updateNewChat","chat":{{"id":921,"title":"Oleg","type":{{"@type":"chatTypeSecret","secret_chat_id":921,"user_id":910}},"unread_count":0,"positions":[{{"@type":"chatPosition","list":{{"@type":"chatListMain"}},"order":"9000000000000000004","is_pinned":false}}],"last_message":{{"id":9211,"chat_id":921,"date":{msg_date},"is_outgoing":true,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"Encrypted note","entities":[]}}}}}}}}}}"#
             ),
             // 3. Private chat with draft (segment 9 Sent/Received MUST be omitted).
             format!(
@@ -115,12 +115,6 @@ fn chat_rows_render_flat_a11y_labels_for_mute_secret_draft_group_and_saved(
     });
     vcx.run_until_parked();
 
-    let my_id = app.update(&mut vcx, |app, _| {
-        app.demo_session
-            .as_ref()
-            .and_then(|s| s.my_user_id)
-            .expect("my_user_id")
-    });
     let tree = draw_a11y_tree(&mut vcx);
 
     // 1. Scope-muted channel announces "Muted" despite raw `chat.is_muted() == false`.
@@ -135,18 +129,14 @@ fn chat_rows_render_flat_a11y_labels_for_mute_secret_draft_group_and_saved(
         "unexpected scope-muted channel label: {scope_label}"
     );
 
-    // 2. Secret chat announces "Secret chat.", "Online", status/date, and omits preview.
+    // 2. Secret chat announces "Secret chat.", "Online", preview, and status/date.
     let secret_label = node_by_tag(&tree, "chat=921")
         .label
         .as_deref()
         .expect("secret chat label");
     assert!(
-        secret_label.starts_with("Secret chat. Oleg, Online, Sent "),
+        secret_label.starts_with("Secret chat. Oleg, Online, Encrypted note, Sent "),
         "unexpected secret chat label: {secret_label}"
-    );
-    assert!(
-        !secret_label.contains("Secret payload"),
-        "secret chat preview leaked into label: {secret_label}"
     );
 
     // 3. Draft chat announces draft and omits segment 9 ("Sent"/"Received").
@@ -169,7 +159,7 @@ fn chat_rows_render_flat_a11y_labels_for_mute_secret_draft_group_and_saved(
     );
 
     // 5. Saved Messages omits identity badge and Online.
-    let saved_tag = format!("chat={my_id}");
+    let saved_tag = format!("chat={MY_ID}");
     let saved_label = node_by_tag(&tree, &saved_tag)
         .label
         .as_deref()
@@ -223,7 +213,7 @@ fn archive_row_and_collapsed_archive_bar_both_have_archive_tag_and_labels(cx: &m
 }
 
 #[gpui_kit::test]
-fn community_row_label_and_community_mode_clear_deduplicated_tooltip(cx: &mut TestAppContext) {
+fn community_row_label_and_community_mode_clear_label(cx: &mut TestAppContext) {
     let (app, mut vcx) = open_demo(cx, "ready-communities");
 
     let tree = draw_a11y_tree(&mut vcx);

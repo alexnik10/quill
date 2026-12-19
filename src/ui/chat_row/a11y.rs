@@ -18,7 +18,7 @@ pub(super) fn chat_row_label(input: &ChatRowInput<'_>) -> String {
         archived: input.archived,
         is_bot: input.is_bot,
         online: input.online,
-        identity: input.identity,
+        title_badge: input.title_badge,
         muted: input.muted,
         preview_sender: input.preview_sender.as_deref(),
         forum: input.forum.as_ref().map(|line| &line.forum),

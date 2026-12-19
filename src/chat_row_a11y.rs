@@ -1,48 +1,23 @@
 //! Screen-reader accessible names for chat-list rows (`session_chat_row`,
 //! `archive-row`, `archive-bar`, `community-row`), following Unigram's flat
-//! `ChatCell.UpdateAutomation` 9-segment order.
+//! 9-segment order while matching Quill's visual badges, reactions, and secret
+//! chat previews.
 #![deny(clippy::indexing_slicing)]
 
 use crate::lang::{Key, keys, tr, tr_with, trn};
-use crate::peer_badge::{VerificationStatus, shows_call_badge};
+use crate::peer_badge::{TitleBadge, shows_call_badge};
 use crate::promotion::RowBadge;
 use crate::state::{ChatSummary, RowForum, RowStatusIcon, RowTopicsView};
 use crate::telegram::envelope::ChatKind;
 
-/// Mutually exclusive identity badge for screen-reader announcement,
-/// resolved in Unigram's priority order: `Fake > Scam > Premium > Verified`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IdentityBadge {
-    Fake,
-    Scam,
-    Premium,
-    Verified,
-}
-
-impl IdentityBadge {
-    /// Resolve from raw peer verification + premium flags (Unigram priority:
-    /// `FAKE > SCAM > Premium > Verified`). This intentionally differs from
-    /// visual [`crate::peer_badge::title_badge`] (`Scam > Fake > Verified > Premium`).
-    pub fn resolve(verification: VerificationStatus, is_premium: bool) -> Option<Self> {
-        if verification.is_fake {
-            Some(Self::Fake)
-        } else if verification.is_scam {
-            Some(Self::Scam)
-        } else if is_premium {
-            Some(Self::Premium)
-        } else if verification.is_verified {
-            Some(Self::Verified)
-        } else {
-            None
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Fake => tr(keys::Q_CHATLIST_A11Y_FAKE),
-            Self::Scam => tr(keys::Q_CHATLIST_A11Y_SCAM),
-            Self::Premium => tr(keys::Q_CHATLIST_A11Y_PREMIUM_ACCOUNT),
-            Self::Verified => tr(keys::Q_CHATLIST_A11Y_VERIFIED),
+fn title_badge_label(badge: TitleBadge, is_user: bool) -> Option<&'static str> {
+    match badge {
+        TitleBadge::Scam => Some(tr(keys::Q_CHATLIST_A11Y_SCAM)),
+        TitleBadge::Fake => Some(tr(keys::Q_CHATLIST_A11Y_FAKE)),
+        TitleBadge::Verified => Some(tr(keys::Q_CHATLIST_A11Y_VERIFIED)),
+        // Only users can be Premium; channels can carry an emoji status too.
+        TitleBadge::EmojiStatus(_) | TitleBadge::PremiumStar => {
+            is_user.then(|| tr(keys::Q_CHATLIST_A11Y_PREMIUM_ACCOUNT))
         }
     }
 }
@@ -61,8 +36,8 @@ pub struct ChatRowA11yInput<'a> {
     pub is_bot: bool,
     /// True when a non-bot, non-saved private/secret peer is currently online.
     pub online: bool,
-    /// Resolved identity badge (`None` for Saved Messages).
-    pub identity: Option<IdentityBadge>,
+    /// Visual title badge from [`crate::peer_badge::title_badge`] (`None` for Saved Messages).
+    pub title_badge: Option<TitleBadge>,
     /// Effective mute state (`!saved && session.effective_muted(chat)`).
     /// Callers must never pass raw `chat.is_muted()`.
     pub muted: bool,
@@ -135,15 +110,15 @@ fn active_forum_topic_name(forum: &RowForum) -> Option<String> {
 /// Format a chat-list row's cohesive flat `aria_label` in Unigram's 9-segment order:
 ///
 /// 1. Secret chat (`"Secret chat. "` period separator) / promotion label
-/// 2. Type + title + identity badge + online / active video chat
+/// 2. Type + title + visual title badge + online / active video chat
 /// 3. Pinned
 /// 4. Unread (forum unread topics / new messages / marked as unread)
 /// 5. Unread mentions
-/// 6. Unread reactions (singular `"New reaction"`)
+/// 6. Unread reactions (singular `"New reaction"`, matching visual heart icon)
 /// 7. Muted (`effective_muted`, omitted for Saved Messages)
 /// 8. Preview (promo announcement / unsupported gate / activity / draft /
-///    secret-chat privacy omission / forum empty state / history cleared /
-///    optional forum topic + optional sender + media-enriched summary)
+///    forum empty state / optional forum topic + optional sender +
+///    media-enriched summary, including secret chats / history cleared)
 /// 9. Delivery status & readable audio date/time (omitted when draft, activity,
 ///    promotion, unsupported gate, or empty chat is shown)
 pub fn format_chat_row_label(input: &ChatRowA11yInput<'_>) -> String {
@@ -155,9 +130,10 @@ pub fn format_chat_row_label(input: &ChatRowA11yInput<'_>) -> String {
         push_non_empty(&mut parts, one_line_trimmed(&promo.label));
     }
 
-    // Segment 2: type + title + identity + presence / active video chat.
+    // Segment 2: type + title + visual badge + presence / active video chat.
     match input.chat.kind {
         ChatKind::Private { .. } | ChatKind::Secret { .. } | ChatKind::Unknown => {
+            let is_user = !matches!(input.chat.kind, ChatKind::Unknown);
             if input.is_bot && !input.self_chat {
                 parts.push(tr(keys::STATUS_BOT).to_string());
             }
@@ -168,8 +144,11 @@ pub fn format_chat_row_label(input: &ChatRowA11yInput<'_>) -> String {
             };
             push_non_empty(&mut parts, title);
             if !input.self_chat {
-                if let Some(badge) = input.identity {
-                    parts.push(badge.label().to_string());
+                if let Some(label) = input
+                    .title_badge
+                    .and_then(|badge| title_badge_label(badge, is_user))
+                {
+                    parts.push(label.to_string());
                 }
                 if input.online && !input.is_bot {
                     parts.push(tr(keys::Q_PREFS_ONLINE).to_string());
@@ -186,8 +165,11 @@ pub fn format_chat_row_label(input: &ChatRowA11yInput<'_>) -> String {
             };
             parts.push(kind_label.to_string());
             push_non_empty(&mut parts, one_line_trimmed(input.title));
-            if let Some(badge) = input.identity {
-                parts.push(badge.label().to_string());
+            if let Some(label) = input
+                .title_badge
+                .and_then(|badge| title_badge_label(badge, false))
+            {
+                parts.push(label.to_string());
             }
             if shows_call_badge(input.chat.video_chat.as_ref()) {
                 parts.push(tr(keys::Q_CHATLIST_A11Y_VIDEO_CHAT_ACTIVE).to_string());
@@ -230,7 +212,7 @@ pub fn format_chat_row_label(input: &ChatRowA11yInput<'_>) -> String {
         ));
     }
 
-    // Segment 6: unread reactions (singular, no count).
+    // Segment 6: unread reactions (singular, no count — matches visual `reaction_badge`).
     if input.chat.unread_reaction_count > 0 {
         parts.push(tr(keys::Q_CHATLIST_A11Y_NEW_REACTION).to_string());
     }
@@ -272,8 +254,6 @@ pub fn format_chat_row_label(input: &ChatRowA11yInput<'_>) -> String {
         };
         parts.push(formatted);
         suppress_status_date = true;
-    } else if is_secret {
-        // Unigram privacy rule: never include last-message preview for secret chats.
     } else if let Some(forum) = input.forum
         && forum.topics.is_empty()
     {
@@ -290,6 +270,8 @@ pub fn format_chat_row_label(input: &ChatRowA11yInput<'_>) -> String {
             }
         }
     } else if let Some(last) = input.chat.last_message() {
+        // Secret chats include their last-message preview here, matching
+        // Quill's visual chat row (`ChatSummary::sidebar_line`).
         if let Some(forum) = input.forum
             && let Some(topic) = active_forum_topic_name(forum)
         {
@@ -315,6 +297,10 @@ pub fn format_chat_row_label(input: &ChatRowA11yInput<'_>) -> String {
             (None, true) => String::new(),
         };
         push_non_empty(&mut parts, preview_line);
+    } else if is_secret {
+        // Empty secret chat already announces `"Secret chat."` at the start;
+        // omit `"History cleared"` and segment 9.
+        suppress_status_date = true;
     } else {
         parts.push(tr(keys::Q_CHATLIST_A11Y_HISTORY_CLEARED).to_string());
         suppress_status_date = true;

@@ -1,7 +1,7 @@
 use super::*;
 use crate::chatlist_style::ChatPreviewStyle;
 use crate::ids::{ChatId, MessageId, UserId};
-use crate::peer_badge::VerificationStatus;
+use crate::peer_badge::TitleBadge;
 use crate::promotion::RowBadge;
 use crate::state::{
     ChatLastMessage, ChatSummary, LastPreview, ListPosition, OwnMember, RowForum, RowTopic,
@@ -83,7 +83,7 @@ fn input_for<'a>(chat: &'a ChatSummary) -> ChatRowA11yInput<'a> {
         archived: false,
         is_bot: false,
         online: false,
-        identity: None,
+        title_badge: None,
         muted: false,
         preview_sender: None,
         forum: None,
@@ -93,39 +93,47 @@ fn input_for<'a>(chat: &'a ChatSummary) -> ChatRowA11yInput<'a> {
 }
 
 #[test]
-fn identity_badge_follows_unigram_priority_fake_scam_premium_verified() {
-    let all = VerificationStatus {
-        is_verified: true,
-        is_scam: true,
-        is_fake: true,
-        bot_icon: 0,
-    };
-    assert_eq!(IdentityBadge::resolve(all, true), Some(IdentityBadge::Fake));
+fn title_badge_labels_match_visual_badges_and_omit_channel_emoji_status() {
+    let user_chat = base_chat(ChatKind::Private { user_id: UserId(2) }, "Nora");
+    let mut channel = base_chat(
+        ChatKind::Supergroup {
+            supergroup_id: 22,
+            is_channel: true,
+        },
+        "Quill News",
+    );
+    channel.last = None;
 
-    let scam_premium_verified = VerificationStatus {
-        is_fake: false,
-        ..all
-    };
+    for (badge, expected) in [
+        (TitleBadge::Scam, "Nora, SCAM, History cleared"),
+        (TitleBadge::Fake, "Nora, FAKE, History cleared"),
+        (TitleBadge::Verified, "Nora, Verified, History cleared"),
+        (
+            TitleBadge::EmojiStatus(99),
+            "Nora, Premium account, History cleared",
+        ),
+        (
+            TitleBadge::PremiumStar,
+            "Nora, Premium account, History cleared",
+        ),
+    ] {
+        let mut input = input_for(&user_chat);
+        input.title_badge = Some(badge);
+        assert_eq!(format_chat_row_label(&input), expected);
+    }
+
+    // Channel emoji status must not be announced as "Premium account".
+    let mut ch_input = input_for(&channel);
+    ch_input.title_badge = Some(TitleBadge::EmojiStatus(99));
     assert_eq!(
-        IdentityBadge::resolve(scam_premium_verified, true),
-        Some(IdentityBadge::Scam)
+        format_chat_row_label(&ch_input),
+        "Channel, Quill News, History cleared"
     );
 
-    let premium_verified = VerificationStatus {
-        is_scam: false,
-        ..scam_premium_verified
-    };
+    ch_input.title_badge = Some(TitleBadge::Verified);
     assert_eq!(
-        IdentityBadge::resolve(premium_verified, true),
-        Some(IdentityBadge::Premium)
-    );
-    assert_eq!(
-        IdentityBadge::resolve(premium_verified, false),
-        Some(IdentityBadge::Verified)
-    );
-    assert_eq!(
-        IdentityBadge::resolve(VerificationStatus::default(), false),
-        None
+        format_chat_row_label(&ch_input),
+        "Channel, Quill News, Verified, History cleared"
     );
 }
 
@@ -200,7 +208,7 @@ fn media_without_caption_does_not_duplicate_media_label() {
 }
 
 #[test]
-fn secret_chat_uses_period_separator_shows_online_and_omits_last_message_preview() {
+fn secret_chat_uses_period_separator_shows_online_and_includes_last_message_preview() {
     let mut chat = base_chat(
         ChatKind::Secret {
             secret_chat_id: 5,
@@ -209,7 +217,7 @@ fn secret_chat_uses_period_separator_shows_online_and_omits_last_message_preview
         "Oleg",
     );
     chat.last = Some(last_msg(
-        "Top secret launch code",
+        "Encrypted note",
         None,
         true,
         MessageSendState::Sent,
@@ -219,9 +227,10 @@ fn secret_chat_uses_period_separator_shows_online_and_omits_last_message_preview
     input.online = true;
     input.date_audio = Some("today at 14:25");
 
-    let label = format_chat_row_label(&input);
-    assert_eq!(label, "Secret chat. Oleg, Online, Sent today at 14:25");
-    assert!(!label.contains("Top secret"));
+    assert_eq!(
+        format_chat_row_label(&input),
+        "Secret chat. Oleg, Online, Encrypted note, Sent today at 14:25"
+    );
 
     // Empty secret chat omits both preview and segment 9 (no "History cleared").
     chat.last = None;
@@ -299,7 +308,7 @@ fn saved_messages_uses_localized_title_you_sender_and_omits_identity_online_mute
     input.self_chat = true;
     input.online = true;
     input.muted = true;
-    input.identity = Some(IdentityBadge::Premium);
+    input.title_badge = Some(TitleBadge::PremiumStar);
     input.date_audio = Some("yesterday at 09:10");
 
     assert_eq!(
@@ -320,7 +329,7 @@ fn bot_channel_and_active_video_chat_and_archive_pinned_flag() {
     let mut bot_input = input_for(&bot_chat);
     bot_input.is_bot = true;
     bot_input.online = true; // bots never announce Online
-    bot_input.identity = Some(IdentityBadge::Verified);
+    bot_input.title_badge = Some(TitleBadge::Verified);
     assert_eq!(
         format_chat_row_label(&bot_input),
         "bot, BotFather, Verified, Ready, Received today at 14:30"

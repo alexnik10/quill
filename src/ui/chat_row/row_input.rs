@@ -56,9 +56,6 @@ pub(in crate::ui) struct ChatRowInput<'a> {
     pub(in crate::ui) online: bool,
     /// True when a private chat's peer is a bot (`user.is_bot`).
     pub(in crate::ui) is_bot: bool,
-    /// Screen-reader identity badge resolved in Unigram priority
-    /// (`FAKE > SCAM > Premium > Verified`; `None` for Saved Messages).
-    pub(in crate::ui) identity: Option<quill::chat_row_a11y::IdentityBadge>,
     /// Effective mute state (`Session::effective_muted`), resolving chat
     /// override, community fallback, and scope default.
     pub(in crate::ui) muted: bool,

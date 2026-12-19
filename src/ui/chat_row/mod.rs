@@ -335,7 +335,6 @@ pub(super) fn session_chat_row(
         saved,
         online: _,
         is_bot: _,
-        identity: _,
         muted,
         preview_sender,
         preview_emoji,
