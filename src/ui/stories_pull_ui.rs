@@ -50,7 +50,7 @@ impl QuillApp {
     /// offset shifts by its height, or the rows would jump; and the kit
     /// reports the pull only after painting, so render is the first place
     /// both are in hand.
-    pub(super) fn follow_story_pull(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn follow_story_pull(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let context: PullContext = (
             self.chat_list.view.folder(),
             self.chat_list.view.filter(),
@@ -61,8 +61,18 @@ impl QuillApp {
         let scroll_top = self.chat_list_scroll_top();
         if !self.story_strip_available() || changed {
             if self.stories.strip.pull.expanded() {
+                let had_focus = self.stories.strip.focus_story_tray.is_focused(window);
                 self.stories.strip.pull.collapse();
                 self.set_chat_list_scroll_top((scroll_top - metrics::FULL_HEIGHT).max(0.));
+                if had_focus {
+                    self.focus_chat_list(window, cx);
+                }
+            }
+            if !self.story_strip_available()
+                && !self.search_is_open()
+                && self.stories.strip.story_compact_focus.is_focused(window)
+            {
+                self.focus_chat_list(window, cx);
             }
             return;
         }
@@ -71,8 +81,12 @@ impl QuillApp {
             self.set_chat_list_scroll_top(top);
         } else if self.stories.strip.pull.expanded() {
             if collapse_due(scroll_top, self.stories.strip.pull.revealing()) {
+                let had_focus = self.stories.strip.focus_story_tray.is_focused(window);
                 self.stories.strip.pull.collapse();
                 self.set_chat_list_scroll_top(scroll_top - metrics::FULL_HEIGHT);
+                if had_focus {
+                    self.focus_chat_list(window, cx);
+                }
             }
         } else {
             let pulled = self.stories.strip.bounce.get();
@@ -85,12 +99,25 @@ impl QuillApp {
                 }
             }
         }
+        if self.stories.strip.story_compact_focus.is_focused(window)
+            && !self.search_is_open()
+            && self.story_stack_opacity() <= 0.0
+        {
+            if self.stories.strip.pull.expanded() && !self.stories.strip.tiles.is_empty() {
+                self.stories.strip.focus_story_tray =
+                    self.stories.strip.focus_story_tray.clone().tab_stop(true);
+                window.focus(&self.stories.strip.focus_story_tray, cx);
+                self.notify_sidebar(cx);
+            } else {
+                self.focus_chat_list(window, cx);
+            }
+        }
         if self.stories.strip.pull.revealing() {
             self.request_animation_tick(60, cx);
         }
     }
 
-    fn set_chat_list_scroll_top(&self, top: f32) {
+    pub(super) fn set_chat_list_scroll_top(&self, top: f32) {
         let mut offset = self.chat_list.scroll.offset();
         offset.y = px(-top.max(0.));
         self.chat_list.scroll.set_offset(offset);
@@ -136,7 +163,11 @@ impl QuillApp {
 
     /// The strip drawn into the gap a pull opens above the list. It sits
     /// just above the list's top, so the list's own displacement reveals it.
-    pub(super) fn story_pull_gap(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn story_pull_gap(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if self.stories.strip.pull.expanded()
             || !self.story_strip_available()
             || self.stories.strip.bounce.get().offset <= 0.
@@ -149,7 +180,7 @@ impl QuillApp {
                 .top(-px(metrics::FULL_HEIGHT))
                 .left_0()
                 .w_full()
-                .child(self.story_strip_element(cx))
+                .child(self.story_strip_element(false, window, cx))
                 .into_any_element(),
         )
     }

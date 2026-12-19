@@ -23,7 +23,7 @@ pub(super) trait PressableDiv {
     fn focus_ring_visible(self, theme: &Theme) -> Self;
 }
 
-impl PressableDiv for gpui_kit::Stateful<Div> {
+impl<E: StatefulInteractiveElement> PressableDiv for E {
     /// tdesktop's neutral over/pressed fills (`windowBgOver` /
     /// `windowBgRipple`): a light gray over the background in the day
     /// theme and a light lift in the night theme, not an accent tint.
