@@ -329,3 +329,28 @@ Changed by the Quill project in 2026 (`src/linux/platform.rs`,
   `wl_touch` cancel, and the seat losing its touch capability, cancel every
   contact, so gpui's recognizer is never left waiting for a release.
 - Tests: `wayland::touch::tests` (run by CI's vendored Linux backend step).
+
+## Wayland touchpad scroll phases and inertial scrolling
+
+Added in PR #1668:
+
+- `src/linux/wayland.rs`: declares the new `momentum` module.
+- `src/linux/wayland/momentum.rs` (new): `Momentum`, `Edge`, `Step`, and
+  `Fling`, free of Wayland objects and the clock so they are unit tested.
+  Tracks recent `AxisSource::Finger` motion within a 60 ms velocity window,
+  turns lift-off motion into a coast along Chromium's `ui::FlingCurve` (with
+  finite-velocity guards and per-axis ratios normalized by `max_speed` so
+  speeds above `curve_velocity(0.)` stay capped), and tracks frame gesture
+  edges (`Begins`, `Ends`, `BeginsAndEnds`). `cancel()` stops only a coast so
+  mid-swipe hold gestures and stray clicks keep an active scroll going, while
+  `reset()` abandons both tracking and coasting on `wl_pointer::Event::Leave`.
+- `src/linux/wayland/client.rs`: binds `zwp_pointer_gesture_hold_v1`
+  (pointer-gestures v3) so `Hold::Begin` stops a coast; records `scroll_edge`
+  and feeds `Momentum` on `AxisSource::Finger` motion and `AxisStop`; emits
+  `TouchPhase::Started` / `Moved` / `Ended` in `wl_pointer::Event::Frame`;
+  drives coast steps from a 2 ms calloop timer (`start_coast`); stops a coast
+  on `Button`, `Axis` (`Wheel`), and `Hold::Begin`; and resets `momentum`,
+  clears pending `scroll_edge` / `continuous_scroll_delta`, and emits
+  `TouchPhase::Ended` (when `Started` was already sent) on
+  `wl_pointer::Event::Leave`.
+- Tests: `wayland::momentum::tests` (run by CI's vendored Linux backend step).

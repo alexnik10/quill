@@ -45,7 +45,7 @@ use wayland_protocols::ext::background_effect::v1::client::{
     ext_background_effect_manager_v1, ext_background_effect_surface_v1,
 };
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
-    zwp_pointer_gesture_pinch_v1, zwp_pointer_gestures_v1,
+    zwp_pointer_gesture_hold_v1, zwp_pointer_gesture_pinch_v1, zwp_pointer_gestures_v1,
 };
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::{
     self, ZwpPrimarySelectionOfferV1,
@@ -82,6 +82,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_l
 use xkbcommon::xkb::ffi::XKB_KEYMAP_FORMAT_TEXT_V1;
 use xkbcommon::xkb::{self, KEYMAP_COMPILE_NO_FLAGS, Keycode};
 
+use super::momentum::{Edge, Momentum, Step};
 use super::{
     display::{WaylandDisplay, refresh_interval_from_millihertz},
     window::{ImeInput, WaylandWindowStatePtr},
@@ -429,6 +430,8 @@ pub(crate) struct WaylandClientState {
     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
     wl_pointer: Option<wl_pointer::WlPointer>,
     pinch_gesture: Option<zwp_pointer_gesture_pinch_v1::ZwpPointerGesturePinchV1>,
+    /// QUILL: fingers resting on the touchpad (pointer-gestures v3) stop a coast.
+    hold_gesture: Option<zwp_pointer_gesture_hold_v1::ZwpPointerGestureHoldV1>,
     pinch_scale: f32,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     // QUILL: the touchscreen and its contacts in progress, see `touch.rs`.
@@ -463,6 +466,12 @@ pub(crate) struct WaylandClientState {
     pub modifiers: Modifiers,
     pub capslock: Capslock,
     axis_source: AxisSource,
+    /// QUILL: the touchpad scroll and its coast after the fingers lift
+    /// (`momentum.rs`); the timer driving a coast is registered on `loop_handle`.
+    momentum: Momentum<RegistrationToken>,
+    /// QUILL: the finger scroll in this frame begins or ends a touchpad
+    /// gesture (`momentum::Edge`).
+    scroll_edge: Option<Edge>,
     pub mouse_location: Option<Point<Pixels>>,
     continuous_scroll_delta: Option<Point<Pixels>>,
     discrete_scroll_delta: Option<Point<f32>>,
@@ -1173,6 +1182,7 @@ impl WaylandConnection {
             touches: TouchTracker::default(),
             wl_keyboard: None,
             pinch_gesture: None,
+            hold_gesture: None,
             pinch_scale: 1.0,
             cursor_shape_device: None,
             data_device,
@@ -1221,6 +1231,8 @@ impl WaylandConnection {
             capslock: Capslock { on: false },
             scroll_event_received: false,
             axis_source: AxisSource::Wheel,
+            momentum: Momentum::default(),
+            scroll_edge: None,
             mouse_location: None,
             continuous_scroll_delta: None,
             discrete_scroll_delta: None,
@@ -1832,6 +1844,71 @@ impl Dispatch<WlCallback, ObjectId> for WaylandClientStatePtr {
     }
 }
 
+/// Pixels a finger (continuous) scroll moves per compositor scroll unit.
+const CONTINUOUS_SCROLL_SPEED: f32 = 3.0;
+/// How often a coast steps. Well under a frame at 120 Hz, so every frame gets
+/// an even share of the coast; each step is computed from the time it runs.
+const COAST_TICK: Duration = Duration::from_millis(2);
+
+/// QUILL: ends a touchpad coast where it is, see `momentum.rs`.
+fn stop_coast(state: &mut WaylandClientState) {
+    if let Some(timer) = state.momentum.cancel() {
+        state.loop_handle.remove(timer);
+    }
+}
+
+/// QUILL: the fingers left the touchpad at `time`. A fast enough swipe
+/// coasts: a timer steps `state.momentum` and scrolls the window under the
+/// pointer, until the coast ends or `stop_coast` removes the timer.
+fn start_coast(this: &WaylandClientStatePtr, state: &mut WaylandClientState, time: u32) {
+    let Some(fling) = state.momentum.lift(time, Instant::now()) else {
+        return;
+    };
+    let client = this.clone();
+    let timer = state.loop_handle.insert_source(Timer::from_duration(COAST_TICK), move |_, _, _| {
+        let Some(client) = client.0.upgrade() else {
+            return TimeoutAction::Drop;
+        };
+        let Ok(mut state) = client.try_borrow_mut() else {
+            // Busy: step on the next tick, the curve catches up.
+            return TimeoutAction::ToDuration(COAST_TICK);
+        };
+        let (delta, more) = match state.momentum.step(Instant::now()) {
+            Some(Step::Scroll(delta)) => (delta, true),
+            Some(Step::Last(delta)) => (delta, false),
+            None => return TimeoutAction::Drop,
+        };
+        let (Some(window), Some(position)) =
+            (state.mouse_focused_window.clone(), state.mouse_location)
+        else {
+            // Nowhere to scroll. Returning `Drop` removes this timer.
+            state.momentum.cancel();
+            return TimeoutAction::Drop;
+        };
+        let modifiers = state.modifiers;
+        drop(state);
+        window.handle_input(PlatformInput::Scroll(ScrollEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(
+                px(delta.x * CONTINUOUS_SCROLL_SPEED),
+                px(delta.y * CONTINUOUS_SCROLL_SPEED),
+            )),
+            modifiers,
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        }));
+        if more {
+            TimeoutAction::ToDuration(COAST_TICK)
+        } else {
+            TimeoutAction::Drop
+        }
+    });
+    match timer {
+        Ok(timer) => state.momentum.coast(fling, timer),
+        Err(error) => log::error!("failed to start the touchpad coast: {error}"),
+    }
+}
+
 pub(crate) fn get_window(
     state: &mut RefMut<WaylandClientState>,
     surface_id: &ObjectId,
@@ -2126,6 +2203,16 @@ impl Dispatch<wl_seat::WlSeat, ()> for WaylandClientStatePtr {
                         gesture_manager.get_pinch_gesture(&pointer, qh, ())
                     },
                 );
+
+                if let Some(hold_gesture) = state.hold_gesture.take() {
+                    hold_gesture.destroy();
+                }
+                state.hold_gesture = state
+                    .globals
+                    .gesture_manager
+                    .as_ref()
+                    .filter(|gesture_manager| gesture_manager.version() >= 3)
+                    .map(|gesture_manager| gesture_manager.get_hold_gesture(&pointer, qh, ()));
 
                 if let Some(wl_pointer) = &state.wl_pointer {
                     wl_pointer.release();
@@ -2667,9 +2754,28 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 }
             }
             wl_pointer::Event::Leave { .. } => {
+                // QUILL: leaving the surface ends both a coast and any scroll
+                // in progress so the next scroll after re-entering starts with
+                // `TouchPhase::Started` and stale samples cannot leak across.
+                let (was_tracking, timer) = state.momentum.reset();
+                if let Some(timer) = timer {
+                    state.loop_handle.remove(timer);
+                }
+                let pending_begin = state.scroll_edge.take().is_some_and(Edge::begins);
+                state.continuous_scroll_delta = None;
                 if let Some(focused_window) = state.mouse_focused_window.clone() {
+                    let position = state.mouse_location.unwrap();
+                    let ended_scroll = (was_tracking && !pending_begin).then(|| {
+                        PlatformInput::Scroll(ScrollEvent {
+                            position,
+                            delta: ScrollDelta::Pixels(Point::default()),
+                            modifiers: state.modifiers,
+                            touch_phase: TouchPhase::Ended,
+                            source: ScrollSource::Pointer,
+                        })
+                    });
                     let input = PlatformInput::MouseExited(MouseExitEvent {
-                        position: state.mouse_location.unwrap(),
+                        position,
                         pressed_button: state.button_pressed,
                         modifiers: state.modifiers,
                     });
@@ -2679,6 +2785,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     state.cursor_hidden_window = None;
 
                     drop(state);
+                    if let Some(ended) = ended_scroll {
+                        focused_window.handle_input(ended);
+                    }
                     focused_window.handle_input(input);
                     focused_window.set_hovered(false);
                 }
@@ -2742,6 +2851,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 state: WEnum::Value(button_state),
                 ..
             } => {
+                stop_coast(&mut state);
                 // Record presses only. Requests referencing this serial (popup grabs,
                 // interactive moves) are declined when given a release serial.
                 if button_state == wl_pointer::ButtonState::Pressed {
@@ -2839,11 +2949,12 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 state.axis_source = axis_source;
             }
             wl_pointer::Event::Axis {
+                time,
                 axis: WEnum::Value(axis),
                 value,
-                ..
             } => {
                 if state.axis_source == AxisSource::Wheel {
+                    stop_coast(&mut state);
                     return;
                 }
                 let axis = if state.modifiers.shift {
@@ -2860,15 +2971,40 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                 let scroll_delta = state
                     .continuous_scroll_delta
                     .get_or_insert(point(px(0.0), px(0.0)));
-                let modifier = 3.0;
-                match axis {
+                let units = value as f32 * axis_modifier;
+                let units = match axis {
                     wl_pointer::Axis::VerticalScroll => {
-                        scroll_delta.y += px(value as f32 * modifier * axis_modifier);
+                        scroll_delta.y += px(units * CONTINUOUS_SCROLL_SPEED);
+                        point(0., units)
                     }
                     wl_pointer::Axis::HorizontalScroll => {
-                        scroll_delta.x += px(value as f32 * modifier * axis_modifier);
+                        scroll_delta.x += px(units * CONTINUOUS_SCROLL_SPEED);
+                        point(units, 0.)
                     }
                     _ => unreachable!(),
+                };
+                // QUILL: touchpad motion feeds the coast after lift-off.
+                // Compositors end a finger scroll with a zero per axis
+                // between the per-axis stops; a zero isn't motion and must
+                // not end the coast the first stop started.
+                if state.axis_source == AxisSource::Finger && value != 0.0 {
+                    if !state.momentum.is_tracking() {
+                        state.scroll_edge = Some(Edge::add(state.scroll_edge, Edge::Begins));
+                    }
+                    if let Some(timer) = state.momentum.motion(time, units) {
+                        state.loop_handle.remove(timer);
+                    }
+                }
+            }
+            // QUILL: the fingers lifted. Compositors stop each axis on its
+            // own; the first stop after motion ends the gesture, and a fast
+            // enough one coasts. The coast's scrolls come after the end, as
+            // macOS momentum does.
+            wl_pointer::Event::AxisStop { time, .. } => {
+                if state.axis_source == AxisSource::Finger && state.momentum.is_tracking() {
+                    state.scroll_edge = Some(Edge::add(state.scroll_edge, Edge::Ends));
+                    state.scroll_event_received = true;
+                    start_coast(this, &mut state, time);
                 }
             }
             wl_pointer::Event::AxisDiscrete {
@@ -2931,17 +3067,35 @@ impl Dispatch<wl_pointer::WlPointer, ()> for WaylandClientStatePtr {
                     state.scroll_event_received = false;
                     let continuous = state.continuous_scroll_delta.take();
                     let discrete = state.discrete_scroll_delta.take();
-                    if let Some(continuous) = continuous {
-                        if let Some(window) = state.mouse_focused_window.clone() {
-                            let input = PlatformInput::Scroll(ScrollEvent {
-                                position: state.mouse_location.unwrap(),
-                                delta: ScrollDelta::Pixels(continuous),
-                                modifiers: state.modifiers,
-                                touch_phase: TouchPhase::Moved,
-                                source: ScrollSource::Pointer,
+                    let edge = state.scroll_edge.take();
+                    let begins = edge.is_some_and(Edge::begins);
+                    let ends = edge.is_some_and(Edge::ends);
+                    if continuous.is_some() || ends {
+                        if let (Some(window), Some(position)) =
+                            (state.mouse_focused_window.clone(), state.mouse_location)
+                        {
+                            let scroll = |delta, touch_phase| {
+                                PlatformInput::Scroll(ScrollEvent {
+                                    position,
+                                    delta: ScrollDelta::Pixels(delta),
+                                    modifiers: state.modifiers,
+                                    touch_phase,
+                                    source: ScrollSource::Pointer,
+                                })
+                            };
+                            let moved = continuous.map(|delta| {
+                                let phase = if begins {
+                                    TouchPhase::Started
+                                } else {
+                                    TouchPhase::Moved
+                                };
+                                scroll(delta, phase)
                             });
+                            let ended = ends.then(|| scroll(Point::default(), TouchPhase::Ended));
                             drop(state);
-                            window.handle_input(input);
+                            for input in moved.into_iter().chain(ended) {
+                                window.handle_input(input);
+                            }
                         }
                     } else if let Some(discrete) = discrete
                         && let Some(window) = state.mouse_focused_window.clone()
@@ -2973,6 +3127,27 @@ impl Dispatch<zwp_pointer_gestures_v1::ZwpPointerGesturesV1, ()> for WaylandClie
         _: &QueueHandle<Self>,
     ) {
         // The gesture manager doesn't generate events
+    }
+}
+
+impl Dispatch<zwp_pointer_gesture_hold_v1::ZwpPointerGestureHoldV1, ()>
+    for WaylandClientStatePtr
+{
+    fn event(
+        this: &mut Self,
+        _: &zwp_pointer_gesture_hold_v1::ZwpPointerGestureHoldV1,
+        event: <zwp_pointer_gesture_hold_v1::ZwpPointerGestureHoldV1 as Proxy>::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        // QUILL: fingers put back on the touchpad catch a coasting list.
+        if let zwp_pointer_gesture_hold_v1::Event::Begin { .. } = event {
+            let client = this.get_client();
+            if let Ok(mut state) = client.try_borrow_mut() {
+                stop_coast(&mut state);
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@ mod client;
 mod clipboard;
 mod cursor;
 mod display;
+mod momentum;
 mod popup;
 mod serial;
 mod touch;
