@@ -721,8 +721,7 @@ impl QuillApp {
                 tr(keys::Q_PREFS_SHOW_MENU_BAR),
                 tr(keys::Q_PREFS_SHOW_THE_MENU_BAR_IN),
                 Switch::new("general-show-menu-bar")
-                    .checked(self.appearance.show_title_bar && self.appearance.show_menu_bar)
-                    .disabled(!self.appearance.show_title_bar)
+                    .checked(self.appearance.show_menu_bar)
                     .accessibility_label(tr(keys::Q_PREFS_SHOW_MENU_BAR))
                     .on_click(cx.listener(|this, &on, _, cx| {
                         this.set_appearance(cx, |a| a.show_menu_bar = on)

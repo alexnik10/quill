@@ -50,8 +50,7 @@ impl QuillApp {
     /// menu bar. Side panels, searches, selection and the composer's
     /// banners do not (`esc_stack::MENU_BAR_OPEN_LAYERS`).
     pub(in crate::ui) fn blocks_menu_bar_activation(&self) -> bool {
-        !self.appearance.show_title_bar
-            || !self.appearance.show_menu_bar
+        !self.appearance.show_menu_bar
             || self.refused_while_locked()
             || self.first_run_active()
             || self.menu_bar_blocking_layer_open()
@@ -67,10 +66,23 @@ impl QuillApp {
     /// Installs the menu-bar activation guard outside `render()`.
     pub(in crate::ui) fn install_menu_bar_guard(&mut self, cx: &mut Context<Self>) {
         let weak_app = cx.weak_entity();
+        // Re-render QuillApp when a hidden title bar's temporary menu strip
+        // activates or dismisses. While the title bar is shown the menu bar
+        // repaints itself, so observing it must not redraw the whole app.
+        cx.observe(&self.menu_bar, |app, _, cx| {
+            if !app.shows_title_bar() {
+                cx.notify();
+            }
+        })
+        .detach();
         self.menu_bar.update(cx, |bar, _| {
-            bar.set_activation_guard(move |_, cx| {
+            bar.set_allow_hidden_activation(true);
+            bar.set_activation_guard(move |window, cx| {
                 weak_app
-                    .read_with(cx, |app, _| !app.blocks_menu_bar_activation())
+                    .read_with(cx, |app, _| {
+                        app.key_window(window) == KeyWindow::Main
+                            && !app.blocks_menu_bar_activation()
+                    })
                     .unwrap_or(false)
             });
         });

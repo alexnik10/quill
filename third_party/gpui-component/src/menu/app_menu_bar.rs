@@ -76,6 +76,8 @@ pub struct AppMenuBar {
     #[cfg(not(target_os = "macos"))]
     allow_activation: Option<Rc<dyn Fn(&Window, &App) -> bool>>,
     #[cfg(not(target_os = "macos"))]
+    allow_hidden_activation: bool,
+    #[cfg(not(target_os = "macos"))]
     _keystroke_subscription: Subscription,
     window_activation_sub: Option<(WindowId, Subscription)>,
 }
@@ -101,8 +103,11 @@ impl AppMenuBar {
                         .is_some_and(|(id, _)| *id == window.window_handle().window_id());
                     if same_window && this.is_active() {
                         this.dismiss_and_restore_if_owned(window, cx);
+                        return;
                     }
-                    return;
+                    if !this.allow_hidden_activation || this.is_active() {
+                        return;
+                    }
                 }
 
                 match &this.stage {
@@ -136,6 +141,8 @@ impl AppMenuBar {
                 #[cfg(not(target_os = "macos"))]
                 allow_activation: None,
                 #[cfg(not(target_os = "macos"))]
+                allow_hidden_activation: false,
+                #[cfg(not(target_os = "macos"))]
                 _keystroke_subscription: keystroke_subscription,
                 window_activation_sub: None,
             };
@@ -167,6 +174,21 @@ impl AppMenuBar {
         #[cfg(target_os = "macos")]
         {
             let _ = guard;
+        }
+    }
+
+    /// Allow `Alt`/`F10` to activate the bar even when it is not currently
+    /// rendered, so the host app can temporarily reveal a hidden menu bar on
+    /// activation. When enabled, [`Self::set_activation_guard`] must restrict
+    /// activation to the owning window.
+    pub fn set_allow_hidden_activation(&mut self, allow: bool) {
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.allow_hidden_activation = allow;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let _ = allow;
         }
     }
 
@@ -248,6 +270,7 @@ impl AppMenuBar {
     }
 
     fn focus_bar(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_window_activation_sub(window, cx);
         let Some(menu) = self.menus.get(index) else {
             return;
         };
@@ -541,8 +564,12 @@ fn has_active_dialog_or_sheet(window: &Window, cx: &App) -> bool {
     })
 }
 
-impl Render for AppMenuBar {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl AppMenuBar {
+    /// Keep the window-deactivation subscription attached for the window this
+    /// bar is active or rendered in. Installed on first activation as well as
+    /// on render, so a hidden bar shown by `Alt`/`F10` dismisses on window
+    /// deactivation before its first frame draws.
+    fn ensure_window_activation_sub(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let window_id = window.window_handle().window_id();
         if self
             .window_activation_sub
@@ -556,6 +583,12 @@ impl Render for AppMenuBar {
             });
             self.window_activation_sub = Some((window_id, sub));
         }
+    }
+}
+
+impl Render for AppMenuBar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.ensure_window_activation_sub(window, cx);
 
         let bar_focused = matches!(self.stage, MenuBarStage::Focused { .. });
         let bar_active = self.is_active();

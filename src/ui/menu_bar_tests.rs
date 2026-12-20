@@ -2096,12 +2096,12 @@ fn quill_hidden_menu_bar_ignores_alt_f10_and_closes_an_open_menu(cx: &mut TestAp
     assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
 }
 
-/// Settings > System "Show title bar" off: the entire top bar (title, menu
-/// bar, search button) leaves the window, `Alt`/`F10` are ignored, hiding it
-/// with a menu open dismisses the menu and restores focus, and turning it
-/// back on restores the menu bar when "Show menu bar" was still on.
+/// Settings > System "Show title bar" off: the top bar leaves the window,
+/// hiding it with a menu open closes the menu and restores focus, and
+/// tapping `Alt` or `F10` temporarily reveals the menu bar strip until
+/// dismissed (as long as "Show menu bar" is still on).
 #[gpui_kit::test]
-fn quill_hidden_title_bar_hides_chrome_ignores_alt_f10_and_closes_an_open_menu(
+fn quill_hidden_title_bar_reveals_menu_bar_on_alt_f10_and_hides_on_dismiss(
     cx: &mut TestAppContext,
 ) {
     let _prefs = crate::ui::appearance::own_appearance_prefs("quill-hidden-title-bar");
@@ -2115,6 +2115,7 @@ fn quill_hidden_title_bar_hides_chrome_ignores_alt_f10_and_closes_an_open_menu(
     assert!(menu_bar_active(&app, &mut vcx));
     assert!(find_a11y_node(&mut vcx, Role::Menu, Some("File")).is_some());
 
+    // Turning off "Show title bar" closes the open menu and hides the top bar.
     app.update(&mut vcx, |app, cx| {
         app.set_appearance(cx, |a| a.show_title_bar = false)
     });
@@ -2124,18 +2125,156 @@ fn quill_hidden_title_bar_hides_chrome_ignores_alt_f10_and_closes_an_open_menu(
     assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_none());
     assert!(vcx.debug_bounds("title-strip-buttons").is_none());
     assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
+
+    // Clean Alt tap temporarily reveals the menu bar strip without the title
+    // bar's search/caption controls; Down expands File, Escape collapses and
+    // hides the strip again, restoring composer focus.
+    send_alt_tap(&mut vcx);
+    assert!(menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_some());
+    assert!(vcx.debug_bounds("title-strip-buttons").is_none());
+    let file_node = find_a11y_node(&mut vcx, Role::MenuItem, Some("File"))
+        .expect("File item revealed in peek strip");
+    assert_eq!(a11y_focus(&mut vcx), Some(file_node.id));
+
+    vcx.simulate_keystrokes("down");
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::Menu, Some("File")).is_some());
+
+    vcx.simulate_keystrokes("escape");
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::Menu, None).is_none());
+    assert!(menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_some());
+
+    vcx.simulate_keystrokes("escape");
+    draw_frames(&mut vcx);
+    assert!(!menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_none());
+    assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
+
+    // F10 toggles the temporary strip open and closed as well.
+    vcx.simulate_keystrokes("f10");
+    draw_frames(&mut vcx);
+    assert!(menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_some());
+
+    vcx.simulate_keystrokes("f10");
+    draw_frames(&mut vcx);
+    assert!(!menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_none());
+    assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
+
+    // Turning "Show menu bar" off too keeps Alt/F10 ignored.
+    app.update(&mut vcx, |app, cx| {
+        app.set_appearance(cx, |a| a.show_menu_bar = false)
+    });
+    draw_frames(&mut vcx);
     send_alt_tap(&mut vcx);
     vcx.simulate_keystrokes("f10");
     draw_frames(&mut vcx);
     assert!(!menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_none());
     assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
 
     app.update(&mut vcx, |app, cx| {
-        app.set_appearance(cx, |a| a.show_title_bar = true)
+        app.set_appearance(cx, |a| {
+            a.show_menu_bar = true;
+            a.show_title_bar = true;
+        })
     });
     draw_frames(&mut vcx);
     assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_some());
     assert!(vcx.debug_bounds("title-strip-buttons").is_some());
+}
+
+/// Clean launch with "Show title bar" off: the menu bar has never rendered.
+/// The first `Alt`/`F10` must install the window-activation subscription while
+/// activating, because the bar's subscription is otherwise only attached in
+/// `render()`. Two taps dispatched with no draw between them toggle the
+/// temporary strip open and closed again; a render between them would mask a
+/// missing activation-time subscription.
+#[gpui_kit::test]
+fn quill_cold_start_hidden_title_bar_toggles_before_first_draw(cx: &mut TestAppContext) {
+    let _prefs = crate::ui::appearance::own_appearance_prefs("quill-cold-start-hidden-menu-bar");
+    let mut prefs = QuillApp::load_appearance();
+    prefs.show_title_bar = false;
+    prefs.show_menu_bar = true;
+    quill::settings::save_appearance_prefs(&QuillApp::appearance_paths(), &prefs);
+
+    cx.update(gpui_kit::init);
+    cx.update(bind_keys);
+    cx.update(crate::ui::setup_app_menus);
+    let slot = Rc::new(OnceCell::new());
+    let slot_in = slot.clone();
+    let demo = ScreenshotDemo::named("ready-chats");
+    let handle = cx.open_window(size(px(1100.), px(760.)), move |window, cx| {
+        let view = cx.new(|cx| QuillApp::new_with_demo(window, cx, None, Some(demo)));
+        let _ = slot_in.set(view.clone());
+        let shell = cx.new(|_| QuillShell::new(view));
+        Root::new(shell, window, cx)
+    });
+    let app = slot.get().expect("demo app initialized").clone();
+    let mut vcx = VisualTestContext::from_window(handle.into(), cx);
+    vcx.update(|window, _| window.activate_window());
+    app.update_in(&mut vcx, |app, window, cx| {
+        app.composer.update(cx, |input, cx| input.focus(window, cx));
+    });
+    draw_frames(&mut vcx);
+    app.read_with(&vcx, |app, cx| {
+        assert!(!app.shows_title_bar());
+        assert!(app.appearance.show_menu_bar);
+        assert!(!app.blocks_menu_bar_activation());
+        assert!(!app.menu_bar.read(cx).is_active());
+    });
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_none());
+
+    // Keep activation from moving window focus, which would mark the window
+    // dirty and let `dispatch_key_event` draw before the second key arrives.
+    // The warm-up key puts input in keyboard modality and both draws clear
+    // the resulting dirty flag while the hidden bar is still inactive and
+    // therefore unrendered.
+    vcx.update(|window, cx| {
+        let _ = window.dispatch_keystroke(keystroke("escape"), cx);
+        window.draw(cx).clear(cx);
+        window.disable_focus(cx);
+        window.draw(cx).clear(cx);
+    });
+
+    // Two F10s with no draw between: activate, then toggle back off.
+    vcx.update(|window, cx| {
+        let _ = window.dispatch_keystroke(keystroke("f10"), cx);
+        let _ = window.dispatch_keystroke(keystroke("f10"), cx);
+    });
+    assert!(!menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_none());
+
+    // Two Alt taps with no draw between likewise open and close the strip.
+    vcx.update(|window, cx| {
+        for modifiers in [
+            Modifiers::alt(),
+            Modifiers::none(),
+            Modifiers::alt(),
+            Modifiers::none(),
+        ] {
+            window.dispatch_event(
+                PlatformInput::ModifiersChanged(ModifiersChangedEvent {
+                    modifiers,
+                    capslock: Capslock { on: false },
+                }),
+                cx,
+            );
+        }
+    });
+    assert!(!menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_none());
+
+    // A single F10 still reveals the temporary strip on the next frame.
+    vcx.simulate_keystrokes("f10");
+    draw_frames(&mut vcx);
+    assert!(menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_some());
+    assert!(vcx.debug_bounds("title-strip-buttons").is_none());
 }
 
 #[gpui_kit::test]

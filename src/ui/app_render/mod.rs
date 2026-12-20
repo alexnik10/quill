@@ -11,7 +11,7 @@ use super::actions::{
 use super::app::QuillApp;
 use super::command_shortcuts::CommandActions;
 #[cfg(not(target_arch = "wasm32"))]
-use super::main_title_bar::main_title_bar;
+use super::main_title_bar::{main_title_bar, menu_bar_peek_strip};
 use super::window_actions::WindowActions;
 use crate::ui::dismiss_layer::DismissLayer;
 use gpui_kit::component::alert::Alert;
@@ -747,8 +747,16 @@ impl QuillApp {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn root_title_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        self.shows_title_bar()
-            .then(|| self.main_title_bar(cx).into_any_element())
+        if self.shows_title_bar() {
+            Some(self.main_title_bar(cx).into_any_element())
+        } else if cfg!(not(target_os = "macos"))
+            && self.appearance.show_menu_bar
+            && self.menu_bar.read(cx).is_active()
+        {
+            Some(menu_bar_peek_strip(self.menu_bar.clone(), self.look(), cx).into_any_element())
+        } else {
+            None
+        }
     }
 
     #[cfg(target_arch = "wasm32")]

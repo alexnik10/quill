@@ -15,8 +15,25 @@ use gpui_kit::{
     ParentElement, Render, StatefulInteractiveElement, Styled, TestAppContext, VisualTestContext,
     Window, WindowControlArea, div, point, px, size,
 };
+use quill::settings_catalog::Page;
 use std::cell::Cell;
 use std::rc::Rc;
+
+fn frames(vcx: &mut VisualTestContext) {
+    vcx.run_until_parked();
+    for _ in 0..2 {
+        vcx.update(|window, cx| window.render_frame(cx));
+    }
+}
+
+/// A clean Alt press and release, the `<ModifiersChangedEvent>` path
+/// `menu_bar_tests::send_alt_tap` drives. It only synthesizes the `"alt"`
+/// keystroke while the window is active.
+fn send_alt_tap(vcx: &mut VisualTestContext) {
+    vcx.simulate_modifiers_change(Modifiers::alt());
+    vcx.simulate_modifiers_change(Modifiers::none());
+    frames(vcx);
+}
 
 struct BarView {
     native: bool,
@@ -299,7 +316,8 @@ fn hiding_the_title_bar_removes_the_top_strip_and_blocks_menu_activation(cx: &mu
         assert!(app.appearance.show_title_bar);
         assert!(!app.blocks_menu_bar_activation());
         app.set_appearance(cx, |a| a.show_title_bar = false);
-        assert!(app.blocks_menu_bar_activation());
+        // Alt/F10 can still reveal the menu bar while "Show menu bar" is on.
+        assert!(!app.blocks_menu_bar_activation());
         assert!(!app.menu_bar.read(cx).is_active());
     });
     vcx.run_until_parked();
@@ -347,7 +365,7 @@ fn hiding_the_title_bar_removes_the_top_strip_and_blocks_menu_activation(cx: &mu
 }
 
 #[gpui_kit::test]
-fn toggling_show_title_bar_in_system_settings_hides_top_bar_and_disables_menu_bar_switch(
+fn toggling_show_title_bar_in_system_settings_hides_top_bar_and_menu_bar_switch_controls_alt_f10(
     cx: &mut TestAppContext,
 ) {
     if !supported() {
@@ -355,6 +373,8 @@ fn toggling_show_title_bar_in_system_settings_hides_top_bar_and_disables_menu_ba
     }
     let _prefs = crate::ui::appearance::own_appearance_prefs("quill-system-title-bar-switch");
     cx.update(gpui_kit::init);
+    cx.update(crate::ui::bind_keys);
+    cx.update(crate::ui::setup_app_menus);
     let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
     let slot_in = slot.clone();
     let demo = ScreenshotDemo::named("ready-settings-system");
@@ -365,8 +385,8 @@ fn toggling_show_title_bar_in_system_settings_hides_top_bar_and_disables_menu_ba
     });
     let app = slot.borrow().clone().unwrap();
     let mut vcx = VisualTestContext::from_window(handle.into(), cx);
-    vcx.run_until_parked();
-    vcx.update(|window, cx| window.render_frame(cx));
+    vcx.update(|window, _| window.activate_window());
+    frames(&mut vcx);
 
     let settings_top_shown = vcx
         .debug_bounds("settings-window")
@@ -377,8 +397,7 @@ fn toggling_show_title_bar_in_system_settings_hides_top_bar_and_disables_menu_ba
     // Click "Show title bar" off.
     let title_switch = vcx.update(|window, _| window.find("general-show-title-bar").bounds());
     vcx.simulate_click(title_switch.center(), Modifiers::none());
-    vcx.run_until_parked();
-    vcx.update(|window, cx| window.render_frame(cx));
+    frames(&mut vcx);
 
     app.read_with(&vcx, |app, _| {
         assert!(!app.appearance.show_title_bar);
@@ -393,19 +412,98 @@ fn toggling_show_title_bar_in_system_settings_hides_top_bar_and_disables_menu_ba
         "settings window fills the top of the window"
     );
 
-    // Clicking the disabled "Show menu bar" switch leaves the saved choice untouched.
+    // With the title bar hidden, "Show menu bar" stays enabled and turns the
+    // Alt/F10 temporary strip off.
     let menu_switch = vcx.update(|window, _| window.find("general-show-menu-bar").bounds());
     vcx.simulate_click(menu_switch.center(), Modifiers::none());
-    vcx.run_until_parked();
+    frames(&mut vcx);
+    app.read_with(&vcx, |app, _| {
+        assert!(!app.appearance.show_menu_bar);
+    });
+
+    // Close Settings: only the switch blocks activation, not a layer over the
+    // main window, so neither F10 nor Alt revives the menu bar.
+    app.update(&mut vcx, |app, cx| {
+        app.close_settings();
+        cx.notify();
+    });
+    frames(&mut vcx);
+    assert!(vcx.debug_bounds("settings-window").is_none());
+    app.read_with(&vcx, |app, _| {
+        assert!(app.blocks_menu_bar_activation());
+        assert!(!app.menu_bar_blocking_layer_open());
+    });
+    vcx.simulate_keystrokes("f10");
+    frames(&mut vcx);
+    app.read_with(&vcx, |app, cx| {
+        assert!(!app.menu_bar.read(cx).is_active(), "F10 stays ignored");
+    });
+    send_alt_tap(&mut vcx);
+    app.read_with(&vcx, |app, cx| {
+        assert!(!app.menu_bar.read(cx).is_active(), "Alt stays ignored");
+    });
+
+    // Reopen Settings on System and turn "Show menu bar" back on while the
+    // title bar stays hidden. Closing Settings leaves nothing blocking the
+    // hidden bar, so Alt and F10 reveal it again.
+    app.update(&mut vcx, |app, cx| {
+        app.open_settings(Some(Page::System), cx);
+        cx.notify();
+    });
+    frames(&mut vcx);
+    let menu_switch = vcx.update(|window, _| window.find("general-show-menu-bar").bounds());
+    vcx.simulate_click(menu_switch.center(), Modifiers::none());
+    frames(&mut vcx);
     app.read_with(&vcx, |app, _| {
         assert!(app.appearance.show_menu_bar);
     });
+    app.update(&mut vcx, |app, cx| {
+        app.close_settings();
+        cx.notify();
+    });
+    frames(&mut vcx);
+    assert!(vcx.debug_bounds("settings-window").is_none());
+    app.read_with(&vcx, |app, _| {
+        assert!(!app.blocks_menu_bar_activation());
+        assert!(!app.menu_bar_blocking_layer_open());
+    });
 
-    // Click "Show title bar" back on.
+    vcx.simulate_keystrokes("f10");
+    frames(&mut vcx);
+    app.read_with(&vcx, |app, cx| {
+        assert!(
+            app.menu_bar.read(cx).is_active(),
+            "F10 reveals the hidden menu bar"
+        );
+    });
+    vcx.simulate_keystrokes("f10");
+    frames(&mut vcx);
+    app.read_with(&vcx, |app, cx| {
+        assert!(!app.menu_bar.read(cx).is_active());
+    });
+
+    send_alt_tap(&mut vcx);
+    app.read_with(&vcx, |app, cx| {
+        assert!(
+            app.menu_bar.read(cx).is_active(),
+            "Alt reveals the hidden menu bar"
+        );
+    });
+    vcx.simulate_keystrokes("escape");
+    frames(&mut vcx);
+    app.read_with(&vcx, |app, cx| {
+        assert!(!app.menu_bar.read(cx).is_active());
+    });
+
+    // Reopen Settings on System and click "Show title bar" back on.
+    app.update(&mut vcx, |app, cx| {
+        app.open_settings(Some(Page::System), cx);
+        cx.notify();
+    });
+    frames(&mut vcx);
     let title_switch = vcx.update(|window, _| window.find("general-show-title-bar").bounds());
     vcx.simulate_click(title_switch.center(), Modifiers::none());
-    vcx.run_until_parked();
-    vcx.update(|window, cx| window.render_frame(cx));
+    frames(&mut vcx);
 
     app.read_with(&vcx, |app, _| {
         assert!(app.appearance.show_title_bar);

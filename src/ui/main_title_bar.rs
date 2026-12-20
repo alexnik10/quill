@@ -73,6 +73,32 @@ pub(super) fn main_title_bar(
         )
 }
 
+/// Slim menu bar strip temporarily revealed by `Alt`/`F10` when "Show title
+/// bar" is off (Linux and Windows). No window title, search button or window
+/// controls: only the menus, dismissed as soon as the bar deactivates.
+pub(super) fn menu_bar_peek_strip(
+    menu_bar: Entity<AppMenuBar>,
+    strip: Look,
+    cx: &App,
+) -> impl IntoElement {
+    let theme = cx.theme();
+    super::chrome::frames::title_strip(
+        div()
+            .flex_shrink_0()
+            .h(theme.title_bar_height)
+            .px_3()
+            .flex()
+            .items_center()
+            .bg(theme.title_bar)
+            .border_b_1()
+            .border_color(theme.title_bar_border),
+        strip,
+    )
+    .id("window-chrome-menu-peek")
+    .a11y_tag(quill::agent::ui_driver::redact::WINDOW_CHROME_CONTENT)
+    .child(menu_bar)
+}
+
 /// Search (and in the offline demos the auth-cycling button), in
 /// Floating's pill (`StripActions::frame`), a size down there
 /// (`frames::strip_action_fit`).
