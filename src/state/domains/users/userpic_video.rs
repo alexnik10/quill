@@ -26,10 +26,10 @@ impl Session {
     /// What `user_id`'s small userpic shows. tdesktop plays it when the
     /// user is Premium and the current photo is a video
     /// (`isPremium() && userpicHasVideo()`). Like the profile cover, the
-    /// still stays while "Autoplay GIFs" is off or data saver is on.
+    /// still stays while "Autoplay GIFs" is off.
     pub fn userpic_video(&self, user_id: i64) -> UserpicVideo {
         let prefs = &self.settings.media_prefs;
-        if !prefs.autoplay_gifs || prefs.data_saver {
+        if !prefs.autoplay_gifs {
             return UserpicVideo::Still;
         }
         let Some(user) = self.users.get(&user_id) else {

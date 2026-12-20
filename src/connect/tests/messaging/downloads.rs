@@ -240,10 +240,14 @@ fn chat_list_photos_download_whenever_they_become_due() {
             file(93, "", false)
         ),
     );
-    assert_eq!(downloads(&recorder, 93), 0, "data saver pauses avatars");
+    assert_eq!(
+        downloads(&recorder, 93),
+        1,
+        "data saver does not pause avatars"
+    );
     driver.session.settings.media_prefs.data_saver = false;
     ingest(&mut driver, tick);
-    assert_eq!(downloads(&recorder, 93), 1, "sent once data saver is off");
+    assert_eq!(downloads(&recorder, 93), 1, "sent once");
 
     let extra = recorder
         .snapshot()
@@ -638,7 +642,7 @@ fn error_answer(request: &str, message: &str) -> String {
 }
 
 #[test]
-fn a_claimed_avatar_survives_an_error_a_cancel_and_data_saver() {
+fn a_claimed_avatar_survives_an_error_and_a_cancel_and_ignores_data_saver() {
     let (mut driver, recorder, dyn_sink, dir) = avatar_driver();
     let seq = AtomicU64::new(0);
     let feed = |driver: &mut ConnectDriver<Arc<RecordingSender>>, json: &str| {
@@ -681,21 +685,14 @@ fn a_claimed_avatar_survives_an_error_a_cancel_and_data_saver() {
     );
     feed(&mut driver, &error_answer(&sent[0], "cancelled"));
     assert!(!driver.session.requests.has_download(FileId(93)));
-    // 3. Data saver: nothing goes out; the claim is dropped, not kept.
+    // 3. "Download media automatically" off (data saver) holds back message
+    // media only: a sender's avatar is still fetched.
     feed(&mut driver, &avatar_user(44, 94));
     driver.session.settings.media_prefs.data_saver = true;
     assert_eq!(driver.session.user_photo_path(44), None);
     tick_on_screen(&mut driver);
-    assert!(avatar_downloads(&recorder, 94).is_empty());
-    driver.session.settings.media_prefs.data_saver = false;
-    tick_on_screen(&mut driver);
-    assert!(
-        avatar_downloads(&recorder, 94).is_empty(),
-        "the claim taken under data saver is gone until a frame asks again"
-    );
-    assert_eq!(driver.session.user_photo_path(44), None);
-    tick_on_screen(&mut driver);
     assert_eq!(avatar_downloads(&recorder, 94).len(), 1);
+    driver.session.settings.media_prefs.data_saver = false;
     // 4. Background scope never drains.
     feed(&mut driver, &avatar_user(45, 95));
     assert_eq!(driver.session.user_photo_path(45), None);
@@ -749,7 +746,13 @@ fn only_a_claim_the_next_pass_sends_wakes_it() {
     feed(&mut driver, &avatar_user(47, 97));
     driver.session.settings.media_prefs.data_saver = true;
     assert_eq!(driver.session.user_photo_path_waking(47, &wake), None);
-    assert_eq!(wake.epoch(), 1, "data saver sends nothing");
+    assert_eq!(
+        wake.epoch(),
+        2,
+        "\"Download media automatically\" off does not hold an avatar back"
+    );
+    tick_on_screen(&mut driver);
+    assert_eq!(avatar_downloads(&recorder, 97).len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1282,5 +1285,26 @@ fn download_queue_pause_all_and_remove_all_flow() {
             .remove_all_downloads(DownloadClearScope::All, false)
             .unwrap()
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn chat_list_photos_download_with_automatic_media_download_off() {
+    let (mut driver, recorder, dyn_sink, dir) = avatar_driver();
+    let seq = AtomicU64::new(0);
+    driver.session.settings.media_prefs.data_saver = true;
+    let mut feed = |json: &str| {
+        driver
+            .ingest(copy_and_parse(json, &seq, &dyn_sink).unwrap())
+            .unwrap();
+    };
+    feed(
+        r#"{"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}"#,
+    );
+    let small = r#"{"@type":"file","id":96,"size":24,"expected_size":24,"local":{"@type":"localFile","path":"","can_be_downloaded":true,"can_be_deleted":false,"is_downloading_active":false,"is_downloading_completed":false,"download_offset":0,"downloaded_prefix_size":0,"downloaded_size":0},"remote":{"@type":"remoteFile","id":"x","unique_id":"u","is_uploading_active":false,"is_uploading_completed":true,"uploaded_size":24}}"#;
+    feed(&format!(
+        r#"{{"@type":"updateNewChat","chat":{{"id":-1007,"title":"Group","type":{{"@type":"chatTypeBasicGroup","basic_group_id":7}},"unread_count":0,"photo":{{"@type":"chatPhotoInfo","small":{small},"big":null,"minithumbnail":null,"has_animation":false,"is_personal":false}}}}}}"#
+    ));
+    assert_eq!(avatar_downloads(&recorder, 96).len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 }

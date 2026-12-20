@@ -675,6 +675,19 @@ impl Session {
             .allows(chat_id, source, kind, size)
     }
 
+    /// Whether an autoplaying clip that is not on disk yet is fetched in
+    /// the background: only when Data and Storage downloads it in this
+    /// chat (its source, kind, size limit and exceptions, and the master
+    /// switch). Autoplay decides what plays, never what is downloaded.
+    pub fn should_prefetch_clip(
+        &self,
+        chat_id: ChatId,
+        kind: AutoDownloadKind,
+        file_id: FileId,
+    ) -> bool {
+        self.should_download(file_id) && self.auto_download_file_allowed(chat_id, kind, file_id)
+    }
+
     /// [`Self::auto_download_allowed`] for a file whose size the session
     /// knows (an unknown size does not block).
     pub fn auto_download_file_allowed(

@@ -62,7 +62,6 @@ impl QuillApp {
             return;
         };
         if !session.settings.media_prefs.autoplay_gifs
-            || session.settings.media_prefs.data_saver
             || session.open_chat_id() != Some(row.message.chat_id)
             || self
                 .playback

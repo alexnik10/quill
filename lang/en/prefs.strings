@@ -256,6 +256,7 @@
 "qll_prefs_automatically_delete_new_messages_in" = "Automatically delete new messages in all your new chats after a certain period of time. You can also set a timer for each chat in its menu.";
 "qll_prefs_automatically_switch_to_the_dark" = "Automatically switch to the dark theme at night.";
 "qll_prefs_autoplay_gifs" = "Autoplay GIFs";
+"qll_prefs_autoplay_video_messages" = "Autoplay round video messages";
 "qll_prefs_autoplay_videos" = "Autoplay videos";
 "qll_prefs_autostart_is_not_available_on" = "Autostart is not available on this platform.";
 "qll_prefs_autostart_flatpak" = "To start Quill when you log in, add it to the startup apps in your desktop settings.";

@@ -112,7 +112,7 @@ impl QuillApp {
             return None;
         }
         let prefs = &self.session()?.settings.media_prefs;
-        if !prefs.autoplay_gifs || prefs.data_saver {
+        if !prefs.autoplay_gifs {
             return None;
         }
         let path = self.inline_image_path(clip, roots)?;

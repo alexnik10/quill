@@ -54,6 +54,7 @@
 "qll_settings_power_interface" = "Interface animations";
 "qll_settings_power_message_effects" = "Effects in messages";
 "qll_settings_power_sec_chats" = "Animations in chats";
+"qll_settings_power_sec_clips" = "Videos and GIFs";
 "qll_settings_power_sec_emoji" = "Animated emoji";
 "qll_settings_power_sec_stickers" = "Animated stickers";
 "qll_settings_power_spoiler_effect" = "Animated spoiler effect";

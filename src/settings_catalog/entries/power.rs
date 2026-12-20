@@ -30,6 +30,19 @@ pub(super) const ENTRIES: &[Entry] = &[
         .section(keys::Q_SETTINGS_POWER_SEC_EMOJI),
     Entry::new("power.emoji_status", P, keys::Q_SETTINGS_POWER_EMOJI_STATUS)
         .section(keys::Q_SETTINGS_POWER_SEC_EMOJI),
+    Entry::new("power.autoplay_videos", P, keys::Q_PREFS_AUTOPLAY_VIDEOS)
+        .section(keys::Q_SETTINGS_POWER_SEC_CLIPS)
+        .keywords(&["autoplay", "play", "movie", "clip"]),
+    Entry::new("power.autoplay_gifs", P, keys::Q_PREFS_AUTOPLAY_GIFS)
+        .section(keys::Q_SETTINGS_POWER_SEC_CLIPS)
+        .keywords(&["autoplay", "play", "animations", "animated"]),
+    Entry::new(
+        "power.autoplay_video_messages",
+        P,
+        keys::Q_PREFS_AUTOPLAY_VIDEO_MESSAGES,
+    )
+    .section(keys::Q_SETTINGS_POWER_SEC_CLIPS)
+    .keywords(&["autoplay", "play", "round", "video note", "circle"]),
     Entry::new(
         "power.wallpaper_rotation",
         P,

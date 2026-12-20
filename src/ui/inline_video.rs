@@ -16,6 +16,7 @@ use super::play_intent::PlayTarget;
 use super::video_player::VideoPlayer;
 use gpui_kit::*;
 use quill::ids::{ChatId, FileId, MessageId};
+use quill::settings::AutoDownloadKind;
 use quill::state::HistoryMessage;
 use quill::telegram::envelope::MessageContent;
 use std::rc::Rc;
@@ -280,12 +281,15 @@ impl QuillApp {
         let prefs = &session.settings.media_prefs;
         let key = (message.chat_id.0, message.id.0);
         let demand = self.players.inline_videos.demand(key);
-        let autoplay_videos = prefs.autoplay_videos && !prefs.data_saver;
-        let autoplay_gifs = prefs.autoplay_gifs && !prefs.data_saver;
+        // Playing is Battery and Animations' setting alone; "Download media
+        // automatically" only decides what is fetched (below).
+        let autoplay_videos = prefs.autoplay_videos;
+        let autoplay_gifs = prefs.autoplay_gifs;
+        let autoplay_notes = prefs.autoplay_video_messages();
         let caption_width = self.inline_caption_width(message, cx);
         let spoiler_covered = self.media_spoiler_covered(message);
         // `viewed`: a round video, whether it was watched.
-        let (file_id, tile, duration, autoplay, viewed) = match &message.content {
+        let (file_id, tile, duration, autoplay, viewed, kind) = match &message.content {
             MessageContent::Video(video)
                 if autoplay_videos && !video.is_secret && !spoiler_covered =>
             {
@@ -300,17 +304,19 @@ impl QuillApp {
                     video.duration,
                     true,
                     None,
+                    AutoDownloadKind::Video,
                 )
             }
             MessageContent::VideoNote(note)
-                if !note.is_secret && (autoplay_videos || demand.is_some()) =>
+                if !note.is_secret && (autoplay_notes || demand.is_some()) =>
             {
                 (
                     note.play_file_id()?,
                     InlineTile::round(note.length),
                     note.duration,
-                    autoplay_videos,
+                    autoplay_notes,
                     Some(note.is_viewed),
+                    AutoDownloadKind::VideoMessage,
                 )
             }
             // The player takes Telegram's MP4 GIFs (true `image/gif` files
@@ -333,6 +339,7 @@ impl QuillApp {
                     animation.duration,
                     autoplay_gifs && animation.mime_type != "image/gif",
                     None,
+                    AutoDownloadKind::Gif,
                 )
             }
             _ => return None,
@@ -350,7 +357,7 @@ impl QuillApp {
             if autoplay
                 && size > 0
                 && size <= AUTOPLAY_PREFETCH_MAX
-                && session.should_download(file_id)
+                && session.should_prefetch_clip(message.chat_id, kind, file_id)
             {
                 self.defer_screen(cx, move |this, _| {
                     if let Some(live) = this.live.as_mut() {

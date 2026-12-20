@@ -342,8 +342,12 @@ impl QuillApp {
                 AutoDownloadLimitGroup::Autoplay => autoplay.push(row),
             }
         }
+        // One group: the photo and file rows with their size slider, then
+        // the video, round video and GIF rows with theirs. Whether a
+        // downloaded clip plays by itself is Battery and Animations' setting.
         download.extend(self.auto_download_slider(draft, AutoDownloadLimitGroup::Download, cx));
-        autoplay.extend(self.auto_download_slider(draft, AutoDownloadLimitGroup::Autoplay, cx));
+        download.extend(autoplay);
+        download.extend(self.auto_download_slider(draft, AutoDownloadLimitGroup::Autoplay, cx));
         let exceptions = [AutoDownloadOverride::Always, AutoDownloadOverride::Never].map(|which| {
             let slug = match which {
                 AutoDownloadOverride::Always => "always",
@@ -373,7 +377,6 @@ impl QuillApp {
             .gap_4()
             .child(div().text_lg().font_semibold().child(source_title(source)))
             .child(group(Some(tr(keys::MEDIA_AUTO_TITLE)), download))
-            .child(group(Some(tr(keys::MEDIA_AUTO_PLAY)), autoplay))
             .child(group(Some(tr(keys::MEDIA_AUTO_EXCEPTIONS)), exceptions))
             .child(
                 div()

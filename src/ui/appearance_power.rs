@@ -8,10 +8,12 @@ use super::settings_state::SystemAccent;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::theme::{ActiveTheme, Theme, installed_font_names};
 use gpui_kit::*;
-use quill::lang::{keys, tr};
+use quill::lang::{Key, keys, tr};
 use quill::power_saving::{Flag, GROUPS, with_flag};
+use quill::settings::MediaPrefs;
 use std::sync::OnceLock;
 
 /// The first entry of the font list: the platform default (`lng_font_default`).
@@ -284,7 +286,8 @@ impl QuillApp {
             .flex_col()
             .gap_2()
             .child(subtitle)
-            .child(groups);
+            .child(groups)
+            .child(self.autoplay_clips_group(cx));
         if saver.is_some() {
             body = body
                 .child(div().mt_2().child(self.setting_spot(
@@ -307,6 +310,97 @@ impl QuillApp {
                 );
         }
         body.into_any_element()
+    }
+}
+
+impl QuillApp {
+    /// Autoplay for videos, GIFs and round video messages, beside the
+    /// sticker and emoji ones. These are the account's media preferences
+    /// (not power flags), and a battery saver does not dim them. Whether
+    /// a clip plays never depends on "Download media automatically".
+    fn autoplay_clips_group(&self, cx: &mut Context<Self>) -> AnyElement {
+        let prefs = self
+            .session()
+            .map(|session| session.settings.media_prefs.clone())
+            .unwrap_or_default();
+        let muted = cx.theme().muted_foreground;
+        let rows: [(
+            &'static [&'static str],
+            &'static str,
+            Key,
+            bool,
+            fn(&mut MediaPrefs, bool),
+        ); 3] = [
+            (
+                &["power.autoplay_videos"],
+                "media-pref-autoplay-videos",
+                keys::Q_PREFS_AUTOPLAY_VIDEOS,
+                prefs.autoplay_videos,
+                |prefs, on| prefs.autoplay_videos = on,
+            ),
+            (
+                &["power.autoplay_gifs"],
+                "media-pref-autoplay-gifs",
+                keys::Q_PREFS_AUTOPLAY_GIFS,
+                prefs.autoplay_gifs,
+                |prefs, on| prefs.autoplay_gifs = on,
+            ),
+            (
+                &["power.autoplay_video_messages"],
+                "media-pref-autoplay-video-messages",
+                keys::Q_PREFS_AUTOPLAY_VIDEO_MESSAGES,
+                prefs.autoplay_video_messages(),
+                |prefs, on| prefs.autoplay_video_messages = Some(on),
+            ),
+        ];
+        let mut block = div().mt_2().flex().flex_col().gap_1().child(
+            div()
+                .text_xs()
+                .text_color(muted)
+                .child(tr(keys::Q_SETTINGS_POWER_SEC_CLIPS)),
+        );
+        for (spot, id, label, checked, update) in rows {
+            let row = self.media_switch_row(cx, id, label, checked, update);
+            block = block.child(self.setting_spot(spot, row, cx));
+        }
+        block.into_any_element()
+    }
+
+    fn media_switch_row(
+        &self,
+        cx: &mut Context<Self>,
+        id: &'static str,
+        label: Key,
+        checked: bool,
+        update: fn(&mut MediaPrefs, bool),
+    ) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(div().text_sm().child(tr(label)))
+            .child(
+                Switch::new(id)
+                    .checked(checked)
+                    .accessibility_label(tr(label))
+                    .on_click(cx.listener(move |this, &on, _, cx| {
+                        this.set_media_pref(|prefs| update(prefs, on), cx);
+                        if !on {
+                            // A clip that was playing stops with its switch.
+                            this.stop_autoplaying_clips(cx);
+                        }
+                    })),
+            )
+            .into_any_element()
+    }
+
+    /// Switching autoplay off ends what already plays by itself; a clip
+    /// the user started stays until they stop it.
+    fn stop_autoplaying_clips(&mut self, cx: &mut Context<Self>) {
+        self.stop_animation_playback();
+        self.players.inline_videos.clear();
+        cx.notify();
     }
 }
 

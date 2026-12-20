@@ -66,7 +66,7 @@ fn the_cover_clip_follows_the_open_panel() {
 }
 
 #[test]
-fn autoplay_off_or_data_saver_keeps_the_still() {
+fn autoplay_off_keeps_the_still_and_data_saver_does_not() {
     let (mut session, sink) = session();
     let seq = AtomicU64::new(0);
     seed_group(&mut session, &seq, &sink);
@@ -76,7 +76,7 @@ fn autoplay_off_or_data_saver_keeps_the_still() {
     assert!(session.info_cover_file_ids_to_download().is_empty());
     session.settings.media_prefs.autoplay_gifs = true;
     session.settings.media_prefs.data_saver = true;
-    assert_eq!(session.info_cover_animation(), None);
+    assert!(session.info_cover_animation().is_some());
 }
 
 #[test]

@@ -387,10 +387,10 @@ impl Session {
 
     /// The clip the open info panel's cover plays, and whose it is. `None`
     /// once the panel closes, which stops its player, and while GIF
-    /// autoplay is off or data saver is on (the cover keeps its still).
+    /// autoplay is off (the cover keeps its still).
     pub fn info_cover_animation(&self) -> Option<(PhotoOwner, ChatPhotoAnimation)> {
         let prefs = &self.settings.media_prefs;
-        if !prefs.autoplay_gifs || prefs.data_saver {
+        if !prefs.autoplay_gifs {
             return None;
         }
         let owner = self.info_panel_photo_owner()?;

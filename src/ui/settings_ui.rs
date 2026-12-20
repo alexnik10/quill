@@ -660,49 +660,6 @@ impl QuillApp {
             .child(self.setting_spot(&["chats.swipe_next_channel"], self.pull_next_switch(cx), cx))
             .child(
                 self.setting_spot(
-                    &["chats.autoplay_gifs"],
-                    switch_row(
-                        "media-pref-autoplay-gifs",
-                        tr(keys::Q_PREFS_AUTOPLAY_GIFS),
-                        None,
-                        self.session()
-                            .is_none_or(|s| s.settings.media_prefs.autoplay_gifs),
-                        cx.listener(|this, &on, _, cx| {
-                            this.set_media_pref(|prefs| prefs.autoplay_gifs = on, cx);
-                            if !on {
-                                this.stop_animation_playback();
-                                this.players.inline_videos.clear();
-                            }
-                            cx.notify();
-                        }),
-                        cx,
-                    ),
-                    cx,
-                ),
-            )
-            .child(
-                self.setting_spot(
-                    &["chats.autoplay_videos"],
-                    switch_row(
-                        "media-pref-autoplay-videos",
-                        tr(keys::Q_PREFS_AUTOPLAY_VIDEOS),
-                        None,
-                        self.session()
-                            .is_none_or(|s| s.settings.media_prefs.autoplay_videos),
-                        cx.listener(|this, &on, _, cx| {
-                            this.set_media_pref(|prefs| prefs.autoplay_videos = on, cx);
-                            if !on {
-                                this.players.inline_videos.clear();
-                            }
-                            cx.notify();
-                        }),
-                        cx,
-                    ),
-                    cx,
-                ),
-            )
-            .child(
-                self.setting_spot(
                     &["chats.loop_stickers"],
                     switch_row(
                         "media-pref-loop-stickers",

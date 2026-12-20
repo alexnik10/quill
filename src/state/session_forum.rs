@@ -222,9 +222,10 @@ impl Session {
     /// `should_download` alone still accepts a failed file, which no
     /// automatic download sends again.
     fn avatar_claim_sends(&self, file_id: FileId) -> bool {
-        !self.settings.media_prefs.data_saver
-            && self.should_download(file_id)
-            && !self.media.downloads.is_stalled_auto(file_id.0)
+        // Avatars are display chrome: "Download media automatically" is
+        // about message media and never holds them back (tdesktop always
+        // loads userpics).
+        self.should_download(file_id) && !self.media.downloads.is_stalled_auto(file_id.0)
     }
 
     /// The claimed user avatars to send now; drains the claims.

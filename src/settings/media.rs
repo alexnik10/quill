@@ -23,6 +23,11 @@ pub struct MediaPrefs {
     /// and looped in the chat.
     #[serde(default = "default_true")]
     pub autoplay_videos: bool,
+    /// "Autoplay round video messages". Absent in files from before it had
+    /// its own switch, when round videos followed `autoplay_videos`: see
+    /// [`Self::autoplay_video_messages`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub autoplay_video_messages: Option<bool>,
     #[serde(default = "default_true")]
     pub dynamic_emoji_pack_order: bool,
     #[serde(default)]
@@ -102,6 +107,7 @@ impl Default for MediaPrefs {
         Self {
             autoplay_gifs: true,
             autoplay_videos: true,
+            autoplay_video_messages: None,
             dynamic_emoji_pack_order: true,
             recent_emoji_packs: Vec::new(),
             recent_custom_emoji_ids: Vec::new(),
@@ -201,6 +207,26 @@ impl MediaGrouping {
 }
 
 impl MediaPrefs {
+    /// Whether round video messages play by themselves: their own switch,
+    /// or the videos one for files that predate it.
+    pub fn autoplay_video_messages(&self) -> bool {
+        self.autoplay_video_messages.unwrap_or(self.autoplay_videos)
+    }
+
+    /// Whether a clip of `kind` plays by itself. Playing is Battery and
+    /// Animations' own setting: it does not depend on whether the file came
+    /// by automatic download, and "Download media automatically" does not
+    /// change it.
+    pub fn autoplays(&self, kind: crate::settings::AutoDownloadKind) -> bool {
+        use crate::settings::AutoDownloadKind as K;
+        match kind {
+            K::Gif => self.autoplay_gifs,
+            K::Video => self.autoplay_videos,
+            K::VideoMessage => self.autoplay_video_messages(),
+            K::Photo | K::File | K::Voice | K::Music => false,
+        }
+    }
+
     /// Effective grouping for a fresh composer.
     pub fn default_grouping(&self) -> bool {
         self.media_grouping.grouped()
@@ -323,5 +349,30 @@ mod tests {
         assert!(!loaded.data_saver);
         assert_eq!(*loaded.auto_download, AutoDownloadSettings::default());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn round_video_autoplay_follows_videos_until_it_has_its_own_switch() {
+        let old: MediaPrefs = serde_json::from_str(
+            r#"{"autoplay_videos":false,"hq_round_videos":false,"prefer_video_mode":false}"#,
+        )
+        .unwrap();
+        assert!(!old.autoplay_video_messages());
+        assert!(old.autoplay_gifs);
+        let json = serde_json::to_value(&old).unwrap();
+        assert!(json.get("autoplay_video_messages").is_none());
+        let set = MediaPrefs {
+            autoplay_video_messages: Some(true),
+            autoplay_videos: false,
+            ..Default::default()
+        };
+        assert!(set.autoplay_video_messages());
+        let back: MediaPrefs = serde_json::from_value(serde_json::to_value(&set).unwrap()).unwrap();
+        assert_eq!(back, set);
+        use crate::settings::AutoDownloadKind as K;
+        assert!(
+            set.autoplays(K::Gif) && !set.autoplays(K::Video) && set.autoplays(K::VideoMessage)
+        );
+        assert!(!set.autoplays(K::Photo));
     }
 }

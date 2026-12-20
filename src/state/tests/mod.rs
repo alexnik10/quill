@@ -1,6 +1,7 @@
 //! Unit tests for the session reducer, grouped by area.
 use super::*;
 
+mod auto_download_sources;
 mod background_removals;
 mod boost_level;
 mod boosts;

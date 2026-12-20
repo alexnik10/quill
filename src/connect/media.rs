@@ -150,11 +150,8 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Ok(Vec::new());
         }
-        // MED3: data saver pauses all automatic downloads (the per-kind
-        // media-type grid governs chat media; avatars are display chrome).
-        if self.session.settings.media_prefs.data_saver {
-            return Ok(Vec::new());
-        }
+        // Avatars are display chrome: "Download media automatically" (data
+        // saver) governs message media only and never holds them back.
         let ids = self.session.take_due_chat_list_photos();
         let mut extras = Vec::new();
         for (index, file_id) in ids.iter().enumerate() {

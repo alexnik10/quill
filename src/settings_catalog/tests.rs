@@ -246,3 +246,19 @@ fn highlight_keeps_a_run_inside_one_word() {
     let m = super::fuzzy::subsequence("notif", "Show notifications from").expect("match");
     assert_eq!(m.positions, vec![5, 6, 7, 8, 9]);
 }
+
+#[test]
+fn autoplay_searches_land_on_battery_and_animations() {
+    for (query, id) in [
+        ("autoplay videos", "power.autoplay_videos"),
+        ("autoplay gifs", "power.autoplay_gifs"),
+        ("autoplay round", "power.autoplay_video_messages"),
+        ("round video messages", "power.autoplay_video_messages"),
+    ] {
+        let hits = top(query);
+        assert!(hits.contains(&id), "{query}: {hits:?}");
+        assert_eq!(find(id).map(|entry| entry.page), Some(Page::Power));
+    }
+    // None of them is left on the Chats page.
+    assert!(all().all(|entry| !entry.id.starts_with("chats.autoplay")));
+}

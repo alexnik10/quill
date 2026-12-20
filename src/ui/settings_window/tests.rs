@@ -537,3 +537,61 @@ fn sidebar_items_use_stable_page_ids(cx: &mut TestAppContext) {
         assert_eq!(app.settings.page(), Some(Page::Calls));
     });
 }
+
+fn click(vcx: &mut VisualTestContext, id: &'static str) {
+    vcx.update(|window, cx| window.click(id, cx));
+    frames(vcx);
+}
+
+fn media_prefs(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) -> quill::settings::MediaPrefs {
+    app.read_with(vcx, |app, _| {
+        app.session()
+            .map(|session| session.settings.media_prefs.clone())
+            .unwrap_or_default()
+    })
+}
+
+fn found(vcx: &mut VisualTestContext, selector: &'static str) -> bool {
+    vcx.update(|window, _| window.try_find(selector).is_some())
+}
+
+#[gpui_kit::test]
+fn autoplay_for_clips_is_in_battery_and_animations_not_in_the_downloads(cx: &mut TestAppContext) {
+    let (app, _, mut vcx) = new_app_sized(cx, 1100., 1800.);
+    let vcx = &mut vcx;
+    app.update(vcx, |app, cx| {
+        app.open_settings(Some(Page::Power), cx);
+        cx.notify();
+    });
+    frames(vcx);
+    let ids = [
+        "media-pref-autoplay-videos",
+        "media-pref-autoplay-gifs",
+        "media-pref-autoplay-video-messages",
+    ];
+    for id in ids {
+        assert!(found(vcx, id), "{id} is on Battery and Animations");
+    }
+    // Each switch changes its own preference and no other one, and an old
+    // file without the round video switch reads as the videos one until it
+    // is touched.
+    let before = media_prefs(&app, vcx);
+    assert!(before.autoplay_videos && before.autoplay_gifs && before.autoplay_video_messages());
+    click(vcx, "media-pref-autoplay-gifs");
+    let prefs = media_prefs(&app, vcx);
+    assert!(!prefs.autoplay_gifs && prefs.autoplay_videos && prefs.autoplay_video_messages());
+    click(vcx, "media-pref-autoplay-video-messages");
+    let prefs = media_prefs(&app, vcx);
+    assert!(!prefs.autoplay_video_messages() && prefs.autoplay_videos);
+    click(vcx, "media-pref-autoplay-videos");
+    let prefs = media_prefs(&app, vcx);
+    assert!(!prefs.autoplay_videos && !prefs.autoplay_gifs);
+    // The Chats page no longer has them, nor does Data & Storage.
+    for page in [Page::Chats, Page::DataStorage] {
+        app.update(vcx, |app, cx| app.show_settings_page(page, cx));
+        frames(vcx);
+        for id in ids {
+            assert!(!found(vcx, id), "{id} is not on {page:?}");
+        }
+    }
+}

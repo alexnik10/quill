@@ -138,7 +138,7 @@ fn stills_stay_still() {
 }
 
 #[test]
-fn autoplay_off_or_data_saver_keeps_the_still() {
+fn autoplay_off_keeps_the_still_and_data_saver_does_not() {
     let (mut session, sink) = session();
     let seq = AtomicU64::new(0);
     update_user(&mut session, &seq, &sink, &profile_photo(901, true));
@@ -151,9 +151,10 @@ fn autoplay_off_or_data_saver_keeps_the_still() {
     session.settings.media_prefs.autoplay_gifs = false;
     assert_eq!(session.userpic_video(USER), UserpicVideo::Still);
     session.settings.media_prefs.autoplay_gifs = true;
+    // "Download media automatically" is about message media: it neither
+    // plays nor holds back an animated userpic.
     session.settings.media_prefs.data_saver = true;
-    assert_eq!(session.userpic_video(USER), UserpicVideo::Still);
-    assert!(!ask(&mut session));
+    assert_ne!(session.userpic_video(USER), UserpicVideo::Still);
 }
 
 #[test]

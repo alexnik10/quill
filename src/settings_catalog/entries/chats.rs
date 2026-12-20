@@ -36,11 +36,6 @@ pub(super) const ENTRIES: &[Entry] = &[
         keys::SETTINGS_PULL_TO_NEXT_CHANNEL,
     )
     .keywords(&["pull", "next channel", "scroll"]),
-    Entry::new("chats.autoplay_gifs", P, keys::Q_PREFS_AUTOPLAY_GIFS)
-        .section(keys::MEDIA_TYPE_MEDIA)
-        .keywords(&["animations"]),
-    Entry::new("chats.autoplay_videos", P, keys::Q_PREFS_AUTOPLAY_VIDEOS)
-        .section(keys::MEDIA_TYPE_MEDIA),
     Entry::new("chats.loop_stickers", P, keys::SETTINGS_LOOP_STICKERS)
         .section(keys::MEDIA_TYPE_MEDIA)
         .keywords(&["repeat", "animated"]),

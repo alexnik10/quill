@@ -15,7 +15,6 @@
 "lng_media_auto_in_groups" = "In groups";
 "lng_media_auto_in_channels" = "In channels";
 "lng_media_auto_title" = "Automatically download";
-"lng_media_auto_play" = "Autoplay";
 "lng_media_auto_exceptions" = "Exceptions";
 "lng_media_auto_always" = "Always auto-download";
 "lng_media_auto_never" = "Never auto-download";
