@@ -4,15 +4,18 @@
 //! attract-mode tour actions.
 #![deny(clippy::indexing_slicing)]
 
-use super::app::QuillApp;
-use super::demo::seed_ready_chats_session;
-use super::screenshot_demo::{DemoSpec, ScreenshotDemo, register_demos};
-pub(crate) use super::shell::QuillShell;
-use super::showcase_demo::{HIKERS, LUNCH, MAYA, PHOTO_CHANNEL, Scene, apply_ready_showcase};
+use crate::ui::app::QuillApp;
+use crate::ui::demo::seed_ready_chats_session;
+use crate::ui::screenshot_demo::{DemoSpec, ScreenshotDemo, register_demos};
+#[allow(unused_imports)]
+pub(crate) use crate::ui::shell::QuillShell;
+use crate::ui::showcase_demo::{
+    HIKERS, HIKERS_PHOTO_MESSAGE, LUNCH, MAYA, PHOTO_CHANNEL, Scene, apply_ready_showcase,
+};
 use gpui_kit::*;
 use quill::diagnostics::{DiagnosticSink, MemorySink};
-use quill::ids::ChatId;
-use quill::settings::{NewsfeedViewMode, ThemeChoice};
+use quill::ids::{ChatId, MessageId};
+use quill::settings::{AutoNight, NewsfeedViewMode, ThemeChoice};
 use quill::state::fetch::Fetch;
 use quill::state::{ChannelFeed, FeedCursor, RequestPurpose, Session};
 use quill::telegram::client::copy_and_parse;
@@ -24,7 +27,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 const WASM_DEMO_KIND: &str = "wasm-website-demo";
-const DEMO_REPLY_TEXT: &str = "On my way! Bringing extra trail mix and hot coffee.";
+pub(super) const DEMO_REPLY_TEXT: &str = "On my way! Bringing extra trail mix and hot coffee.";
+pub(super) const DEMO_REPLY_MESSAGE_ID: i64 = 700_000_000;
+const WASM_DEMO_SIDEBAR_WIDTH: f32 = 356.;
 
 register_demos![DemoSpec::ready(
     WASM_DEMO_KIND,
@@ -79,32 +84,36 @@ pub(crate) fn seed_wasm_website_session(sink: Arc<MemorySink>) -> Session {
         }
     };
 
-    // Varied built-in gradient/freeform wallpapers across demo chats.
-    let wallpapers: [(i64, i64, &str); 4] = [
+    // Rich dark wallpapers cohesive with the landing hero poster across demo chats.
+    let wallpapers: [(i64, i64, &str, i32); 4] = [
         (
             HIKERS,
             9101,
-            r#"{"@type":"backgroundTypeFill","fill":{"@type":"backgroundFillFreeformGradient","colors":[1584942,2113349,1722684,2709595]}}"#,
+            r#"{"@type":"backgroundTypeFill","fill":{"@type":"backgroundFillFreeformGradient","colors":[1320518,2244206,1459288,3090787]}}"#,
+            10,
         ),
         (
             MAYA,
             9102,
-            r#"{"@type":"backgroundTypeFill","fill":{"@type":"backgroundFillFreeformGradient","colors":[2892107,4468049,2108733,3418456]}}"#,
+            r#"{"@type":"backgroundTypeFill","fill":{"@type":"backgroundFillFreeformGradient","colors":[2956105,5122138,1912921,3812971]}}"#,
+            10,
         ),
         (
             LUNCH,
             9103,
-            r#"{"@type":"backgroundTypeFill","fill":{"@type":"backgroundFillGradient","top_color":1853230,"bottom_color":3097925,"rotation_angle":135}}"#,
+            r#"{"@type":"backgroundTypeFill","fill":{"@type":"backgroundFillGradient","top_color":1456192,"bottom_color":2378590,"rotation_angle":135}}"#,
+            10,
         ),
         (
             PHOTO_CHANNEL,
             9104,
-            r#"{"@type":"backgroundTypeFill","fill":{"@type":"backgroundFillFreeformGradient","colors":[1518125,2243652,1851449,2902863]}}"#,
+            r#"{"@type":"backgroundTypeFill","fill":{"@type":"backgroundFillFreeformGradient","colors":[1516859,2506331,1719631,3026516]}}"#,
+            10,
         ),
     ];
-    for (chat_id, bg_id, bg_type) in wallpapers {
+    for (chat_id, bg_id, bg_type, dimming) in wallpapers {
         let json = format!(
-            r#"{{"@type":"updateChatBackground","chat_id":{chat_id},"background":{{"@type":"chatBackground","background":{{"@type":"background","id":"{bg_id}","is_default":false,"is_dark":true,"name":"demo-{bg_id}","document":null,"type":{bg_type}}},"dark_theme_dimming":18}}}}"#
+            r#"{{"@type":"updateChatBackground","chat_id":{chat_id},"background":{{"@type":"chatBackground","background":{{"@type":"background","id":"{bg_id}","is_default":false,"is_dark":true,"name":"demo-{bg_id}","document":null,"type":{bg_type}}},"dark_theme_dimming":{dimming}}}}}"#
         );
         apply(&mut session, &json);
     }
@@ -233,58 +242,116 @@ pub(crate) fn seed_wasm_website_session(sink: Arc<MemorySink>) -> Session {
 
 impl QuillApp {
     /// Post-construction setup for the browser WASM demo: enables Newsfeed,
-    /// starts in Dark theme with Collapsed Newsfeed density.
+    /// starts in Dark Floating Glass with Compact density matching the hero
+    /// poster, and ensures an unfiltered chat list.
     pub(crate) fn setup_wasm_website_demo(&mut self, cx: &mut Context<Self>) {
         self.chat_prefs.show_newsfeed = true;
         self.chat_prefs.newsfeed_view_mode = NewsfeedViewMode::Collapsed;
-        self.appearance.theme = ThemeChoice::Dark;
-        self.appearance.font_family = "Inter".into();
-        self.apply_appearance(cx);
+        self.frame.sidebar_width = px(WASM_DEMO_SIDEBAR_WIDTH);
+        self.apply_wasm_hero_look(cx);
+        self.open_folder_tab(None, cx);
+        self.folders.tabs_scroll.scroll_to_item(0);
+        self.connection.clear_note();
         cx.notify();
     }
 
-    /// Beat: return to Weekend Hikers chat cleanly.
+    /// Resets transient sidebar/overlay chrome so every tour beat keeps the
+    /// active chat consistent with the visible sidebar tab and folder strip.
+    fn reset_tour_chrome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_is_open() {
+            self.close_search_ui(window, cx);
+        }
+        self.close_newsfeed_view(cx);
+        self.close_pinned_messages_view(cx);
+        self.close_settings();
+        self.open_folder_tab(None, cx);
+        self.folders.tabs_scroll.scroll_to_item(0);
+        self.connection.clear_note();
+    }
+
+    /// Removes the scripted reply message from Maya's chat so loop restarts
+    /// replay `TypeReply -> SubmitReply` cleanly without accumulation.
+    fn clear_demo_reply_message(&mut self) {
+        let Some(session) = self.demo_session.as_mut() else {
+            return;
+        };
+        let has_reply = session
+            .histories
+            .get(&MAYA)
+            .is_some_and(|history| history.messages.get(&DEMO_REPLY_MESSAGE_ID).is_some());
+        if !has_reply {
+            return;
+        }
+        let seq = AtomicU64::new(session.last_seq.saturating_add(1));
+        let sink: Arc<dyn DiagnosticSink> = self.demo_ui.sink.clone();
+        let json = format!(
+            r#"{{"@type":"updateDeleteMessages","chat_id":{MAYA},"message_ids":[{DEMO_REPLY_MESSAGE_ID}],"is_permanent":true,"from_cache":false}}"#
+        );
+        if let Some(owned) = copy_and_parse(&json, &seq, &sink) {
+            session.apply(owned);
+        }
+    }
+
+    /// Beat: restore the hero Dark Floating Glass look on Weekend Hikers.
     pub(crate) fn wasm_tour_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_newsfeed_view(cx);
-        self.close_pinned_messages_view(cx);
+        self.reset_tour_chrome(window, cx);
+        self.apply_wasm_hero_look(cx);
+        self.frame.sidebar_width = px(WASM_DEMO_SIDEBAR_WIDTH);
+        self.clear_demo_reply_message();
         self.select_chat_with(ChatId(HIKERS), false, window, cx);
+        self.jump_down_messages(cx);
+        if self.composer.read(cx).value().as_ref() == DEMO_REPLY_TEXT {
+            self.composer.update(cx, |input, cx| {
+                input.set_value("", window, cx);
+            });
+        }
+        self.connection.clear_note();
         cx.notify();
     }
 
-    /// Beat: gently scroll the conversation history.
-    pub(crate) fn wasm_tour_scroll_history(&mut self, cx: &mut Context<Self>) {
-        self.close_newsfeed_view(cx);
-        self.close_pinned_messages_view(cx);
-        self.history.scroller.update(cx, |scroller, cx| {
-            scroller.scroll_to_item(1, cx);
-        });
+    /// Beat: scroll the conversation history while keeping the top row clear
+    /// of the floating header and pinned-message banner.
+    pub(crate) fn wasm_tour_scroll_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_tour_chrome(window, cx);
+        if self.open_chat_id() != Some(ChatId(HIKERS)) {
+            self.select_chat_with(ChatId(HIKERS), false, window, cx);
+        }
+        if !self.history.rows.is_empty() {
+            let target = self
+                .history
+                .rows
+                .iter()
+                .position(|row| row.contains(MessageId(HIKERS_PHOTO_MESSAGE)))
+                .unwrap_or_else(|| 2.min(self.history.rows.len().saturating_sub(1)));
+            self.scroll_row_to_view_top(target, cx);
+        }
+        self.connection.clear_note();
         cx.notify();
     }
 
-    /// Beat: switch to Maya's chat (showing its distinct built-in wallpaper).
+    /// Beat: switch to Maya's chat (showing its dusk wallpaper and media).
     pub(crate) fn wasm_tour_switch_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_newsfeed_view(cx);
-        self.close_pinned_messages_view(cx);
+        self.reset_tour_chrome(window, cx);
         self.select_chat_with(ChatId(MAYA), false, window, cx);
+        self.connection.clear_note();
         cx.notify();
     }
 
     /// Beat: type a mock reply into the real composer input.
     pub(crate) fn wasm_tour_type_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_newsfeed_view(cx);
-        self.close_pinned_messages_view(cx);
+        self.reset_tour_chrome(window, cx);
         self.select_chat_with(ChatId(MAYA), false, window, cx);
         self.composer.update(cx, |input, cx| {
             input.set_value(DEMO_REPLY_TEXT, window, cx);
         });
+        self.connection.clear_note();
         cx.notify();
     }
 
     /// Beat: commit the mock reply into the offline demo session and clear the
-    /// composer so the outgoing bubble appears live.
+    /// composer so the outgoing bubble appears live at the bottom of Maya's chat.
     pub(crate) fn wasm_tour_submit_reply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_newsfeed_view(cx);
-        self.close_pinned_messages_view(cx);
+        self.reset_tour_chrome(window, cx);
         self.select_chat_with(ChatId(MAYA), false, window, cx);
         let text = self.composer.read(cx).value().to_string();
         let reply = if text.trim().is_empty() {
@@ -292,77 +359,117 @@ impl QuillApp {
         } else {
             text
         };
-        let chat_id = ChatId(MAYA);
         if let Some(session) = self.demo_session.as_mut() {
-            let seq = AtomicU64::new(session.last_seq.saturating_add(1));
-            let sink: Arc<dyn DiagnosticSink> = self.demo_ui.sink.clone();
-            let next_id =
-                700_000_i64.saturating_add(seq.load(std::sync::atomic::Ordering::Relaxed) as i64);
-            let now = quill::local_time::now_unix();
-            let escaped = serde_json::to_string(&reply).unwrap_or_default();
-            let json = format!(
-                r#"{{"@type":"updateNewMessage","message":{{"id":{next_id},"chat_id":{},"is_outgoing":true,"date":{now},"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":{escaped},"entities":[]}}}}}}}}"#,
-                chat_id.0
-            );
-            if let Some(owned) = copy_and_parse(&json, &seq, &sink) {
-                session.apply(owned);
+            let already_present = session
+                .histories
+                .get(&MAYA)
+                .is_some_and(|history| history.messages.get(&DEMO_REPLY_MESSAGE_ID).is_some());
+            if !already_present {
+                let seq = AtomicU64::new(session.last_seq.saturating_add(1));
+                let sink: Arc<dyn DiagnosticSink> = self.demo_ui.sink.clone();
+                let now = quill::local_time::now_unix();
+                let escaped = serde_json::to_string(&reply).unwrap_or_default();
+                let json = format!(
+                    r#"{{"@type":"updateNewMessage","message":{{"id":{DEMO_REPLY_MESSAGE_ID},"chat_id":{MAYA},"is_outgoing":true,"date":{now},"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":{escaped},"entities":[]}}}}}}}}"#
+                );
+                if let Some(owned) = copy_and_parse(&json, &seq, &sink) {
+                    session.apply(owned);
+                }
             }
         }
         self.composer.update(cx, |input, cx| {
             input.set_value("", window, cx);
         });
+        self.connection.clear_note();
         cx.notify();
     }
 
     /// Beat: open the Full-Pane Pinned Messages view on Weekend Hikers.
     pub(crate) fn wasm_tour_open_pinned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.close_newsfeed_view(cx);
+        self.reset_tour_chrome(window, cx);
         self.select_chat_with(ChatId(HIKERS), false, window, cx);
         self.open_pinned_messages_view(ChatId(HIKERS), cx);
+        self.connection.clear_note();
         cx.notify();
     }
 
     /// Beat: close the Full-Pane Pinned Messages view.
-    pub(crate) fn wasm_tour_close_pinned(&mut self, cx: &mut Context<Self>) {
-        self.close_pinned_messages_view(cx);
+    pub(crate) fn wasm_tour_close_pinned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_tour_chrome(window, cx);
+        if self.open_chat_id() != Some(ChatId(HIKERS)) {
+            self.select_chat_with(ChatId(HIKERS), false, window, cx);
+        }
+        self.connection.clear_note();
         cx.notify();
     }
 
-    /// Beat: open Newsfeed with Navigator sidebar.
-    pub(crate) fn wasm_tour_open_newsfeed(&mut self, cx: &mut Context<Self>) {
+    /// Beat: open Newsfeed with Navigator sidebar in Collapsed density.
+    pub(crate) fn wasm_tour_open_newsfeed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_is_open() {
+            self.close_search_ui(window, cx);
+        }
         self.close_pinned_messages_view(cx);
+        self.close_settings();
+        self.open_folder_tab(None, cx);
+        self.chat_prefs.newsfeed_view_mode = NewsfeedViewMode::Collapsed;
         self.open_newsfeed(cx);
+        self.connection.clear_note();
         cx.notify();
     }
 
-    /// Beat: toggle Newsfeed Collapsed <-> Expanded density.
-    pub(crate) fn wasm_tour_toggle_newsfeed_expanded(&mut self, cx: &mut Context<Self>) {
+    /// Beat: transition Newsfeed cleanly into Expanded post density.
+    pub(crate) fn wasm_tour_toggle_newsfeed_expanded(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.search_is_open() {
+            self.close_search_ui(window, cx);
+        }
         self.close_pinned_messages_view(cx);
+        self.close_settings();
+        self.open_folder_tab(None, cx);
         self.open_newsfeed(cx);
-        self.toggle_newsfeed_view_mode(cx);
+        if self.chat_prefs.newsfeed_view_mode != NewsfeedViewMode::Expanded {
+            self.toggle_newsfeed_view_mode(cx);
+        }
+        self.connection.clear_note();
         cx.notify();
     }
 
-    /// Beat: return to chat and toggle Floating <-> Classic layout.
-    pub(crate) fn wasm_tour_toggle_layout(&mut self, cx: &mut Context<Self>) {
-        self.close_newsfeed_view(cx);
-        self.close_pinned_messages_view(cx);
+    /// Beat: return to chat and demonstrate Classic Dark layout.
+    pub(crate) fn wasm_tour_toggle_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_tour_chrome(window, cx);
+        if self.open_chat_id() != Some(ChatId(HIKERS)) {
+            self.select_chat_with(ChatId(HIKERS), false, window, cx);
+        }
         self.set_appearance(cx, |appearance| {
-            appearance.layout = appearance.layout.toggled();
+            appearance.theme = ThemeChoice::Dark;
+            appearance.auto_night = AutoNight::Off;
         });
+        self.set_floating_layout(false, cx);
+        self.connection.clear_note();
         cx.notify();
     }
 
-    /// Beat: toggle Dark <-> Light theme.
-    pub(crate) fn wasm_tour_toggle_theme(&mut self, cx: &mut Context<Self>) {
-        self.close_newsfeed_view(cx);
-        self.close_pinned_messages_view(cx);
+    /// Beat: return to Floating and demonstrate Light theme before looping back
+    /// to Dark Floating Glass in `wasm_tour_welcome`.
+    pub(crate) fn wasm_tour_toggle_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reset_tour_chrome(window, cx);
+        if self.open_chat_id() != Some(ChatId(HIKERS)) {
+            self.select_chat_with(ChatId(HIKERS), false, window, cx);
+        }
+        self.set_floating_layout(true, cx);
         self.set_appearance(cx, |appearance| {
-            appearance.theme = match appearance.theme {
-                ThemeChoice::Light => ThemeChoice::Dark,
-                ThemeChoice::Dark | ThemeChoice::HighContrast => ThemeChoice::Light,
-            };
+            appearance.theme = ThemeChoice::Light;
+            appearance.auto_night = AutoNight::Off;
         });
+        self.connection.clear_note();
         cx.notify();
     }
 }
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "wasm_demo_hooks_tests.rs"]
+mod tests;

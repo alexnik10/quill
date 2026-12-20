@@ -346,4 +346,7 @@ Changed by the Quill project for the interactive WASM website demo
   retain the `submission.is_none()` error check.
 - `src/wgpu_renderer/lens.rs`: skip `push_error_scope` +
   `gpui::block_on` on `target_family = "wasm"` where blocking on the
-  browser main thread is unsupported.
+  browser main thread is unsupported, and enable `lens_pipelines` on
+  `target_family = "wasm"` when the WebGPU storage-buffer transport is
+  active (while keeping the flat fallback when `uses_texture_instance_data`
+  is set on WebGL2).

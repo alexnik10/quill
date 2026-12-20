@@ -635,7 +635,7 @@ impl WgpuRendererCore {
     }
 
     fn lens_pipelines(&mut self, premultiplied_alpha: bool) -> Option<LensPipelines> {
-        if cfg!(target_family = "wasm") || self.uses_texture_instance_data {
+        if self.uses_texture_instance_data {
             return None;
         }
         let format = self.target_format;

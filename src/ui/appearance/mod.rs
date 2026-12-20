@@ -248,6 +248,34 @@ impl QuillApp {
         cx.notify();
     }
 
+    /// Applies the embedded WASM website hero look (Dark Floating glass with
+    /// Compact density) without exposing layout choices outside `appearance/`.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn apply_wasm_hero_look(&mut self, cx: &mut Context<Self>) {
+        self.set_appearance(cx, |appearance| {
+            appearance.theme = ThemeChoice::Dark;
+            appearance.auto_night = AutoNight::Off;
+            appearance.layout = quill::layout_style::LayoutStyle::Floating;
+            appearance.density = quill::density::Density::Compact;
+            appearance.material = quill::glass::Material::Glass;
+            appearance.glassiness =
+                quill::glass::GlassCoverage::Notch(quill::glass::Glassiness::Full);
+            appearance.font_family = "Inter".into();
+        });
+    }
+
+    /// Switches explicitly between Classic and Floating layout.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(crate) fn set_floating_layout(&mut self, floating: bool, cx: &mut Context<Self>) {
+        self.set_appearance(cx, |appearance| {
+            appearance.layout = if floating {
+                quill::layout_style::LayoutStyle::Floating
+            } else {
+                quill::layout_style::LayoutStyle::Classic
+            };
+        });
+    }
+
     /// The single funnel every Appearance control uses: mutate, clamp,
     /// persist, re-apply, re-render. If the save fails the change is
     /// still applied live — the status note reports the failure instead

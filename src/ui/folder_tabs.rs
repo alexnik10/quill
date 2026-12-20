@@ -8,7 +8,7 @@ use super::chat_theme::{accent, accent_strong, text_on_fill};
 use super::folder_extras::FolderTabTarget;
 use super::folder_glyphs::folder_glyph;
 use super::folder_tabs_drag::folder_tab_drag;
-use super::folder_tabs_fit::{FADE_WIDTH, FadeEdges, RevealKey, fade_edges, needs_reveal};
+use super::folder_tabs_fit::{FadeEdges, RevealKey, fade_edges, needs_reveal};
 use super::pressable::PressableDiv;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -187,14 +187,14 @@ fn folder_tab(
 }
 
 /// The fade over an edge of the strip that hides tabs.
-fn folder_tabs_fade(start: bool, color: Hsla) -> Div {
+fn folder_tabs_fade(start: bool, width: f32, color: Hsla) -> Div {
     let (from, to) = (color, color.opacity(0.));
     let (left, right) = if start { (from, to) } else { (to, from) };
     div()
         .absolute()
         .top_0()
         .bottom_0()
-        .w(px(FADE_WIDTH))
+        .w(px(width))
         .when(start, |this| this.left_0())
         .when(!start, |this| this.right_0())
         .bg(linear_gradient(
@@ -461,11 +461,11 @@ impl QuillApp {
                                 .painter(*cx.theme().tokens.primary),
                         )
                     })
-                    .when(fades.start, |this| {
-                        this.child(folder_tabs_fade(true, fade_color))
+                    .when(fades.start > 0., |this| {
+                        this.child(folder_tabs_fade(true, fades.start, fade_color))
                     })
-                    .when(fades.end, |this| {
-                        this.child(folder_tabs_fade(false, fade_color))
+                    .when(fades.end > 0., |this| {
+                        this.child(folder_tabs_fade(false, fades.end, fade_color))
                     }),
             )
             .child(

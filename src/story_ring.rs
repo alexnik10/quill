@@ -17,6 +17,10 @@ pub const SEGMENTS_MAX: usize = 50;
 pub const UNREAD_WIDTH: f32 = 2.0;
 /// `st::dialogsStoriesFull.lineReadTwice / 2` — read arc width in px.
 pub const READ_WIDTH: f32 = 1.0;
+/// `st::dialogsStories.lineTwice / 2` — compact unread arc width in px.
+pub const SMALL_UNREAD_WIDTH: f32 = 1.5;
+/// Compact read arc width in px.
+pub const SMALL_READ_WIDTH: f32 = 1.0;
 
 /// How many stories a peer has and how many of them are unread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,8 +53,13 @@ impl StoryRing {
     /// Diameter of the avatar inside a ring: tdesktop scales the userpic by
     /// `1 - 2 * skip / photoSize` with `skip = line * 3 / 2`.
     pub fn avatar_size(photo: f32) -> f32 {
-        let skip = UNREAD_WIDTH * 3.0 / 2.0;
-        photo * (1.0 - 2.0 * skip / photo)
+        Self::avatar_size_with(photo, UNREAD_WIDTH)
+    }
+
+    /// Diameter of the avatar inside a ring for an explicit `stroke` width.
+    pub fn avatar_size_with(photo: f32, stroke: f32) -> f32 {
+        let skip = stroke * 1.5;
+        (photo - 2.0 * skip).max(0.0)
     }
 }
 
@@ -175,5 +184,10 @@ mod tests {
     fn avatar_shrinks_inside_the_ring() {
         // 46px photo -> 40px avatar, 3px of ring room per side.
         assert!((super::StoryRing::avatar_size(46.0) - 40.0).abs() < 1e-3);
+        // 21px compact photo with 1.5px stroke -> 16.5px avatar.
+        assert!(
+            (super::StoryRing::avatar_size_with(21.0, super::SMALL_UNREAD_WIDTH) - 16.5).abs()
+                < 1e-3
+        );
     }
 }

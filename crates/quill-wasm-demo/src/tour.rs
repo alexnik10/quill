@@ -347,4 +347,51 @@ mod tests {
             }
         );
     }
+
+    #[test]
+    fn user_handover_pauses_immediately_from_any_step_and_resumes_in_order() {
+        let mut state = DemoTourState::start(0, false);
+        let mut now = 0u64;
+        let mut step = TourStep::WelcomeChat;
+        for expected_next in [
+            TourStep::ScrollHistory,
+            TourStep::SwitchChatSecond,
+            TourStep::TypeReply,
+            TourStep::SubmitReply,
+            TourStep::OpenPinnedMessages,
+            TourStep::ClosePinnedMessages,
+            TourStep::OpenNewsfeed,
+            TourStep::ToggleNewsfeedExpanded,
+            TourStep::ToggleLayoutLook,
+            TourStep::ToggleTheme,
+            TourStep::WelcomeChat,
+        ] {
+            let input_at = now + 200;
+            state.on_user_input(input_at);
+            assert!(!state.is_auto());
+            assert_eq!(
+                state,
+                DemoTourState::UserActive {
+                    resume_step: step,
+                    last_input_at_ms: input_at,
+                }
+            );
+            assert_eq!(state.tick(input_at + IDLE_RESUME_MS - 1), TourTick::Idle);
+            now = input_at + IDLE_RESUME_MS;
+            assert_eq!(state.tick(now), TourTick::Apply(expected_next));
+            assert!(state.is_auto());
+            step = expected_next;
+        }
+    }
+
+    #[test]
+    fn explicit_resume_steps_out_of_reduced_motion_only_after_preference_change() {
+        let mut state = DemoTourState::start(0, true);
+        state.pause_by_user();
+        assert_eq!(state, DemoTourState::PausedReducedMotion);
+        state.set_reduced_motion(false, 2_000);
+        assert!(state.is_auto());
+        state.set_reduced_motion(true, 2_500);
+        assert_eq!(state, DemoTourState::PausedReducedMotion);
+    }
 }

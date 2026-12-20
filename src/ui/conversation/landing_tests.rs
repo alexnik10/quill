@@ -312,6 +312,39 @@ fn a_row_scrolled_to_the_top_clears_the_floating_header(cx: &mut TestAppContext)
     );
 }
 
+/// Jumping to an early row in a chat that opened at its bottom measures
+/// the unmeasured rows above it and clears the floating header.
+#[gpui_kit::test]
+fn a_row_scrolled_to_the_top_clears_the_floating_header_when_rows_above_are_unmeasured(
+    cx: &mut TestAppContext,
+) {
+    let _prefs =
+        crate::ui::appearance::own_appearance_prefs("quill-landing-floating-unmeasured-row");
+    let (app, mut vcx) = open_in(cx, 1_080, 1_079, LayoutStyle::Floating);
+    let vcx = &mut vcx;
+    let ix = 3;
+    app.update(vcx, |app, cx| app.scroll_row_to_view_top(ix, cx));
+    frames(vcx);
+    let view = viewport(&app, vcx);
+    let row = app
+        .update(vcx, |app, _| {
+            app.history
+                .hit_rows
+                .borrow()
+                .iter()
+                .find(|(at, _)| *at == ix)
+                .map(|(_, bounds)| *bounds)
+        })
+        .expect("row painted");
+    assert!(
+        (row.top() - view.readable.top()).abs() < px(0.5),
+        "row at {:?}, view at {:?}",
+        row.top(),
+        view.readable.top()
+    );
+    assert_eq!(app.update(vcx, |app, _| app.history.aim.landing()), None);
+}
+
 /// A message seen only through the composer pill is not read yet.
 #[gpui_kit::test]
 fn rows_under_the_composer_pill_are_not_seen(cx: &mut TestAppContext) {

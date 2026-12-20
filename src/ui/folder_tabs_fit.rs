@@ -7,11 +7,11 @@ pub(super) const FADE_WIDTH: f32 = 28.;
 /// Scroll distance below which an edge counts as reached.
 const EDGE_EPSILON: f32 = 0.5;
 
-/// Which edges of the scrolling strip hide tabs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+/// Fade widths in px on each clipped edge of the strip (`0.` when hidden).
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub(super) struct FadeEdges {
-    pub start: bool,
-    pub end: bool,
+    pub start: f32,
+    pub end: f32,
 }
 
 /// `offset` is the scroll offset (zero or negative while scrolled right) and
@@ -21,9 +21,18 @@ pub(super) fn fade_edges(offset: f32, max_offset: f32) -> FadeEdges {
         return FadeEdges::default();
     }
     let scrolled = (-offset).clamp(0., max_offset);
+    let remaining = (max_offset - scrolled).max(0.);
     FadeEdges {
-        start: scrolled > EDGE_EPSILON,
-        end: max_offset - scrolled > EDGE_EPSILON,
+        start: if scrolled > EDGE_EPSILON {
+            scrolled.min(FADE_WIDTH)
+        } else {
+            0.
+        },
+        end: if remaining > EDGE_EPSILON {
+            remaining.min(FADE_WIDTH)
+        } else {
+            0.
+        },
     }
 }
 
@@ -43,7 +52,7 @@ pub(super) fn needs_reveal(last: Option<RevealKey>, now: RevealKey) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{FadeEdges, RevealKey, fade_edges, needs_reveal};
+    use super::{FADE_WIDTH, FadeEdges, RevealKey, fade_edges, needs_reveal};
 
     #[test]
     fn no_fade_when_everything_fits() {
@@ -51,30 +60,44 @@ mod tests {
     }
 
     #[test]
-    fn fades_follow_scroll_position() {
+    fn fades_follow_scroll_position_proportionally() {
         assert_eq!(
             fade_edges(0., 120.),
             FadeEdges {
-                start: false,
-                end: true
+                start: 0.,
+                end: FADE_WIDTH,
+            }
+        );
+        assert_eq!(
+            fade_edges(-6., 120.),
+            FadeEdges {
+                start: 6.,
+                end: FADE_WIDTH,
             }
         );
         assert_eq!(
             fade_edges(-60., 120.),
             FadeEdges {
-                start: true,
-                end: true
+                start: FADE_WIDTH,
+                end: FADE_WIDTH,
             }
         );
         assert_eq!(
             fade_edges(-120., 120.),
             FadeEdges {
-                start: true,
-                end: false
+                start: FADE_WIDTH,
+                end: 0.,
             }
         );
-        // Overscroll is clamped.
-        assert!(!fade_edges(-200., 120.).end);
+        // Slight end overflow scales proportionally too, and overscroll is clamped.
+        assert_eq!(
+            fade_edges(-112., 120.),
+            FadeEdges {
+                start: FADE_WIDTH,
+                end: 8.,
+            }
+        );
+        assert_eq!(fade_edges(-200., 120.).end, 0.);
     }
 
     #[test]

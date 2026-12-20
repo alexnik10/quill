@@ -76,6 +76,12 @@ fn remember_verdict(
 const VERDICT_TTL: std::time::Duration = std::time::Duration::from_secs(1);
 const VERDICT_TTL_PLAIN: std::time::Duration = std::time::Duration::from_secs(60);
 
+#[cfg(target_arch = "wasm32")]
+fn is_plain_file(_: &Path) -> bool {
+    true
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn is_plain_file(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file())
 }
@@ -134,6 +140,7 @@ fn roots_key(roots: &[PathBuf]) -> u64 {
     hasher.finish()
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn canonical_root(root: &Path) -> Option<PathBuf> {
     if let Some(canon) = CANONICAL_ROOTS.lock_or_recover().get(root) {
         return Some(canon.clone());
@@ -145,6 +152,22 @@ fn canonical_root(root: &Path) -> Option<PathBuf> {
     Some(canon)
 }
 
+#[cfg(target_arch = "wasm32")]
+fn sandboxed_display_path_uncached(candidate: &str, allowed_roots: &[PathBuf]) -> Option<PathBuf> {
+    let path = Path::new(candidate);
+    if path
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return None;
+    }
+    allowed_roots
+        .iter()
+        .any(|root| path == root || path.starts_with(root))
+        .then(|| path.to_path_buf())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn sandboxed_display_path_uncached(candidate: &str, allowed_roots: &[PathBuf]) -> Option<PathBuf> {
     let file = canonical_file(Path::new(candidate))?;
     for root in allowed_roots {

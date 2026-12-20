@@ -185,7 +185,7 @@ impl QuillApp {
                 .bg(if start + segment == position {
                     accent()
                 } else {
-                    accent().opacity(0.35)
+                    accent().opacity(0.45)
                 })
         });
         let right = if count == 1 {

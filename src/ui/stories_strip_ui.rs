@@ -308,16 +308,45 @@ impl QuillApp {
         let shown = metrics::compact_count(tiles.len());
         let width = metrics::compact_width(shown);
         let muted = cx.theme().muted_foreground;
-        let mut stack = div().flex().flex_none().items_center().h(px(40.));
+        let cutout_bg = cx.theme().sidebar;
+        const COMPACT_PAD: f32 = 3.0;
+        let mut stack = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(40.))
+            .px(px(COMPACT_PAD));
         for (i, tile) in tiles.iter().take(shown).enumerate() {
             let avatar = match tile.ring {
-                Some(ring) => super::story_ring::with_story_ring(
+                Some(ring) => super::story_ring::with_story_ring_sized(
                     |size| chat_avatar(&tile.title, tile.photo.as_deref(), size).into_any_element(),
                     ring,
                     metrics::SMALL_PHOTO,
+                    quill::story_ring::SMALL_UNREAD_WIDTH,
+                    quill::story_ring::SMALL_READ_WIDTH,
+                    Some(cutout_bg),
                     muted,
                 ),
-                None => chat_avatar(&tile.title, tile.photo.as_deref(), metrics::SMALL_PHOTO)
+                None => div()
+                    .relative()
+                    .flex_none()
+                    .size(px(metrics::SMALL_PHOTO))
+                    .when(i > 0, |this| {
+                        this.child(
+                            div()
+                                .absolute()
+                                .top(px(-1.5))
+                                .left(px(-1.5))
+                                .size(px(metrics::SMALL_PHOTO + 3.))
+                                .rounded_full()
+                                .bg(cutout_bg),
+                        )
+                    })
+                    .child(chat_avatar(
+                        &tile.title,
+                        tile.photo.as_deref(),
+                        metrics::SMALL_PHOTO,
+                    ))
                     .into_any_element(),
             };
             stack = stack.child(
@@ -339,7 +368,7 @@ impl QuillApp {
                 .cursor_pointer()
                 .flex_none()
                 .overflow_hidden()
-                .w(px((width + 4.) * opacity))
+                .w(px((width + 2. * COMPACT_PAD) * opacity))
                 .opacity(opacity)
                 .child(stack)
                 .on_click(cx.listener(|this, _, _, cx| this.expand_story_strip(cx)))

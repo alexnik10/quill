@@ -63,16 +63,16 @@ fn apply_tour_step(
 ) {
     app.update(cx, |app, cx| match step {
         TourStep::WelcomeChat => app.wasm_tour_welcome(window, cx),
-        TourStep::ScrollHistory => app.wasm_tour_scroll_history(cx),
+        TourStep::ScrollHistory => app.wasm_tour_scroll_history(window, cx),
         TourStep::SwitchChatSecond => app.wasm_tour_switch_chat(window, cx),
         TourStep::TypeReply => app.wasm_tour_type_reply(window, cx),
         TourStep::SubmitReply => app.wasm_tour_submit_reply(window, cx),
         TourStep::OpenPinnedMessages => app.wasm_tour_open_pinned(window, cx),
-        TourStep::ClosePinnedMessages => app.wasm_tour_close_pinned(cx),
-        TourStep::OpenNewsfeed => app.wasm_tour_open_newsfeed(cx),
-        TourStep::ToggleNewsfeedExpanded => app.wasm_tour_toggle_newsfeed_expanded(cx),
-        TourStep::ToggleLayoutLook => app.wasm_tour_toggle_layout(cx),
-        TourStep::ToggleTheme => app.wasm_tour_toggle_theme(cx),
+        TourStep::ClosePinnedMessages => app.wasm_tour_close_pinned(window, cx),
+        TourStep::OpenNewsfeed => app.wasm_tour_open_newsfeed(window, cx),
+        TourStep::ToggleNewsfeedExpanded => app.wasm_tour_toggle_newsfeed_expanded(window, cx),
+        TourStep::ToggleLayoutLook => app.wasm_tour_toggle_layout(window, cx),
+        TourStep::ToggleTheme => app.wasm_tour_toggle_theme(window, cx),
     });
 }
 

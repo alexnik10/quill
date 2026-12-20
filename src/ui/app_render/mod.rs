@@ -10,6 +10,7 @@ use super::actions::{
 };
 use super::app::QuillApp;
 use super::command_shortcuts::CommandActions;
+#[cfg(not(target_arch = "wasm32"))]
 use super::main_title_bar::main_title_bar;
 use super::window_actions::WindowActions;
 use crate::ui::dismiss_layer::DismissLayer;
@@ -469,25 +470,7 @@ impl Render for QuillApp {
             .on_action(cx.listener(|this, _: &SubmitPassword, window, cx| {
                 this.submit_password(window, cx);
             }))
-            .when(self.shows_title_bar(), |this| {
-                this.child(main_title_bar(
-                    self.pane_mode(),
-                    self.control_size(),
-                    self.search_is_open(),
-                    self.title_bar_update_button(cx),
-                    // kit Phase 7: the in-window menu bar on Linux/Windows leads
-                    // the title row (macOS uses the native menu bar installed by
-                    // `setup_app_menus`).
-                    (cfg!(not(target_os = "macos")) && self.appearance.show_menu_bar)
-                        .then(|| self.menu_bar.clone()),
-                    self.look(),
-                    crate::ui::chrome::frames::StripActions::new(
-                        self.chrome(),
-                        self.card_glass(cx),
-                    ),
-                    cx,
-                ))
-            })
+            .children(self.root_title_bar(cx))
             .children(self.frozen_banner(cx))
             .children(self.disk_low_banner(cx))
             .children(self.live_share_strip(cx))
@@ -539,27 +522,23 @@ impl Render for QuillApp {
                 },
             )
             // Screenshot demos keep their caption as a fixed footer line
-            // (`QUILL_DEMO_HIDE_STATUS=1` hides it, for recordings).
-            .when(
-                self.live.is_none()
-                    && !self.connection.status_note().is_empty()
-                    && !self.demo_pins_toast()
-                    && std::env::var_os("QUILL_DEMO_HIDE_STATUS").is_none(),
-                |this| {
-                    this.child(
-                        div()
-                            .id("status-line")
-                            .flex_none()
-                            .min_h(px(24.))
-                            .px_3()
-                            .role(Role::Label)
-                            .aria_label(self.connection.status_note().to_string())
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(self.connection.status_note().to_string()),
-                    )
-                },
-            )
+            // (`QUILL_DEMO_HIDE_STATUS=1` hides it, for recordings). The
+            // embedded WASM website demo hides it so the UI fills 100% of the
+            // laptop viewport height.
+            .when(self.show_demo_status_line(), |this| {
+                this.child(
+                    div()
+                        .id("status-line")
+                        .flex_none()
+                        .min_h(px(24.))
+                        .px_3()
+                        .role(Role::Label)
+                        .aria_label(self.connection.status_note().to_string())
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(self.connection.status_note().to_string()),
+                )
+            })
             // Layers that are pages of the window (tdesktop `LayerWidget`s
             // and the Instant View reader) sit under the media and story
             // viewers, which open from them: tdesktop's viewer is its own
@@ -740,6 +719,45 @@ impl Render for QuillApp {
 }
 
 impl QuillApp {
+    fn show_demo_status_line(&self) -> bool {
+        !cfg!(target_arch = "wasm32")
+            && self.live.is_none()
+            && !self.connection.status_note().is_empty()
+            && !self.demo_pins_toast()
+            && std::env::var_os("QUILL_DEMO_HIDE_STATUS").is_none()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn main_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        main_title_bar(
+            self.pane_mode(),
+            self.control_size(),
+            self.search_is_open(),
+            self.title_bar_update_button(cx),
+            // kit Phase 7: the in-window menu bar on Linux/Windows leads
+            // the title row (macOS uses the native menu bar installed by
+            // `setup_app_menus`).
+            (cfg!(not(target_os = "macos")) && self.appearance.show_menu_bar)
+                .then(|| self.menu_bar.clone()),
+            self.look(),
+            crate::ui::chrome::frames::StripActions::new(self.chrome(), self.card_glass(cx)),
+            cx,
+        )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn root_title_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.shows_title_bar()
+            .then(|| self.main_title_bar(cx).into_any_element())
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn root_title_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        Some(
+            crate::ui::chrome::frames::wasm_notch_inset(self.look(), cx.theme()).into_any_element(),
+        )
+    }
+
     /// Dismisses the main menu bar if it is currently focused or expanded.
     pub(super) fn dismiss_menu_bar_if_active(&mut self, cx: &mut Context<Self>) {
         self.menu_bar.update(cx, |bar, cx| bar.dismiss(cx));

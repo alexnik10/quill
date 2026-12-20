@@ -480,3 +480,21 @@ pub(in crate::ui) fn title_strip<E: Styled>(this: E, strip: Look) -> E {
         Look::Cards => this.border_b_0().bg(transparent_black()),
     }
 }
+
+/// Top safe-area spacer replacing the desktop title bar in the embedded
+/// browser website demo so content clears the laptop bezel notch.
+#[cfg(target_arch = "wasm32")]
+pub(in crate::ui) fn wasm_notch_inset(strip: Look, theme: &Theme) -> AnyElement {
+    match strip {
+        Look::Cards => div().id("wasm-notch-inset").flex_none().h(px(8.)),
+        Look::Lines => div()
+            .id("wasm-notch-inset")
+            .flex_none()
+            .h(px(16.))
+            .w_full()
+            .bg(theme.title_bar)
+            .border_b_1()
+            .border_color(theme.title_bar_border),
+    }
+    .into_any_element()
+}

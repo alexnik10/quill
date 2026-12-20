@@ -2,6 +2,7 @@
 //! with the caption, the update button, Search, and in the offline demos the
 //! auth-cycling button.
 #![deny(clippy::indexing_slicing)]
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 use super::app::{PaneMode, QuillApp};
 use super::window_frame::FrameTitleBar;

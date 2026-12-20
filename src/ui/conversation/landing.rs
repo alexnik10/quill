@@ -19,6 +19,8 @@ use crate::ui::history_state::ScrollAim;
 pub(in crate::ui) enum LandingGoal {
     /// The "Unread messages" bar at the view's top.
     Bar,
+    /// Row `ix` placed at the top of the readable view (under any floating pills).
+    RowTop(usize),
     /// The row holding this message in the middle of the view, or at its
     /// top when the row is taller than the view.
     Message(MessageId),
@@ -42,6 +44,7 @@ pub(in crate::ui) type LandingError = Option<f32>;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::ui) enum LandingProbe {
     Bar,
+    RowTop(usize),
     Row(usize),
     /// The target's row is not in the rows.
     Gone,
@@ -84,6 +87,10 @@ pub(in crate::ui) fn landing_error(
 ) -> LandingError {
     match probe {
         LandingProbe::Bar => bar.map(|bar| f32::from(bar.top() - viewport.top())),
+        LandingProbe::RowTop(target) => rows
+            .iter()
+            .find(|(ix, _, _)| *ix == target)
+            .map(|(_, row, _)| f32::from(row.top() - viewport.top())),
         LandingProbe::Row(target) => {
             rows.iter()
                 .find(|(ix, _, _)| *ix == target)
@@ -107,6 +114,7 @@ impl QuillApp {
         let rows = &self.history.rows;
         let Some(ix) = (match goal {
             LandingGoal::Bar => rows.iter().position(HistoryRow::unread_divider),
+            LandingGoal::RowTop(ix) => (ix < rows.len()).then_some(ix),
             LandingGoal::Message(id) => rows.iter().position(|row| row.contains(id)),
         }) else {
             return false;
@@ -116,7 +124,7 @@ impl QuillApp {
                 let has_day = rows.get(ix).is_some_and(|row| row.day_label().is_some());
                 self.history.bar_offsets.get(has_day).unwrap_or(0.)
             }
-            LandingGoal::Message(_) => 0.,
+            LandingGoal::RowTop(_) | LandingGoal::Message(_) => 0.,
         };
         self.history.aim = ScrollAim::Landing(Landing {
             goal,
@@ -166,6 +174,11 @@ impl QuillApp {
     pub(in crate::ui) fn landing_probe(&self) -> Option<LandingProbe> {
         match self.history.aim.landing()?.goal {
             LandingGoal::Bar => Some(LandingProbe::Bar),
+            LandingGoal::RowTop(ix) => Some(if ix < self.history.rows.len() {
+                LandingProbe::RowTop(ix)
+            } else {
+                LandingProbe::Gone
+            }),
             LandingGoal::Message(id) => Some(
                 self.history
                     .rows
@@ -214,7 +227,7 @@ impl QuillApp {
                     self.end_landing();
                     self.drop_unread_bar_for_bottom(cx);
                 }
-                LandingGoal::Message(_) => self.end_landing(),
+                LandingGoal::RowTop(_) | LandingGoal::Message(_) => self.end_landing(),
             }
             return;
         }

@@ -4,6 +4,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::chat_theme::accent_strong;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::story_ring::{READ_WIDTH, RingArc, StoryRing, UNREAD_WIDTH, arcs};
 use quill::story_upload_ring::{RingFrame, RingInk};
@@ -45,6 +46,7 @@ fn arc_points(center: Point<Pixels>, radius: f32, arc: &RingArc) -> Vec<Point<Pi
 }
 
 const PAD: f32 = 2.;
+const CUTOUT_PAD: f32 = 1.5;
 
 /// `inner(size)` builds the avatar at the shrunken size; the ring is
 /// painted over a `size` box so rows keep their layout. `muted` is the
@@ -55,8 +57,23 @@ pub(super) fn with_story_ring(
     size: f32,
     muted: Hsla,
 ) -> AnyElement {
-    let avatar = StoryRing::avatar_size(size);
+    with_story_ring_sized(inner, ring, size, UNREAD_WIDTH, READ_WIDTH, None, muted)
+}
+
+/// Like [`with_story_ring`], with explicit arc stroke widths and an optional
+/// circular background cutout behind overlapping mini story thumbs.
+pub(super) fn with_story_ring_sized(
+    inner: impl FnOnce(f32) -> AnyElement,
+    ring: StoryRing,
+    size: f32,
+    unread_width: f32,
+    read_width: f32,
+    cutout_bg: Option<Hsla>,
+    muted: Hsla,
+) -> AnyElement {
+    let avatar = StoryRing::avatar_size_with(size, unread_width);
     let segments = arcs(ring);
+    let pad = (unread_width / 2.0).ceil() + 1.0;
     div()
         .relative()
         .flex_none()
@@ -64,6 +81,17 @@ pub(super) fn with_story_ring(
         .flex()
         .items_center()
         .justify_center()
+        .when_some(cutout_bg, |this, bg| {
+            this.child(
+                div()
+                    .absolute()
+                    .top(px(-CUTOUT_PAD))
+                    .left(px(-CUTOUT_PAD))
+                    .size(px(size + 2. * CUTOUT_PAD))
+                    .rounded_full()
+                    .bg(bg),
+            )
+        })
         .child(inner(avatar))
         .child(
             canvas(
@@ -74,7 +102,10 @@ pub(super) fn with_story_ring(
                     // `outline = QRectF(0, 0, photoSize, photoSize)`.
                     let radius = size / 2.;
                     for arc in &segments {
-                        let width = if arc.unread { UNREAD_WIDTH } else { READ_WIDTH };
+                        let width = if arc.unread { unread_width } else { read_width };
+                        if width <= 0. {
+                            continue;
+                        }
                         let mut path = PathBuilder::stroke(px(width));
                         path.add_polygon(&arc_points(center, radius, arc), arc.sweep >= 360.);
                         if let Ok(path) = path.build() {
@@ -93,9 +124,9 @@ pub(super) fn with_story_ring(
             // The stroke straddles the photo's edge, so the canvas has a
             // little room on every side.
             .absolute()
-            .top(px(-PAD))
-            .left(px(-PAD))
-            .size(px(size + 2. * PAD)),
+            .top(px(-pad))
+            .left(px(-pad))
+            .size(px(size + 2. * pad)),
         )
         .into_any_element()
 }

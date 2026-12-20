@@ -31,6 +31,8 @@
 use std::path::Path;
 
 mod rust_codecs;
+#[cfg(target_arch = "wasm32")]
+mod wasm_fixtures;
 #[cfg(any(windows, test))]
 pub(crate) use rust_codecs::to_srgb;
 
@@ -266,6 +268,10 @@ fn platform(bytes: &[u8], size: DecodeSize) -> Result<image::RgbaImage, DecodeEr
 
 /// Read a file and decode it, refusing files over [`READ_BYTES_LIMIT`].
 pub(crate) fn decode_file(path: &Path, size: DecodeSize) -> Result<image::RgbaImage, DecodeError> {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(bytes) = wasm_fixtures::lookup(path) {
+        return decode_image(bytes, Some(path), size);
+    }
     let meta = std::fs::metadata(path).map_err(|err| DecodeError::Failed(err.to_string()))?;
     // A FIFO or device would block the read forever.
     if !meta.is_file() {

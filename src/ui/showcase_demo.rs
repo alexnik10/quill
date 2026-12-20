@@ -796,3 +796,9 @@ pub(super) fn apply_ready_showcase(
     }
     session.open_chat(ChatId(scene.chat()));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "wasm_demo_hooks.rs"]
+mod wasm_demo_hooks;
