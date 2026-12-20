@@ -36,3 +36,40 @@ pub(crate) fn logical_corners_edges(
         },
     )
 }
+
+/// Case-insensitive comparison of trimmed text (Unicode-aware, allocation-free
+/// on the common exact-match path).
+pub(super) fn same_text_ignore_case(a: &str, b: &str) -> bool {
+    let a = a.trim();
+    let b = b.trim();
+    a == b || a.to_lowercase() == b.to_lowercase()
+}
+
+/// Resolves `(accessibility_label, aria_description)` following W3C AccName
+/// and Chromium Views rules:
+/// - Explicit `accessibility_label` wins, then visible `label`.
+/// - When neither is set and the control has no custom children (e.g. an
+///   icon-only control), a non-empty tooltip becomes the accessible name
+///   rather than a description.
+/// - Otherwise a non-empty tooltip becomes the accessible description only
+///   when it differs from the resolved name (trimmed, Unicode case-insensitive).
+pub(super) fn resolve_tooltip_a11y(
+    explicit_label: Option<gpui::SharedString>,
+    visible_label: Option<gpui::SharedString>,
+    has_custom_children: bool,
+    tooltip: Option<gpui::SharedString>,
+) -> (Option<gpui::SharedString>, Option<gpui::SharedString>) {
+    let tooltip = tooltip.filter(|text| !text.trim().is_empty());
+    let resolved_label = explicit_label
+        .filter(|text| !text.trim().is_empty())
+        .or_else(|| visible_label.filter(|text| !text.trim().is_empty()));
+
+    match resolved_label {
+        Some(label) => {
+            let description = tooltip.filter(|text| !same_text_ignore_case(text, &label));
+            (Some(label), description)
+        }
+        None if !has_custom_children => (tooltip, None),
+        None => (None, tooltip),
+    }
+}

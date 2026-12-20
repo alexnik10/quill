@@ -32,17 +32,21 @@ impl QuillApp {
     pub(in crate::ui) fn chat_list_item_element(
         &mut self,
         ix: usize,
+        selecting: bool,
+        pos_in_set: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let item = self.chat_list.items.get(ix).cloned();
         match item {
-            Some(ChatListItem::ArchiveRow { height }) => self.archive_row_element(height, cx),
-            Some(ChatListItem::ArchiveBar) => self.archive_bar_element(cx),
+            Some(ChatListItem::ArchiveRow { height }) => {
+                self.archive_row_element(height, selecting, pos_in_set, cx)
+            }
+            Some(ChatListItem::ArchiveBar) => self.archive_bar_element(selecting, pos_in_set, cx),
             Some(ChatListItem::StoryStrip) => self.story_strip_element(cx),
             Some(ChatListItem::Community {
                 community_id,
                 height,
-            }) => self.community_row_element(community_id, height, cx),
+            }) => self.community_row_element(community_id, height, selecting, pos_in_set, cx),
             Some(ChatListItem::Chat {
                 id,
                 archived,
@@ -65,7 +69,6 @@ impl QuillApp {
                     .and_then(|path| sandboxed_display_path(path, &media_roots));
                 // Slice CL3: multi-select mode — rows toggle the check
                 // instead of opening the chat.
-                let selecting = self.rows_selecting();
                 let checked = selecting && self.chat_list.selected.contains(&chat.id.0);
                 // Slice CL2: pin drag runs only on the unfiltered list with
                 // at least two pinned chats (TGX `ChatsAdapter`); the
@@ -234,7 +237,7 @@ impl QuillApp {
                     cx,
                 );
                 let row = self
-                    .chat_list_nav_row(row, ListRow::Chat(id), selected, cx)
+                    .chat_list_nav_row(row, ListRow::Chat(id), selected, pos_in_set, cx)
                     .into_any_element();
                 let row = self.chat_swipe_wrap(row, id, swipe_label, height, cx);
                 let row = self.drop_row_wrap(row, id, cx);

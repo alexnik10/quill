@@ -32,6 +32,47 @@ impl QuillApp {
             && layout.list.is_some()
     }
 
+    /// `FocusSidebar`: reveal a hidden sidebar or closed drawer first so
+    /// `keyboard_home` does not steal focus back, then focus `#chat-rows` (or
+    /// the search input while search is open).
+    pub(in crate::ui) fn focus_sidebar_action(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shortcut_blocked(window, cx) || self.settings.open() {
+            return;
+        }
+        let layout = self.shell_layout();
+        if self.sidebar_hideable(&layout) {
+            if layout.drawer() {
+                if self.frame.sidebar.pointer() != Peek::Held
+                    && self.session().is_some_and(|s| s.open_chat_id().is_some())
+                {
+                    self.hold_sidebar_drawer(cx);
+                }
+            } else if self.frame.sidebar.hidden() && self.frame.sidebar.pointer() == Peek::Off {
+                self.frame
+                    .sidebar
+                    .set_hidden(false, animate(), self.frame.sidebar.now());
+                self.schedule_window_state_save(window, cx);
+                quill::wake::CHROME.poke();
+                cx.notify();
+            }
+        }
+        self.focus_revealed_sidebar(window, cx);
+    }
+
+    fn focus_revealed_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_is_open() {
+            self.search_ui
+                .input
+                .update(cx, |input, cx| input.focus(window, cx));
+        } else {
+            self.focus_chat_list(window, cx);
+        }
+    }
+
     /// Hide or show the chat list column (the button, the shortcut and the
     /// View menu). One column has nothing to hide.
     pub(in crate::ui) fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -47,6 +88,8 @@ impl QuillApp {
                 .toggle_drawer(animate(), self.frame.sidebar.now());
             if self.frame.sidebar.pointer() != Peek::Held {
                 self.release_sidebar_focus(window, cx);
+            } else {
+                self.focus_revealed_sidebar(window, cx);
             }
             cx.notify();
             return;
@@ -57,6 +100,8 @@ impl QuillApp {
             .set_hidden(hidden, animate(), self.frame.sidebar.now());
         if hidden {
             self.release_sidebar_focus(window, cx);
+        } else {
+            self.focus_revealed_sidebar(window, cx);
         }
         self.schedule_window_state_save(window, cx);
         // The View menu's Hide / Show Sidebar follows.
@@ -106,17 +151,24 @@ impl QuillApp {
         }
     }
 
-    /// The keyboard leaves a column that goes off screen for the composer.
+    /// The keyboard leaves a column that goes off screen for the open chat.
     fn release_sidebar_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let search = self.search_ui.input.read(cx).focus_handle(cx);
-        if self.focus_sidebar.contains_focused(window, cx) || search.is_focused(window) {
-            self.composer
-                .update(cx, |input, cx| input.focus(window, cx));
+        if self.focus_sidebar.contains_focused(window, cx)
+            || self.frame.focus_drawer.contains_focused(window, cx)
+            || search.is_focused(window)
+        {
+            if self.composer_available(self.pane_mode()) {
+                self.composer
+                    .update(cx, |input, cx| input.focus(window, cx));
+            } else if self.session().is_some_and(|s| s.open_chat_id().is_some()) {
+                window.focus(&self.message_ui.history_focus, cx);
+            }
         }
     }
 
     /// Something opened from the peeking column still needs it: a context
-    /// menu, or the search field has the keyboard.
+    /// menu, the search field, or focus inside the sidebar.
     fn sidebar_peek_held(&self, window: &Window, cx: &App) -> bool {
         self.context_menu_open()
             || self
@@ -125,6 +177,7 @@ impl QuillApp {
                 .read(cx)
                 .focus_handle(cx)
                 .is_focused(window)
+            || self.focus_sidebar.contains_focused(window, cx)
     }
 
     /// Once per frame, before the layout: a peek left long enough ago ends,
@@ -183,7 +236,11 @@ impl QuillApp {
         let rail = self.folder_rail_width();
         let full = layout.gutter() + layout.list? + rail;
         let visible = layout.list_column(rail);
-        if visible <= 0. {
+        // On frame 0 of un-hiding in docked mode, `visible` is still 0.0;
+        // mount the 0px `sidebar-docking` box so `focus_chat_list` stays
+        // tracked and `keyboard_home` does not steal focus back to composer.
+        let opening_docked = !layout.drawer() && !self.frame.sidebar.hidden();
+        if visible <= 0. && !opening_docked {
             return None;
         }
         if visible >= full {
@@ -217,7 +274,10 @@ impl QuillApp {
         layout: &ShellLayout,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !self.sidebar_hideable(layout) || !layout.list_column_hidden() {
+        if !self.sidebar_hideable(layout)
+            || !layout.list_column_hidden()
+            || (!layout.drawer() && !self.frame.sidebar.hidden())
+        {
             return None;
         }
         let full = layout.gutter() + layout.list? + self.folder_rail_width();
@@ -248,8 +308,9 @@ impl QuillApp {
                     }))
                     // In the drawer band a click at the edge holds it open.
                     .when(layout.drawer(), |this| {
-                        this.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.hold_sidebar_drawer(cx);
+                            this.focus_revealed_sidebar(window, cx);
                         }))
                     })
                     .into_any_element(),
@@ -296,7 +357,7 @@ impl QuillApp {
                     },
                 )
                 .content(surface)
-                .into_any_element(),
+                .focus_trap("sidebar-drawer-layer", &self.frame.focus_drawer),
             );
         }
         // The whole column's width takes the pointer from the first frame,

@@ -105,6 +105,15 @@ fn format_last_message_summary(chat: &ChatSummary) -> String {
     }
 }
 
+/// Normalize a `RowTopic.name` for speech and menu labels: strip the synthetic
+/// `"# "` prefix added for the General topic, filter display control characters,
+/// and collapse whitespace onto a single line.
+pub fn clean_forum_topic_name(raw: &str) -> Option<String> {
+    let stripped = raw.strip_prefix("# ").unwrap_or(raw);
+    let cleaned = one_line_trimmed(stripped);
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
 /// Active topic name for the forum row (`jump` target when set, else the
 /// first listed topic, which is ordered by `last_message_id` — even though
 /// the visual message line does not repeat the topic name when `jump` is `None`).
@@ -113,9 +122,7 @@ fn active_forum_topic_name(forum: &RowForum) -> Option<String> {
         .jump
         .and_then(|id| forum.topics.iter().find(|topic| topic.id == id))
         .or_else(|| forum.topics.first())?;
-    let stripped = topic.name.strip_prefix("# ").unwrap_or(&topic.name);
-    let cleaned = one_line_trimmed(stripped);
-    (!cleaned.is_empty()).then_some(cleaned)
+    clean_forum_topic_name(&topic.name)
 }
 
 /// Format a chat-list row's cohesive flat `aria_label` in Unigram's 9-segment order:

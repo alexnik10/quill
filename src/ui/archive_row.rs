@@ -134,6 +134,8 @@ impl QuillApp {
     pub(super) fn archive_row_element(
         &mut self,
         height: Pixels,
+        selecting: bool,
+        pos_in_set: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let summary = self
@@ -154,7 +156,7 @@ impl QuillApp {
             .rounded(self.list_row_corners(cx))
             .cursor_pointer()
             .pressable(cx.theme())
-            .role(Role::Button)
+            .map(|row| super::chat_list_a11y::chat_list_aux_row_role(row, selecting))
             .aria_label(format_archive_row_label(
                 summary.unread_chats,
                 Some(&summary.text()),
@@ -197,13 +199,18 @@ impl QuillApp {
                             ),
                     ),
             )
-            .map(|row| self.chat_list_nav_row(row, ListRow::Archive, false, cx))
+            .map(|row| self.chat_list_nav_row(row, ListRow::Archive, false, pos_in_set, cx))
             .into_any_element()
     }
 
     /// The collapsed archive: a slim bar with the title and the badge
     /// (`PaintCollapsedRow`, `st::dialogsImportantBarHeight`).
-    pub(super) fn archive_bar_element(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn archive_bar_element(
+        &mut self,
+        selecting: bool,
+        pos_in_set: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let summary = self.session().and_then(|s| s.archive_row_summary());
         let unread_chats = summary.as_ref().map_or(0, |s| s.unread_chats);
         let badge = summary.and_then(|s| s.badge());
@@ -218,7 +225,7 @@ impl QuillApp {
             .justify_between()
             .cursor_pointer()
             .pressable(cx.theme())
-            .role(Role::Button)
+            .map(|row| super::chat_list_a11y::chat_list_aux_row_role(row, selecting))
             .aria_label(format_archive_row_label(unread_chats, None))
             // Clear on glass cards, as every chat row is.
             .bg(self.list_row_fill(cx))
@@ -232,7 +239,7 @@ impl QuillApp {
             )
             .child(div().text_sm().font_semibold().child(title()))
             .when_some(badge, |this, text| this.child(muted_badge(text, cx)))
-            .map(|row| self.chat_list_nav_row(row, ListRow::Archive, false, cx))
+            .map(|row| self.chat_list_nav_row(row, ListRow::Archive, false, pos_in_set, cx))
             .into_any_element()
     }
 

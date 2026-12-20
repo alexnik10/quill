@@ -731,3 +731,17 @@ fn unsupported_chat_gate_reason_beats_activity_and_draft() {
     chat.sender_actions.clear();
     assert_eq!(format_chat_row_label(&input_for(&chat)), expected);
 }
+
+#[test]
+fn clean_forum_topic_name_strips_general_prefix_and_sanitizes() {
+    assert_eq!(
+        clean_forum_topic_name("# General").as_deref(),
+        Some("General")
+    );
+    assert_eq!(
+        clean_forum_topic_name("# \u{202A}Основная\n  тема\u{202C}").as_deref(),
+        Some("Основная тема")
+    );
+    assert_eq!(clean_forum_topic_name("#   \t "), None);
+    assert_eq!(clean_forum_topic_name("   "), None);
+}

@@ -46,9 +46,9 @@ impl QuillApp {
         } else {
             list
         };
-        if mode == PaneMode::Ready {
+        let root = if mode == PaneMode::Ready {
             if self.folder_rail_active() {
-                return div()
+                div()
                     .id("sidebar-with-folder-rail")
                     .flex()
                     .w(self.list_width() + px(self.folder_rail_width()))
@@ -56,19 +56,26 @@ impl QuillApp {
                     .h_full()
                     .child(self.folder_rail(cx))
                     .child(list)
-                    .into_any_element();
+            } else {
+                list
             }
-            return list.into_any_element();
-        }
-        self.sidebar_auth(
-            list,
-            auth,
-            show_phone,
-            show_code,
-            show_password,
-            show_qr,
-            cx,
-        )
+        } else {
+            self.sidebar_auth(
+                list,
+                auth,
+                show_phone,
+                show_code,
+                show_password,
+                show_qr,
+                cx,
+            )
+        };
+        root.track_focus(&self.focus_sidebar)
+            .when(self.search_is_open(), |this| {
+                this.key_context(crate::ui::chat_list_keys::CHAT_LIST_CONTEXT)
+            })
+            .map(|this| self.chat_list_key_handlers(this, cx))
+            .into_any_element()
     }
 
     /// The column itself: its frame, the header and the list caption.
@@ -79,8 +86,6 @@ impl QuillApp {
         div()
             .id("sidebar")
             .when(mode != PaneMode::Ready, |this| this.overflow_y_scroll())
-            .track_focus(&self.focus_sidebar)
-            .map(|this| self.chat_list_key_handlers(this, cx))
             .w(self.list_width())
             .flex_none()
             .h_full()
@@ -180,7 +185,9 @@ impl QuillApp {
         };
         list = list.child(self.sidebar_search_field(story_stack, motion, cx));
         if self.search_is_open() {
-            let results = self.search_results(focus_visible, window, cx);
+            let search_focus_visible =
+                self.focus_sidebar.is_focused(window) && window.last_input_was_keyboard();
+            let results = self.search_results(search_focus_visible, window, cx);
             // The results fade in as the folder strip folds away.
             let results = div()
                 .flex()
@@ -235,21 +242,20 @@ impl QuillApp {
             let count = selected_chats.len();
             list = list.child(self.chat_select_bar(count, cx));
         }
+        let mut empty_state: Option<EmptyState> = None;
         if show_main_list && chats.is_empty() {
             let loading = self
                 .session()
                 .is_some_and(|s| !s.chat_list.main_paging.is_exhausted());
-            body = if loading && folder.is_none() {
+            if loading && folder.is_none() {
                 // kit Phase 9: skeleton rows while the first chat batch is
                 // still loading.
-                let mut loading_list = body;
                 for i in 0..4 {
-                    loading_list = loading_list.child(chat_list_skeleton_row(i, m));
+                    body = body.child(chat_list_skeleton_row(i, m));
                 }
-                loading_list
-            } else {
-                body.child(self.chat_list_empty(filter, folder, cx))
-            };
+            } else if !(filter == ChatListFilter::Unread && !archived.is_empty()) {
+                empty_state = Some(self.chat_list_empty(filter, folder, cx));
+            }
         }
         // kit Phase 3: the chat rows (main list + archive section) render
         // through a kit `VirtualList` — only the visible window builds
@@ -358,13 +364,19 @@ impl QuillApp {
             }
             self.keep_frozen_order(&mut archived, |chat| chat.id.0);
             if archived.is_empty() && filter == ChatListFilter::Archived {
-                body = body.child(
+                empty_state = Some(
                     EmptyState::new("chat-list-empty", IconName::Archive)
                         .title(tr(keys::Q_CHATLIST_NO_ARCHIVED_CHATS))
                         .hint(tr(keys::Q_CHATLIST_CHATS_YOU_ARCHIVE_STAY_HERE)),
                 );
             }
+            let main_ids: Option<std::collections::HashSet<ChatId>> = (filter
+                == ChatListFilter::Unread)
+                .then(|| chats.iter().map(|chat| chat.id).collect());
             for chat in archived {
+                if main_ids.as_ref().is_some_and(|ids| ids.contains(&chat.id)) {
+                    continue;
+                }
                 items.push(ChatListItem::Chat {
                     id: chat.id,
                     archived: true,
@@ -392,15 +404,56 @@ impl QuillApp {
                 .map(|item| ItemSize::new(px(0.), item.height()))
                 .collect(),
         );
+        let items_height: Pixels = items
+            .iter()
+            .map(ChatListItem::height)
+            .fold(px(0.), |acc, h| acc + h);
         self.restore_chat_list_top(&items);
         self.chat_list.begin_row_pass();
         self.chat_list.items = items;
+        let total_selectable_rows = self.reconcile_list_highlight(window);
+        let rows_selecting = self.rows_selecting();
         self.chat_list.folder_tags = folder_tags;
-        let rows = self.chat_list_rows(sizes, focus_visible, window, cx);
+        let (empty_description, empty_overlay) = match empty_state {
+            Some(state) if total_selectable_rows == 0 => {
+                let summary = state.summary_text();
+                (
+                    (!summary.is_empty()).then_some(summary),
+                    Some(state.presentational()),
+                )
+            }
+            Some(state) => (None, Some(state)),
+            None => (None, None),
+        };
+        let rows = self.chat_list_rows(
+            sizes,
+            focus_visible,
+            rows_selecting,
+            total_selectable_rows,
+            empty_description,
+            window,
+            cx,
+        );
         let rows = self.folder_slide_rows(rows, window, cx);
         // Over the empty state too: an empty folder can be swiped away.
         let swipe = self.section_swipe_layer(SwipeSurface::ChatList, cx);
-        let body = body.relative().child(rows).child(swipe);
+        let body = body
+            .relative()
+            .child(rows)
+            .when_some(empty_overlay, |body, state| {
+                body.child(
+                    div()
+                        .absolute()
+                        .top(items_height)
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .flex()
+                        .flex_col()
+                        .child(state),
+                )
+            })
+            .child(swipe);
         self.chat_list_header_over(list, body.into_any_element(), cx)
     }
 
@@ -411,9 +464,9 @@ impl QuillApp {
         filter: ChatListFilter,
         folder: Option<i32>,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> EmptyState {
         let id = "chat-list-empty";
-        let state = if let ChatListFilter::Community(community_id) = filter {
+        if let ChatListFilter::Community(community_id) = filter {
             // Parity slice `parity:communities-chatlist-mode`: a missing
             // pack means the fetch hasn't landed yet (entering the mode
             // fires `getCommunityFullInfo` when live), so it spins like the
@@ -468,17 +521,20 @@ impl QuillApp {
                         .primary()
                         .on_click(cx.listener(|this, _, _, cx| this.open_contacts_tab(cx))),
                 )
-        };
-        state.into_any_element()
+        }
     }
 
     /// The virtual list of chat rows with its pointer handlers and the
     /// stories pull.
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     fn chat_list_rows(
         &mut self,
         sizes: Rc<Vec<ItemSize<Pixels>>>,
         focus_visible: bool,
+        selecting: bool,
+        total_selectable_rows: usize,
+        empty_description: Option<SharedString>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -492,10 +548,27 @@ impl QuillApp {
             cx.entity(),
             "chat-list",
             sizes,
-            |this: &mut QuillApp, range, _window, cx| {
+            move |this: &mut QuillApp, range, _window, cx| {
                 this.chat_list.keys.note_rendered_items(&range);
+                let mut pos_in_set = this
+                    .chat_list
+                    .items
+                    .iter()
+                    .take(range.start)
+                    .filter(|item| item.list_row().is_some())
+                    .count();
                 range
-                    .map(|ix| this.chat_list_item_element(ix, cx))
+                    .map(|ix| {
+                        if this
+                            .chat_list
+                            .items
+                            .get(ix)
+                            .is_some_and(|item| item.list_row().is_some())
+                        {
+                            pos_in_set += 1;
+                        }
+                        this.chat_list_item_element(ix, selecting, pos_in_set, cx)
+                    })
                     .collect::<Vec<_>>()
             },
         )
@@ -519,11 +592,27 @@ impl QuillApp {
                 .children(pull_gap),
         );
         let reordering = self.chat_list.pin.held().is_some();
+        let list_role = if selecting {
+            gpui_kit::Role::List
+        } else {
+            gpui_kit::Role::ListBox
+        };
         div()
             .id("chat-rows")
             .debug_selector(|| "chat-list-rows".into())
-            .role(gpui_kit::Role::Group)
+            .role(list_role)
+            .aria_size_of_set(total_selectable_rows)
+            .when_some(empty_description, |el, desc| el.aria_description(desc))
             .a11y_tag(quill::agent::ui_driver::redact::PART_ROWS)
+            .track_focus(&self.chat_list.focus_chat_list)
+            .key_context(crate::ui::chat_list_keys::CHAT_LIST_CONTEXT)
+            .on_action(cx.listener(
+                |this, _: &gpui_kit::component::menu::ShowContextMenu, window, cx| {
+                    if !this.open_highlighted_row_context_menu(window, cx) {
+                        cx.propagate();
+                    }
+                },
+            ))
             .relative()
             .flex()
             .flex_col()
@@ -585,7 +674,7 @@ impl QuillApp {
         show_password: bool,
         show_qr: bool,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         let list = list
             .child(
                 div()
@@ -741,7 +830,6 @@ impl QuillApp {
                     .child(tr(keys::Q_CHATLIST_SCAN_WITH_A_LOGGED_IN)),
             )
         })
-        .into_any_element()
     }
 }
 
