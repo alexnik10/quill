@@ -309,3 +309,14 @@ Changed by the Quill project in 2026:
 (`malloc_zone_pressure_relief(NULL, 0)`) after `release_idle_drawables()`
 and dropping the window mutex so macOS reclaims freed startup pages once
 the window settles or becomes occluded.
+
+## Pair Ctrl+LeftDown and LeftUp across early Control release
+
+Changed by the Quill project in 2026 (`src/synthetic_right_click.rs`,
+`src/window.rs`, `src/gpui_platform_macos.rs`):
+Added std-only `SyntheticRightClick` (tested cross-platform by
+`scripts/test-synthetic-right-click.sh`) on `MacWindowState` so a
+`LeftMouseDown` translated to `MouseButton::Right` via `Control` keeps its
+matching `LeftMouseUp` mapped to `MouseButton::Right` even if `Control` is
+released before the mouse button. Resets on non-Control left press/release,
+`dragging_session_ended`, and window deactivation.

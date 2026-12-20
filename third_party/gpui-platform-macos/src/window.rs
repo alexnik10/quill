@@ -708,6 +708,8 @@ impl FrameIdle {
     }
 }
 
+use crate::synthetic_right_click::SyntheticRightClick;
+
 struct MacWindowState {
     handle: AnyWindowHandle,
     foreground_executor: ForegroundExecutor,
@@ -755,6 +757,7 @@ struct MacWindowState {
     external_files_dragged: bool,
     // Whether the next left-mouse click is also the focusing click.
     first_mouse: bool,
+    synthetic_right_click: SyntheticRightClick,
     // When true, the whole content view is reported as app-owned titlebar content via
     // `_opaqueRectForWindowMoveWhenInTitlebar`, so AppKit does not drag the window from
     // the titlebar or delay titlebar clicks (a delay first observed on macOS 27). Such
@@ -1255,6 +1258,7 @@ impl MacWindow {
                 do_command_handled: None,
                 external_files_dragged: false,
                 first_mouse: false,
+                synthetic_right_click: SyntheticRightClick::default(),
                 app_owns_titlebar_drag,
                 fullscreen_restore_bounds: Bounds::default(),
                 is_exiting_fullscreen: false,
@@ -3276,61 +3280,56 @@ extern "C" fn handle_view_event(this: &AnyObject, _: Sel, native_event: *mut Any
 
         match &mut event {
             PlatformInput::MouseDown(
-                event @ MouseDownEvent {
+                mouse_down @ MouseDownEvent {
                     button: MouseButton::Left,
-                    modifiers: Modifiers { control: true, .. },
                     ..
                 },
             ) => {
-                // On mac, a ctrl-left click should be handled as a right click.
-                *event = MouseDownEvent {
-                    button: MouseButton::Right,
-                    modifiers: Modifiers {
-                        control: false,
-                        ..event.modifiers
-                    },
-                    click_count: 1,
-                    ..*event
-                };
+                if lock
+                    .synthetic_right_click
+                    .map_left_down(mouse_down.modifiers.control)
+                {
+                    *mouse_down = MouseDownEvent {
+                        button: MouseButton::Right,
+                        modifiers: Modifiers {
+                            control: false,
+                            ..mouse_down.modifiers
+                        },
+                        click_count: 1,
+                        ..*mouse_down
+                    };
+                } else if lock.first_mouse {
+                    // Handles focusing click.
+                    *mouse_down = MouseDownEvent {
+                        first_mouse: true,
+                        ..*mouse_down
+                    };
+                    lock.first_mouse = false;
+                }
             }
-
-            // Handles focusing click.
-            PlatformInput::MouseDown(
-                event @ MouseDownEvent {
-                    button: MouseButton::Left,
-                    ..
-                },
-            ) if (lock.first_mouse) => {
-                *event = MouseDownEvent {
-                    first_mouse: true,
-                    ..*event
-                };
-                lock.first_mouse = false;
-            }
-
-            // Because we map a ctrl-left_down to a right_down -> right_up let's ignore
-            // the ctrl-left_up to avoid having a mismatch in button down/up events if the
-            // user is still holding ctrl when releasing the left mouse button
             PlatformInput::MouseUp(
-                event @ MouseUpEvent {
+                mouse_up @ MouseUpEvent {
                     button: MouseButton::Left,
-                    modifiers: Modifiers { control: true, .. },
                     ..
                 },
             ) => {
-                *event = MouseUpEvent {
-                    button: MouseButton::Right,
-                    modifiers: Modifiers {
-                        control: false,
-                        ..event.modifiers
-                    },
-                    click_count: 1,
-                    ..*event
-                };
+                if lock
+                    .synthetic_right_click
+                    .map_left_up(mouse_up.modifiers.control)
+                {
+                    *mouse_up = MouseUpEvent {
+                        button: MouseButton::Right,
+                        modifiers: Modifiers {
+                            control: false,
+                            ..mouse_up.modifiers
+                        },
+                        click_count: 1,
+                        ..*mouse_up
+                    };
+                }
             }
-
             _ => {}
-        };
+        }
 
         match &event {
             PlatformInput::MouseDown(_) => {
@@ -3622,8 +3621,11 @@ fn report_display_change(window_state: &Rc<Mutex<MacWindowState>>) {
 extern "C" fn window_did_change_key_status(this: &AnyObject, selector: Sel, _: *mut AnyObject) {
     let signal_at = PlatformFrameSignal::capture(gpui_scheduler::Instant::now);
     let window_state = unsafe { get_window_state(this) };
-    let lock = window_state.lock();
+    let mut lock = window_state.lock();
     let is_active = lock.native_window().isKeyWindow();
+    if !is_active {
+        lock.synthetic_right_click.reset();
+    }
 
     // AppKit also unhides the cursor on activation changes, so mirror that here.
     lock.cursor_visible.store(true, Ordering::Relaxed);
@@ -4322,6 +4324,7 @@ extern "C" fn dragging_session_ended(
     {
         let mut lock = window_state.lock();
         lock.synthetic_drag_counter += 1;
+        lock.synthetic_right_click.reset();
         lock.last_left_mouse_down_event = None;
     }
     send_file_drop_event(window_state, FileDropEvent::Ended);

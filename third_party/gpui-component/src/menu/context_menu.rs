@@ -5,10 +5,10 @@ use std::{
 
 use gpui::{
     Anchor, AnyElement, App, Bounds, Context, DismissEvent, Element, ElementId, Entity,
-    FocusHandle, Focusable, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
+    FocusHandle, Focusable, Global, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId,
     InteractiveElement, IntoElement, KeyBinding, LayoutId, LongPressEvent, MouseButton,
-    MouseDownEvent, ParentElement, Pixels, Point, Position, Style, StyleRefinement, Styled,
-    Subscription, TouchPhase, Window, actions, anchored, deferred, div, point,
+    MouseDownEvent, ParentElement, Pixels, PlatformInput, Point, Position, Style, StyleRefinement,
+    Styled, Subscription, TouchPhase, Window, actions, anchored, deferred, div, point,
     prelude::FluentBuilder as _, px,
 };
 
@@ -192,6 +192,12 @@ struct ContextMenuSharedState {
     selection_input: Option<AnyInputState>,
     open: bool,
     position: Point<Pixels>,
+    /// For triggers sharing an `ElementId::CodeLocation` fallback, tracks
+    /// whether one of them claimed drawing the open menu during prepaint this
+    /// frame, and whether a post-draw check is already queued to close an
+    /// orphaned menu whose trigger moved away.
+    drawn_this_frame: bool,
+    draw_check_queued: bool,
     /// Registered on this element's dispatch node every frame and never
     /// focused, so the menu can resolve its shortcut hints against the
     /// trigger's key contexts on the frame it opens: GPUI looks a handle up in
@@ -199,6 +205,12 @@ struct ContextMenuSharedState {
     trigger_focus_handle: Option<FocusHandle>,
     _subscription: Option<Subscription>,
 }
+
+/// Recursion guard set while an occluded context menu re-dispatches a
+/// dismissing right press to the target underneath.
+struct PassingRightClick;
+
+impl Global for PassingRightClick {}
 
 pub struct ContextMenuState {
     element: Option<AnyElement>,
@@ -223,6 +235,8 @@ impl Default for ContextMenuState {
                 selection_input: None,
                 open: false,
                 position: Default::default(),
+                drawn_this_frame: false,
+                draw_check_queued: false,
                 trigger_focus_handle: None,
                 _subscription: None,
             })),
@@ -237,6 +251,7 @@ impl Default for ContextMenuState {
 /// menu is rendered once per frame rather than once per row.
 struct DeferredMenu {
     draws: Rc<Cell<bool>>,
+    shared_state: std::rc::Weak<RefCell<ContextMenuSharedState>>,
     menu_view: Entity<PopupMenu>,
     position: Point<Pixels>,
     anchor: Anchor,
@@ -280,12 +295,38 @@ impl DeferredMenu {
     }
 
     /// Covers the window, so that what is behind the open menu does not
-    /// scroll, nor take the closing click when `occlude` is set.
+    /// scroll, nor take the closing left click when `occlude` is set. A right
+    /// press outside the menu closes it (in capture via `on_mouse_down_out`)
+    /// and is re-dispatched once the menu is gone so the target beneath opens
+    /// in a single right-click.
     fn scroll_blocker(&self, window: &Window) -> gpui::Div {
+        let shared_state = self.shared_state.clone();
         div()
             .w(window.bounds().size.width)
             .h(window.bounds().size.height)
-            .when(self.occlude, |this| this.occlude())
+            .when(self.occlude, |this| {
+                this.occlude()
+                    .on_mouse_down(MouseButton::Right, move |press, window, cx| {
+                        if cx.has_global::<PassingRightClick>() {
+                            return;
+                        }
+                        let press = press.clone();
+                        let shared_state = shared_state.clone();
+                        window.defer(cx, move |window, cx| {
+                            if shared_state
+                                .upgrade()
+                                .is_some_and(|state| state.borrow().open)
+                            {
+                                return;
+                            }
+                            window.draw(cx).clear(cx);
+                            cx.set_global(PassingRightClick);
+                            window.dispatch_event(PlatformInput::MouseDown(press), cx);
+                            cx.remove_global::<PassingRightClick>();
+                            window.refresh();
+                        });
+                    })
+            })
             .on_scroll(|_, _, cx| {
                 cx.stop_propagation();
             })
@@ -381,7 +422,10 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
             cx,
             |this, state: &mut ContextMenuState, window, cx| {
                 let (position, open) = {
-                    let shared_state = state.shared_state.borrow();
+                    let mut shared_state = state.shared_state.borrow_mut();
+                    if shared_state.open && matches!(this.id, ElementId::CodeLocation(_)) {
+                        shared_state.drawn_this_frame = false;
+                    }
                     (shared_state.position, shared_state.open)
                 };
                 state
@@ -395,6 +439,7 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
                     .filter(|menu| open && !menu.read(cx).is_empty())
                     .map(|menu_view| DeferredMenu {
                         draws: draws_menu.clone(),
+                        shared_state: Rc::downgrade(&state.shared_state),
                         menu_view,
                         position,
                         anchor,
@@ -440,8 +485,59 @@ impl<E: ParentElement + Styled + IntoElement + 'static> Element for ContextMenu<
         {
             window.set_focus_handle(trigger_focus, cx);
         }
-        let position = request_layout.shared_state.borrow().position;
-        request_layout.draws_menu.set(bounds.contains(&position));
+        if let ElementId::CodeLocation(_) = self.id {
+            let needs_check = {
+                let mut shared = request_layout.shared_state.borrow_mut();
+                if shared.open && !shared.drawn_this_frame && bounds.contains(&shared.position) {
+                    shared.drawn_this_frame = true;
+                    request_layout.draws_menu.set(true);
+                    false
+                } else if shared.open && !shared.drawn_this_frame && !shared.draw_check_queued {
+                    shared.draw_check_queued = true;
+                    true
+                } else {
+                    false
+                }
+            };
+            if needs_check {
+                let weak_shared = Rc::downgrade(&request_layout.shared_state);
+                window.defer(cx, move |window, cx| {
+                    let Some(shared) = weak_shared.upgrade() else {
+                        return;
+                    };
+                    let (menu_view, previous_focus) = {
+                        let mut state = shared.borrow_mut();
+                        state.draw_check_queued = false;
+                        if !state.open || state.drawn_this_frame {
+                            return;
+                        }
+                        state.open = false;
+                        state.selection_input = None;
+                        state._subscription = None;
+                        state.menu_view.take()
+                    }
+                    .map(|menu| {
+                        let previous = menu.read(cx).previous_focus_handle.clone();
+                        (Some(menu), previous)
+                    })
+                    .unwrap_or((None, None));
+                    if let Some(menu) = menu_view {
+                        let focus = menu.read(cx).focus_handle.clone();
+                        if (focus.is_focused(window) || focus.contains_focused(window, cx))
+                            && let Some(previous) = previous_focus.as_ref()
+                        {
+                            window.focus(previous, cx);
+                        }
+                    }
+                    window.refresh();
+                });
+            }
+        } else {
+            // Unique element ID: this trigger alone owns its menu state, so a
+            // shift/scroll before the deferred frame must still draw the menu
+            // instead of stranding `open = true` with focus trapped on it.
+            request_layout.draws_menu.set(true);
+        }
         if let Some(element) = &mut request_layout.element {
             element.prepaint(window, cx);
         }
@@ -586,6 +682,8 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
         shared_state.selection_input = None;
         shared_state._subscription = None;
         shared_state.open = false;
+        shared_state.drawn_this_frame = false;
+        shared_state.draw_check_queued = false;
     }
 
     // Use defer to build the menu in the next frame, avoiding race conditions
@@ -614,6 +712,8 @@ fn open_menu(trigger: &Rc<Trigger>, position: Point<Pixels>, window: &mut Window
                 let mut shared_state = shared_state.borrow_mut();
                 shared_state.position = position;
                 shared_state.open = true;
+                shared_state.drawn_this_frame = false;
+                shared_state.draw_check_queued = false;
             }
             let trigger_focus_handle = shared_state.borrow().trigger_focus_handle.clone();
             menu.update(cx, |menu, cx| {

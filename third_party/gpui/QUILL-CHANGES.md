@@ -1118,3 +1118,14 @@ refresh rate instead of being capped to 30 fps in power-saver mode:
 - `src/window.rs`: `minimum_frame_interval` delegates to
   `crate::frame_limit::minimum_frame_interval` and passes `high_rate_input` from
   the frame pacer.
+
+## Flush dirty frame before mouse-down hit-testing
+
+Changed by the Quill project in 2026:
+`src/window.rs` (`Window::dispatch_event`): when the window was already dirty
+before `last_input_modality` changed, flush `self.draw(cx).clear(cx)` before
+calling `dispatch_mouse_event` on a `MouseDownEvent` (matching
+`dispatch_key_event`), so clicks after a scroll, list recycle, layout shift or
+state update hit-test the live layout instead of the previous frame.
+`MouseMove`, `Scroll`, `MouseUp`, and dirtiness caused only by flipping
+`last_input_modality` do not flush.

@@ -428,3 +428,19 @@ Changed by the Quill project in 2026 (`src/button/{mod.rs,button.rs,toggle.rs}`,
   duplicating the matching tooltip.
 
 Re-apply when re-vendoring.
+
+## Right-click pass-through and orphan guard on ContextMenu
+
+Changed by the Quill project in 2026 (`src/menu/context_menu.rs`):
+- `DeferredMenu::scroll_blocker`: when `self.occlude` is true, a
+  `MouseButton::Right` press outside the open menu lets capture-phase
+  `on_mouse_down_out` dismiss it and then re-dispatches the press after clearing
+  the drawn frame (`defer -> draw().clear() -> dispatch_event`) with a
+  `PassingRightClick` recursion guard and an open-state check so switching
+  menus takes one right-click while left-clicks outside remain dismiss-only.
+- `ContextMenu::request_layout` / `prepaint` / `open_menu`: unique-ID triggers
+  always draw their open menu even if the trigger shifts or scrolls before the
+  deferred frame; `ElementId::CodeLocation` fallback triggers still
+  disambiguate by `bounds.contains(&position)`, and if no trigger claims the
+  open menu during prepaint, a deferred check closes it and restores focus
+  instead of stranding `open = true` invisible.

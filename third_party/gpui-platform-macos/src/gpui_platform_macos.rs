@@ -14,6 +14,7 @@ mod link_pace;
 pub mod notification_extras;
 mod pasteboard;
 mod quick_look;
+mod synthetic_right_click;
 mod system_notifications;
 
 #[cfg(feature = "screen-capture")]

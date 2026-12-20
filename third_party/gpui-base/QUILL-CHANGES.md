@@ -418,3 +418,15 @@ Changed by the Quill project in 2026
 `shift-insert` to `Paste` everywhere but macOS, registered before `ctrl-v` so
 menus continue to show `Ctrl+V`; `input/base/text_spans.rs` tests both the
 binding and the displayed shortcut.
+
+## Open input context menus on right-down and inside deferred popovers
+
+Changed by the Quill project in 2026 (`src/input/base/state.rs`):
+- `handle_right_click_menu`: removed the overbroad
+  `GlobalState::is_in_deferred_context` early return that dropped the first
+  right-click on an input whenever any `Popover`, `DropdownMenu`, `Select`,
+  `Combobox`, or `list_popup` was open.
+- `on_mouse_down` / `on_mouse_up`: removed `pending_context_menu` and call
+  `handle_right_click_menu` directly on `MouseButton::Right` press so slight
+  pointer drift between down and up (or a mismatched button release) cannot drop
+  the input context menu, matching `ContextMenu` and macOS behavior.

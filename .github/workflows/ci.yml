@@ -189,6 +189,8 @@ jobs:
       # their shared idle-frame decision is std-only and tested standalone.
       - name: tests (vendored GPUI frame idle)
         run: bash scripts/test-frame-idle.sh
+      - name: tests (vendored macOS Ctrl+click pairing)
+        run: bash scripts/test-synthetic-right-click.sh
       - name: tests (vendored GPUI refresh interval)
         run: bash scripts/test-refresh-interval.sh
       - name: tests (vendored GPUI window list)

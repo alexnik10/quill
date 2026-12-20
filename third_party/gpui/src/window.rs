@@ -7371,6 +7371,7 @@ impl Window {
         // Track input modality for focus-visible styling and hover suppression.
         // Hover is suppressed during keyboard modality so that keyboard navigation
         // doesn't show hover highlights on the item under the mouse cursor.
+        let dirty_before_modality = self.invalidator.is_dirty();
         let old_modality = self.last_input_modality;
         self.last_input_modality = match &event {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,
@@ -7522,6 +7523,17 @@ impl Window {
         };
 
         if let Some(any_mouse_event) = event.mouse_event() {
+            // QUILL: flush an already-dirty frame before hit-testing a discrete
+            // press so clicks after a scroll, list recycle or state update hit
+            // the live layout (matching `dispatch_key_event`). Ignore dirtiness
+            // caused only by flipping `last_input_modality` above.
+            if dirty_before_modality
+                && any_mouse_event.is::<crate::MouseDownEvent>()
+                && self.invalidator.is_dirty()
+                && self.invalidator.not_drawing()
+            {
+                self.draw(cx).clear(cx);
+            }
             self.dispatch_mouse_event(any_mouse_event, cx);
         } else if let Some(any_key_event) = event.keyboard_event() {
             self.dispatch_key_event(any_key_event, cx);

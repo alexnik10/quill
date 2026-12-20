@@ -656,7 +656,6 @@ pub struct InputBaseState<M: InputModeKind> {
     context_menu_handler: Option<
         Rc<dyn Fn(NativeMenu, InputContextMenuCapabilities, Point<Pixels>, &mut Window, &mut App)>,
     >,
-    pending_context_menu: Option<(Point<Pixels>, usize, Option<InputHit>)>,
     context_menu_offset: Option<usize>,
     context_menu_hit: Option<InputHit>,
 
@@ -1199,7 +1198,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             diagnostic_popover: None,
             spelling: None,
             context_menu_handler: None,
-            pending_context_menu: None,
             context_menu_offset: None,
             context_menu_hit: None,
             enable_context_menu: true,
@@ -2898,9 +2896,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         if self.disabled {
             return;
         }
-        if crate::GlobalState::is_in_deferred_context(cx) {
-            return;
-        }
 
         self.context_menu_offset = Some(offset);
         self.context_menu_hit = hit;
@@ -3172,14 +3167,15 @@ impl<M: InputModeKind> InputBaseState<M> {
             return;
         }
 
-        // Show Mouse context menu
+        // Show Mouse context menu on press so pointer drift between down and
+        // up (or a mismatched button release) cannot drop the menu.
         if event.button == MouseButton::Right {
             if self.enable_context_menu {
                 let hit = self.hit_test(event.position);
                 if !self.active_selection().contains(offset) {
                     self.move_to(offset, None, cx);
                 }
-                self.pending_context_menu = Some((event.position, offset, hit));
+                self.handle_right_click_menu(event.position, offset, hit, window, cx);
             }
             return;
         }
@@ -3215,15 +3211,10 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     pub(super) fn on_mouse_up(
         &mut self,
-        event: &MouseUpEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        _event: &MouseUpEvent,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
     ) {
-        if event.button == MouseButton::Right {
-            if let Some((position, offset, hit)) = self.pending_context_menu.take() {
-                self.handle_right_click_menu(position, offset, hit, window, cx);
-            }
-        }
         if self.active_selection().is_empty() {
             self.active_selection_mut().reversed = false;
         }
@@ -8866,13 +8857,23 @@ mod tests {
             assert!(input.read(cx).has_selection_focus(window, cx));
         });
 
+        // An open deferred popover must not drop the input's context menu.
+        cx.update(|window, cx| {
+            let _popover = crate::GlobalState::register_deferred_popover(cx);
+            assert!(crate::GlobalState::is_in_deferred_context(cx));
+            input.update(cx, |state, cx| {
+                state.handle_right_click_menu(point(px(0.), px(0.)), 0, None, window, cx);
+            });
+        });
+        assert_eq!(calls.get(), 3);
+
         cx.update(|window, cx| {
             input.update(cx, |state, cx| {
                 state.disabled = true;
                 state.handle_right_click_menu(point(px(0.), px(0.)), 0, None, window, cx);
             })
         });
-        assert_eq!(calls.get(), 2);
+        assert_eq!(calls.get(), 3);
     }
 
     #[gpui::test]

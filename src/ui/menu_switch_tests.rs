@@ -369,3 +369,376 @@ fn occluded_kit_context_menu_absorbs_outside_click(cx: &mut TestAppContext) {
         "once the menu is dismissed, clicking reaches the element underneath"
     );
 }
+
+struct OccludedMixed {
+    quill_menu: bool,
+    picked: Rc<Cell<Option<usize>>>,
+}
+
+impl Render for OccludedMixed {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let kit = (0..2).map(|index| {
+            let picked = self.picked.clone();
+            div()
+                .id(("occluded-kit-trigger", index))
+                .w(px(300.))
+                .h(px(300.))
+                .context_menu(move |menu: PopupMenu, _, _| {
+                    let picked = picked.clone();
+                    menu.item(
+                        PopupMenuItem::new("Pick").on_click(move |_, _, _| picked.set(Some(index))),
+                    )
+                })
+                .occlude(true)
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_row()
+            .children(kit)
+            .child(
+                div()
+                    .id("occluded-quill-target")
+                    .w(px(300.))
+                    .h(px(300.))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|this, _, _, cx| {
+                            this.quill_menu = true;
+                            cx.notify();
+                        }),
+                    ),
+            )
+            .when(self.quill_menu, |root| {
+                root.child(
+                    DismissLayer::menu(
+                        "occluded-quill-menu",
+                        cx.listener(|this, _, _, cx| {
+                            this.quill_menu = false;
+                            cx.notify();
+                        }),
+                    )
+                    .anchored(
+                        point(px(620.), px(10.)),
+                        div().w(px(100.)).h(px(100.)),
+                        quill::layout_style::CLASSIC.look,
+                        cx,
+                    ),
+                )
+            })
+    }
+}
+
+#[gpui_kit::test]
+fn occluded_kit_context_menu_switches_on_single_right_click(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let picked = Rc::new(Cell::new(None));
+    let (view, vcx) = cx.add_window_view({
+        let picked = picked.clone();
+        move |_, _| OccludedMixed {
+            quill_menu: false,
+            picked,
+        }
+    });
+    vcx.simulate_resize(size(px(900.), px(300.)));
+    vcx.run_until_parked();
+    let quill_menu = |vcx: &mut VisualTestContext| view.read_with(vcx, |m, _| m.quill_menu);
+
+    // Occluded kit -> occluded kit in one right-click.
+    press(vcx, point(px(10.), px(10.)));
+    press(vcx, point(px(310.), px(10.)));
+    pick(vcx, point(px(40.), px(27.)));
+    assert_eq!(picked.get(), None, "the first occluded kit menu closed");
+    press(vcx, point(px(10.), px(10.)));
+    press(vcx, point(px(310.), px(10.)));
+    pick(vcx, point(px(340.), px(27.)));
+    assert_eq!(
+        picked.get(),
+        Some(1),
+        "the second occluded kit menu opened on the first right-click"
+    );
+
+    // Occluded kit -> Quill DismissLayer::menu in one right-click.
+    picked.set(None);
+    press(vcx, point(px(10.), px(10.)));
+    press(vcx, point(px(610.), px(200.)));
+    assert!(
+        quill_menu(vcx),
+        "Quill's menu opened in one right-click over an occluded kit menu"
+    );
+    pick(vcx, point(px(40.), px(27.)));
+    assert_eq!(picked.get(), None, "the occluded kit menu closed");
+    assert!(!quill_menu(vcx));
+
+    // Quill DismissLayer::menu -> occluded kit in one right-click.
+    press(vcx, point(px(610.), px(200.)));
+    assert!(quill_menu(vcx));
+    press(vcx, point(px(310.), px(10.)));
+    assert!(!quill_menu(vcx), "Quill's menu closed");
+    pick(vcx, point(px(340.), px(27.)));
+    assert_eq!(
+        picked.get(),
+        Some(1),
+        "the occluded kit menu opened in one right-click"
+    );
+}
+
+struct ShiftingMenuHost {
+    offset_y: Pixels,
+    focus: gpui_kit::FocusHandle,
+    picked: Rc<Cell<u32>>,
+    with_id: bool,
+}
+
+impl Render for ShiftingMenuHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let picked = self.picked.clone();
+        let body = if self.with_id {
+            div()
+                .id("shift-unique")
+                .mt(self.offset_y)
+                .w(px(160.))
+                .h(px(40.))
+                .context_menu(move |menu: PopupMenu, _, _| {
+                    let picked = picked.clone();
+                    menu.item(
+                        PopupMenuItem::new("Pick")
+                            .on_click(move |_, _, _| picked.set(picked.get() + 1)),
+                    )
+                })
+                .into_any_element()
+        } else {
+            div()
+                .mt(self.offset_y)
+                .w(px(160.))
+                .h(px(40.))
+                .context_menu(move |menu: PopupMenu, _, _| {
+                    let picked = picked.clone();
+                    menu.item(
+                        PopupMenuItem::new("Pick")
+                            .on_click(move |_, _, _| picked.set(picked.get() + 1)),
+                    )
+                })
+                .into_any_element()
+        };
+        div().size_full().track_focus(&self.focus).child(body)
+    }
+}
+
+#[gpui_kit::test]
+fn shifted_context_menu_trigger_never_strands_focus_or_invisible_menu(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+
+    // Unique-ID trigger shifts between MouseDown and the deferred frame: menu still draws.
+    let picked = Rc::new(Cell::new(0));
+    let (view, vcx) = cx.add_window_view({
+        let picked = picked.clone();
+        move |window, cx| {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            ShiftingMenuHost {
+                offset_y: px(0.),
+                focus,
+                picked,
+                with_id: true,
+            }
+        }
+    });
+    vcx.simulate_resize(size(px(400.), px(400.)));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+
+    vcx.simulate_mouse_down(
+        point(px(20.), px(20.)),
+        MouseButton::Right,
+        Modifiers::default(),
+    );
+    view.update(vcx, |this, cx| {
+        this.offset_y = px(200.);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    pick(vcx, point(px(40.), px(37.)));
+    assert_eq!(
+        picked.get(),
+        1,
+        "unique-ID context menu draws even after trigger shifted before deferred frame"
+    );
+
+    // CodeLocation trigger (no ID) shifts away before prepaint: closes cleanly and restores focus.
+    let picked = Rc::new(Cell::new(0));
+    let (view, vcx) = cx.add_window_view({
+        let picked = picked.clone();
+        move |window, cx| {
+            let focus = cx.focus_handle();
+            focus.focus(window, cx);
+            ShiftingMenuHost {
+                offset_y: px(0.),
+                focus,
+                picked,
+                with_id: false,
+            }
+        }
+    });
+    let host_focus = view.read_with(vcx, |v, _| v.focus.clone());
+    vcx.simulate_resize(size(px(400.), px(400.)));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+
+    vcx.simulate_mouse_down(
+        point(px(20.), px(20.)),
+        MouseButton::Right,
+        Modifiers::default(),
+    );
+    view.update(vcx, |this, cx| {
+        this.offset_y = px(200.);
+        cx.notify();
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        assert_eq!(
+            window.focused(cx).as_ref(),
+            Some(&host_focus),
+            "orphaned CodeLocation context menu closes and restores focus instead of stranding"
+        );
+    });
+    // Next right-click at the new trigger position opens normally.
+    press(vcx, point(px(20.), px(220.)));
+    pick(vcx, point(px(40.), px(237.)));
+    assert_eq!(picked.get(), 1);
+}
+
+struct DirtyTargetHost {
+    top: Pixels,
+    hits: Rc<Cell<u32>>,
+}
+
+impl Render for DirtyTargetHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let hits = self.hits.clone();
+        div().size_full().child(
+            div()
+                .id("moving-right-target")
+                .mt(self.top)
+                .w(px(200.))
+                .h(px(80.))
+                .on_mouse_down(MouseButton::Right, move |_, _, _| {
+                    hits.set(hits.get() + 1);
+                }),
+        )
+    }
+}
+
+#[gpui_kit::test]
+fn dirty_frame_mouse_down_hits_moved_right_click_target(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let hits = Rc::new(Cell::new(0));
+    let (view, vcx) = cx.add_window_view({
+        let hits = hits.clone();
+        move |_, _| DirtyTargetHost { top: px(0.), hits }
+    });
+    vcx.simulate_resize(size(px(400.), px(400.)));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // Move the target and dirty the window WITHOUT drawing first.
+    view.update(vcx, |this, cx| {
+        this.top = px(200.);
+        cx.notify();
+    });
+    vcx.simulate_mouse_down(
+        point(px(50.), px(240.)),
+        MouseButton::Right,
+        Modifiers::default(),
+    );
+    assert_eq!(
+        hits.get(),
+        1,
+        "MouseDown(Right) flushes the dirty frame so hit-testing sees the moved target"
+    );
+}
+
+struct InputWithPopoverHost {
+    input: Entity<gpui_kit::component::input::TextareaState>,
+    popover_open: bool,
+    menu_calls: Rc<Cell<u32>>,
+}
+
+impl Render for InputWithPopoverHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::base::Popover;
+        use gpui_kit::component::input::Textarea;
+        let menu_calls = self.menu_calls.clone();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .w(px(300.))
+                    .h(px(60.))
+                    .child(Textarea::new(&self.input).context_menu(move |menu, _, _| {
+                        menu_calls.set(menu_calls.get() + 1);
+                        menu
+                    })),
+            )
+            .child(
+                div().mt(px(40.)).child(
+                    Popover::new("open-popover-beside-input")
+                        .open(self.popover_open)
+                        .trigger(gpui_kit::component::button::Button::new("pop-trig").label("Pop"))
+                        .content(|_, _, _| div().w(px(120.)).h(px(40.)).child("Body")),
+                ),
+            )
+    }
+}
+
+#[gpui_kit::test]
+fn textarea_right_click_opens_with_open_popover_and_pointer_drift(cx: &mut TestAppContext) {
+    use gpui_kit::AppContext as _;
+    use gpui_kit::component::input::TextareaState;
+    cx.update(gpui_kit::init);
+    let menu_calls = Rc::new(Cell::new(0));
+    let handle = cx.open_window(size(px(500.), px(400.)), {
+        let menu_calls = menu_calls.clone();
+        move |window, cx| {
+            let input = cx.new(|cx| TextareaState::new(window, cx));
+            let view = cx.new(|_| InputWithPopoverHost {
+                input,
+                popover_open: true,
+                menu_calls,
+            });
+            gpui_kit::component::Root::new(view, window, cx)
+        }
+    });
+    let vcx = &mut VisualTestContext::from_window(handle.into(), cx);
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        assert!(
+            gpui_kit::base::GlobalState::is_in_deferred_context(cx),
+            "precondition: popover registered deferred context"
+        );
+    });
+
+    // Right-click inside the textarea while the popover is open, and drift outside before release.
+    vcx.simulate_mouse_down(
+        point(px(40.), px(20.)),
+        MouseButton::Right,
+        Modifiers::default(),
+    );
+    vcx.simulate_mouse_up(
+        point(px(450.), px(350.)),
+        MouseButton::Right,
+        Modifiers::default(),
+    );
+    vcx.run_until_parked();
+    assert_eq!(
+        menu_calls.get(),
+        1,
+        "textarea right-click opens on the first press even with a popover open and pointer drift"
+    );
+}
