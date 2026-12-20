@@ -390,6 +390,54 @@ pub fn viewer_stamp(date: &CivilTime, now: &CivilTime) -> String {
     }
 }
 
+/// Readable audio date/time for screen readers (Unigram `Locale.FormatDateAudio`):
+/// - Same civil day as `now`: `"today at 14:30"` (`lng_mediaview_today`)
+/// - Previous civil day: `"yesterday at 09:10"` (`lng_mediaview_yesterday`)
+/// - Same calendar year (other days, including future days): `"December 12 at 18:00"`
+/// - Different calendar year: `"December 12, 2025 at 18:00"`
+///
+/// Pure over `CivilTime` so unit tests are deterministic in every timezone.
+/// Time-of-day respects [`crate::clock_style::ClockStyle::current`] (12h/24h).
+pub fn format_date_audio_civil(date: &CivilTime, now: &CivilTime) -> String {
+    let time = hhmm(date);
+    match now.day_number() - date.day_number() {
+        0 => tr_with(keys::MEDIAVIEW_TODAY, &[("time", &time)]),
+        1 => tr_with(keys::MEDIAVIEW_YESTERDAY, &[("time", &time)]),
+        _ => {
+            let day = date.day.to_string();
+            let date_text = if date.year == now.year {
+                tr_with(
+                    keys::MONTH_DAY,
+                    &[("month", month_name(date.month)), ("day", &day)],
+                )
+            } else {
+                let year = date.year.to_string();
+                tr_with(
+                    keys::MONTH_DAY_YEAR,
+                    &[
+                        ("month", month_name(date.month)),
+                        ("day", &day),
+                        ("year", &year),
+                    ],
+                )
+            };
+            tr_with(
+                keys::MEDIAVIEW_DATE_TIME,
+                &[("date", &date_text), ("time", &time)],
+            )
+        }
+    }
+}
+
+/// Convenience wrapper mirroring [`list_stamp`] for TDLib `i32` timestamps:
+/// `None` when `date <= 0`, otherwise [`format_date_audio_civil`] in local time.
+pub fn list_audio_stamp(date: i32) -> Option<String> {
+    (date > 0).then(|| {
+        let now = civil_local(now_unix());
+        format_date_audio_civil(&civil_local(i64::from(date)), &now)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -537,5 +585,87 @@ mod tests {
     #[test]
     fn full_stamp_reads_naturally() {
         assert_eq!(full_stamp(&civil_at(T, 0)), "28 September 2026, 21:42");
+    }
+
+    #[test]
+    fn format_date_audio_covers_today_yesterday_same_year_and_prior_year() {
+        let now = civil_at(T, 0); // 2026-09-28 21:42 UTC
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T - 3600, 0), &now),
+            "today at 20:42"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T - 86_400, 0), &now),
+            "yesterday at 21:42"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T - 5 * 86_400, 0), &now),
+            "September 23 at 21:42"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(951_782_400 + 3600, 0), &now),
+            "February 29, 2000 at 01:00"
+        );
+    }
+
+    #[test]
+    fn format_date_audio_handles_year_rollover_and_future_dates() {
+        // 2026-01-01 08:00 UTC: Dec 31 is yesterday; Dec 30 carries its year
+        // (unlike `day_label`'s 3-month rule).
+        let jan1 = civil_at(1_767_254_400, 0);
+        assert_eq!((jan1.year, jan1.month, jan1.day), (2026, 1, 1));
+        assert_eq!(
+            format_date_audio_civil(&civil_at(1_767_254_400 - 8 * 3600 - 30 * 60, 0), &jan1),
+            "yesterday at 23:30"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(1_767_254_400 - 2 * 86_400, 0), &jan1),
+            "December 30, 2025 at 08:00"
+        );
+
+        // Future timestamps: same civil day -> today; tomorrow -> same-year
+        // date; next calendar year -> full date with year.
+        let now = civil_at(T, 0); // 2026-09-28 21:42 UTC
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T + 3600, 0), &now),
+            "today at 22:42"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T + 86_400, 0), &now),
+            "September 29 at 21:42"
+        );
+        assert_eq!(
+            format_date_audio_civil(&civil_at(1_799_143_200, 0), &now),
+            "January 5, 2027 at 10:00"
+        );
+    }
+
+    #[test]
+    fn list_audio_stamp_returns_none_for_non_positive_dates() {
+        assert_eq!(list_audio_stamp(0), None);
+        assert_eq!(list_audio_stamp(-1), None);
+    }
+
+    #[test]
+    fn format_date_audio_handles_spring_forward_dst() {
+        // Spring-forward DST shift: 2026-03-07 22:00 EST (-5h) vs 2026-03-08 21:00 EDT (-4h)
+        // is 22 real hours apart, yet crosses one civil day.
+        let before_dst = civil_at(1_772_938_800, -5 * 3600);
+        let after_dst = civil_at(1_773_018_000, -4 * 3600);
+        assert_eq!(
+            format_date_audio_civil(&before_dst, &after_dst),
+            "yesterday at 22:00"
+        );
+    }
+
+    #[test]
+    fn format_date_audio_respects_12h_clock() {
+        let _clock = crate::clock_style::ClockStyle::Hour12.pin();
+        let now = civil_at(T, 0); // 2026-09-28 21:42 UTC -> 9:42 PM
+        assert_eq!(format_date_audio_civil(&now, &now), "today at 9:42 PM");
+        assert_eq!(
+            format_date_audio_civil(&civil_at(T - 86_400 - 12 * 3600, 0), &now),
+            "yesterday at 9:42 AM"
+        );
     }
 }

@@ -96,7 +96,7 @@ impl QuillApp {
                 let forum = self.session().and_then(|s| s.chat_row_forum(chat.id));
                 let has_badge = match &forum {
                     Some(forum) => forum.unread_topics > 0,
-                    None => chat_unread_indicator(chat).is_some(),
+                    None => chat.unread_indicator().is_some(),
                 };
                 let fx = self.chat_list.observe_row(
                     chat.id.0,
@@ -122,6 +122,15 @@ impl QuillApp {
                 if fx.animating {
                     self.request_animation_tick(60, cx);
                 }
+                let is_bot = !saved
+                    && matches!(
+                        chat.kind,
+                        ChatKind::Private { user_id }
+                        if self
+                            .session()
+                            .and_then(|s| s.user(user_id.0))
+                            .is_some_and(|u| u.is_bot)
+                    );
                 let title_badge = if saved {
                     None
                 } else {
@@ -196,6 +205,8 @@ impl QuillApp {
                         ),
                         height,
                         saved,
+                        online,
+                        is_bot,
                         muted: !saved && self.session().is_some_and(|s| s.effective_muted(chat)),
                         preview_sender: self.session().and_then(|s| s.chat_preview_sender(chat)),
                         preview_emoji: self.preview_emoji_images(chat, cx),
@@ -207,14 +218,7 @@ impl QuillApp {
                             ChatKind::Supergroup {
                                 is_channel: true, ..
                             } => Some(IconName::Megaphone),
-                            ChatKind::Private { user_id }
-                                if self
-                                    .session()
-                                    .and_then(|s| s.user(user_id.0))
-                                    .is_some_and(|u| u.is_bot) =>
-                            {
-                                Some(IconName::Bot)
-                            }
+                            ChatKind::Private { .. } if is_bot => Some(IconName::Bot),
                             _ => None,
                         },
                         forum,

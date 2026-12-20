@@ -392,6 +392,31 @@ impl ChatSummary {
         self.archive.is_some_and(|position| position.is_pinned)
     }
 
+    /// Whether the chat is pinned in the list (`main` or `archive`).
+    pub fn is_pinned_in(&self, archived: bool) -> bool {
+        if archived {
+            self.archive_is_pinned()
+        } else {
+            self.is_pinned()
+        }
+    }
+
+    /// `(count, is_dot)` for a row's unread badge, or `None` when it shows
+    /// none: a marked-as-unread chat shows a dot even with zero unread; with
+    /// mentions and a single unread message the `@` badge carries it
+    /// (TGX `setCounter`); otherwise the unread count wins.
+    pub fn unread_indicator(&self) -> Option<(i32, bool)> {
+        if self.unread_count == 0 && self.is_marked_as_unread {
+            Some((0, true))
+        } else if self.unread_mention_count > 0 && self.unread_count == 1 {
+            None
+        } else if self.unread_count > 0 {
+            Some((self.unread_count, false))
+        } else {
+            None
+        }
+    }
+
     /// Parity slice 4: `chat.permissions.can_send_basic_messages`
     /// (`chatPermissions`, schema 1.8.67 line 1070), read from the one
     /// permissions block `updateChatPermissions` (line 10500) keeps fresh;

@@ -331,10 +331,6 @@ fn unread_badge(text: String, muted: bool, cx: &App) -> AnyElement {
         .text_color(crate::ui::chat_theme::text_on_fill())
         .text_xs()
         .font_semibold()
-        .aria_label(tr_with(
-            keys::Q_CHATLIST_UNREAD_CHATS,
-            &[("text", &text.to_string())],
-        ))
         .child(text)
         .into_any_element()
 }
@@ -376,6 +372,15 @@ impl QuillApp {
         let avatar_size = m.avatar;
         let badge = summary.badge();
         let mentioned = summary.mentioned;
+        let joined_names = summary.joined_names();
+        let date_audio = quill::local_time::list_audio_stamp(summary.date);
+        let row_label = quill::chat_row_a11y::format_community_row_label(
+            &summary.name,
+            summary.unread_chats,
+            mentioned,
+            &joined_names,
+            date_audio.as_deref(),
+        );
         div()
             .id(("community-row", community_id as u64))
             .w_full()
@@ -388,7 +393,7 @@ impl QuillApp {
             .cursor_pointer()
             .pressable(cx.theme())
             .role(Role::Button)
-            .aria_label(format!("{} — {}", summary.name, summary.joined_names()))
+            .aria_label(row_label)
             .bg(cx.theme().sidebar)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.enter_community_chat_list_mode(community_id, cx);

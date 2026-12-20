@@ -19,8 +19,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::chat_row_a11y::format_archive_row_label;
 use quill::chatlist_archive::{ArchiveRowSummary, COLLAPSED_BAR_HEIGHT};
-use quill::lang::{keys, tr, tr_with};
+use quill::lang::{keys, tr};
 
 /// `lng_archived_name`.
 fn title() -> &'static str {
@@ -43,10 +44,6 @@ fn muted_badge(text: String, cx: &App) -> AnyElement {
         .text_color(text_on_fill())
         .text_xs()
         .font_semibold()
-        .aria_label(tr_with(
-            keys::Q_CHATLIST_UNREAD_CHATS,
-            &[("text", &text.to_string())],
-        ))
         .child(text)
         .into_any_element()
 }
@@ -158,7 +155,10 @@ impl QuillApp {
             .cursor_pointer()
             .pressable(cx.theme())
             .role(Role::Button)
-            .aria_label(format!("{} — {}", title(), summary.text()))
+            .aria_label(format_archive_row_label(
+                summary.unread_chats,
+                Some(&summary.text()),
+            ))
             // Clear on glass cards, as every chat row is.
             .bg(self.list_row_fill(cx))
             .on_click(cx.listener(|this, _, _, cx| this.open_archive_folder(cx)))
@@ -204,12 +204,12 @@ impl QuillApp {
     /// The collapsed archive: a slim bar with the title and the badge
     /// (`PaintCollapsedRow`, `st::dialogsImportantBarHeight`).
     pub(super) fn archive_bar_element(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let badge = self
-            .session()
-            .and_then(|s| s.archive_row_summary())
-            .and_then(|summary| summary.badge());
+        let summary = self.session().and_then(|s| s.archive_row_summary());
+        let unread_chats = summary.as_ref().map_or(0, |s| s.unread_chats);
+        let badge = summary.and_then(|s| s.badge());
         div()
             .id("archive-bar")
+            .a11y_tag(quill::agent::ui_driver::redact::ARCHIVE)
             .w_full()
             .px_3()
             .h(px(COLLAPSED_BAR_HEIGHT))
@@ -219,7 +219,7 @@ impl QuillApp {
             .cursor_pointer()
             .pressable(cx.theme())
             .role(Role::Button)
-            .aria_label(title())
+            .aria_label(format_archive_row_label(unread_chats, None))
             // Clear on glass cards, as every chat row is.
             .bg(self.list_row_fill(cx))
             .on_click(cx.listener(|this, _, _, cx| this.open_archive_folder(cx)))

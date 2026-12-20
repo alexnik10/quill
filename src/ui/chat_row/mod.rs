@@ -15,7 +15,7 @@ use gpui_kit::*;
 use quill::chatlist_style::ChatListRowStyle;
 use quill::folder_limits::FolderTag;
 use quill::ids::ChatId;
-use quill::lang::{keys, tr, tr_with};
+use quill::lang::{keys, tr};
 use quill::local_path::sandboxed_display_path;
 use quill::peer_badge::TitleBadge;
 use quill::state::{ChatSummary, RowStatusIcon, Session, SidebarLine};
@@ -23,6 +23,7 @@ use quill::telegram::envelope::{
     ChatKind, EphemeralMessageContent, MessageContent, effective_content,
 };
 use quill::text::TextEntity;
+mod a11y;
 mod forum_titles_demo;
 pub(in crate::ui) mod row_badges;
 mod topic_fit;
@@ -313,6 +314,7 @@ pub(super) fn session_chat_row(
     input: ChatRowInput<'_>,
     cx: &mut Context<QuillApp>,
 ) -> impl IntoElement + Styled + StatefulInteractiveElement + use<> {
+    let row_label = a11y::chat_row_label(&input);
     let ChatRowInput {
         chat,
         selected,
@@ -331,6 +333,8 @@ pub(super) fn session_chat_row(
         row_style,
         height,
         saved,
+        online: _,
+        is_bot: _,
         muted,
         preview_sender,
         preview_emoji,
@@ -433,7 +437,7 @@ pub(super) fn session_chat_row(
         // tdesktop never marks a forum itself: only its topics count
         // (`history.cpp:2765-2770`, `data_thread.cpp:117-119`).
         Some(forum) => (forum.unread_topics > 0).then_some((forum.unread_topics, false)),
-        None => chat_unread_indicator(chat),
+        None => chat.unread_indicator(),
     };
     let has_reactions = chat.unread_reaction_count > 0;
     // The counters at the trailing edge: on the topics line of a forum row,
@@ -444,7 +448,7 @@ pub(super) fn session_chat_row(
     };
     let badges = row_badges::row_badges(
         ("unread-pill", id.0 as u64).into(),
-        pinned_here(chat, archived),
+        chat.is_pinned_in(archived),
         ink.badges,
         muted_fg,
         badge_muted,
@@ -459,18 +463,6 @@ pub(super) fn session_chat_row(
         (Some(badges), None)
     } else {
         (None, Some(badges))
-    };
-    // kit Phase 7: screen-reader label for the row.
-    let row_label = if draft.is_some() {
-        tr_with(
-            keys::Q_CHATLIST_DRAFT,
-            &[
-                ("title", &title.to_string()),
-                ("preview", &preview.to_string()),
-            ],
-        )
-    } else {
-        format!("{title} — {preview}")
     };
     // kit Phase 3: tag chips via the shared helper — the row height
     // (declared to the `VirtualList`) is derived from the same list.
@@ -977,6 +969,8 @@ mod with_call_badge;
 #[allow(unused_imports)]
 pub use with_call_badge::*;
 
+#[cfg(test)]
+mod a11y_tests;
 #[cfg(test)]
 #[path = "preview_line_tests.rs"]
 mod preview_line_tests;
