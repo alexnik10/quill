@@ -1104,3 +1104,17 @@ uploaded to the GPU atlas:
   `sprite_atlas.get_or_insert_with` and returns an explicit `Err` when CPU
   pixels were already released on an atlas miss instead of panicking with
   `expect`.
+
+## High-rate input bypasses the power-saver frame cap
+
+Added in PR #1669 so touchpad scrolls (and their coast) keep the display's
+refresh rate instead of being capped to 30 fps in power-saver mode:
+
+- `src/frame_limit.rs` (new): `minimum_frame_interval`, extracted from
+  `src/window.rs` so `scripts/test-frame-limit.sh` can build and run its unit
+  tests standalone in CI. Drops `low_power_frame_interval` while
+  `high_rate_input` is true; `thermal_frame_interval` still applies.
+- `src/gpui.rs`: declares `mod frame_limit;`.
+- `src/window.rs`: `minimum_frame_interval` delegates to
+  `crate::frame_limit::minimum_frame_interval` and passes `high_rate_input` from
+  the frame pacer.
