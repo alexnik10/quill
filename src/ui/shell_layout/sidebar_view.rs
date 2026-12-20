@@ -165,7 +165,7 @@ impl QuillApp {
     }
 
     /// Something opened from the peeking column still needs it: a context
-    /// menu, the search field, or keyboard / screen-reader focus inside it.
+    /// menu, the search field, or focus inside the sidebar.
     fn sidebar_peek_held(&self, window: &Window, cx: &App) -> bool {
         self.context_menu_open()
             || self
@@ -174,8 +174,7 @@ impl QuillApp {
                 .read(cx)
                 .focus_handle(cx)
                 .is_focused(window)
-            || ((window.last_input_was_keyboard() || self.screen_reader_on(window))
-                && self.focus_sidebar.contains_focused(window, cx))
+            || self.focus_sidebar.contains_focused(window, cx)
     }
 
     /// Once per frame, before the layout: a peek left long enough ago ends,
@@ -306,8 +305,9 @@ impl QuillApp {
                     }))
                     // In the drawer band a click at the edge holds it open.
                     .when(layout.drawer(), |this| {
-                        this.on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.hold_sidebar_drawer(cx);
+                            this.focus_revealed_sidebar(window, cx);
                         }))
                     })
                     .into_any_element(),

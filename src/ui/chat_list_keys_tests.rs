@@ -376,4 +376,21 @@ fn arrows_in_the_search_field_walk_the_results_and_enter_opens_one(cx: &mut Test
         "zzzz-no-match"
     );
     assert!(app.update(vcx, |app, _| app.search_is_open()));
+
+    // Focusing `focus_sidebar` while search is open (e.g. via `focus_chat_list`)
+    // must still match search navigation bindings (`Down` + `Enter`).
+    app.update_in(vcx, |app, window, cx| {
+        app.search_ui
+            .input
+            .update(cx, |input, cx| input.set_value("a", window, cx));
+        app.sync_search_query("a", cx);
+        app.focus_chat_list(window, cx);
+    });
+    frames(vcx);
+    let results = app.update(vcx, |app, _| app.chat_list.keys.search_rows());
+    assert!(!results.is_empty());
+    press(vcx, "down");
+    assert_eq!(search_highlight(&app, vcx), results.first().copied());
+    press(vcx, "enter");
+    assert!(!app.update(vcx, |app, _| app.search_is_open()));
 }

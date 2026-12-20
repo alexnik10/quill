@@ -97,17 +97,20 @@ action handlers:
      without adding inner tab-stops to forum rows.
    - Polished `#select-bar` (`Role::Toolbar`, localized `qll_chatlist_selected_count`,
      icon-only tooltip labels, `HasPopup::Menu` on `select-more`), `main-menu`
-     unread status, `proxy-shield` live status, and keyboard-focusable
-     `suggestion-body` (strictly when `!phone_check`).
+     unread status, and keyboard-focusable `suggestion-body` (strictly when
+     `!phone_check`). `proxy-shield` keeps `accessibility_label` (`Proxy settings`)
+     with live status delivered via its tooltip (`aria_description`).
 
 5. **Hidden sidebar & drawer (`Peek::Held`):**
    - `FocusSidebar` and `ToggleSidebar` reveal the hidden sidebar or closed
      drawer and focus `focus_chat_list` (or the search input when search is open),
      mounting the 0px `sidebar-docking` box on Frame 0 of docked un-hide so
      `keyboard_home` does not steal focus back while suppressing
-     `sidebar_peek_layer` double-mounting.
+     `sidebar_peek_layer` double-mounting. Clicking `sidebar-reveal-edge` in
+     drawer mode also focuses the revealed drawer so `focus_trap` engages.
    - `sidebar_peek_held` keeps peeking sidebars open while `focus_sidebar`
-     contains focus under `last_input_was_keyboard() || screen_reader_on(window)`.
+     contains focus (not gated on `last_input_was_keyboard()`, which `MouseMove`
+     clears when the pointer leaves the column).
    - Held drawers wrap `DismissLayer` with `.focus_trap("sidebar-drawer-layer", &self.frame.focus_drawer)`.
 
 6. **Vendored `gpui-component` `Button` / `Toggle` tooltip AccName (`third_party/gpui-component`):**

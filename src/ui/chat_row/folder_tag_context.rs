@@ -32,11 +32,11 @@ impl QuillApp {
     pub(in crate::ui) fn chat_list_item_element(
         &mut self,
         ix: usize,
+        selecting: bool,
         pos_in_set: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let item = self.chat_list.items.get(ix).cloned();
-        let selecting = self.rows_selecting();
         match item {
             Some(ChatListItem::ArchiveRow { height }) => {
                 self.archive_row_element(height, selecting, pos_in_set, cx)

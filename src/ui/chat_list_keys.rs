@@ -236,6 +236,10 @@ impl ChatListKeys {
         }
     }
 
+    pub(super) fn has_view_focus(&self) -> bool {
+        self.view_focus != ListViewFocus::None
+    }
+
     pub(super) fn take_view_focus(&mut self) -> ListViewFocus {
         std::mem::take(&mut self.view_focus)
     }

@@ -235,10 +235,10 @@ fn normal_and_multiselect_role_contract_posinset_and_unread_dedup(cx: &mut TestA
     let (app, mut vcx) = open_demo(cx, "ready-communities", 1100., 800.);
     let vcx = &mut vcx;
 
-    // Expand `StoryStrip` at `items[0]` so we verify `posinset` and `size_of_set`
-    // exclude the non-selectable strip.
+    // Select `first` first so `open_chat_id()` is settled, then expand
+    // `StoryStrip` at `items[0]` (changing `open_chat_id()` in the same frame
+    // would collapse the strip via `follow_story_pull`).
     let (first_chat, second_chat) = app.update_in(vcx, |app, window, cx| {
-        app.stories.strip.pull.expand_in_place();
         let ids: Vec<ChatId> = app
             .chat_list
             .items
@@ -250,10 +250,27 @@ fn normal_and_multiselect_role_contract_posinset_and_unread_dedup(cx: &mut TestA
             .collect();
         let first = ids.first().copied().expect("first chat");
         let second = ids.get(1).copied().expect("second chat");
+        if let Some(session) = app.demo_session.as_mut() {
+            let seq = AtomicU64::new(session.last_seq);
+            apply_json(
+                session,
+                &seq,
+                &format!(
+                    r#"{{"@type":"updateChatActiveStories","active_stories":{{"@type":"chatActiveStories","chat_id":{},"list":{{"@type":"storyListMain"}},"order":"100","can_be_archived":false,"max_read_story_id":0,"stories":[{{"@type":"storyInfo","story_id":1,"date":1790000000,"is_for_close_friends":false,"is_live":false}}]}}}}"#,
+                    first.0
+                ),
+            );
+        }
         app.select_listed_chat(first, window, cx);
         app.notify_sidebar(cx);
         cx.notify();
         (first, second)
+    });
+    frames(vcx);
+    app.update_in(vcx, |app, _, cx| {
+        app.stories.strip.pull.expand_in_place();
+        app.notify_sidebar(cx);
+        cx.notify();
     });
     frames(vcx);
 
@@ -261,14 +278,14 @@ fn normal_and_multiselect_role_contract_posinset_and_unread_dedup(cx: &mut TestA
     let list_node = node_by_tag(&normal, quill::agent::ui_driver::redact::PART_ROWS);
     assert_eq!(list_node.role, Role::ListBox);
     assert_eq!(list_node.label, None);
-    let selectable_count = app.read_with(vcx, |app, _| {
-        app.chat_list
-            .items
-            .iter()
-            .filter(|item| item.list_row().is_some())
-            .count()
+    let total_items = app.read_with(vcx, |app, _| {
+        assert!(matches!(
+            app.chat_list.items.first(),
+            Some(ChatListItem::StoryStrip)
+        ));
+        app.chat_list.items.len()
     });
-    assert_eq!(list_node.size_of_set, Some(selectable_count));
+    assert_eq!(list_node.size_of_set, Some(total_items - 1));
 
     let first_tag = quill::agent::ui_driver::redact::chat_tag(first_chat.0);
     let second_tag = quill::agent::ui_driver::redact::chat_tag(second_chat.0);
@@ -676,13 +693,24 @@ fn accesskit_actions_focus_scroll_and_click_drive_chat_and_archive_rows(cx: &mut
         app.chat_list.keys.list_highlighted(ListRow::Chat(target))
     }));
 
-    // `Action::Click` opens the chat in normal mode.
+    // `Action::Click` opens the chat in normal mode, even when a separate chat
+    // window's slot is currently swapped into `QuillApp` (`windows.scope == Some(...)`).
+    app.update_in(vcx, |app, window, cx| {
+        app.open_chat_in_new_window(ids[2], window, cx);
+    });
+    vcx.run_until_parked();
+    assert!(
+        app.update(vcx, |app, _| app.set_window_scope(Some(ids[2]))),
+        "separate chat window slot must be active before AccessKit Click arrives on main window"
+    );
     vcx.update(|window, cx| {
         window.simulate_a11y_action(target_after_focus.id, AccessibleAction::Click, None, cx);
     });
     frames(vcx);
     assert_eq!(
-        app.read_with(vcx, |app, _| app.open_chat_id()),
+        app.update(vcx, |app, cx| app
+            .in_window_scope(None, cx, |app, _| app.open_chat_id())
+            .flatten()),
         Some(target)
     );
 
@@ -857,7 +885,7 @@ fn select_bar_proxy_shield_and_suggestion_body_accessibility(cx: &mut TestAppCon
     let first = chat_ids(&app, vcx).first().copied().expect("first chat");
 
     // 1. `#select-bar`: `Role::Toolbar`, localized counter, `HasPopup::Menu` on `select-more`.
-    // 2. `proxy-shield`: live status in `accessibility_label` with no redundant `description`.
+    // 2. `proxy-shield`: `Proxy settings` label with live status in `description` (no duplication).
     // 3. `suggestion-body`: clickable suggestion (`ACTION_PASSWORD`) exposes `Role::Button`.
     app.update_in(vcx, |app, _, cx| {
         app.toggle_chat_selected(first, cx);
@@ -904,8 +932,8 @@ fn select_bar_proxy_shield_and_suggestion_body_accessibility(cx: &mut TestAppCon
     let proxy_enabled = tree
         .nodes
         .iter()
-        .find(|n| n.role == Role::Button && n.label.as_deref() == Some("Proxy settings, enabled"))
-        .expect("proxy-shield enabled label");
+        .find(|n| n.role == Role::Button && n.label.as_deref() == Some("Proxy settings"))
+        .expect("proxy-shield label");
     assert_eq!(proxy_enabled.description.as_deref(), Some("Proxy enabled"));
 
     assert!(
@@ -916,8 +944,8 @@ fn select_bar_proxy_shield_and_suggestion_body_accessibility(cx: &mut TestAppCon
     );
 
     // Switch proxy to connecting and suggestion to `CheckPhone`:
-    // `proxy-shield` updates label, and `suggestion-body` must NOT be a button
-    // wrapper around `Yes`/`No`.
+    // `proxy-shield` updates live status description, and `suggestion-body` must NOT
+    // be a button wrapper around `Yes`/`No`.
     app.update_in(vcx, |app, _, cx| {
         if let Some(session) = app.demo_session.as_mut() {
             session.connection = ConnectionState::ConnectingToProxy;
@@ -930,16 +958,13 @@ fn select_bar_proxy_shield_and_suggestion_body_accessibility(cx: &mut TestAppCon
     frames(vcx);
 
     let connecting_tree = draw_a11y_tree(vcx);
-    let proxy_connecting = connecting_tree
-        .nodes
-        .iter()
-        .find(|n| {
-            n.role == Role::Button && n.label.as_deref() == Some("Proxy settings, connecting…")
-        })
-        .expect("proxy-shield connecting label");
-    assert_eq!(
-        proxy_connecting.description.as_deref(),
-        Some("Connecting through proxy…")
+    assert!(
+        connecting_tree.nodes.iter().any(|n| {
+            n.role == Role::Button
+                && n.label.as_deref() == Some("Proxy settings")
+                && n.description.as_deref() == Some("Connecting through proxy…")
+        }),
+        "proxy-shield must expose Proxy settings label and connecting status description"
     );
     assert!(
         !connecting_tree.nodes.iter().any(|n| {
@@ -1029,15 +1054,13 @@ fn hidden_sidebar_focus_sidebar_toggle_peek_and_drawer_focus_trap(cx: &mut TestA
         Modifiers::default(),
     );
     frames(vcx);
-    // Keep keyboard modality active while checking `sidebar_peek_held`.
-    vcx.simulate_keystrokes("down");
     app.update(vcx, |app, _| app.frame.sidebar.advance(LEAVE_GRACE));
     vcx.executor()
         .advance_clock(LEAVE_GRACE + Duration::from_millis(20));
     frames(vcx);
     assert!(
         vcx.debug_bounds("sidebar-peek").is_some(),
-        "peeking sidebar must stay held while keyboard-focused inside focus_sidebar"
+        "peeking sidebar must stay held while focused inside focus_sidebar"
     );
 
     // Part B: Drawer band (800px Floating) — `FocusSidebar` opens `Peek::Held` drawer,

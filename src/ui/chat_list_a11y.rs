@@ -32,9 +32,11 @@ pub(super) fn install_chat_list_focus(
         });
     });
     let on_out = cx.on_focus_out(handle, window, |this, _, window, cx| {
-        this.defer_screen_in(window, cx, |this, _, cx| {
+        this.defer_screen_in(window, cx, |this, window, cx| {
             this.in_window_scope(None, cx, |this, cx| {
-                this.chat_list.keys.clear_reenter_view();
+                if !this.chat_list.focus_chat_list.is_focused(window) {
+                    this.chat_list.keys.clear_reenter_view();
+                }
                 this.notify_sidebar(cx);
             });
         });
@@ -165,14 +167,27 @@ impl QuillApp {
     }
 
     /// Reconcile keyboard highlight after `self.chat_list.items` is rebuilt and
-    /// before `v_virtual_list` computes its visible range:
+    /// before `v_virtual_list` computes its visible range, returning the total
+    /// count of selectable rows (excluding `StoryStrip`):
     /// - updates the tracked selectable index when the highlighted row moved;
     /// - clamps to `min(old_ix, new_len - 1)` when the highlighted row disappeared;
     /// - applies any deferred `ListViewFocus` (`RevealSelected` for Archive/Community
     ///   `Escape` restore, or `ReenterView` when `#chat-rows` stays focused
     ///   across a view/folder switch).
-    pub(in crate::ui) fn reconcile_list_highlight(&mut self, window: &Window) {
+    pub(in crate::ui) fn reconcile_list_highlight(&mut self, window: &Window) -> usize {
+        if self.chat_list.keys.list_keyboard().is_none() && !self.chat_list.keys.has_view_focus() {
+            self.chat_list.keys.set_list_index(None);
+            return self
+                .chat_list
+                .items
+                .iter()
+                .filter(|item| item.list_row().is_some())
+                .count();
+        }
         let rows = list_rows(&self.chat_list.items);
+        let total = rows.len();
+        let view_focus = self.chat_list.keys.take_view_focus();
+        let mut reenter = matches!(view_focus, ListViewFocus::ReenterView);
         match self.chat_list.keys.list_keyboard() {
             None => self.chat_list.keys.set_list_index(None),
             Some(current) => {
@@ -184,16 +199,14 @@ impl QuillApp {
                     self.chat_list.keys.set_list_index(Some(sel_ix));
                 } else if rows.is_empty() {
                     self.chat_list.keys.drop_list_keyboard();
-                    if self.chat_list_wants_keyboard_focus(window) {
-                        self.chat_list.keys.request_reenter_view();
-                    }
+                    reenter = true;
                 } else {
                     let clamped = self
                         .chat_list
                         .keys
                         .list_index()
                         .unwrap_or(0)
-                        .min(rows.len() - 1);
+                        .min(rows.len().saturating_sub(1));
                     if let Some(&(item_ix, neighbor)) = rows.get(clamped) {
                         self.chat_list
                             .keys
@@ -205,30 +218,25 @@ impl QuillApp {
                 }
             }
         }
-        match self.chat_list.keys.take_view_focus() {
-            ListViewFocus::None => {}
-            ListViewFocus::RevealSelected => {
-                if let Some(target) = self.chat_list.keys.list_keyboard()
-                    && let Some(&(item_ix, _)) =
-                        rows.iter().find(|(_, candidate)| *candidate == target)
-                {
-                    self.chat_list
-                        .scroll
-                        .scroll_to_item(item_ix, ScrollStrategy::Nearest);
-                }
-            }
-            ListViewFocus::ReenterView => {
-                if self.chat_list_wants_keyboard_focus(window)
-                    && self.chat_list.keys.list_keyboard().is_none()
-                {
-                    if rows.is_empty() {
-                        self.chat_list.keys.request_reenter_view();
-                    } else {
-                        self.select_default_list_row(&rows);
-                    }
-                }
+        if matches!(view_focus, ListViewFocus::RevealSelected)
+            && let Some(target) = self.chat_list.keys.list_keyboard()
+            && let Some(&(item_ix, _)) = rows.iter().find(|(_, candidate)| *candidate == target)
+        {
+            self.chat_list
+                .scroll
+                .scroll_to_item(item_ix, ScrollStrategy::Nearest);
+        }
+        if reenter
+            && self.chat_list_wants_keyboard_focus(window)
+            && self.chat_list.keys.list_keyboard().is_none()
+        {
+            if rows.is_empty() {
+                self.chat_list.keys.request_reenter_view();
+            } else {
+                self.select_default_list_row(&rows);
             }
         }
+        total
     }
 
     /// Activate one selectable chat-list row (shared by keyboard `Enter` and
@@ -249,7 +257,7 @@ impl QuillApp {
             }
             ListRow::Chat(id) => {
                 self.select_listed_chat(id, window, cx);
-                self.focus_opened_chat(window, cx);
+                self.focus_clicked_chat(id, window, cx);
             }
         }
         self.notify_sidebar(cx);
@@ -290,6 +298,7 @@ impl QuillApp {
     where
         E: IntoElement + Styled + StatefulInteractiveElement,
     {
+        let epoch = self.screen_epoch();
         let click_app = cx.weak_entity();
         let focus_app = cx.weak_entity();
         let scroll_app = cx.weak_entity();
@@ -297,17 +306,32 @@ impl QuillApp {
             .when(highlighted, |row| row.aria_active_descendant())
             .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
                 let _ = click_app.update(cx, |this, cx| {
-                    this.activate_list_row(key, window, cx);
+                    if this.account.passcode.is_locked() {
+                        return;
+                    }
+                    this.in_screen_scope(epoch, cx, |this, cx| {
+                        this.activate_list_row(key, window, cx);
+                    });
                 });
             })
             .on_a11y_action(AccessibleAction::Focus, move |_, window, cx| {
                 let _ = focus_app.update(cx, |this, cx| {
-                    this.a11y_focus_list_row(key, window, cx);
+                    if this.account.passcode.is_locked() {
+                        return;
+                    }
+                    this.in_screen_scope(epoch, cx, |this, cx| {
+                        this.a11y_focus_list_row(key, window, cx);
+                    });
                 });
             })
             .on_a11y_action(AccessibleAction::ScrollIntoView, move |_, _, cx| {
                 let _ = scroll_app.update(cx, |this, cx| {
-                    this.a11y_scroll_list_row_into_view(key, cx);
+                    if this.account.passcode.is_locked() {
+                        return;
+                    }
+                    this.in_screen_scope(epoch, cx, |this, cx| {
+                        this.a11y_scroll_list_row_into_view(key, cx);
+                    });
                 });
             })
     }

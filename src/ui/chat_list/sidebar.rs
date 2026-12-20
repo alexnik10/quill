@@ -71,6 +71,9 @@ impl QuillApp {
             )
         };
         root.track_focus(&self.focus_sidebar)
+            .when(self.search_is_open(), |this| {
+                this.key_context(crate::ui::chat_list_keys::CHAT_LIST_CONTEXT)
+            })
             .map(|this| self.chat_list_key_handlers(this, cx))
             .into_any_element()
     }
@@ -405,18 +408,13 @@ impl QuillApp {
         self.restore_chat_list_top(&items);
         self.chat_list.begin_row_pass();
         self.chat_list.items = items;
-        self.reconcile_list_highlight(window);
-        let total_selectable_rows = self
-            .chat_list
-            .items
-            .iter()
-            .filter(|item| item.list_row().is_some())
-            .count();
+        let total_selectable_rows = self.reconcile_list_highlight(window);
+        let rows_selecting = self.rows_selecting();
         self.chat_list.folder_tags = folder_tags;
         let rows = self.chat_list_rows(
             sizes,
             focus_visible,
-            selecting,
+            rows_selecting,
             total_selectable_rows,
             window,
             cx,
@@ -528,7 +526,7 @@ impl QuillApp {
             cx.entity(),
             "chat-list",
             sizes,
-            |this: &mut QuillApp, range, _window, cx| {
+            move |this: &mut QuillApp, range, _window, cx| {
                 this.chat_list.keys.note_rendered_items(&range);
                 let mut pos_in_set = this
                     .chat_list
@@ -547,7 +545,7 @@ impl QuillApp {
                         {
                             pos_in_set += 1;
                         }
-                        this.chat_list_item_element(ix, pos_in_set, cx)
+                        this.chat_list_item_element(ix, selecting, pos_in_set, cx)
                     })
                     .collect::<Vec<_>>()
             },

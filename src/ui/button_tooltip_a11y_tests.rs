@@ -1,6 +1,6 @@
-//! Integration AccessKit test verifying that `gpui_component::button::{Button, Toggle}`
-//! wire `resolve_tooltip_a11y` into the GPUI accessibility tree (edge-case matrix
-//! lives in unit tests inside `gpui_component::button`).
+//! Behavioral AccessKit test verifying `gpui_component::button::{Button, Toggle}`
+//! tooltip AccName resolution (fallback, blank filtering, Unicode
+//! case-insensitive deduplication, and custom-child safety).
 #![cfg(test)]
 #![cfg(feature = "demo-capture")]
 

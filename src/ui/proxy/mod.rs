@@ -633,11 +633,7 @@ impl QuillApp {
                 } else {
                     tr(keys::CONNECTION_PROXY_CONNECTING)
                 })
-                .accessibility_label(if connected {
-                    tr(keys::Q_PREFS_A11Y_PROXY_SETTINGS_ENABLED)
-                } else {
-                    tr(keys::Q_PREFS_A11Y_PROXY_SETTINGS_CONNECTING)
-                })
+                .accessibility_label(tr(keys::PROXY_SETTINGS))
                 .on_click(cx.listener(|this, _, _, cx| this.open_proxy_list(cx)))
                 .into_any_element(),
         )
