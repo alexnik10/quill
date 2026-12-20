@@ -417,6 +417,10 @@ pub(crate) struct ChatListUi {
     pub(super) keep_top: Option<super::chat_list::ListTop>,
     /// Floating's folder pages sliding (`chat_list/folder_slide.rs`).
     pub(super) folder_slide: super::page_cross::PageStage<super::folder_tabs::FolderSlotKind>,
+    /// Focus handle of `#chat-rows` (single tab-stop for the chat list).
+    pub(in crate::ui) focus_chat_list: FocusHandle,
+    /// Focus-in/out subscriptions for `focus_chat_list`; dropped on account switch.
+    _focus_chat_list_subs: [Subscription; 2],
 }
 
 /// Which list the sidebar shows (the tab strip under its header).
@@ -431,6 +435,9 @@ pub(super) enum SidebarTab {
 impl ChatListUi {
     pub(super) fn new(window: &mut Window, cx: &mut Context<QuillApp>) -> Self {
         let global = super::chatlist_global::ChatlistGlobal::new(window, cx);
+        let focus_chat_list = cx.focus_handle().tab_stop(true);
+        let _focus_chat_list_subs =
+            super::chat_list_a11y::install_chat_list_focus(&focus_chat_list, window, cx);
         Self {
             // kit Phase 3: chat list + message history virtualization.
             scroll: VirtualListScrollHandle::new(),
@@ -454,6 +461,8 @@ impl ChatListUi {
             keys: Default::default(),
             keep_top: None,
             folder_slide: Default::default(),
+            focus_chat_list,
+            _focus_chat_list_subs,
         }
     }
 }

@@ -4,6 +4,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
+use super::pressable::PressableDiv;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -191,6 +192,41 @@ impl QuillApp {
         let tap = suggestion.clone();
         let dismiss = suggestion.clone();
         let keep = suggestion.clone();
+        let title = SharedString::from(title);
+        let about = SharedString::from(about);
+        let has_about = !about.trim().is_empty() && about.trim() != title.trim();
+        let title_el = if phone_check {
+            div()
+                .id("suggestion-title")
+                .role(gpui_kit::Role::Label)
+                .aria_value(title.clone())
+                .text_sm()
+                .font_semibold()
+                .child(title.clone())
+                .into_any_element()
+        } else {
+            div()
+                .text_sm()
+                .font_semibold()
+                .child(title.clone())
+                .into_any_element()
+        };
+        let about_el = if phone_check && has_about {
+            div()
+                .id("suggestion-about")
+                .role(gpui_kit::Role::Label)
+                .aria_value(about.clone())
+                .text_xs()
+                .text_color(muted)
+                .child(about.clone())
+                .into_any_element()
+        } else {
+            div()
+                .text_xs()
+                .text_color(muted)
+                .child(about.clone())
+                .into_any_element()
+        };
         let body = div()
             .id("suggestion-body")
             .debug_selector(|| "suggestion-body".into())
@@ -199,13 +235,18 @@ impl QuillApp {
             .flex()
             .flex_col()
             .gap_0p5()
+            .aria_label(title)
+            .when(has_about, |this| this.aria_description(about))
             .when(!phone_check, |this| {
                 this.cursor_pointer()
+                    .tab_index(0)
+                    .rounded_sm()
+                    .focus_ring_visible(cx.theme())
                     .role(gpui_kit::Role::Button)
-                    .aria_label(title.clone())
             })
-            .child(div().text_sm().font_semibold().child(title))
-            .child(div().text_xs().text_color(muted).child(about))
+            .when(phone_check, |this| this.role(gpui_kit::Role::Group))
+            .child(title_el)
+            .child(about_el)
             .when(!phone_check, |this| {
                 this.on_click(cx.listener(move |this, _, window, cx| {
                     this.open_suggestion(&tap, window, cx);

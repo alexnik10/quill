@@ -230,7 +230,7 @@ fn community_row_label_and_community_mode_clear_label(cx: &mut TestAppContext) {
         .nodes
         .iter()
         .find(|node| {
-            node.role == Role::Button
+            node.role == Role::ListBoxOption
                 && node
                     .label
                     .as_deref()
@@ -246,14 +246,14 @@ fn community_row_label_and_community_mode_clear_label(cx: &mut TestAppContext) {
         "community label missing readable audio date: {label}"
     );
 
-    // Enter community chat-list mode and verify `community-mode-clear` has an accessible name.
+    // Enter community chat-list mode and verify `community-mode-clear` has clean AccName + no dup description.
     app.update_in(&mut vcx, |app, _, cx| {
         app.enter_community_chat_list_mode(900, cx);
     });
     vcx.run_until_parked();
 
     let mode_tree = draw_a11y_tree(&mut vcx);
-    let _clear_btn = mode_tree
+    let clear_btn = mode_tree
         .nodes
         .iter()
         .find(|node| node.role == Role::Button && node.label.as_deref() == Some("Show all chats"))
@@ -263,6 +263,7 @@ fn community_row_label_and_community_mode_clear_label(cx: &mut TestAppContext) {
                 mode_tree.nodes
             )
         });
+    assert_eq!(clear_btn.description, None);
 }
 
 #[gpui_kit::test]

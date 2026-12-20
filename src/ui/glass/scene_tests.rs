@@ -166,7 +166,7 @@ fn the_glass_header_stays_above_the_rows_on_every_tab(cx: &mut TestAppContext) {
     assert_eq!(click_below(&app, vcx, rows), first);
     // Walking up from the end, the highlight scrolls in at the rows' top,
     // just under the bar.
-    app.update_in(vcx, |app, window, cx| window.focus(&app.focus_sidebar, cx));
+    app.update_in(vcx, |app, window, cx| app.focus_chat_list(window, cx));
     frames(vcx);
     vcx.simulate_keystrokes("end");
     frames(vcx);

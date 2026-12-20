@@ -229,7 +229,11 @@ impl QuillApp {
                     .icon(IconName::Menu)
                     .ghost()
                     .with_size(self.control_size())
-                    .tooltip(tr(keys::MAIN_MENU))
+                    .tooltip(if self.other_accounts_unread().is_some() {
+                        tr(keys::Q_CHATLIST_OTHER_ACCOUNTS_UNREAD)
+                    } else {
+                        tr(keys::MAIN_MENU)
+                    })
                     .accessibility_label(tr(keys::MAIN_MENU)),
             )
             .content(move |_, window, cx| {
