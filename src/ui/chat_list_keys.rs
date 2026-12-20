@@ -201,21 +201,9 @@ impl ChatListKeys {
         self.list_index = index;
     }
 
-    pub(super) fn select_list_keyboard(
-        &mut self,
-        row: ListRow,
-        index: Option<usize>,
-        window: &Window,
-    ) {
-        self.list
-            .select_by_keys(row, Some(point_anchor(window.mouse_position())));
+    pub(super) fn select_list_keyboard(&mut self, row: ListRow, index: Option<usize>) {
+        self.list.select_by_keys(row);
         self.list_index = index;
-        self.clear_reenter_view();
-    }
-
-    pub(super) fn replace_list_keyboard(&mut self, row: ListRow, index: usize) {
-        self.list.replace_keys_row(row);
-        self.list_index = Some(index);
         self.clear_reenter_view();
     }
 
@@ -224,17 +212,17 @@ impl ChatListKeys {
         self.list_index = None;
     }
 
-    pub(super) fn mouse_moved_at(&mut self, pos: (f32, f32)) -> bool {
-        let list = self.list.mouse_moved_at(pos);
+    pub(super) fn mouse_moved(&mut self) -> bool {
+        let list = self.list.mouse_moved();
         if list {
             self.list_index = None;
         }
-        let search = self.search.mouse_moved_at(pos);
+        let search = self.search.mouse_moved();
         list || search
     }
 
-    pub(super) fn select_and_reveal(&mut self, row: ListRow, window: &Window) {
-        self.select_list_keyboard(row, None, window);
+    pub(super) fn select_and_reveal(&mut self, row: ListRow) {
+        self.select_list_keyboard(row, None);
         self.view_focus = ListViewFocus::RevealSelected;
     }
 
@@ -286,7 +274,7 @@ impl ChatListKeys {
 
     pub(in crate::ui) fn set_search_keyboard(&mut self, row: Option<SearchRow>) {
         match row {
-            Some(row) => self.search.select_by_keys(row, None),
+            Some(row) => self.search.select_by_keys(row),
             None => self.search.drop_keys(),
         }
     }
@@ -448,10 +436,6 @@ pub(super) fn list_rows(items: &[ChatListItem]) -> Vec<(usize, ListRow)> {
         .collect()
 }
 
-pub(super) fn point_anchor(pos: Point<Pixels>) -> (f32, f32) {
-    (f32::from(pos.x), f32::from(pos.y))
-}
-
 /// Which list the keys drive.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Scope {
@@ -494,10 +478,10 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         match self.chat_list_key_scope(window, cx) {
-            Some(Scope::List) => self.step_list_selection(key, window, cx),
+            Some(Scope::List) => self.step_list_selection(key, cx),
             Some(Scope::Search) => {
                 if !self.nav_top_people(key, cx) {
-                    self.step_search_selection(key, window, cx);
+                    self.step_search_selection(key, cx);
                 }
             }
             None => cx.propagate(),
@@ -596,7 +580,7 @@ impl QuillApp {
         })
     }
 
-    fn step_list_selection(&mut self, key: NavKey, window: &Window, cx: &mut Context<Self>) {
+    fn step_list_selection(&mut self, key: NavKey, cx: &mut Context<Self>) {
         let rows = list_rows(&self.chat_list.items);
         let current = self
             .list_current(&rows)
@@ -611,9 +595,7 @@ impl QuillApp {
         let Some(&(item, row)) = rows.get(next) else {
             return;
         };
-        self.chat_list
-            .keys
-            .select_list_keyboard(row, Some(next), window);
+        self.chat_list.keys.select_list_keyboard(row, Some(next));
         // tdesktop `scrollToDefaultSelected`: the least scroll that shows
         // the row.
         self.chat_list
@@ -624,14 +606,14 @@ impl QuillApp {
 
     /// Put the keyboard selection on `row` and scroll it into view when the
     /// list shows it.
-    pub(super) fn select_list_row(&mut self, row: ListRow, window: &Window) {
+    pub(super) fn select_list_row(&mut self, row: ListRow) {
         let found = list_rows(&self.chat_list.items)
             .into_iter()
             .enumerate()
             .find(|(_, (_, candidate))| *candidate == row);
         self.chat_list
             .keys
-            .select_list_keyboard(row, found.map(|(sel_ix, _)| sel_ix), window);
+            .select_list_keyboard(row, found.map(|(sel_ix, _)| sel_ix));
         if let Some((_, (item, _))) = found {
             self.chat_list
                 .scroll
@@ -660,9 +642,7 @@ impl QuillApp {
                 let Some(&(item, first)) = rows.first() else {
                     return;
                 };
-                self.chat_list
-                    .keys
-                    .select_list_keyboard(first, Some(0), window);
+                self.chat_list.keys.select_list_keyboard(first, Some(0));
                 self.chat_list
                     .scroll
                     .scroll_to_item(item, ScrollStrategy::Nearest);
@@ -702,7 +682,7 @@ impl QuillApp {
         }
     }
 
-    fn step_search_selection(&mut self, key: NavKey, window: &Window, cx: &mut Context<Self>) {
+    fn step_search_selection(&mut self, key: NavKey, cx: &mut Context<Self>) {
         let order: Vec<SearchRow> = self
             .chat_list
             .keys
@@ -730,10 +710,7 @@ impl QuillApp {
         else {
             return;
         };
-        self.chat_list
-            .keys
-            .search
-            .select_by_keys(row, Some(point_anchor(window.mouse_position())));
+        self.chat_list.keys.search.select_by_keys(row);
         self.reveal_search_row(row);
         self.notify_sidebar(cx);
     }
@@ -789,7 +766,7 @@ impl QuillApp {
             // The closed chat's row becomes the selection (tdesktop
             // keeps `_selected` on it), the one state the list paints
             // and the next key steps from.
-            self.select_list_row(ListRow::Chat(chat), window);
+            self.select_list_row(ListRow::Chat(chat));
             self.leave_open_chat(window, cx);
             self.focus_chat_list(window, cx);
         }
@@ -813,16 +790,14 @@ impl QuillApp {
         // folder.
         if self.chat_list.view.filter() == ChatListFilter::Archived {
             self.set_chat_list_view(ChatListFilter::All, self.chat_list.view.folder());
-            self.chat_list
-                .keys
-                .select_and_reveal(ListRow::Archive, window);
+            self.chat_list.keys.select_and_reveal(ListRow::Archive);
             self.focus_chat_list(window, cx);
             cx.notify();
         } else if let ChatListFilter::Community(community_id) = self.chat_list.view.filter() {
             self.exit_community_chat_list_mode(cx);
             self.chat_list
                 .keys
-                .select_and_reveal(ListRow::Community(community_id), window);
+                .select_and_reveal(ListRow::Community(community_id));
             self.focus_chat_list(window, cx);
             cx.notify();
         } else if open.is_some() {
@@ -873,14 +848,9 @@ impl QuillApp {
     }
 
     /// A mouse move over the list or the results hands the selection back
-    /// to the pointer once it exceeds the jitter threshold (tdesktop
-    /// `mouseMoveEvent` → `selectByMouse`).
-    pub(super) fn chat_list_mouse_moved(
-        &mut self,
-        position: Point<Pixels>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.chat_list.keys.mouse_moved_at(point_anchor(position)) {
+    /// to the pointer (tdesktop `mouseMoveEvent` → `selectByMouse`).
+    pub(super) fn chat_list_mouse_moved(&mut self, cx: &mut Context<Self>) {
+        if self.chat_list.keys.mouse_moved() {
             self.notify_sidebar(cx);
         }
     }

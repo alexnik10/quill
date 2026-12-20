@@ -565,7 +565,7 @@ fn folder_switches_keep_focus_through_async_load_and_avoid_ghost_highlight(
         "cold folder arrival while `#chat-rows` stayed focused must highlight row 0 on Frame 2"
     );
 
-    // Same-view >4px mouse move with screen reader active drops keyboard highlight
+    // Same-view mouse move with screen reader active drops keyboard highlight
     // cleanly without `ReenterView` fighting mouse takeover.
     app.update_in(vcx, |app, _, _| {
         app.message_ui.a11y.force_screen_reader = true;
@@ -576,16 +576,11 @@ fn folder_switches_keep_focus_through_async_load_and_avoid_ghost_highlight(
         Option::<MouseButton>::None,
         Modifiers::default(),
     );
-    vcx.simulate_mouse_move(
-        list_bounds.center() + point(px(20.), px(0.)),
-        Option::<MouseButton>::None,
-        Modifiers::default(),
-    );
     frames(vcx);
     assert_eq!(
         draw_a11y_tree(vcx).active_descendant,
         None,
-        ">4px mouse move must drop keyboard highlight even with screen reader active"
+        "mouse move must drop keyboard highlight even with screen reader active"
     );
     app.update_in(vcx, |app, _, _| {
         app.message_ui.a11y.force_screen_reader = false;
@@ -727,7 +722,7 @@ fn shortcuts_space_context_menu_forum_items_and_multiselect_escape(cx: &mut Test
     // Focus `#chat-rows` and highlight forum chat 71 ("Dev Forum", unread topic 6 "Off topic").
     app.update_in(vcx, |app, window, cx| {
         app.focus_chat_list(window, cx);
-        app.select_list_row(ListRow::Chat(ChatId(71)), window);
+        app.select_list_row(ListRow::Chat(ChatId(71)));
         app.notify_sidebar(cx);
     });
     frames(vcx);
@@ -764,7 +759,7 @@ fn shortcuts_space_context_menu_forum_items_and_multiselect_escape(cx: &mut Test
             session.threads.forum_topics.fail(73, "failed");
         }
         app.focus_chat_list(window, cx);
-        app.select_list_row(ListRow::Chat(ChatId(73)), window);
+        app.select_list_row(ListRow::Chat(ChatId(73)));
         app.notify_sidebar(cx);
         cx.notify();
     });
@@ -786,7 +781,7 @@ fn shortcuts_space_context_menu_forum_items_and_multiselect_escape(cx: &mut Test
     app.update_in(vcx, |app, window, cx| {
         app.toggle_chat_selected(ChatId(71), cx);
         app.focus_chat_list(window, cx);
-        app.select_list_row(ListRow::Chat(ChatId(72)), window);
+        app.select_list_row(ListRow::Chat(ChatId(72)));
         app.notify_sidebar(cx);
         cx.notify();
     });

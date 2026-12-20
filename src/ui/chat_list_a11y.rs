@@ -137,31 +137,27 @@ impl QuillApp {
             return;
         }
         // Priority 2 & 3: highlight the open chat if present, else the first selectable row.
-        self.select_default_list_row(&rows, window);
+        self.select_default_list_row(&rows);
     }
 
     /// Select the default keyboard row for `rows` (the open chat if present,
     /// else the first selectable row, skipping `StoryStrip`) and scroll it
     /// into view using `self.chat_list.items` indexing.
-    fn select_default_list_row(&mut self, rows: &[(usize, ListRow)], window: &Window) {
+    fn select_default_list_row(&mut self, rows: &[(usize, ListRow)]) {
         if let Some(open_id) = self.session().and_then(|s| s.open_chat_id())
             && let Some((sel_ix, &(item_ix, row))) = rows
                 .iter()
                 .enumerate()
                 .find(|(_, (_, candidate))| *candidate == ListRow::Chat(open_id))
         {
-            self.chat_list
-                .keys
-                .select_list_keyboard(row, Some(sel_ix), window);
+            self.chat_list.keys.select_list_keyboard(row, Some(sel_ix));
             self.chat_list
                 .scroll
                 .scroll_to_item(item_ix, ScrollStrategy::Nearest);
             return;
         }
         if let Some(&(item_ix, first)) = rows.first() {
-            self.chat_list
-                .keys
-                .select_list_keyboard(first, Some(0), window);
+            self.chat_list.keys.select_list_keyboard(first, Some(0));
             self.chat_list
                 .scroll
                 .scroll_to_item(item_ix, ScrollStrategy::Nearest);
@@ -172,7 +168,7 @@ impl QuillApp {
     /// before `v_virtual_list` computes its visible range:
     /// - updates the tracked selectable index when the highlighted row moved;
     /// - clamps to `min(old_ix, new_len - 1)` when the highlighted row disappeared;
-    /// - applies any deferred `ListViewFocus` (`Reveal` for Archive/Community
+    /// - applies any deferred `ListViewFocus` (`RevealSelected` for Archive/Community
     ///   `Escape` restore, or `ReenterView` when `#chat-rows` stays focused
     ///   across a view/folder switch).
     pub(in crate::ui) fn reconcile_list_highlight(&mut self, window: &Window) {
@@ -199,7 +195,9 @@ impl QuillApp {
                         .unwrap_or(0)
                         .min(rows.len() - 1);
                     if let Some(&(item_ix, neighbor)) = rows.get(clamped) {
-                        self.chat_list.keys.replace_list_keyboard(neighbor, clamped);
+                        self.chat_list
+                            .keys
+                            .select_list_keyboard(neighbor, Some(clamped));
                         self.chat_list
                             .scroll
                             .scroll_to_item(item_ix, ScrollStrategy::Nearest);
@@ -226,7 +224,7 @@ impl QuillApp {
                     if rows.is_empty() {
                         self.chat_list.keys.request_reenter_view();
                     } else {
-                        self.select_default_list_row(&rows, window);
+                        self.select_default_list_row(&rows);
                     }
                 }
             }
@@ -260,7 +258,7 @@ impl QuillApp {
     /// AccessKit `Action::Focus` on a chat-list row: focus `#chat-rows`,
     /// highlight `row`, and scroll it into view.
     fn a11y_focus_list_row(&mut self, row: ListRow, window: &mut Window, cx: &mut Context<Self>) {
-        self.select_list_row(row, window);
+        self.select_list_row(row);
         self.focus_chat_list(window, cx);
     }
 

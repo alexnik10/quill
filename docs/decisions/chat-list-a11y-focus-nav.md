@@ -15,9 +15,8 @@ action handlers:
   `aria_active_descendant()`, and no explicit AccessKit `Click`/`Focus`/
   `ScrollIntoView` actions.
 - `#chat-rows` had no dedicated single tab-stop (`focus_chat_list`), empty lists
-  could not skip tab-stop cleanly, disappearing rows left stale highlights,
-  small trackpad tremors cleared keyboard highlights, and the held sidebar
-  drawer had no focus trap.
+  could not skip tab-stop cleanly, disappearing rows left stale highlights, and
+  the held sidebar drawer had no focus trap.
 
 ## Decisions
 
@@ -81,7 +80,7 @@ action handlers:
      renders (zero ghost `nav_fill`), and selects the open chat or row 0 as
      soon as rows are available.
 
-4. **Shortcuts, `ESC_LAYERS`, anchored menus, forum menu items, jitter guard, and header/bar polish:**
+4. **Shortcuts, `ESC_LAYERS`, anchored menus, forum menu items, and header/bar polish:**
    - Added `Space` (`ChatListToggleSelect`: toggle chat in multi-select, no-op
      on Archive/Community in multi-select, propagate outside multi-select) and
      `Cmd/Ctrl+Enter` (`ChatListOpenNewWindow`: open highlighted chat in new
@@ -96,8 +95,6 @@ action handlers:
    - Exposed forum topic jump (`Open topic {topic}`) and retry
      (`Retry loading topics`) in the forum row context menu (`chat_menu_submenus.rs`)
      without adding inner tab-stops to forum rows.
-   - Added a `4.0px` Euclidean pointer-travel threshold inside `Pick::Keys`
-     (`chat_list_pick.rs`), anchored to `window.mouse_position()`.
    - Polished `#select-bar` (`Role::Toolbar`, localized `qll_chatlist_selected_count`,
      icon-only tooltip labels, `HasPopup::Menu` on `select-more`), `main-menu`
      unread status, `proxy-shield` live status, and keyboard-focusable

@@ -607,7 +607,7 @@ impl QuillApp {
                 if event.pressed_button != Some(MouseButton::Left) {
                     this.cancel_pin_drag(cx);
                 }
-                this.chat_list_mouse_moved(event.position, cx)
+                this.chat_list_mouse_moved(cx)
             }))
             // Pinned drag: the pointer position drives the live reorder; a
             // release anywhere ends it.
