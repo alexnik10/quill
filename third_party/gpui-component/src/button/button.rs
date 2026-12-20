@@ -843,19 +843,16 @@ impl RenderOnce for Button {
             .line_height(relative(1.25))
             .refine_style(&instance_style);
 
-        // The explicit name wins, then the visible label. An icon-only button
-        // has neither, so its tooltip becomes the name, as it does for Toggle
-        // and as an HTML `title` is the last-resort name; a named button keeps
-        // the tooltip as its description.
-        let tooltip = self.tooltip.as_ref().map(|(tooltip, _)| tooltip.clone());
-        let (accessibility_label, description) = match self
-            .accessibility_label
-            .clone()
-            .or_else(|| self.label.clone())
-        {
-            Some(label) => (Some(label), tooltip),
-            None => (tooltip, None),
-        };
+        // The explicit name wins, then the visible label. Without either or custom
+        // children (an icon-only button), a non-empty tooltip becomes the name;
+        // otherwise a tooltip only describes the button when it adds information
+        // beyond the resolved name.
+        let (accessibility_label, description) = super::resolve_tooltip_a11y(
+            self.accessibility_label,
+            self.label.clone(),
+            !children.is_empty(),
+            self.tooltip.as_ref().map(|(tooltip, _)| tooltip.clone()),
+        );
         // A loading button with no icon shows the spinner where an icon would sit.
         let icon = self.icon.or_else(|| {
             self.loading.then(|| {

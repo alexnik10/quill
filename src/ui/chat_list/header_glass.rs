@@ -27,9 +27,10 @@ impl QuillApp {
 
     /// The column `header` (built with every header part as before) with
     /// `body` below it: the body as its last child, or, with glass on, the
-    /// header turned into a glass bar fixed above the body. The header keeps
-    /// its id, focus and key handlers, so the keyboard reaches the list as
-    /// before.
+    /// header turned into a glass bar fixed above the body. `sidebar()` tracks
+    /// `focus_sidebar` and the shared key handlers on the outer root wrapping
+    /// both parts, so keyboard actions and focus containment cover the bar and
+    /// the body alike.
     #[inline(never)]
     pub(super) fn chat_list_header_over(
         &self,

@@ -27,6 +27,7 @@ pub(super) struct EmptyState {
     title: Option<SharedString>,
     hints: Vec<SharedString>,
     action: Option<AnyElement>,
+    role: Option<Role>,
 }
 
 enum Picture {
@@ -43,6 +44,7 @@ impl EmptyState {
             title: None,
             hints: Vec::new(),
             action: None,
+            role: Some(Role::Status),
         }
     }
 
@@ -78,6 +80,73 @@ impl EmptyState {
         self.action = Some(action.into_any_element());
         self
     }
+
+    /// Omit the container's `Role::Status` and `aria_label` when an adjacent
+    /// focusable list already conveys this empty state (for example via
+    /// `aria_description` on `#chat-rows`), while keeping the visual UI and
+    /// any interactive `action` button intact.
+    pub(super) fn presentational(mut self) -> Self {
+        self.role = None;
+        self
+    }
+
+    /// Plain-text summary combining `title` and `hints` for an adjacent
+    /// control's `aria_description`.
+    pub(super) fn summary_text(&self) -> SharedString {
+        let mut out = String::new();
+        if let Some(title) = self
+            .title
+            .as_ref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            out.push_str(title);
+        }
+        for hint in &self.hints {
+            let hint = hint.trim();
+            if hint.is_empty() {
+                continue;
+            }
+            if !out.is_empty() {
+                if let Some(punct) = ends_with_sentence_punctuation(&out) {
+                    if !is_fullwidth_sentence_end(punct) {
+                        out.push(' ');
+                    }
+                } else if out.chars().next_back().is_some_and(is_cjk_script_char) {
+                    out.push('。');
+                } else {
+                    out.push_str(". ");
+                }
+            }
+            out.push_str(hint);
+        }
+        SharedString::from(out)
+    }
+}
+
+fn ends_with_sentence_punctuation(text: &str) -> Option<char> {
+    let trimmed =
+        text.trim_end_matches(['"', '\'', '”', '’', '»', '」', '』', ')', '）', ']', '】']);
+    let last = trimmed.chars().next_back()?;
+    matches!(
+        last,
+        '.' | '!' | '?' | '…' | '。' | '！' | '？' | '؟' | '۔' | '।' | '॥' | '։' | '።'
+    )
+    .then_some(last)
+}
+
+fn is_cjk_script_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3040}'..='\u{30FF}'
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+    )
+}
+
+fn is_fullwidth_sentence_end(c: char) -> bool {
+    matches!(c, '。' | '！' | '？')
 }
 
 impl RenderOnce for EmptyState {
@@ -125,12 +194,67 @@ impl RenderOnce for EmptyState {
         if let Some(action) = self.action {
             empty = empty.content(EmptyContent::new().child(action));
         }
-        div()
-            .id(self.id)
-            .flex_1()
-            .flex()
-            .role(Role::Status)
-            .aria_label(label)
-            .child(empty)
+        let mut root = div().id(self.id).flex_1().flex();
+        if let Some(role) = self.role {
+            root = root.role(role).aria_label(label);
+        }
+        root.child(empty)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EmptyState;
+    use gpui_kit::assets::IconName;
+
+    #[test]
+    fn summary_text_handles_latin_cjk_rtl_and_quoted_punctuation() {
+        let latin = EmptyState::new("t1", IconName::Archive)
+            .title("No archived chats")
+            .hint("Chats you archive stay here.");
+        assert_eq!(
+            latin.summary_text().as_ref(),
+            "No archived chats. Chats you archive stay here."
+        );
+
+        let ellipsis = EmptyState::new("t2", IconName::Users)
+            .title("Loading community…")
+            .hint("Fetching the community's chats.");
+        assert_eq!(
+            ellipsis.summary_text().as_ref(),
+            "Loading community… Fetching the community's chats."
+        );
+
+        let cjk_plain = EmptyState::new("t3", IconName::Archive)
+            .title("没有已归档的聊天")
+            .hint("归档的聊天会留在这里。");
+        assert_eq!(
+            cjk_plain.summary_text().as_ref(),
+            "没有已归档的聊天。归档的聊天会留在这里。"
+        );
+
+        let cjk_punct = EmptyState::new("t4", IconName::Archive)
+            .title("第一句。")
+            .hint("第二句！\n第三句。");
+        assert_eq!(
+            cjk_punct.summary_text().as_ref(),
+            "第一句。第二句！第三句。"
+        );
+
+        let arabic_q = EmptyState::new("t5", IconName::Archive)
+            .title("لا توجد محادثات؟")
+            .hint("ابدأ محادثة جديدة.");
+        assert_eq!(
+            arabic_q.summary_text().as_ref(),
+            "لا توجد محادثات؟ ابدأ محادثة جديدة."
+        );
+
+        let quoted = EmptyState::new("t6", IconName::Archive)
+            .title("«Готово.»")
+            .hint("Можно продолжать.");
+        assert_eq!(
+            quoted.summary_text().as_ref(),
+            "«Готово.» Можно продолжать."
+        );
     }
 }

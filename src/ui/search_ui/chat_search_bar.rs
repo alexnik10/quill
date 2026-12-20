@@ -311,6 +311,9 @@ impl QuillApp {
         if self.pane_mode() != PaneMode::Ready {
             return;
         }
+        if !self.search_is_open() && query.trim().is_empty() {
+            return;
+        }
         if let Some(live) = self.live.as_mut() {
             match live.driver.set_search_query(query) {
                 Ok(SearchQueryOutcome::Sent(_)) => {
@@ -380,6 +383,9 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.search_is_open() {
+            return;
+        }
         if let Some(row) = self.chat_list.keys.search_selection() {
             self.open_search_row(row, window, cx);
             return;

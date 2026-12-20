@@ -38,6 +38,7 @@ impl ChatListUi {
             self.selected.clear();
             self.pin.end_drag();
             self.keep_top = None;
+            self.keys.on_view_changed();
         }
         self.view = next;
     }
