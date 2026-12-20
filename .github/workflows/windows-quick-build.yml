@@ -1,0 +1,50 @@
+name: windows-quick-build
+
+on:
+  push:
+    branches: [test/chat-list-a11y-focus-nav-windows-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  windows-check:
+    name: windows-check
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo check (UI, all targets)
+        run: cargo check --features demo-capture --all-targets --locked
+      - name: tests (a11y and chat-list keys)
+        run: cargo test --features demo-capture --locked --bin quill -- a11y chat_list_keys
+
+  windows-exe:
+    name: windows-exe
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - name: build release quill.exe
+        run: cargo build --release --features ui --locked --bin quill
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-windows-exe-chat-list-a11y-focus-nav
+          path: target/release/quill.exe
+          retention-days: 7
+          if-no-files-found: error
