@@ -324,19 +324,36 @@ jobs:
 
   # Web proxy carriers against the real system web view (docs/decisions/web-proxies.md):
   # WebKitGTK under Xvfb here, WebView2 in carrier-live-windows. Not a required
-  # check. The helper's clippy runs here because the UI clippy leaves it out.
+  # check. On pushes, and on PRs that touch the carrier code. The helper's
+  # clippy runs here because the UI clippy leaves it out.
   carrier-live-linux:
     name: carrier-live-linux
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: carrier code changed
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ] || grep -qE '^(crates/webview-host|crates/webview-protocol|src/proxy_carrier)/|^\.github/workflows/ci\.yml$' < <(git diff --name-only "$BASE"...HEAD); then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            echo run=false >> "$GITHUB_OUTPUT"
+          fi
       - uses: dtolnay/rust-toolchain@master
+        if: steps.changed.outputs.run == 'true'
         with:
           toolchain: 1.100.1
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        if: steps.changed.outputs.run == 'true'
       - name: apt dependencies (WebKitGTK, Xvfb)
+        if: steps.changed.outputs.run == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -345,15 +362,19 @@ jobs:
       # Ubuntu 24.04 blocks the unprivileged user namespaces WebKitGTK's
       # bubblewrap sandbox needs; allow them rather than turn the sandbox off.
       - name: allow the web view sandbox
+        if: steps.changed.outputs.run == 'true'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: clippy (quill-webview)
+        if: steps.changed.outputs.run == 'true'
         run: cargo clippy -p quill-webview --all-targets --locked -- -D warnings
       - name: carrier live tests (helper)
+        if: steps.changed.outputs.run == 'true'
         timeout-minutes: 30
         env:
           CARRIER_SOAK_SECS: "130"
         run: dbus-run-session -- xvfb-run -a cargo test -p quill-webview --locked --test carrier_live -- --ignored --test-threads=1 --nocapture
       - name: carrier live tests (Quill's host)
+        if: steps.changed.outputs.run == 'true'
         timeout-minutes: 30
         env:
           QUILL_CARRIER_HELPER: target/debug/quill-webview
@@ -377,7 +398,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "$EVENT" != pull_request ] || git diff --name-only "$BASE"...HEAD | grep -qE '^(crates/webview-host|crates/webview-protocol|src/proxy_carrier)/|^\.github/workflows/ci\.yml$'; then
+          if [ "$EVENT" != pull_request ] || grep -qE '^(crates/webview-host|crates/webview-protocol|src/proxy_carrier)/|^\.github/workflows/ci\.yml$' < <(git diff --name-only "$BASE"...HEAD); then
             echo run=true >> "$GITHUB_OUTPUT"
           else
             echo run=false >> "$GITHUB_OUTPUT"
@@ -410,7 +431,8 @@ jobs:
         run: cargo test --no-default-features --locked --lib helper_live -- --ignored --nocapture
 
   # The Windows network watcher (src/net_watch/watcher_tests.rs) and the
-  # rest of net_watch on a Windows kernel.
+  # rest of net_watch on a Windows kernel. On pushes, and on PRs that touch
+  # net_watch or its dependencies.
   net-watch-windows:
     name: net-watch-windows
     runs-on: windows-latest
@@ -419,13 +441,30 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: net_watch code changed
+        id: changed
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != pull_request ] || grep -qE '^src/(net_watch|system_proxy)/|^src/(clock|locks|thread_guard|wake)\.rs$|^(Cargo\.toml|Cargo\.lock|\.github/workflows/ci\.yml)$' < <(git diff --name-only "$BASE"...HEAD); then
+            echo run=true >> "$GITHUB_OUTPUT"
+          else
+            echo run=false >> "$GITHUB_OUTPUT"
+          fi
       - uses: dtolnay/rust-toolchain@master
+        if: steps.changed.outputs.run == 'true'
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
+        if: steps.changed.outputs.run == 'true'
         with:
           shared-key: net-watch-windows
       - name: tests (network watcher, Windows)
+        if: steps.changed.outputs.run == 'true'
         timeout-minutes: 10
         run: cargo test --no-default-features --locked --lib net_watch -- --nocapture
 
