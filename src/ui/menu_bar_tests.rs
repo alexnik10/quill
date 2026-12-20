@@ -2096,6 +2096,48 @@ fn quill_hidden_menu_bar_ignores_alt_f10_and_closes_an_open_menu(cx: &mut TestAp
     assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
 }
 
+/// Settings > System "Show title bar" off: the entire top bar (title, menu
+/// bar, search button) leaves the window, `Alt`/`F10` are ignored, hiding it
+/// with a menu open dismisses the menu and restores focus, and turning it
+/// back on restores the menu bar when "Show menu bar" was still on.
+#[gpui_kit::test]
+fn quill_hidden_title_bar_hides_chrome_ignores_alt_f10_and_closes_an_open_menu(
+    cx: &mut TestAppContext,
+) {
+    let _prefs = crate::ui::appearance::own_appearance_prefs("quill-hidden-title-bar");
+    let (app, mut vcx) = open_quill_demo(cx);
+    let composer_focus = app.read_with(&vcx, |app, cx| app.composer.read(cx).focus_handle(cx));
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_some());
+    assert!(vcx.debug_bounds("title-strip-buttons").is_some());
+
+    vcx.simulate_keystrokes("f10 down");
+    draw_frames(&mut vcx);
+    assert!(menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::Menu, Some("File")).is_some());
+
+    app.update(&mut vcx, |app, cx| {
+        app.set_appearance(cx, |a| a.show_title_bar = false)
+    });
+    draw_frames(&mut vcx);
+    assert!(!menu_bar_active(&app, &mut vcx));
+    assert!(find_a11y_node(&mut vcx, Role::Menu, None).is_none());
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_none());
+    assert!(vcx.debug_bounds("title-strip-buttons").is_none());
+    assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
+    send_alt_tap(&mut vcx);
+    vcx.simulate_keystrokes("f10");
+    draw_frames(&mut vcx);
+    assert!(!menu_bar_active(&app, &mut vcx));
+    assert!(vcx.update(|window, _| composer_focus.is_focused(window)));
+
+    app.update(&mut vcx, |app, cx| {
+        app.set_appearance(cx, |a| a.show_title_bar = true)
+    });
+    draw_frames(&mut vcx);
+    assert!(find_a11y_node(&mut vcx, Role::MenuBar, None).is_some());
+    assert!(vcx.debug_bounds("title-strip-buttons").is_some());
+}
+
 #[gpui_kit::test]
 fn quill_account_switch_shortcuts_blocked_while_menu_bar_active(cx: &mut TestAppContext) {
     let (app, mut vcx) = open_quill_demo(cx);

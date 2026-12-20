@@ -278,7 +278,9 @@ impl QuillApp {
         }
         quill::tray::set_tray_enabled(self.appearance.work_mode.has_tray());
         quill::tray::monochrome::set_monochrome(self.appearance.tray_icon_monochrome);
-        if !self.appearance.show_menu_bar && self.menu_bar.read(cx).is_active() {
+        if (!self.appearance.show_title_bar || !self.appearance.show_menu_bar)
+            && self.menu_bar.read(cx).is_active()
+        {
             self.close_hidden_menu_bar(cx);
         }
         self.appearance.font_size_px = clamp_font_size(self.appearance.font_size_px);
@@ -618,6 +620,7 @@ impl QuillApp {
             ));
         }
         body.extend(this.native_frame_section(super::window_frame::supported(), cx));
+        body.extend(this.title_bar_section(super::window_frame::supported(), cx));
         body.extend(this.menu_bar_section(super::window_frame::supported(), cx));
         body
     }
@@ -646,6 +649,37 @@ impl QuillApp {
         })
     }
 
+    /// Whether Quill draws its in-window title bar. Always true on macOS,
+    /// where the traffic lights sit in that strip; on Linux and Windows it
+    /// follows Settings > System "Show title bar".
+    pub(in crate::ui) fn shows_title_bar(&self) -> bool {
+        !super::window_frame::supported() || self.appearance.show_title_bar
+    }
+
+    /// "Show title bar" (Linux and Windows only); `supported` is a parameter
+    /// so tests can show it on any platform.
+    pub(crate) fn title_bar_section(
+        &self,
+        supported: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        supported.then(|| {
+            let row = self.appearance_toggle_section(
+                cx,
+                tr(keys::Q_PREFS_SHOW_TITLE_BAR),
+                tr(keys::Q_PREFS_SHOW_THE_TITLE_BAR_IN),
+                Switch::new("general-show-title-bar")
+                    .checked(self.appearance.show_title_bar)
+                    .accessibility_label(tr(keys::Q_PREFS_SHOW_TITLE_BAR))
+                    .on_click(cx.listener(|this, &on, _, cx| {
+                        this.set_appearance(cx, |a| a.show_title_bar = on)
+                    }))
+                    .into_any_element(),
+            );
+            self.setting_spot(&["system.title_bar"], row, cx)
+        })
+    }
+
     /// "Show menu bar" (Linux and Windows only); `supported` is a parameter
     /// so tests can show it on any platform.
     pub(crate) fn menu_bar_section(
@@ -659,7 +693,8 @@ impl QuillApp {
                 tr(keys::Q_PREFS_SHOW_MENU_BAR),
                 tr(keys::Q_PREFS_SHOW_THE_MENU_BAR_IN),
                 Switch::new("general-show-menu-bar")
-                    .checked(self.appearance.show_menu_bar)
+                    .checked(self.appearance.show_title_bar && self.appearance.show_menu_bar)
+                    .disabled(!self.appearance.show_title_bar)
                     .accessibility_label(tr(keys::Q_PREFS_SHOW_MENU_BAR))
                     .on_click(cx.listener(|this, &on, _, cx| {
                         this.set_appearance(cx, |a| a.show_menu_bar = on)

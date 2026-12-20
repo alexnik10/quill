@@ -523,6 +523,8 @@
 "qll_prefs_show_sender_and_emoji_in_2" = "在表情回应通知里显示发送者和表情";
 "qll_prefs_show_sender_name" = "显示发送者名称";
 "qll_prefs_show_story_poster" = "显示动态发布者";
+"qll_prefs_show_the_title_bar_in" = "在窗口顶部显示包含窗口标题、菜单栏和搜索按钮的顶栏。";
+"qll_prefs_show_title_bar" = "显示标题栏";
 "qll_prefs_sign_in_to_write_to" = "登录后才能给 Telegram 支持团队写信。";
 "qll_prefs_sign_out_of_this_telegram" = "在这台设备上登出这个 Telegram 账号。";
 "qll_prefs_silent_send" = "静音发送";

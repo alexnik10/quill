@@ -440,11 +440,16 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> Option<gpui_kit::AnyElement> {
         self.shows_disk_screen().then(|| {
+            let top = if self.shows_title_bar() {
+                cx.theme().title_bar_height
+            } else {
+                gpui_kit::px(0.)
+            };
             gpui_kit::div()
                 .id("disk-full-cover")
                 .debug_selector(|| "disk-full-cover".to_string())
                 .absolute()
-                .top(cx.theme().title_bar_height)
+                .top(top)
                 .left_0()
                 .right_0()
                 .bottom_0()

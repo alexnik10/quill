@@ -37,6 +37,9 @@ pub(super) const ENTRIES: &[Entry] = &[
     Entry::new("system.window_frame", P, keys::SETTINGS_NATIVE_FRAME)
         .keywords(&["title bar", "native window"])
         .only(Platforms::LINUX.or(Platforms::WINDOWS)),
+    Entry::new("system.title_bar", P, keys::Q_PREFS_SHOW_TITLE_BAR)
+        .keywords(&["top bar", "header", "hide", "search", "chrome"])
+        .only(Platforms::LINUX.or(Platforms::WINDOWS)),
     Entry::new("system.menu_bar", P, keys::Q_PREFS_SHOW_MENU_BAR)
         .keywords(&["file", "edit", "view", "help", "hide", "top bar"])
         .only(Platforms::LINUX.or(Platforms::WINDOWS)),

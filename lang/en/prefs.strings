@@ -755,6 +755,8 @@
 "qll_prefs_show_sender_name" = "Show sender name";
 "qll_prefs_show_story_poster" = "Show story poster";
 "qll_prefs_show_the_menu_bar_in" = "Show the File, Edit, View, Window and Help menu bar at the top of the window.";
+"qll_prefs_show_the_title_bar_in" = "Show the top bar with the window title, menu bar and search button.";
+"qll_prefs_show_title_bar" = "Show title bar";
 "qll_prefs_sign_in_to_write_to" = "Sign in to write to Telegram Support.";
 "qll_prefs_sign_out_of_this_telegram" = "Sign out of this Telegram account on this device.";
 "qll_prefs_silent_send" = "Silent send";

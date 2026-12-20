@@ -50,7 +50,8 @@ impl QuillApp {
     /// menu bar. Side panels, searches, selection and the composer's
     /// banners do not (`esc_stack::MENU_BAR_OPEN_LAYERS`).
     pub(in crate::ui) fn blocks_menu_bar_activation(&self) -> bool {
-        !self.appearance.show_menu_bar
+        !self.appearance.show_title_bar
+            || !self.appearance.show_menu_bar
             || self.refused_while_locked()
             || self.first_run_active()
             || self.menu_bar_blocking_layer_open()

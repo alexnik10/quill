@@ -469,20 +469,25 @@ impl Render for QuillApp {
             .on_action(cx.listener(|this, _: &SubmitPassword, window, cx| {
                 this.submit_password(window, cx);
             }))
-            .child(main_title_bar(
-                self.pane_mode(),
-                self.control_size(),
-                self.search_is_open(),
-                self.title_bar_update_button(cx),
-                // kit Phase 7: the in-window menu bar on Linux/Windows leads
-                // the title row (macOS uses the native menu bar installed by
-                // `setup_app_menus`).
-                (cfg!(not(target_os = "macos")) && self.appearance.show_menu_bar)
-                    .then(|| self.menu_bar.clone()),
-                self.look(),
-                crate::ui::chrome::frames::StripActions::new(self.chrome(), self.card_glass(cx)),
-                cx,
-            ))
+            .when(self.shows_title_bar(), |this| {
+                this.child(main_title_bar(
+                    self.pane_mode(),
+                    self.control_size(),
+                    self.search_is_open(),
+                    self.title_bar_update_button(cx),
+                    // kit Phase 7: the in-window menu bar on Linux/Windows leads
+                    // the title row (macOS uses the native menu bar installed by
+                    // `setup_app_menus`).
+                    (cfg!(not(target_os = "macos")) && self.appearance.show_menu_bar)
+                        .then(|| self.menu_bar.clone()),
+                    self.look(),
+                    crate::ui::chrome::frames::StripActions::new(
+                        self.chrome(),
+                        self.card_glass(cx),
+                    ),
+                    cx,
+                ))
+            })
             .children(self.frozen_banner(cx))
             .children(self.disk_low_banner(cx))
             .children(self.live_share_strip(cx))

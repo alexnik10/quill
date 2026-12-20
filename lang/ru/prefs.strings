@@ -480,6 +480,8 @@
 "qll_prefs_show_sender_name" = "Показывать имя отправителя";
 "qll_prefs_show_story_poster" = "Показывать автора истории";
 "qll_prefs_show_the_menu_bar_in" = "Показывать строку меню «Файл, Правка, Вид, Окно и Справка» в верхней части окна.";
+"qll_prefs_show_the_title_bar_in" = "Показывать верхнюю панель с заголовком окна, строкой меню и кнопкой поиска.";
+"qll_prefs_show_title_bar" = "Показывать заголовок окна";
 "qll_prefs_sign_in_to_write_to" = "Войдите, чтобы написать в поддержку Telegram.";
 "qll_prefs_sign_out_of_this_telegram" = "Выйти из этого аккаунта Telegram на этом устройстве.";
 "qll_prefs_silent_send" = "Отправка без звука";

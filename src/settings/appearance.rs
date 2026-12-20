@@ -337,6 +337,10 @@ pub struct AppearancePrefs {
     /// Windows): the operating system draws the title bar. Off by default.
     #[serde(default)]
     pub native_window_frame: bool,
+    /// Show the in-window title bar (title, menu bar, search and window
+    /// controls) on Linux and Windows. On by default.
+    #[serde(default = "default_true")]
+    pub show_title_bar: bool,
     /// Show the in-window menu bar (File, Edit, View, Window, Help) on Linux
     /// and Windows. On by default.
     #[serde(default = "default_true")]
@@ -409,6 +413,7 @@ impl Default for AppearancePrefs {
             work_mode: crate::tray::work_mode::WorkMode::WindowAndTray,
             tray_icon_monochrome: true,
             native_window_frame: false,
+            show_title_bar: true,
             show_menu_bar: true,
         }
     }
@@ -661,6 +666,7 @@ mod tests {
             work_mode: crate::tray::work_mode::WorkMode::TrayOnly,
             tray_icon_monochrome: false,
             native_window_frame: true,
+            show_title_bar: false,
             show_menu_bar: false,
         };
         save_appearance_prefs(&paths, &prefs);
@@ -677,6 +683,16 @@ mod tests {
         let off: AppearancePrefs =
             serde_json::from_str(r#"{"tray_icon_monochrome":false}"#).unwrap();
         assert!(!off.tray_icon_monochrome);
+    }
+
+    /// Prefs written before "Show title bar" existed keep it on by default,
+    /// and an explicit off survives.
+    #[test]
+    fn show_title_bar_defaults_on() {
+        let old: AppearancePrefs = serde_json::from_str("{}").unwrap();
+        assert!(old.show_title_bar);
+        let off: AppearancePrefs = serde_json::from_str(r#"{"show_title_bar":false}"#).unwrap();
+        assert!(!off.show_title_bar);
     }
 
     /// Prefs written before "Show menu bar" existed keep it on by default,

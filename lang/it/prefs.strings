@@ -524,6 +524,8 @@
 "qll_prefs_show_sender_name" = "Mostra il nome del mittente";
 "qll_prefs_show_story_poster" = "Mostra l’autore della storia";
 "qll_prefs_show_the_menu_bar_in" = "Mostra la barra dei menu File, Modifica, Visualizza, Finestra e Aiuto nella parte superiore della finestra.";
+"qll_prefs_show_the_title_bar_in" = "Mostra la barra superiore con il titolo della finestra, la barra dei menu e il pulsante di ricerca.";
+"qll_prefs_show_title_bar" = "Mostra barra del titolo";
 "qll_prefs_sign_in_to_write_to" = "Accedi per scrivere all’assistenza di Telegram.";
 "qll_prefs_sign_out_of_this_telegram" = "Esci da questo account Telegram su questo dispositivo.";
 "qll_prefs_silent_send" = "Invio silenzioso";

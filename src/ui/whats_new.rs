@@ -205,13 +205,11 @@ fn close(owner: &WeakEntity<QuillApp>, window: &mut Window, cx: &mut App) {
 impl Render for WhatsNewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let owner = self.owner.clone();
-        super::window_frame::sync(
-            window,
-            cx,
-            owner
-                .upgrade()
-                .is_some_and(|app| app.read(cx).appearance.native_window_frame),
-        );
+        let (native_frame, show_title_bar) = owner.upgrade().map_or((false, true), |app| {
+            let app = app.read(cx);
+            (app.appearance.native_window_frame, app.shows_title_bar())
+        });
+        super::window_frame::sync(window, cx, native_frame);
         let body = owner
             .upgrade()
             .map(|app| app.update(cx, |app, cx| app.whats_new_body(cx)));
@@ -236,10 +234,12 @@ impl Render for WhatsNewView {
                     }
                 }
             })
-            .child(FrameTitleBar::new().on_close_window({
-                let owner = owner.clone();
-                move |_, window, cx| close(&owner, window, cx)
-            }))
+            .when(show_title_bar, |this| {
+                this.child(FrameTitleBar::new().on_close_window({
+                    let owner = owner.clone();
+                    move |_, window, cx| close(&owner, window, cx)
+                }))
+            })
             .child(
                 div()
                     .id("whats-new-scroll")

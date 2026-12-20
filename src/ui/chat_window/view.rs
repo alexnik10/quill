@@ -264,22 +264,28 @@ impl Render for ChatWindowView {
             app.disk_low_banner(cx)
         });
         let view = cx.weak_entity();
-        super::super::window_frame::sync(window, cx, app.read(cx).appearance.native_window_frame);
-        let title_bar = super::super::window_frame::FrameTitleBar::new()
-            .strip(strip)
-            .on_close_window({
-                let view = view.clone();
-                move |_, window, cx| {
-                    let _ = view.update(cx, |this, cx| this.close(window, cx));
-                }
-            })
-            .caption(
-                div()
-                    .font_semibold()
-                    .text_sm()
-                    .truncate()
-                    .child(self.title_shown.clone()),
-            );
+        let (native_frame, show_title_bar) = {
+            let app = app.read(cx);
+            (app.appearance.native_window_frame, app.shows_title_bar())
+        };
+        super::super::window_frame::sync(window, cx, native_frame);
+        let title_bar = show_title_bar.then(|| {
+            super::super::window_frame::FrameTitleBar::new()
+                .strip(strip)
+                .on_close_window({
+                    let view = view.clone();
+                    move |_, window, cx| {
+                        let _ = view.update(cx, |this, cx| this.close(window, cx));
+                    }
+                })
+                .caption(
+                    div()
+                        .font_semibold()
+                        .text_sm()
+                        .truncate()
+                        .child(self.title_shown.clone()),
+                )
+        });
         let root = div()
             .id("chat-window")
             .size_full()
@@ -324,7 +330,7 @@ impl Render for ChatWindowView {
             // Input here keeps the user online and the auto-lock away, as
             // input in the main window does.
             .child(crate::ui::presence::input_probe())
-            .child(title_bar)
+            .children(title_bar)
             .children(disk_bar)
             .child(WindowScope {
                 app: self.owner.clone(),
@@ -386,21 +392,24 @@ impl ChatWindowView {
             app.set_window_scope(outer);
             (body, strip)
         });
+        let show_title_bar = app.read(cx).shows_title_bar();
         let view = cx.weak_entity();
-        let title_bar = super::super::window_frame::FrameTitleBar::new()
-            .strip(strip)
-            .on_close_window({
-                let view = view.clone();
-                move |_, window, cx| {
-                    let _ = view.update(cx, |this, cx| this.close(window, cx));
-                }
-            })
-            .caption(
-                div()
-                    .font_semibold()
-                    .text_sm()
-                    .child(self.title_shown.clone()),
-            );
+        let title_bar = show_title_bar.then(|| {
+            super::super::window_frame::FrameTitleBar::new()
+                .strip(strip)
+                .on_close_window({
+                    let view = view.clone();
+                    move |_, window, cx| {
+                        let _ = view.update(cx, |this, cx| this.close(window, cx));
+                    }
+                })
+                .caption(
+                    div()
+                        .font_semibold()
+                        .text_sm()
+                        .child(self.title_shown.clone()),
+                )
+        });
         div()
             .id("chat-window-locked-root")
             .size_full()
@@ -412,7 +421,7 @@ impl ChatWindowView {
             })
             .children(backdrop)
             .child(scope_probe(self.owner.clone(), Some(chat_id)))
-            .child(title_bar)
+            .children(title_bar)
             .child(WindowScope {
                 app: self.owner.clone(),
                 target: Some(chat_id),
