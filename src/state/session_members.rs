@@ -267,6 +267,13 @@ impl Session {
                 && *secret_chat_id == secret_chat.id
             {
                 chat.secret_state = Some(state.clone());
+                // TDLib (`MessagesManager::on_update_secret_chat_state`) does
+                // not re-send `updateNewChat` when a secret chat closes, so
+                // keep the delete flags aligned with `can_delete_dialog`.
+                if state == SecretChatState::Closed {
+                    chat.can_be_deleted_only_for_self = true;
+                    chat.can_be_deleted_for_all_users = false;
+                }
             }
         }
     }

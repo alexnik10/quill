@@ -190,7 +190,7 @@ impl QuillApp {
             }
             (!meta.is_empty()).then(|| meta.join(" · "))
         });
-        let secret_line = self.secret_pending_subtitle(chat_id);
+        let secret_line = self.secret_status_subtitle(chat_id);
         // A channel's direct messages read "Direct messages" under the
         // channel's name, with its badges and a way back to it.
         let direct_messages = self.direct_messages_channel().is_some();
@@ -225,8 +225,8 @@ impl QuillApp {
                 Some(super::direct_messages_chat::direct_messages_line()),
                 false,
             )
-        } else if let Some(line) = secret_line {
-            (Some(line), true)
+        } else if let Some((line, accent)) = secret_line {
+            (Some(line), accent)
         } else if let Some((line, online)) = presence {
             (Some(line), online)
         } else if let Some(line) = meta_line {

@@ -237,6 +237,7 @@ impl QuillApp {
         // A rights restriction is centered like tdesktop's
         // `TextErrorSendRestriction`; other notes stay left.
         let centered = self.composer_restriction().is_some();
+        let delete_closed = self.open_closed_secret_chat_to_delete();
         div()
             .id("composer-note")
             .px_3()
@@ -244,8 +245,24 @@ impl QuillApp {
             .map(|this| self.bar_frame(this, BarLine::Over, cx))
             .text_sm()
             .text_color(cx.theme().muted_foreground)
-            .when(centered, |this| this.text_center())
-            .child(note)
+            .when_some(delete_closed, |this, chat_id| {
+                this.flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(note.clone())
+                    .child(
+                        Button::new("secret-chat-closed-delete")
+                            .label(tr(keys::Q_CHAT_DELETE_CHAT))
+                            .danger()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_delete_chat_confirm(chat_id, cx);
+                            })),
+                    )
+            })
+            .when(delete_closed.is_none(), |this| {
+                this.when(centered, |this| this.text_center()).child(note)
+            })
             .into_any_element()
     }
 

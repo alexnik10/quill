@@ -161,3 +161,63 @@ fn delete_messages_by_date_enforces_chat_kinds_and_clamps_revoke() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn clear_history_on_secret_chats_follows_tdlib_flags() {
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink = Arc::new(MemorySink::new());
+    let dyn_sink: Arc<dyn DiagnosticSink> = sink.clone();
+    let recorder = ViewCtlSender::new();
+    let session = Session::new(AccountKey::primary(), dyn_sink.clone());
+    let mut driver = ConnectDriver::new(session, recorder.clone(), test_credentials(), prepared);
+    let seq = AtomicU64::new(0);
+    for json in [
+        r#"{"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":1,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":101,"title":"SecretReady","type":{"@type":"chatTypeSecret","secret_chat_id":1,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":2,"user_id":2,"state":{"@type":"secretChatStatePending"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":102,"title":"SecretPending","type":{"@type":"chatTypeSecret","secret_chat_id":2,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":3,"user_id":2,"state":{"@type":"secretChatStateClosed"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":103,"title":"SecretClosed","type":{"@type":"chatTypeSecret","secret_chat_id":3,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+    ] {
+        driver
+            .ingest(copy_and_parse(json, &seq, &dyn_sink).unwrap())
+            .unwrap();
+    }
+
+    let last_clear = |recorder: &Arc<ViewCtlSender>| -> Value {
+        recorder
+            .snapshot()
+            .into_iter()
+            .rev()
+            .filter_map(|j| serde_json::from_str::<Value>(&j).ok())
+            .find(|v| v["@type"] == "deleteChatHistory")
+            .expect("deleteChatHistory sent")
+    };
+
+    // Active secret chats (Ready/Pending) have (only_for_self: false, for_all: true),
+    // so clear history MUST send revoke=true even if caller passed false (TDLib rejects revoke=false).
+    for id in [101, 102] {
+        driver
+            .clear_chat_history(ChatId(id), false)
+            .unwrap()
+            .unwrap();
+        let v = last_clear(&recorder);
+        assert_eq!(v["chat_id"], id);
+        assert_eq!(v["remove_from_chat_list"], false);
+        assert_eq!(v["revoke"], true, "active secret chat {id} must revoke");
+    }
+
+    // Closed secret chat has (only_for_self: true, for_all: false), so clear history clamps to false.
+    driver
+        .clear_chat_history(ChatId(103), true)
+        .unwrap()
+        .unwrap();
+    let v = last_clear(&recorder);
+    assert_eq!(v["chat_id"], 103);
+    assert_eq!(v["remove_from_chat_list"], false);
+    assert_eq!(v["revoke"], false);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

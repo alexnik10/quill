@@ -406,6 +406,59 @@ fn delete_chat_from_row_menu_shows_revoke_checkbox_when_eligible(cx: &mut TestAp
     );
 }
 
+#[gpui_kit::test]
+fn secret_chat_row_menu_delete_shows_checkbox_and_clear_has_none(cx: &mut TestAppContext) {
+    let (app, mut vcx, chat_id) = open(cx);
+    let vcx = &mut vcx;
+    app.update(vcx, |app, cx| {
+        let Some(session) = app.demo_session.as_mut() else {
+            panic!("demo session missing");
+        };
+        session.users.insert(
+            700,
+            quill::telegram::envelope::ParsedUser {
+                id: 700,
+                first_name: "Alice".into(),
+                ..Default::default()
+            },
+        );
+        let Some(chat) = session.chats.get_mut(&chat_id.0) else {
+            panic!("chat missing");
+        };
+        chat.kind = quill::telegram::envelope::ChatKind::Secret {
+            secret_chat_id: 70,
+            user_id: quill::ids::UserId(700),
+        };
+        chat.secret_state = Some(quill::telegram::envelope::SecretChatState::Ready);
+        // Real TDLib flags for an active secret chat (MessagesManager::can_delete_dialog).
+        chat.can_be_deleted_only_for_self = false;
+        chat.can_be_deleted_for_all_users = true;
+        cx.notify();
+    });
+    show_menu(&app, vcx, chat_id);
+    assert!(present(vcx, "chat-menu-delete"));
+    click(vcx, "chat-menu-delete");
+    frames(vcx);
+    assert_eq!(
+        vcx.update(|window, _| (
+            window.find("delete-chat-revoke").checked(),
+            window
+                .find("delete-chat-revoke")
+                .label()
+                .map(str::to_string),
+        )),
+        (Some(false), Some("Also delete for Alice".into()))
+    );
+    click(vcx, "g1-confirm-cancel");
+    frames(vcx);
+
+    show_menu(&app, vcx, chat_id);
+    assert!(present(vcx, "chat-menu-clear"));
+    click(vcx, "chat-menu-clear");
+    frames(vcx);
+    assert!(!present(vcx, "clear-history-revoke"));
+}
+
 /// The Mute submenu's panel and its parent menu's, opened at `x`.
 fn menu_and_submenu_at(
     x: f32,

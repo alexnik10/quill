@@ -246,24 +246,47 @@ impl QuillApp {
             .unwrap_or_else(|| fallback.to_string())
     }
 
-    /// Phase S1: "Waiting for {name} to get online…" header subtitle for a
-    /// Pending secret chat (TGX `AwaitingEncryption`). `None` for anything
-    /// else — the composer note covers the bottom of the pane, this covers
-    /// the header like TGX's chat subtitle.
-    pub(super) fn secret_pending_subtitle(&self, chat_id: ChatId) -> Option<String> {
+    /// Phase S1: header subtitle for a Pending ("Waiting for {name} to get
+    /// online…", accent) or Closed ("Secret chat closed", muted) secret chat.
+    /// `None` for anything else.
+    pub(super) fn secret_status_subtitle(&self, chat_id: ChatId) -> Option<(String, bool)> {
         let session = self.session()?;
         let chat = session.chats.get(&chat_id.0)?;
         let ChatKind::Secret { user_id, .. } = &chat.kind else {
             return None;
         };
-        if chat.secret_state != Some(SecretChatState::Pending) {
-            return None;
+        match chat.secret_state {
+            Some(SecretChatState::Pending) => {
+                let name = Self::secret_peer_name(
+                    Some(session),
+                    user_id.0,
+                    tr(keys::Q_OPS_YOUR_CONTACT_2),
+                );
+                Some((
+                    tr_with(
+                        keys::Q_OPS_WAITING_FOR_TO_GET_ONLINE,
+                        &[("name", &name.to_string())],
+                    ),
+                    true,
+                ))
+            }
+            Some(SecretChatState::Closed) => {
+                Some((tr(keys::Q_OPS_SECRET_CHAT_CLOSED).to_string(), false))
+            }
+            _ => None,
         }
-        let name = Self::secret_peer_name(Some(session), user_id.0, tr(keys::Q_OPS_YOUR_CONTACT_2));
-        Some(tr_with(
-            keys::Q_OPS_WAITING_FOR_TO_GET_ONLINE,
-            &[("name", &name.to_string())],
-        ))
+    }
+
+    /// The open chat's id when it is a closed secret chat that can be deleted
+    /// from the chat list (used to show a "Delete chat" button in the footer).
+    pub(super) fn open_closed_secret_chat_to_delete(&self) -> Option<ChatId> {
+        let session = self.session()?;
+        let open = session.open_chat_id()?;
+        let chat = session.chats.get(&open.0)?;
+        let is_closed_secret = matches!(chat.kind, ChatKind::Secret { .. })
+            && chat.secret_state == Some(SecretChatState::Closed);
+        let can_delete = chat.can_be_deleted_only_for_self || chat.can_be_deleted_for_all_users;
+        (is_closed_secret && can_delete).then_some(open)
     }
 
     /// Phase B1: the composer note for a secret chat that can't send —

@@ -246,7 +246,13 @@ impl Session {
         if let ChatKind::Secret { secret_chat_id, .. } = &chat.kind {
             let secret_chat_id = *secret_chat_id;
             match self.users_state.secret_chat_states.get(&secret_chat_id) {
-                Some(secret_chat) => chat.secret_state = Some(secret_chat.state.clone()),
+                Some(secret_chat) => {
+                    if secret_chat.state == SecretChatState::Closed {
+                        chat.can_be_deleted_only_for_self = true;
+                        chat.can_be_deleted_for_all_users = false;
+                    }
+                    chat.secret_state = Some(secret_chat.state.clone());
+                }
                 None if !self
                     .users_state
                     .secret_chat_fetch_queue

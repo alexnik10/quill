@@ -126,8 +126,8 @@ impl QuillApp {
                         };
                         chat.secret_state = Some(quill::telegram::envelope::SecretChatState::Ready);
                         chat.title = "Alice Park".into();
-                        chat.can_be_deleted_only_for_self = true;
-                        chat.can_be_deleted_for_all_users = false;
+                        chat.can_be_deleted_only_for_self = false;
+                        chat.can_be_deleted_for_all_users = true;
                     }
                     "secret-closed" => {
                         chat.kind = ChatKind::Secret {

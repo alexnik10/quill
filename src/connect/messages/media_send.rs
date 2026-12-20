@@ -22,12 +22,12 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let supported = self
+        let can_post = self
             .session
             .chats
             .get(&chat_id.0)
-            .is_some_and(|chat| chat.supported());
-        if !supported || animation.file_id.0 == 0 || self.place_is_closed(chat_id, place) {
+            .is_some_and(|chat| chat.can_post());
+        if !can_post || animation.file_id.0 == 0 || self.place_is_closed(chat_id, place) {
             return Err(ConnectSendError::InvalidRequest);
         }
         let extra = self
@@ -75,12 +75,12 @@ impl<S: JsonSender> ConnectDriver<S> {
         if self.session.sticker_requires_premium(sticker.file_id) && !self.session.my_is_premium() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let supported = self
+        let can_post = self
             .session
             .chats
             .get(&chat_id.0)
-            .is_some_and(|chat| chat.supported());
-        if !supported || sticker.file_id.0 <= 0 || self.place_is_closed(chat_id, place) {
+            .is_some_and(|chat| chat.can_post());
+        if !can_post || sticker.file_id.0 <= 0 || self.place_is_closed(chat_id, place) {
             return Err(ConnectSendError::InvalidRequest);
         }
         let extra = self
@@ -113,12 +113,12 @@ impl<S: JsonSender> ConnectDriver<S> {
         snapshot: &ComposerSnapshot,
     ) -> Result<RequestId, ConnectSendError> {
         let chat_id = snapshot.chat_id();
-        let supported = self
+        let can_post = self
             .session
             .chats
             .get(&chat_id.0)
-            .is_some_and(|chat| chat.supported());
-        if !supported || !snapshot.is_album() || self.place_is_closed(chat_id, place) {
+            .is_some_and(|chat| chat.can_post());
+        if !can_post || !snapshot.is_album() || self.place_is_closed(chat_id, place) {
             return Err(ConnectSendError::InvalidRequest);
         }
         let caption = snapshot.caption();
@@ -249,12 +249,12 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let supported = self
+        let can_post = self
             .session
             .chats
             .get(&chat_id.0)
-            .is_some_and(|chat| chat.supported());
-        if !supported || self.place_is_closed(chat_id, place) {
+            .is_some_and(|chat| chat.can_post());
+        if !can_post || self.place_is_closed(chat_id, place) {
             return Err(ConnectSendError::InvalidRequest);
         }
         let path = crate::local_path::pick_send_path(&draft.path)
@@ -326,12 +326,12 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let supported = self
+        let can_post = self
             .session
             .chats
             .get(&chat_id.0)
-            .is_some_and(|chat| chat.supported());
-        if !supported || self.place_is_closed(chat_id, place) {
+            .is_some_and(|chat| chat.can_post());
+        if !can_post || self.place_is_closed(chat_id, place) {
             return Err(ConnectSendError::InvalidRequest);
         }
         let path = crate::local_path::pick_send_path(&draft.path)

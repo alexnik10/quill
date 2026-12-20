@@ -857,6 +857,11 @@ impl ChatSummary {
         if let Some(reason) = self.kind.gate_reason() {
             return SidebarLine::Text(reason.to_string());
         }
+        if matches!(self.kind, ChatKind::Secret { .. })
+            && self.secret_state == Some(SecretChatState::Closed)
+        {
+            return SidebarLine::Text("Secret chat closed".into());
+        }
         if let Some(label) = self.peer_activity_label() {
             return SidebarLine::Text(label);
         }

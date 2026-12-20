@@ -632,7 +632,8 @@ fn remove_chat_from_list_honors_and_clamps_revoke_across_chat_kinds() {
         r#"{"@type":"updateNewChat","chat":{"id":4,"title":"Telegram Support","type":{"@type":"chatTypePrivate","user_id":4},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":5,"title":"OnlyAll","type":{"@type":"chatTypePrivate","user_id":5},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":6,"title":"SelfOnly","type":{"@type":"chatTypePrivate","user_id":6},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
-        r#"{"@type":"updateNewChat","chat":{"id":701,"title":"SecretReady","type":{"@type":"chatTypeSecret","secret_chat_id":7,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":701,"title":"SecretReady","type":{"@type":"chatTypeSecret","secret_chat_id":7,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":7,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"key_hash":"","layer":144}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":702,"title":"SecretClosed","type":{"@type":"chatTypeSecret","secret_chat_id":8,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
         r#"{"@type":"updateSecretChat","secret_chat":{"id":8,"user_id":2,"state":{"@type":"secretChatStateClosed"},"is_outbound":true,"key_hash":"","layer":144}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":-20,"title":"BasicGroup","type":{"@type":"chatTypeBasicGroup","basic_group_id":20},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":true}}"#,
@@ -716,14 +717,23 @@ fn remove_chat_from_list_secret_chat_sequences_close_and_revoke() {
     for json in [
         r#"{"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}"#,
         r#"{"@type":"updateUser","user":{"id":2,"first_name":"Bob","is_bot":false,"is_support":false,"type":{"@type":"userTypeRegular"}}}"#,
-        r#"{"@type":"updateNewChat","chat":{"id":801,"title":"SecretReadyRevoke","type":{"@type":"chatTypeSecret","secret_chat_id":81,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+        // Real TDLib flags (MessagesManager::can_delete_dialog): active secret chats report
+        // (only_for_self: false, for_all: true); closed ones report (true, false).
+        // Cover both updateNewChat-before-updateSecretChat (801/802) and
+        // updateSecretChat-before-updateNewChat (803/805/806), outbound and inbound.
+        r#"{"@type":"updateNewChat","chat":{"id":801,"title":"SecretReadyRevoke","type":{"@type":"chatTypeSecret","secret_chat_id":81,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
         r#"{"@type":"updateSecretChat","secret_chat":{"id":81,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"key_hash":"","layer":144}}"#,
-        r#"{"@type":"updateNewChat","chat":{"id":802,"title":"SecretReadySelf","type":{"@type":"chatTypeSecret","secret_chat_id":82,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
-        r#"{"@type":"updateSecretChat","secret_chat":{"id":82,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"key_hash":"","layer":144}}"#,
-        r#"{"@type":"updateNewChat","chat":{"id":803,"title":"SecretPending","type":{"@type":"chatTypeSecret","secret_chat_id":83,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":802,"title":"SecretReadySelf","type":{"@type":"chatTypeSecret","secret_chat_id":82,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":82,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":false,"key_hash":"","layer":144}}"#,
         r#"{"@type":"updateSecretChat","secret_chat":{"id":83,"user_id":2,"state":{"@type":"secretChatStatePending"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":803,"title":"SecretPending","type":{"@type":"chatTypeSecret","secret_chat_id":83,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
         r#"{"@type":"updateNewChat","chat":{"id":804,"title":"SecretClosed","type":{"@type":"chatTypeSecret","secret_chat_id":84,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":true,"can_be_deleted_for_all_users":false}}"#,
         r#"{"@type":"updateSecretChat","secret_chat":{"id":84,"user_id":2,"state":{"@type":"secretChatStateClosed"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":85,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":805,"title":"SecretReadyBefore","type":{"@type":"chatTypeSecret","secret_chat_id":85,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":86,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"chat","id":806,"title":"SecretCreated","type":{"@type":"chatTypeSecret","secret_chat_id":86,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":807,"title":"SecretUnknown","type":{"@type":"chatTypeSecret","secret_chat_id":87,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
     ] {
         driver
             .ingest(copy_and_parse(json, &seq, &dyn_sink).unwrap())
@@ -831,6 +841,201 @@ fn remove_chat_from_list_secret_chat_sequences_close_and_revoke() {
     assert_eq!(batch4[0]["chat_id"], 804);
     assert_eq!(batch4[0]["remove_from_chat_list"], true);
     assert_eq!(batch4[0]["revoke"], false);
+
+    // 5. Ready (updateSecretChat before updateNewChat) & 6. Ready (@type: "chat"):
+    // both offer Revoke::Choose and send deleteChatHistory(remove=true, revoke=true) first.
+    for (chat_id, secret_chat_id) in [(805, 85), (806, 86)] {
+        let plan = driver
+            .session
+            .chats
+            .get(&chat_id)
+            .and_then(|c| driver.session.delete_chat_plan(c));
+        assert_eq!(
+            plan,
+            Some(crate::clear_history::DeleteChatPlan {
+                target: crate::clear_history::DeleteChatTarget::Private,
+                revoke: crate::clear_history::Revoke::Choose,
+            }),
+            "chat {chat_id} must offer Revoke::Choose"
+        );
+        let start = recorder.snapshot().len();
+        let req = driver
+            .remove_chat_from_list(ChatId(chat_id), true)
+            .unwrap()
+            .unwrap();
+        let first = sent_after(&recorder, start);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0]["@type"], "deleteChatHistory");
+        assert_eq!(first[0]["chat_id"], chat_id);
+        assert_eq!(first[0]["remove_from_chat_list"], true);
+        assert_eq!(first[0]["revoke"], true);
+        driver
+            .ingest(
+                copy_and_parse(
+                    &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, req.as_extra()),
+                    &seq,
+                    &dyn_sink,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let second = sent_after(&recorder, start + 1);
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0]["@type"], "closeSecretChat");
+        assert_eq!(second[0]["secret_chat_id"], secret_chat_id);
+    }
+
+    // 7. Unknown secret state (secret_state: None, active TDLib flags): clamps revoke to false;
+    // closeSecretChat FIRST, then deleteChatHistory(remove=true, revoke=false).
+    let start = recorder.snapshot().len();
+    let req7 = driver
+        .remove_chat_from_list(ChatId(807), true)
+        .unwrap()
+        .unwrap();
+    let batch7 = sent_after(&recorder, start);
+    assert_eq!(batch7.len(), 1);
+    assert_eq!(batch7[0]["@type"], "closeSecretChat");
+    assert_eq!(batch7[0]["secret_chat_id"], 87);
+    driver
+        .ingest(
+            copy_and_parse(
+                &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, req7.as_extra()),
+                &seq,
+                &dyn_sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let batch7_after = sent_after(&recorder, start + 1);
+    assert_eq!(batch7_after.len(), 1);
+    assert_eq!(batch7_after[0]["@type"], "deleteChatHistory");
+    assert_eq!(batch7_after[0]["chat_id"], 807);
+    assert_eq!(batch7_after[0]["revoke"], false);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn remote_closed_secret_chat_disables_sending_and_normalizes_delete_flags() {
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink = Arc::new(MemorySink::new());
+    let dyn_sink: Arc<dyn DiagnosticSink> = sink.clone();
+    let recorder = ViewCtlSender::new();
+    let session = Session::new(AccountKey::primary(), dyn_sink.clone());
+    let mut driver = ConnectDriver::new(session, recorder.clone(), test_credentials(), prepared);
+    let seq = AtomicU64::new(0);
+    for json in [
+        r#"{"@type":"updateAuthorizationState","authorization_state":{"@type":"authorizationStateReady"}}"#,
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":91,"user_id":2,"state":{"@type":"secretChatStateReady"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":901,"title":"SecretLive","type":{"@type":"chatTypeSecret","secret_chat_id":91,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
+        // Closed arrives BEFORE updateNewChat carrying stale active flags.
+        r#"{"@type":"updateSecretChat","secret_chat":{"id":92,"user_id":2,"state":{"@type":"secretChatStateClosed"},"is_outbound":false,"key_hash":"","layer":144}}"#,
+        r#"{"@type":"updateNewChat","chat":{"id":902,"title":"SecretAlreadyClosed","type":{"@type":"chatTypeSecret","secret_chat_id":92,"user_id":2},"unread_count":0,"can_be_deleted_only_for_self":false,"can_be_deleted_for_all_users":true}}"#,
+    ] {
+        driver
+            .ingest(copy_and_parse(json, &seq, &dyn_sink).unwrap())
+            .unwrap();
+    }
+    assert!(driver.session.chats.get(&901).unwrap().can_post());
+
+    // Remote peer deletes/closes chat 901: TDLib sends updateSecretChat(Closed)
+    // without re-sending updateNewChat.
+    driver
+        .ingest(
+            copy_and_parse(
+                r#"{"@type":"updateSecretChat","secret_chat":{"id":91,"user_id":2,"state":{"@type":"secretChatStateClosed"},"is_outbound":true,"key_hash":"","layer":144}}"#,
+                &seq,
+                &dyn_sink,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+    for id in [901, 902] {
+        let chat = driver.session.chats.get(&id).unwrap();
+        assert_eq!(
+            chat.secret_state,
+            Some(crate::telegram::envelope::SecretChatState::Closed)
+        );
+        assert!(!chat.can_post(), "closed secret chat {id} cannot post");
+        assert!(chat.can_be_deleted_only_for_self);
+        assert!(!chat.can_be_deleted_for_all_users);
+        assert_eq!(
+            chat.sidebar_line(),
+            crate::state::SidebarLine::Text("Secret chat closed".into())
+        );
+        assert_eq!(
+            driver.session.delete_chat_plan(chat),
+            Some(crate::clear_history::DeleteChatPlan {
+                target: crate::clear_history::DeleteChatTarget::Private,
+                revoke: crate::clear_history::Revoke::Fixed(false),
+            })
+        );
+        assert_eq!(
+            crate::clear_history::plan(chat, false).map(|p| p.revoke),
+            Some(crate::clear_history::Revoke::Fixed(false))
+        );
+    }
+
+    // All send paths refuse to send into the closed secret chat.
+    let place = driver.send_place(ChatId(901));
+    let snap = crate::composer::ComposerSnapshot::capture(
+        ChatId(901),
+        driver.session.view_generation,
+        "hi",
+    );
+    assert!(driver.send_text_snapshot(&snap).is_err());
+    assert!(
+        driver
+            .send_sticker_to(
+                ChatId(901),
+                &place,
+                crate::telegram::requests::StickerSend {
+                    file_id: crate::ids::FileId(1),
+                    width: 512,
+                    height: 512,
+                    emoji: "",
+                    thumb: None,
+                    reply_to: None,
+                    topic_id: None,
+                },
+            )
+            .is_err()
+    );
+    assert!(
+        driver
+            .send_animation_to(
+                ChatId(901),
+                &place,
+                crate::telegram::requests::AnimationSend {
+                    file_id: crate::ids::FileId(1),
+                    duration: 1,
+                    width: 100,
+                    height: 100,
+                    reply_to: None,
+                    topic_id: None,
+                },
+            )
+            .is_err()
+    );
+    // Deleting the closed chat removes locally without calling closeSecretChat again.
+    let start = recorder.snapshot().len();
+    driver
+        .remove_chat_from_list(ChatId(901), true)
+        .unwrap()
+        .unwrap();
+    let sent: Vec<Value> = recorder
+        .snapshot()
+        .into_iter()
+        .skip(start)
+        .filter_map(|j| serde_json::from_str::<Value>(&j).ok())
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["@type"], "deleteChatHistory");
+    assert_eq!(sent[0]["chat_id"], 901);
+    assert_eq!(sent[0]["remove_from_chat_list"], true);
+    assert_eq!(sent[0]["revoke"], false);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
