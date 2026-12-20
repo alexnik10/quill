@@ -17,6 +17,7 @@ use quill::telegram::envelope::{
     format_duration,
 };
 use quill::telegram::requests::NewsfeedMediaType;
+use quill::text::TextEntity;
 use std::path::PathBuf;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -377,50 +378,51 @@ pub(super) fn collect_post_media(
         .collect()
 }
 
-/// Extracts full text or caption from one `MessageContent` without
-/// `MessageContent::preview()`'s 80-character truncation, falling back to
-/// `preview()` only when no text or caption is present.
-pub(super) fn content_body_text(content: &MessageContent) -> String {
-    let text = match content {
-        MessageContent::Text(t) => t.text.as_str(),
-        MessageContent::Photo(p) => p.caption.as_str(),
-        MessageContent::Video(v) => v.caption.as_str(),
-        MessageContent::Animation(a) => a.caption.as_str(),
-        MessageContent::Document(d) => d.caption.as_str(),
-        MessageContent::Audio(a) => a.caption.as_str(),
-        MessageContent::VoiceNote(v) => v.caption.as_str(),
-        _ => "",
+fn explicit_body_with_entities(content: &MessageContent) -> Option<(&str, &[TextEntity])> {
+    let (text, entities) = match content {
+        MessageContent::Text(t) => (t.text.as_str(), t.entities.as_slice()),
+        MessageContent::Photo(p) => (p.caption.as_str(), p.caption_entities.as_slice()),
+        MessageContent::Video(v) => (v.caption.as_str(), v.caption_entities.as_slice()),
+        MessageContent::Animation(a) => (a.caption.as_str(), a.caption_entities.as_slice()),
+        MessageContent::Document(d) => (d.caption.as_str(), d.caption_entities.as_slice()),
+        MessageContent::Audio(a) => (a.caption.as_str(), a.caption_entities.as_slice()),
+        MessageContent::VoiceNote(v) => (v.caption.as_str(), v.caption_entities.as_slice()),
+        MessageContent::Poll(p) => (p.poll.question.as_str(), &[][..]),
+        _ => ("", &[][..]),
     };
-    if !text.trim().is_empty() {
-        return text.to_string();
+    (!text.trim().is_empty()).then_some((text, entities))
+}
+
+/// Extracts full text or caption and its entities from one `MessageContent`,
+/// falling back to `preview()` with no entities when no text/caption is present.
+pub(super) fn content_body_with_entities(content: &MessageContent) -> (String, Vec<TextEntity>) {
+    if let Some((text, entities)) = explicit_body_with_entities(content) {
+        return (text.to_string(), entities.to_vec());
     }
-    content.preview()
+    (content.preview(), Vec::new())
+}
+
+/// Extracts full post body text and entities from a post or album, falling back
+/// to `MessageContent::preview()` when no caption/text is present.
+pub(super) fn post_body_with_entities(messages: &[ParsedMessage]) -> (String, Vec<TextEntity>) {
+    for msg in messages {
+        if let Some((text, entities)) = explicit_body_with_entities(&msg.content) {
+            return (text.to_string(), entities.to_vec());
+        }
+    }
+    let fallback = messages
+        .iter()
+        .map(|m| m.content.preview())
+        .find(|t| !t.is_empty())
+        .unwrap_or_default();
+    (fallback, Vec::new())
 }
 
 /// Extracts full post body text (not collapsed to one line or truncated at 80
 /// chars) from a post or album, falling back to `MessageContent::preview()`
 /// when no caption/text is present.
 pub(super) fn post_body_text(messages: &[ParsedMessage]) -> String {
-    for msg in messages {
-        let text = match &msg.content {
-            MessageContent::Text(t) => t.text.as_str(),
-            MessageContent::Photo(p) => p.caption.as_str(),
-            MessageContent::Video(v) => v.caption.as_str(),
-            MessageContent::Animation(a) => a.caption.as_str(),
-            MessageContent::Document(d) => d.caption.as_str(),
-            MessageContent::Audio(a) => a.caption.as_str(),
-            MessageContent::VoiceNote(v) => v.caption.as_str(),
-            _ => "",
-        };
-        if !text.trim().is_empty() {
-            return text.to_string();
-        }
-    }
-    messages
-        .iter()
-        .map(|m| m.content.preview())
-        .find(|t| !t.is_empty())
-        .unwrap_or_default()
+    post_body_with_entities(messages).0
 }
 
 /// Normalizes whitespace and clamps text for the compact Collapsed row.
@@ -435,21 +437,39 @@ pub(super) fn clamp_collapsed_preview(text: &str, has_media: bool) -> String {
 }
 
 /// Truncates a long Expanded post at `EXPANDED_MAX_LINES` or
+/// `EXPANDED_MAX_CHARS`, returning `Some((truncated, clamped_entities))` only
+/// when cut off.
+pub(super) fn truncate_expanded_post_with_entities(
+    text: &str,
+    entities: &[TextEntity],
+) -> Option<(String, Vec<TextEntity>)> {
+    let cut = truncate_expanded_post(text)?;
+    let prefix_len = cut.strip_suffix('…').unwrap_or(&cut).len();
+    let clamped = entities
+        .iter()
+        .filter(|e| e.utf8_start < prefix_len)
+        .map(|e| TextEntity {
+            utf8_start: e.utf8_start,
+            utf8_end: e.utf8_end.min(prefix_len),
+            kind: e.kind.clone(),
+        })
+        .collect();
+    Some((cut, clamped))
+}
+
+/// Truncates a long Expanded post at `EXPANDED_MAX_LINES` or
 /// `EXPANDED_MAX_CHARS`, returning `Some(truncated)` only when cut off.
 pub(super) fn truncate_expanded_post(text: &str) -> Option<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    let line_cut = lines.len() > EXPANDED_MAX_LINES;
+    let line_cut = text.lines().nth(EXPANDED_MAX_LINES).is_some();
     let candidate = if line_cut {
-        lines
-            .iter()
-            .take(EXPANDED_MAX_LINES)
-            .copied()
-            .collect::<Vec<_>>()
-            .join("\n")
+        text.match_indices('\n')
+            .nth(EXPANDED_MAX_LINES - 1)
+            .and_then(|(idx, _)| text.get(..idx))
+            .unwrap_or(text)
     } else {
-        text.to_string()
+        text
     };
-    if let Some(char_cut) = truncate_on_word_boundary(&candidate, EXPANDED_MAX_CHARS) {
+    if let Some(char_cut) = truncate_on_word_boundary(candidate, EXPANDED_MAX_CHARS) {
         return Some(char_cut);
     }
     if line_cut {
@@ -697,7 +717,7 @@ pub(super) fn render_expanded_media_preview(
                     .font_medium()
                     .truncate()
                     .text_color(theme.foreground)
-                    .child(first.label.clone()),
+                    .child(super::super::bidi_line::one_line_plain(first.label.clone())),
             );
         if let Some(secs) = first.duration_secs {
             bar = bar.child(

@@ -27,11 +27,42 @@ pub(in crate::ui) fn rich_text_reserving(
         entities,
         msg_key,
         is_caption,
+        false,
         revealed,
         font,
         emoji_paths,
         layered,
         reserve,
+        cx,
+    )
+}
+
+/// Full-width rich text for containers (such as Newsfeed cards) where each
+/// paragraph fills the available column width and aligns to its own reading
+/// direction (RTL flush-right, LTR flush-left).
+#[allow(clippy::too_many_arguments)]
+pub(in crate::ui) fn rich_text_full_width(
+    text: &str,
+    entities: &[TextEntity],
+    msg_key: (i64, u64),
+    revealed: &super::revealed::Revealed,
+    font: Pixels,
+    emoji_paths: &HashMap<i64, ImageSource>,
+    layered: &HashMap<i64, StickerView>,
+    cx: &mut Context<QuillApp>,
+) -> AnyElement {
+    text_at(
+        0,
+        text,
+        entities,
+        msg_key,
+        false,
+        true,
+        revealed,
+        font,
+        emoji_paths,
+        layered,
+        None,
         cx,
     )
 }
@@ -52,6 +83,7 @@ pub(super) fn rich_part_line(
         text,
         entities,
         msg_key,
+        false,
         false,
         revealed,
         font,
@@ -100,6 +132,7 @@ fn text_at(
     entities: &[TextEntity],
     msg_key: (i64, u64),
     is_caption: bool,
+    fill_all: bool,
     revealed: &super::revealed::Revealed,
     font: Pixels,
     emoji_paths: &HashMap<i64, ImageSource>,
@@ -134,6 +167,7 @@ fn text_at(
                 first_run + start,
                 msg_key,
                 is_caption,
+                fill_all,
                 revealed,
                 emoji_paths,
                 layered,
@@ -172,6 +206,7 @@ fn text_at(
             first_run + start,
             msg_key,
             is_caption,
+            fill_all,
             revealed,
             emoji_paths,
             layered,
@@ -196,11 +231,13 @@ fn text_at(
 /// its line). A resolved custom emoji is one invisible em-wide glyph in
 /// that text, with its image painted over the glyph after layout
 /// (`InlineEmoji`), so it wraps and aligns like any other character.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn inline_paragraph(
     runs: &[TextRun],
     first_index: usize,
     msg_key: (i64, u64),
     is_caption: bool,
+    fill_all: bool,
     revealed: &super::revealed::Revealed,
     emoji_paths: &HashMap<i64, ImageSource>,
     layered: &HashMap<i64, StickerView>,
@@ -231,7 +268,7 @@ pub(super) fn inline_paragraph(
     // spans the bubble, so each of its paragraphs (Hebrew and English mixed)
     // rests against its own reading edge.
     let rtl = quill::text::is_rtl_text(&text);
-    let fill = is_caption && quill::text::has_rtl_text(&text);
+    let fill = (is_caption || fill_all) && quill::text::has_rtl_text(&text);
     if let Some(reserve) = reserve {
         // Em spaces track the font size, so `reserve / font` of them span
         // the footer's width at any text size.

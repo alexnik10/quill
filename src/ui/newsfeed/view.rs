@@ -266,7 +266,7 @@ impl QuillApp {
                 .font_semibold()
                 .truncate()
                 .text_color(theme.foreground)
-                .child(feed_title),
+                .child(super::super::bidi_line::name_line(feed_title)),
         );
 
         let m = self.density();

@@ -8,7 +8,7 @@ use super::super::chat_row::chat_avatar;
 use super::super::chat_theme::{accent_strong, text_on_fill};
 use super::super::newsfeed_state::{NewsfeedItemKey, NewsfeedReportSheet};
 use super::media::{
-    clamp_collapsed_preview, content_body_text, extract_media_preview,
+    clamp_collapsed_preview, content_body_with_entities, extract_media_preview,
     render_collapsed_media_thumb, render_expanded_media_preview, resolve_photo_path,
 };
 use super::transition::{TransitionSample, lerp};
@@ -234,7 +234,7 @@ impl QuillApp {
             .as_ref()
             .and_then(|p| resolve_photo_path(p, self.session(), &media_roots, false).0);
         let media = extract_media_preview(&message.content, self.session(), &media_roots, false);
-        let body = content_body_text(&message.content);
+        let (body, _) = content_body_with_entities(&message.content);
         let snippet = clamp_collapsed_preview(&body, media.is_some());
 
         let header_line = div()
@@ -245,11 +245,12 @@ impl QuillApp {
             .child(chat_avatar(&message.title, avatar_path.as_deref(), 20.))
             .child(
                 div()
+                    .min_w_0()
                     .text_xs()
                     .font_semibold()
                     .truncate()
                     .text_color(theme.foreground)
-                    .child(message.title.clone()),
+                    .child(super::super::bidi_line::name_line(message.title.clone())),
             )
             .child(
                 div()
@@ -276,13 +277,14 @@ impl QuillApp {
             left_col = left_col.child(
                 div()
                     .id(("newsfeed-ad-collapsed-open", ad_id as u64))
+                    .w_full()
                     .cursor_pointer()
                     .text_sm()
                     .text_color(theme.muted_foreground)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.click_newsfeed_sponsored(ad_id, &click_url, false, cx);
                     }))
-                    .child(snippet),
+                    .child(super::super::bidi_line::aligned_block(snippet).w_full()),
             );
         }
 
@@ -375,7 +377,7 @@ impl QuillApp {
         } else {
             message.button_text.clone()
         };
-        let preview = content_body_text(&message.content);
+        let (preview, preview_entities) = content_body_with_entities(&message.content);
         let media_roots = self.media_display_roots();
         let avatar_path = message
             .sponsor
@@ -404,11 +406,14 @@ impl QuillApp {
                             .min_w_0()
                             .child(
                                 div()
+                                    .min_w_0()
                                     .text_sm()
                                     .font_semibold()
                                     .truncate()
                                     .text_color(theme.foreground)
-                                    .child(message.title.clone()),
+                                    .child(super::super::bidi_line::name_line(
+                                        message.title.clone(),
+                                    )),
                             )
                             .child(
                                 div()
@@ -454,7 +459,24 @@ impl QuillApp {
             .child(header);
 
         if !preview.is_empty() {
-            card = card.child(div().text_sm().text_color(theme.foreground).child(preview));
+            let rich_el = super::super::message_text::rich_text_full_width(
+                &preview,
+                &preview_entities,
+                (0, ad_id as u64),
+                &self.message_ui.revealed,
+                px(14.),
+                &Default::default(),
+                &Default::default(),
+                cx,
+            );
+            card = card.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_sm()
+                    .text_color(theme.foreground)
+                    .child(rich_el),
+            );
         }
 
         if let Some(media_preview) = media
@@ -476,9 +498,14 @@ impl QuillApp {
         if !message.additional_info.is_empty() {
             card = card.child(
                 div()
+                    .w_full()
+                    .min_w_0()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(message.additional_info.clone()),
+                    .child(
+                        super::super::bidi_line::aligned_block(message.additional_info.clone())
+                            .w_full(),
+                    ),
             );
         }
 

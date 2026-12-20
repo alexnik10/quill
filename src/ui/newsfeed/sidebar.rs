@@ -442,11 +442,12 @@ impl QuillApp {
                         ))
                         .child(
                             div()
+                                .min_w_0()
                                 .text_xs()
                                 .font_medium()
                                 .truncate()
                                 .text_color(theme.foreground)
-                                .child(ch.title),
+                                .child(super::super::bidi_line::name_line(ch.title)),
                         ),
                 );
             if ch.news_only {
@@ -524,6 +525,6 @@ fn nav_item_row(
                 } else {
                     FontWeight::MEDIUM
                 })
-                .child(label),
+                .child(super::super::bidi_line::name_line(label)),
         )
 }

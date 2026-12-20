@@ -25,6 +25,7 @@ use quill::text::{
     TextEntity, TextEntityKind, TextRun, collapsed_quote_len, quote_collapses, styled_runs,
     utf8_to_utf16_offset,
 };
+pub(in crate::ui) use rich_text_reserving::rich_text_full_width;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -800,11 +801,13 @@ fn pre_block(run: &TextRun, id: &str, font: Pixels, cx: &mut Context<QuillApp>) 
 /// with long quotes collapsed to `QUOTE_COLLAPSE_LINES` lines and a kit
 /// "Show more"/"Show less" affordance. `start` is the group's first run
 /// index; expansion state is the quotes half of `Revealed`.
+#[allow(clippy::too_many_arguments)]
 fn quote_block(
     group: &[TextRun],
     start: usize,
     msg_key: (i64, u64),
     is_caption: bool,
+    fill_all: bool,
     revealed: &revealed::Revealed,
     emoji_paths: &HashMap<i64, ImageSource>,
     layered: &HashMap<i64, StickerView>,
@@ -813,6 +816,7 @@ fn quote_block(
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let quote_text: String = group.iter().map(|run| run.text.as_str()).collect();
+    let quote_rtl = quill::text::is_rtl_text(&quote_text);
     let key = (msg_key.0, msg_key.1, start as u64, is_caption);
     let expanded = revealed.quote_expanded(&key);
     let collapsible = quote_collapses(&quote_text);
@@ -840,6 +844,7 @@ fn quote_block(
         start,
         msg_key,
         is_caption,
+        fill_all,
         revealed,
         emoji_paths,
         layered,
@@ -855,7 +860,8 @@ fn quote_block(
         .px_2()
         .py_1()
         .rounded_md()
-        .border_l_2()
+        .when(quote_rtl, |this| this.border_r_2())
+        .when(!quote_rtl, |this| this.border_l_2())
         .border_color(accent())
         .bg(bg_canvas())
         .child(runs_row);

@@ -15,6 +15,7 @@ mod sponsored;
 mod transition;
 mod view;
 
+mod rtl_tests;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod tests;

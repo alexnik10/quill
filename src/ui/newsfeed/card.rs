@@ -8,8 +8,8 @@ use super::super::chat_row::chat_avatar;
 use super::super::newsfeed_state::{HiddenChannelEntry, NewsfeedItemKey};
 use super::media::{
     clamp_collapsed_preview, collect_post_media, format_compact_count, format_newsfeed_time,
-    post_body_text, render_collapsed_media_thumb, render_expanded_media_preview,
-    truncate_expanded_post,
+    post_body_text, post_body_with_entities, render_collapsed_media_thumb,
+    render_expanded_media_preview, truncate_expanded_post_with_entities,
 };
 use super::transition::{TransitionSample, lerp};
 use gpui_kit::assets::IconName;
@@ -153,11 +153,14 @@ impl QuillApp {
                 ))
                 .child(
                     div()
+                        .min_w_0()
                         .text_xs()
                         .font_semibold()
                         .truncate()
                         .text_color(theme.foreground)
-                        .child(meta.channel_title.clone()),
+                        .child(super::super::bidi_line::name_line(
+                            meta.channel_title.clone(),
+                        )),
                 ),
         );
 
@@ -197,16 +200,20 @@ impl QuillApp {
             .child(header_line);
 
         if !snippet.is_empty() {
+            let snippet_selector = format!("newsfeed-collapsed-snippet-{}", message_id.0);
             left_col = left_col.child(
                 div()
                     .id(("newsfeed-collapsed-open", message_id.0 as u64))
+                    .debug_selector(move || snippet_selector.clone())
+                    .test_support()
+                    .w_full()
                     .cursor_pointer()
                     .text_sm()
                     .text_color(theme.muted_foreground)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.newsfeed_open_message(chat_id, message_id, recommendation, window, cx);
                     }))
-                    .child(snippet),
+                    .child(super::super::bidi_line::aligned_block(snippet).w_full()),
             );
         }
 
@@ -215,6 +222,7 @@ impl QuillApp {
         let thumb_side = px((m.avatar + 12.).clamp(44., 56.));
         if let Some(preview) = first_media {
             let file_type = preview.file_type;
+            let thumb_selector = format!("newsfeed-collapsed-thumb-{}", message_id.0);
             let thumb = render_collapsed_media_thumb(
                 ("newsfeed-collapsed-thumb", message_id.0 as u64),
                 preview,
@@ -222,6 +230,8 @@ impl QuillApp {
                 thumb_side,
                 &theme,
             )
+            .debug_selector(move || thumb_selector.clone())
+            .test_support()
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.newsfeed_open_media(
@@ -307,11 +317,14 @@ impl QuillApp {
                     .min_w_0()
                     .child(
                         div()
+                            .min_w_0()
                             .text_sm()
                             .font_semibold()
                             .truncate()
                             .text_color(theme.foreground)
-                            .child(meta.channel_title.clone()),
+                            .child(super::super::bidi_line::name_line(
+                                meta.channel_title.clone(),
+                            )),
                     )
                     .when(!meta.time_text.is_empty(), |col| {
                         col.child(
@@ -342,8 +355,8 @@ impl QuillApp {
             );
 
         // Post / album text with "Show more" cutoff for long posts.
-        let mut content_col = div().flex().flex_col().gap_2();
-        let body_text = post_body_text(messages);
+        let mut content_col = div().flex().flex_col().w_full().min_w_0().gap_2();
+        let (body_text, body_entities) = post_body_with_entities(messages);
         if !body_text.is_empty() {
             let is_expanded_text = self
                 .newsfeed
@@ -352,14 +365,32 @@ impl QuillApp {
             let truncated = if is_expanded_text {
                 None
             } else {
-                truncate_expanded_post(&body_text)
+                truncate_expanded_post_with_entities(&body_text, &body_entities)
             };
-            let display_text = truncated.clone().unwrap_or(body_text);
+            let (display_text, display_entities) =
+                truncated.clone().unwrap_or((body_text, body_entities));
+            let body_rtl = quill::text::is_rtl_text(&display_text);
+            let rich_el = super::super::message_text::rich_text_full_width(
+                &display_text,
+                &display_entities,
+                (chat_id.0, message_id.0 as u64),
+                &self.message_ui.revealed,
+                px(14.),
+                &Default::default(),
+                &Default::default(),
+                cx,
+            );
+            let body_selector = format!("newsfeed-expanded-body-{}", message_id.0);
             content_col = content_col.child(
                 div()
+                    .id(("newsfeed-expanded-body", message_id.0 as u64))
+                    .debug_selector(move || body_selector.clone())
+                    .test_support()
+                    .w_full()
+                    .min_w_0()
                     .text_sm()
                     .text_color(theme.foreground)
-                    .child(display_text),
+                    .child(rich_el),
             );
             if truncated.is_some() {
                 let more_selector = format!("newsfeed-show-more-{}", message_id.0);
@@ -369,6 +400,7 @@ impl QuillApp {
                         .debug_selector(move || more_selector.clone())
                         .test_support()
                         .flex()
+                        .when(body_rtl, |d| d.justify_end())
                         .child(
                             Button::new(format!("newsfeed-show-more-btn-{}", message_id.0))
                                 .label(tr(keys::CHANNELS_YOUR_MORE))
@@ -821,10 +853,11 @@ impl QuillApp {
                     )
                     .child(
                         div()
+                            .min_w_0()
                             .text_sm()
                             .truncate()
                             .text_color(theme.muted_foreground)
-                            .child(notice),
+                            .child(super::super::bidi_line::one_line_plain(notice)),
                     ),
             )
             .child(
