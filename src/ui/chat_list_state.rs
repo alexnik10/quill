@@ -419,10 +419,6 @@ pub(crate) struct ChatListUi {
     pub(super) folder_slide: super::page_cross::PageStage<super::folder_tabs::FolderSlotKind>,
     /// Focus handle of `#chat-rows` (single tab-stop for the chat list).
     pub(in crate::ui) focus_chat_list: FocusHandle,
-    /// Dedicated focus-trap handle for the held sidebar drawer
-    /// (`DismissLayer::focus_trap`), distinct from `focus_sidebar` so the same
-    /// handle is never tracked twice in one frame.
-    pub(in crate::ui) focus_drawer: FocusHandle,
     /// Focus-in/out subscriptions for `focus_chat_list`; dropped on account switch.
     _focus_chat_list_subs: [Subscription; 2],
 }
@@ -440,7 +436,6 @@ impl ChatListUi {
     pub(super) fn new(window: &mut Window, cx: &mut Context<QuillApp>) -> Self {
         let global = super::chatlist_global::ChatlistGlobal::new(window, cx);
         let focus_chat_list = cx.focus_handle().tab_stop(true);
-        let focus_drawer = cx.focus_handle();
         let _focus_chat_list_subs =
             super::chat_list_a11y::install_chat_list_focus(&focus_chat_list, window, cx);
         Self {
@@ -467,7 +462,6 @@ impl ChatListUi {
             keep_top: None,
             folder_slide: Default::default(),
             focus_chat_list,
-            focus_drawer,
             _focus_chat_list_subs,
         }
     }

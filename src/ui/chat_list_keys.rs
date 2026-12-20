@@ -60,9 +60,9 @@ actions!(
 );
 
 #[cfg(target_os = "macos")]
-const OPEN_NEW_WINDOW_CHORD: &str = "cmd-enter";
+pub(in crate::ui) const OPEN_NEW_WINDOW_CHORD: &str = "cmd-enter";
 #[cfg(not(target_os = "macos"))]
-const OPEN_NEW_WINDOW_CHORD: &str = "ctrl-enter";
+pub(in crate::ui) const OPEN_NEW_WINDOW_CHORD: &str = "ctrl-enter";
 
 /// Key context of `#chat-rows` (tracked by `ChatListUi::focus_chat_list`).
 pub(in crate::ui) const CHAT_LIST_CONTEXT: &str = "QuillChatList";
@@ -91,8 +91,9 @@ pub(super) fn chat_list_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(OPEN_NEW_WINDOW_CHORD, ChatListOpenNewWindow, list),
         // The field keeps Home and End for its caret. Enter opens the
         // selected result and consumes the keystroke (propagating only when
-        // an IME composition is active) so GPUI never falls through to
-        // inserting a literal newline into the multi-line search Textarea.
+        // an IME composition is active) so `TextareaState::enter`'s own
+        // `cx.propagate()` cannot fall through to inserting a literal newline
+        // (kept here rather than editing the hotspot `on_screen.rs`).
         KeyBinding::new("up", ChatListUp, search),
         KeyBinding::new("down", ChatListDown, search),
         KeyBinding::new("pageup", ChatListPageUp, search),
@@ -140,7 +141,7 @@ pub(super) enum SearchRow {
 pub(in crate::ui) enum ListViewFocus {
     #[default]
     None,
-    Reveal(ListRow),
+    RevealSelected,
     ReenterView,
 }
 
@@ -159,8 +160,9 @@ pub(crate) struct ChatListKeys {
     /// neighbor when the highlighted row disappears from the current view.
     list_index: Option<usize>,
     /// Follow-up focus/scroll action once the next `items` build completes
-    /// (`Reveal` for restoring `Archive`/`Community` highlight on `Escape`,
-    /// `ReenterView` when `#chat-rows` stays focused across a view switch).
+    /// (`RevealSelected` for restoring `Archive`/`Community` highlight on
+    /// `Escape`, `ReenterView` when `#chat-rows` stays focused across a view
+    /// switch).
     view_focus: ListViewFocus,
     /// The results in the order the last frame drew them. A `Cell` that is
     /// taken and put back, so there is no borrow to clash with the render
@@ -222,9 +224,18 @@ impl ChatListKeys {
         self.list_index = None;
     }
 
+    pub(super) fn mouse_moved_at(&mut self, pos: (f32, f32)) -> bool {
+        let list = self.list.mouse_moved_at(pos);
+        if list {
+            self.list_index = None;
+        }
+        let search = self.search.mouse_moved_at(pos);
+        list || search
+    }
+
     pub(super) fn select_and_reveal(&mut self, row: ListRow, window: &Window) {
         self.select_list_keyboard(row, None, window);
-        self.view_focus = ListViewFocus::Reveal(row);
+        self.view_focus = ListViewFocus::RevealSelected;
     }
 
     pub(super) fn request_reenter_view(&mut self) {
@@ -531,23 +542,20 @@ impl QuillApp {
     }
 
     /// Space in the chat list: toggle the highlighted chat's check in
-    /// multi-select mode; otherwise propagate so global bindings (Quick Look,
-    /// story pause) keep working.
+    /// multi-select mode (no-op on Archive/Community); outside multi-select,
+    /// propagate so global bindings (Quick Look, story pause) keep working.
     pub(super) fn chat_list_toggle_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.chat_list_key_scope(window, cx) != Some(Scope::List) || !self.selecting_chats() {
             cx.propagate();
             return;
         }
         let rows = list_rows(&self.chat_list.items);
-        match self
+        if let Some(ListRow::Chat(id)) = self
             .list_current(&rows)
             .filter(|row| rows.iter().any(|(_, candidate)| candidate == row))
         {
-            Some(ListRow::Chat(id)) => {
-                self.toggle_chat_selected(id, cx);
-                self.notify_sidebar(cx);
-            }
-            _ => cx.propagate(),
+            self.toggle_chat_selected(id, cx);
+            self.notify_sidebar(cx);
         }
     }
 
@@ -872,11 +880,7 @@ impl QuillApp {
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        let pos = point_anchor(position);
-        let keys = &mut self.chat_list.keys;
-        let list = keys.list.mouse_moved_at(pos);
-        let search = keys.search.mouse_moved_at(pos);
-        if list || search {
+        if self.chat_list.keys.mouse_moved_at(point_anchor(position)) {
             self.notify_sidebar(cx);
         }
     }

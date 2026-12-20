@@ -414,16 +414,14 @@ instead of parsing the embedded theme JSON twice at launch.
 
 Changed by the Quill project in 2026 (`docs/decisions/chat-list-a11y-focus-nav.md`):
 
-- `src/button/{mod.rs,button.rs,toggle.rs}`: adds `Button::aria_description`,
-  `Toggle::accessibility_label`, and shared `resolve_tooltip_a11y` /
-  `same_text_ignore_case` helpers following W3C AccName and Chromium Views
-  rules: filters blank/whitespace tooltips and labels, promotes a non-empty
-  tooltip to `accessibility_label` only when there is no resolved label or
-  custom children (`children.is_empty()` on `Button`, `has_custom_children` on
-  `Toggle` since `Toggle::icon` pushes into `children`), lets explicit
-  `aria_description` win over `tooltip`, and drops duplicate tooltip
-  descriptions that match the resolved label (trimmed, Unicode
-  case-insensitive).
+- `src/button/{mod.rs,button.rs,toggle.rs}`: adds `Toggle::accessibility_label`
+  and shared `resolve_tooltip_a11y` / `same_text_ignore_case` helpers following
+  W3C AccName and Chromium Views rules: filters blank/whitespace tooltips and
+  labels, promotes a non-empty tooltip to `accessibility_label` only when there
+  is no resolved label or custom children (`children.is_empty()` on `Button`,
+  `has_custom_children` on `Toggle` since `Toggle::icon` pushes into
+  `children`), and drops duplicate tooltip descriptions that match the resolved
+  label (trimmed, Unicode case-insensitive).
 - `src/pagination.rs`: `Pagination::render_nav_button` sets
   `.accessibility_label(label.clone())` on the Previous/Next `Button` so
   non-compact custom-child buttons remain named in AccessKit without

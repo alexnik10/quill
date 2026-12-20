@@ -202,7 +202,6 @@ impl RenderOnce for Toggle {
             self.label,
             self.has_custom_children,
             self.tooltip.text.as_ref().map(|(text, _)| text.clone()),
-            None,
         );
         let hoverable = !disabled && !checked;
         let rounding = cx.theme().radius;

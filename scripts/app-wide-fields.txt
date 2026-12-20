@@ -72,6 +72,7 @@ frame.layers_drawn | which layers drew this frame, reset each frame
 frame.motion * | reveal and selection motion: glides and per-row check fades of the frame drawn; nothing acts on them, and the selection fades clear when selection mode ends
 frame.sidebar_width | the sidebar's width, a window preference
 frame.sidebar * | the sidebar's dock and peek glides
+frame.focus_drawer | focus-trap handle for the held sidebar drawer, matching frame.sidebar's lifetime
 frame.main_width | the main column's width, a window preference
 frame.panels * | the right column's slide: the panels the last frame drew, kept while they slide out
 frame.surfaces * | fade-out presences of bars, toasts and corners: what the last frame drew, kept for its exit animation; nothing acts on them

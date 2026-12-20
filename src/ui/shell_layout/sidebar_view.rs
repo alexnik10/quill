@@ -152,7 +152,7 @@ impl QuillApp {
     fn release_sidebar_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let search = self.search_ui.input.read(cx).focus_handle(cx);
         if self.focus_sidebar.contains_focused(window, cx)
-            || self.chat_list.focus_drawer.contains_focused(window, cx)
+            || self.frame.focus_drawer.contains_focused(window, cx)
             || search.is_focused(window)
         {
             if self.composer_available(self.pane_mode()) {
@@ -354,7 +354,7 @@ impl QuillApp {
                     },
                 )
                 .content(surface)
-                .focus_trap("sidebar-drawer-layer", &self.chat_list.focus_drawer),
+                .focus_trap("sidebar-drawer-layer", &self.frame.focus_drawer),
             );
         }
         // The whole column's width takes the pointer from the first frame,

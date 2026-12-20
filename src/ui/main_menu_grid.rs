@@ -234,8 +234,7 @@ impl QuillApp {
                         tr(keys::Q_CHATLIST_A11Y_MAIN_MENU_UNREAD)
                     } else {
                         tr(keys::MAIN_MENU)
-                    })
-                    .aria_description(""),
+                    }),
             )
             .content(move |_, window, cx| {
                 content_view

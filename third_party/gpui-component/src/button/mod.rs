@@ -52,30 +52,24 @@ pub(super) fn same_text_ignore_case(a: &str, b: &str) -> bool {
 ///   icon-only control), a non-empty tooltip becomes the accessible name
 ///   rather than a description.
 /// - Otherwise a non-empty tooltip becomes the accessible description only
-///   when no explicit `aria_description` was supplied and the tooltip differs
-///   from the resolved name (trimmed, Unicode case-insensitive).
+///   when it differs from the resolved name (trimmed, Unicode case-insensitive).
 pub(super) fn resolve_tooltip_a11y(
     explicit_label: Option<gpui::SharedString>,
     visible_label: Option<gpui::SharedString>,
     has_custom_children: bool,
     tooltip: Option<gpui::SharedString>,
-    explicit_description: Option<gpui::SharedString>,
 ) -> (Option<gpui::SharedString>, Option<gpui::SharedString>) {
     let tooltip = tooltip.filter(|text| !text.trim().is_empty());
     let resolved_label = explicit_label
         .filter(|text| !text.trim().is_empty())
         .or_else(|| visible_label.filter(|text| !text.trim().is_empty()));
 
-    let (label, description) = match resolved_label {
+    match resolved_label {
         Some(label) => {
-            let description = explicit_description
-                .or_else(|| tooltip.filter(|text| !same_text_ignore_case(text, &label)));
+            let description = tooltip.filter(|text| !same_text_ignore_case(text, &label));
             (Some(label), description)
         }
-        None if !has_custom_children => (tooltip, explicit_description),
-        None => (None, explicit_description.or(tooltip)),
-    };
-
-    let description = description.filter(|text| !text.trim().is_empty());
-    (label, description)
+        None if !has_custom_children => (tooltip, None),
+        None => (None, tooltip),
+    }
 }

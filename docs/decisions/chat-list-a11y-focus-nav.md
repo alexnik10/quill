@@ -21,30 +21,31 @@ action handlers:
 
 ## Decisions
 
-1. **Outer `focus_sidebar` vs. inner `focus_chat_list` (in `OnScreen`):**
+1. **Outer `focus_sidebar` vs. inner `focus_chat_list` (in `OnScreen`) and `focus_drawer` (in `FrameUi`):**
    - `QuillApp::sidebar()` attaches `.track_focus(&self.focus_sidebar)`
      (`tab_stop: false`) and `chat_list_key_handlers` once on the single outer
      `Stateful<Div>` root returned across normal, Glass Bar, `folder_rail`,
      Newsfeed, and auth modes — adding zero wrapper elements.
    - `ChatListUi` (owned by `OnScreen`, satisfying `check-screen-state.py`) owns
-     `focus_chat_list: FocusHandle` (`tab_stop: true`), `focus_drawer: FocusHandle`
-     (dedicated handle for `DismissLayer::focus_trap`), and the two
+     `focus_chat_list: FocusHandle` (`tab_stop: true`) and the two
      `on_focus_in`/`on_focus_out` subscriptions so they automatically drop on
-     account switch.
+     account switch. `FrameUi` owns `focus_drawer: FocusHandle` (dedicated
+     handle for `DismissLayer::focus_trap`) alongside `frame.sidebar` so it
+     shares the drawer's lifetime across account switches.
    - `#chat-rows` tracks `focus_chat_list` and `CHAT_LIST_CONTEXT`, updating
-     `focus_chat_list = focus_chat_list.clone().tab_stop(total_selectable_rows > 0)`
-     directly on the handle (GPUI ignores `div().tab_stop(false)` on tracked
-     handles) so empty lists — including `[StoryStrip]` alone — skip Tab.
+     `focus_chat_list`'s `tab_stop` only when `total_selectable_rows > 0`
+     changes (GPUI ignores `div().tab_stop(false)` on tracked handles) so empty
+     lists — including `[StoryStrip]` alone — skip Tab.
    - `QuillApp::focus_chat_list()` is the shared focus helper used by M3
      (`back_to_chat_list`, `close_search_ui`, `FocusSidebar`, `ToggleSidebar`,
      `esc_stack` `"chat-select"`, `Archive`/`Community` `Escape`), and ready for
      M4 (story scroll-collapse) and M5 (search close).
 
 2. **`AppSlice::Sidebar` cached-view replay & focus-in guarantee:**
-   - Both `on_focus_in` and `on_focus_out` defer via `defer_screen_in`
-     (`on_focus_in` wrapped in `in_window_scope(None, ...)`) and call
-     `notify_sidebar(cx)`, preventing `A11y::replay` from replaying stale
-     `ActiveDescendant` claims or focus rings across cached frames.
+   - Both `on_focus_in` and `on_focus_out` defer via `defer_screen_in` wrapped
+     in `in_window_scope(None, ...)` and call `notify_sidebar(cx)`, preventing
+     `A11y::replay` from replaying stale `ActiveDescendant` claims or focus
+     rings across cached frames.
    - `chat_list_focus_in` guards on `is_focused(window)` and
      `!self.context_menu_open()`, and gates automatic row highlight strictly on
      `window.last_input_was_keyboard() || self.screen_reader_on(window)` (never
@@ -62,16 +63,17 @@ action handlers:
    - Multi-select mode: `Chat` rows expose `Role::CheckBox` + `aria_toggled` (no
      `aria_selected`); `Archive` and `Community` rows expose `Role::Button` (no
      `aria_selected`, no `aria_toggled`).
-   - `sidebar_chats` deduplicates selectable items by `ListRow` so `Unread` can
-     never emit duplicate rows (preventing GPUI's duplicate `ActiveDescendant`
-     debug panic). Rows emit 1-based `aria_position_in_set` (excluding
-     `StoryStrip`), `aria_active_descendant()` on keyboard highlight only, and
-     explicit AccessKit `Click`, `Focus`, and `ScrollIntoView` handlers.
+   - `sidebar_chats` deduplicates `archived` against `main` chats in `Unread`
+     mode so a chat transiently in both lists never emits duplicate rows
+     (preventing GPUI's duplicate `ActiveDescendant` debug panic). Rows compute
+     1-based `aria_position_in_set` using `item.list_row().is_some()` (matching
+     `aria_size_of_set`), `aria_active_descendant()` on keyboard highlight only,
+     and explicit AccessKit `Click`, `Focus`, and `ScrollIntoView` handlers.
    - `reconcile_list_highlight(window)` clamps disappeared rows to
      `min(old_ix, new_len - 1)` within the same view (arming `ReenterView` when
      the last row disappears while `#chat-rows` is keyboard/screen-reader
      focused) and consumes `ChatListKeys::view_focus` (`ListViewFocus`) before
-     `v_virtual_list` computes its visible range: `Reveal(row)` scrolls
+     `v_virtual_list` computes its visible range: `RevealSelected` scrolls
      restored `Archive`/`Community` rows on `Escape`, and `ReenterView` (armed
      by `on_view_changed`, `chat_list_focus_in` on an empty view, or
      disappearance-to-empty) stays armed across empty loading frames while
@@ -80,10 +82,10 @@ action handlers:
      soon as rows are available.
 
 4. **Shortcuts, `ESC_LAYERS`, anchored menus, forum menu items, jitter guard, and header/bar polish:**
-   - Added `Space` (`ChatListToggleSelect`: toggle chat in multi-select,
-     propagate otherwise) and `Cmd/Ctrl+Enter` (`ChatListOpenNewWindow`: open
-     highlighted chat in new window in normal mode, inactive in multi-select)
-     in `CHAT_LIST_CONTEXT`.
+   - Added `Space` (`ChatListToggleSelect`: toggle chat in multi-select, no-op
+     on Archive/Community in multi-select, propagate outside multi-select) and
+     `Cmd/Ctrl+Enter` (`ChatListOpenNewWindow`: open highlighted chat in new
+     window in normal mode, inactive in multi-select) in `CHAT_LIST_CONTEXT`.
    - Shared `on_context_menu_shortcut` reuses existing global `ShowContextMenu`
      (`Shift+F10`) and `ShowChatMenu` (`Cmd/Ctrl+\`) without adding global
      keybindings: opens the highlighted `Chat`/`Archive`/`Community` menu
@@ -97,11 +99,9 @@ action handlers:
    - Added a `4.0px` Euclidean pointer-travel threshold inside `Pick::Keys`
      (`chat_list_pick.rs`), anchored to `window.mouse_position()`.
    - Polished `#select-bar` (`Role::Toolbar`, localized `qll_chatlist_selected_count`,
-     dynamic `accessibility_label`s, `HasPopup::Menu` on `select-more`),
-     `main-menu` unread status, `proxy-shield` live status (with
-     `.aria_description("")` so tooltips remain visually unchanged without
-     screen-reader duplication), and keyboard-focusable `suggestion-body`
-     (strictly when `!phone_check`).
+     icon-only tooltip labels, `HasPopup::Menu` on `select-more`), `main-menu`
+     unread status, `proxy-shield` live status, and keyboard-focusable
+     `suggestion-body` (strictly when `!phone_check`).
 
 5. **Hidden sidebar & drawer (`Peek::Held`):**
    - `FocusSidebar` and `ToggleSidebar` reveal the hidden sidebar or closed
@@ -111,7 +111,7 @@ action handlers:
      `sidebar_peek_layer` double-mounting.
    - `sidebar_peek_held` keeps peeking sidebars open while `focus_sidebar`
      contains focus under `last_input_was_keyboard() || screen_reader_on(window)`.
-   - Held drawers wrap `DismissLayer` with `.focus_trap("sidebar-drawer-layer", &self.chat_list.focus_drawer)`.
+   - Held drawers wrap `DismissLayer` with `.focus_trap("sidebar-drawer-layer", &self.frame.focus_drawer)`.
 
 6. **Vendored `gpui-component` `Button` / `Toggle` tooltip AccName (`third_party/gpui-component`):**
    - Replaced raw tooltip-to-description forwarding in `src/button/{mod.rs,button.rs,toggle.rs}`
@@ -119,10 +119,9 @@ action handlers:
      W3C AccName / Chromium Views: unlabeled icon-only buttons/toggles promote
      their non-empty tooltip to `accessibility_label` (without setting
      `aria_description`), matching tooltips are deduplicated case-insensitively
-     so `#select-bar`, `main-menu`, and `community-mode-clear` never echo,
+     so `#select-bar`, `main-menu`, and `community-mode-clear` never echo, and
      custom-child buttons (`children` non-empty / `Toggle::has_custom_children`)
-     preserve child labels, and `Button::aria_description` allows explicit
-     overrides (`main-menu`, `proxy-shield`).
+     preserve child labels.
    - Added explicit `.accessibility_label(...)` on the two custom-child callers
      that previously relied on tooltip fallback (`src/ui/stat_chart/mod.rs` and
      `third_party/gpui-component/src/pagination.rs`), documented in

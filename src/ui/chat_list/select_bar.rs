@@ -142,14 +142,12 @@ impl QuillApp {
         let facts = self.selection_facts();
         let mut actions = div().flex().flex_none().items_center();
         for action in SelectBarAction::INLINE {
-            let label = action.label(facts);
             actions = actions.child(
                 Button::new(action.id())
                     .icon(action.icon(facts))
                     .ghost()
                     .xsmall()
-                    .tooltip(label)
-                    .accessibility_label(label)
+                    .tooltip(action.label(facts))
                     .on_click(cx.listener(move |this, _, _, cx| action.run(this, cx))),
             );
         }
@@ -159,7 +157,6 @@ impl QuillApp {
             .ghost()
             .xsmall()
             .tooltip(tr(keys::PROFILE_ACTION_SHORT_MORE))
-            .accessibility_label(tr(keys::PROFILE_ACTION_SHORT_MORE))
             .aria_has_popup(gpui_kit::accesskit::HasPopup::Menu)
             .dropdown_menu(move |mut menu, _, _| {
                 for action in SelectBarAction::OVERFLOW {
@@ -204,7 +201,6 @@ impl QuillApp {
                     .ghost()
                     .xsmall()
                     .tooltip(tr(keys::Q_CHATLIST_EXIT_SELECTION))
-                    .accessibility_label(tr(keys::Q_CHATLIST_EXIT_SELECTION))
                     .on_click(cx.listener(|this, _, window, cx| {
                         let in_sidebar = this.focus_sidebar.contains_focused(window, cx);
                         this.exit_select_mode(cx);

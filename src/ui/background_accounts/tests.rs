@@ -248,8 +248,6 @@ fn the_main_menu_counts_the_other_accounts(cx: &mut TestAppContext) {
     let idle = draw_main_menu(&mut vcx);
     assert_eq!(idle.label.as_deref(), Some("Main menu"));
     assert_eq!(idle.description, None);
-    assert_eq!(idle.expanded, None);
-    assert_eq!(idle.has_popup, None);
     app.update_in(&mut vcx, |app, _, cx| {
         assert!(app.other_accounts_unread().is_none());
         app.background.clients.push(client(Down::SignedOut, 4));
@@ -265,9 +263,7 @@ fn the_main_menu_counts_the_other_accounts(cx: &mut TestAppContext) {
         unread.label.as_deref(),
         Some("Main menu, unread messages in other accounts")
     );
-    assert_eq!(unread.description, None);
-    assert_eq!(unread.expanded, None);
-    assert_eq!(unread.has_popup, None);
+    assert_eq!(unread.description.as_deref(), Some("Main menu"));
 }
 
 /// A demo chat that is not the open one.

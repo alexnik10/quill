@@ -271,13 +271,6 @@ impl QuillApp {
         };
         let default_height = chat_row_height(false, self.appearance.preview_lines, m);
         let mut items: Vec<ChatListItem> = Vec::with_capacity(chats.len() + 2);
-        let mut seen_rows: std::collections::HashSet<crate::ui::chat_list_keys::ListRow> =
-            std::collections::HashSet::with_capacity(chats.len() + archived.len() + 2);
-        let mut push_item = |item: ChatListItem| {
-            if item.list_row().is_none_or(|row| seen_rows.insert(row)) {
-                items.push(item);
-            }
-        };
         // tdesktop: "Archived chats" is a pinned-top entry of the
         // unfiltered main list, a full row or (with `archiveCollapsed`) a
         // slim bar, and absent when `archiveInMainMenu` moved it to the
@@ -288,7 +281,7 @@ impl QuillApp {
         // top of the list, then the first row (it scrolls away with the
         // list and collapses).
         if self.stories.strip.pull.expanded() {
-            push_item(ChatListItem::StoryStrip);
+            items.push(ChatListItem::StoryStrip);
         }
         match quill::chatlist_archive::row_mode(
             has_archived,
@@ -297,12 +290,12 @@ impl QuillApp {
             filter == ChatListFilter::All && folder.is_none() && !self.search_is_open(),
         ) {
             quill::chatlist_archive::ArchiveRowMode::Row => {
-                push_item(ChatListItem::ArchiveRow {
+                items.push(ChatListItem::ArchiveRow {
                     height: default_height,
                 });
             }
             quill::chatlist_archive::ArchiveRowMode::Collapsed => {
-                push_item(ChatListItem::ArchiveBar);
+                items.push(ChatListItem::ArchiveBar);
             }
             quill::chatlist_archive::ArchiveRowMode::Hidden => {}
         }
@@ -337,7 +330,7 @@ impl QuillApp {
                 match entry {
                     GroupedEntry::Chat(index) => {
                         if let Some(chat) = chats.get(index) {
-                            push_item(ChatListItem::Chat {
+                            items.push(ChatListItem::Chat {
                                 id: chat.id,
                                 archived: false,
                                 height: row_height(chat),
@@ -346,7 +339,7 @@ impl QuillApp {
                     }
                     GroupedEntry::Community(index) => {
                         if let Some(row) = communities.get(index) {
-                            push_item(ChatListItem::Community {
+                            items.push(ChatListItem::Community {
                                 community_id: row.community_id,
                                 height: default_height,
                             });
@@ -375,8 +368,14 @@ impl QuillApp {
                         .hint(tr(keys::Q_CHATLIST_CHATS_YOU_ARCHIVE_STAY_HERE)),
                 );
             }
+            let main_ids: Option<std::collections::HashSet<ChatId>> = (filter
+                == ChatListFilter::Unread)
+                .then(|| chats.iter().map(|chat| chat.id).collect());
             for chat in archived {
-                push_item(ChatListItem::Chat {
+                if main_ids.as_ref().is_some_and(|ids| ids.contains(&chat.id)) {
+                    continue;
+                }
+                items.push(ChatListItem::Chat {
                     id: chat.id,
                     archived: true,
                     height: row_height(chat),
@@ -517,19 +516,39 @@ impl QuillApp {
         );
         // GPUI reads `FocusHandle::tab_stop` directly when `.track_focus(...)`
         // is attached (`div().tab_stop(...)` is ignored on tracked handles).
-        self.chat_list.focus_chat_list = self
-            .chat_list
-            .focus_chat_list
-            .clone()
-            .tab_stop(total_selectable_rows > 0);
+        let want_tab_stop = total_selectable_rows > 0;
+        if self.chat_list.focus_chat_list.tab_stop != want_tab_stop {
+            self.chat_list.focus_chat_list = self
+                .chat_list
+                .focus_chat_list
+                .clone()
+                .tab_stop(want_tab_stop);
+        }
         let rows = v_virtual_list(
             cx.entity(),
             "chat-list",
             sizes,
             |this: &mut QuillApp, range, _window, cx| {
                 this.chat_list.keys.note_rendered_items(&range);
+                let mut pos_in_set = this
+                    .chat_list
+                    .items
+                    .iter()
+                    .take(range.start)
+                    .filter(|item| item.list_row().is_some())
+                    .count();
                 range
-                    .map(|ix| this.chat_list_item_element(ix, cx))
+                    .map(|ix| {
+                        if this
+                            .chat_list
+                            .items
+                            .get(ix)
+                            .is_some_and(|item| item.list_row().is_some())
+                        {
+                            pos_in_set += 1;
+                        }
+                        this.chat_list_item_element(ix, pos_in_set, cx)
+                    })
                     .collect::<Vec<_>>()
             },
         )

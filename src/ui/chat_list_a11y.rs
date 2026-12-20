@@ -33,8 +33,10 @@ pub(super) fn install_chat_list_focus(
     });
     let on_out = cx.on_focus_out(handle, window, |this, _, window, cx| {
         this.defer_screen_in(window, cx, |this, _, cx| {
-            this.chat_list.keys.clear_reenter_view();
-            this.notify_sidebar(cx);
+            this.in_window_scope(None, cx, |this, cx| {
+                this.chat_list.keys.clear_reenter_view();
+                this.notify_sidebar(cx);
+            });
         });
     });
     [on_in, on_out]
@@ -207,8 +209,10 @@ impl QuillApp {
         }
         match self.chat_list.keys.take_view_focus() {
             ListViewFocus::None => {}
-            ListViewFocus::Reveal(target) => {
-                if let Some(&(item_ix, _)) = rows.iter().find(|(_, candidate)| *candidate == target)
+            ListViewFocus::RevealSelected => {
+                if let Some(target) = self.chat_list.keys.list_keyboard()
+                    && let Some(&(item_ix, _)) =
+                        rows.iter().find(|(_, candidate)| *candidate == target)
                 {
                     self.chat_list
                         .scroll

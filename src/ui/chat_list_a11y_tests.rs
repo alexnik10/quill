@@ -164,19 +164,17 @@ fn focus_split_containment_empty_list_tab_stop_and_replay_safety(cx: &mut TestAp
         app.composer.update(cx, |input, cx| input.focus(window, cx));
     });
     frames(vcx);
-    let mut reached_non_empty = false;
-    for _ in 0..30 {
+    let mut steps_to_reach = None;
+    for step in 1..=20 {
         vcx.simulate_keystrokes("shift-tab");
         frames(vcx);
         if vcx.update(|window, cx| app.read(cx).chat_list.focus_chat_list.is_focused(window)) {
-            reached_non_empty = true;
+            steps_to_reach = Some(step);
             break;
         }
     }
-    assert!(
-        reached_non_empty,
-        "non-empty #chat-rows must be reachable via Shift+Tab"
-    );
+    let steps_to_reach =
+        steps_to_reach.expect("non-empty #chat-rows must be reachable via Shift+Tab");
 
     // Keyboard highlight claims active descendant while `#chat-rows` is focused,
     // and blurring to the composer invalidates `AppSlice::Sidebar` so `A11y::replay`
@@ -221,18 +219,7 @@ fn focus_split_containment_empty_list_tab_stop_and_replay_safety(cx: &mut TestAp
         app.composer.update(cx, |input, cx| input.focus(window, cx));
     });
     frames(vcx);
-    vcx.update(|_, cx| {
-        let app = app.read(cx);
-        assert_eq!(
-            app.chat_list
-                .items
-                .iter()
-                .filter(|item| item.list_row().is_some())
-                .count(),
-            0
-        );
-    });
-    for _ in 0..30 {
+    for _ in 0..(steps_to_reach + 6) {
         vcx.simulate_keystrokes("shift-tab");
         frames(vcx);
         assert!(
@@ -377,25 +364,6 @@ fn normal_and_multiselect_role_contract_posinset_and_unread_dedup(cx: &mut TestA
     frames(vcx);
     vcx.simulate_keystrokes("down");
     frames(vcx);
-    let dedup_count = app.read_with(vcx, |app, _| {
-        app.chat_list
-            .items
-            .iter()
-            .filter(|item| {
-                matches!(
-                    item,
-                    ChatListItem::Chat {
-                        id: ChatId(9991),
-                        ..
-                    }
-                )
-            })
-            .count()
-    });
-    assert_eq!(
-        dedup_count, 1,
-        "Unread filter must deduplicate ChatId(9991)"
-    );
     let dedup_tree = draw_a11y_tree(vcx);
     let tag_9991 = quill::agent::ui_driver::redact::chat_tag(9991);
     assert_eq!(
@@ -404,13 +372,14 @@ fn normal_and_multiselect_role_contract_posinset_and_unread_dedup(cx: &mut TestA
             .iter()
             .filter(|n| n.tag.as_deref() == Some(tag_9991.as_str()))
             .count(),
-        1
+        1,
+        "Unread filter must deduplicate ChatId(9991) in AccessKit tree"
     );
 }
 
 #[gpui_kit::test]
-fn focus_in_selection_guarantee_disappearance_clamp_and_archive_escape(cx: &mut TestAppContext) {
-    let _prefs = own_appearance_prefs("quill-m3-focus-in-recovery");
+fn focus_in_selects_open_chat_and_clamps_on_disappearance(cx: &mut TestAppContext) {
+    let _prefs = own_appearance_prefs("quill-m3-focus-in-clamp");
     let (app, mut vcx) = open_demo(cx, "ready-chats", 1100., 800.);
     let vcx = &mut vcx;
     app.update_in(vcx, |app, _, cx| {
@@ -421,45 +390,36 @@ fn focus_in_selection_guarantee_disappearance_clamp_and_archive_escape(cx: &mut 
         cx.notify();
     });
     frames(vcx);
-    seed_archived_chat(&app, vcx, 9901);
     let ids = chat_ids(&app, vcx);
     assert!(ids.len() >= 4, "fixture needs at least 4 chats");
 
     // Mouse-modality programmatic focus must NOT auto-select a row.
     app.update_in(vcx, |app, window, cx| app.focus_chat_list(window, cx));
     frames(vcx);
-    assert!(
-        !app.read_with(vcx, |app, _| app.chat_list.keys.has_list_selection()),
+    assert_eq!(
+        draw_a11y_tree(vcx).active_descendant,
+        None,
         "mouse-modality focus must not flash keyboard selection"
     );
 
-    // Move focus to composer, open chat[1] (a private chat with composer),
-    // switch to keyboard modality, and focus `#chat-rows`:
-    // focus-in selects the open chat without changing which chat is open.
+    // Keyboard focus-in selects the open chat without changing which chat is open.
     app.update_in(vcx, |app, window, cx| {
         app.select_listed_chat(ids[1], window, cx);
         app.composer.update(cx, |input, cx| input.focus(window, cx));
     });
     frames(vcx);
-    assert!(vcx.update(|window, cx| {
-        app.read(cx)
-            .composer
-            .read(cx)
-            .focus_handle(cx)
-            .is_focused(window)
-    }));
     vcx.simulate_keystrokes(FOCUS_SIDEBAR_CHORD);
     frames(vcx);
-    assert!(app.read_with(vcx, |app, _| {
-        app.chat_list.keys.list_highlighted(ListRow::Chat(ids[1]))
-    }));
+    let tree = draw_a11y_tree(vcx);
+    let open_node = node_by_tag(&tree, &quill::agent::ui_driver::redact::chat_tag(ids[1].0));
+    assert_eq!(tree.active_descendant, Some(open_node.id));
     assert_eq!(
         app.read_with(vcx, |app, _| app.open_chat_id()),
         Some(ids[1]),
         "focus-in must not change open chat"
     );
 
-    // Row disappearance clamping: removing the highlighted row clamps to `min(old_ix, new_len - 1)`.
+    // Removing the highlighted row clamps to `min(old_ix, new_len - 1)`.
     let expected_neighbor = ids[2];
     app.update_in(vcx, |app, _, cx| {
         if let Some(session) = app.demo_session.as_mut() {
@@ -470,17 +430,70 @@ fn focus_in_selection_guarantee_disappearance_clamp_and_archive_escape(cx: &mut 
         cx.notify();
     });
     frames(vcx);
-    assert!(
-        app.read_with(vcx, |app, _| {
-            app.chat_list
-                .keys
-                .list_highlighted(ListRow::Chat(expected_neighbor))
-        }),
+    let clamped_tree = draw_a11y_tree(vcx);
+    let neighbor_node = node_by_tag(
+        &clamped_tree,
+        &quill::agent::ui_driver::redact::chat_tag(expected_neighbor.0),
+    );
+    assert_eq!(
+        clamped_tree.active_descendant,
+        Some(neighbor_node.id),
         "removing highlighted row must clamp to neighbor at same index"
     );
+}
 
-    // Seed a populated folder (3) and an initially empty folder (4) so warm,
-    // cold/async-loading, and unfocused folder switches can all be verified.
+#[gpui_kit::test]
+fn entering_archive_highlights_row_and_escape_restores_archive_row(cx: &mut TestAppContext) {
+    let _prefs = own_appearance_prefs("quill-m3-archive-escape");
+    let (app, mut vcx) = open_demo(cx, "ready-chats", 1100., 800.);
+    let vcx = &mut vcx;
+    seed_archived_chat(&app, vcx, 9901);
+
+    app.update_in(vcx, |app, window, cx| {
+        app.composer.update(cx, |input, cx| input.focus(window, cx));
+    });
+    frames(vcx);
+    vcx.simulate_keystrokes(FOCUS_SIDEBAR_CHORD);
+    frames(vcx);
+    vcx.simulate_keystrokes("home");
+    frames(vcx);
+    vcx.simulate_keystrokes("enter");
+    let archive_tree = draw_a11y_tree(vcx);
+    assert_eq!(
+        app.read_with(vcx, |app, _| app.chat_list.view.filter()),
+        ChatListFilter::Archived
+    );
+    assert!(vcx.update(|window, cx| app.read(cx).chat_list.focus_chat_list.is_focused(window)));
+    let archived_node = node_by_tag(
+        &archive_tree,
+        &quill::agent::ui_driver::redact::chat_tag(9901),
+    );
+    assert_eq!(
+        archive_tree.active_descendant,
+        Some(archived_node.id),
+        "entering Archive while `#chat-rows` is focused must highlight archived row 0 on Frame 1"
+    );
+
+    // Pressing Escape returns to `All`, keeps `#chat-rows` focused, and restores
+    // `active_descendant` on `ListRow::Archive`.
+    vcx.simulate_keystrokes("escape");
+    frames(vcx);
+    assert_eq!(
+        app.read_with(vcx, |app, _| app.chat_list.view.filter()),
+        ChatListFilter::All
+    );
+    let tree = draw_a11y_tree(vcx);
+    let archive_node = node_by_tag(&tree, quill::agent::ui_driver::redact::ARCHIVE);
+    assert_eq!(tree.active_descendant, Some(archive_node.id));
+}
+
+#[gpui_kit::test]
+fn folder_switches_keep_focus_through_async_load_and_avoid_ghost_highlight(
+    cx: &mut TestAppContext,
+) {
+    let _prefs = own_appearance_prefs("quill-m3-folder-switches");
+    let (app, mut vcx) = open_demo(cx, "ready-chats", 1100., 800.);
+    let vcx = &mut vcx;
     app.update_in(vcx, |app, _, cx| {
         if let Some(session) = app.demo_session.as_mut() {
             let seq = AtomicU64::new(98_000);
@@ -500,65 +513,18 @@ fn focus_in_selection_guarantee_disappearance_clamp_and_archive_escape(cx: &mut 
     });
     frames(vcx);
 
-    // Focused in-place view switch (`Enter` on `ListRow::Archive`): `#chat-rows` stays
-    // focused and immediately restores a valid row highlight + `active_descendant` on Frame 1.
-    vcx.simulate_keystrokes("home");
+    // Warm folder switch keeps `#chat-rows` focused and highlights row 0 on Frame 1.
+    app.update_in(vcx, |app, window, cx| {
+        app.composer.update(cx, |input, cx| input.focus(window, cx));
+    });
     frames(vcx);
-    assert!(app.read_with(vcx, |app, _| {
-        app.chat_list.keys.list_highlighted(ListRow::Archive)
-    }));
-    vcx.simulate_keystrokes("enter");
-    let archive_tree = draw_a11y_tree(vcx);
-    assert_eq!(
-        app.read_with(vcx, |app, _| app.chat_list.view.filter()),
-        ChatListFilter::Archived
-    );
-    assert!(vcx.update(|window, cx| app.read(cx).chat_list.focus_chat_list.is_focused(window)));
-    assert!(
-        app.read_with(vcx, |app, _| {
-            app.chat_list
-                .keys
-                .list_highlighted(ListRow::Chat(ChatId(9901)))
-        }),
-        "entering Archive while `#chat-rows` is focused must highlight archived row 0 on Frame 1"
-    );
-    let archived_node = node_by_tag(
-        &archive_tree,
-        &quill::agent::ui_driver::redact::chat_tag(9901),
-    );
-    assert_eq!(archive_tree.active_descendant, Some(archived_node.id));
-
-    // Archive Escape restore: pressing Escape returns to `All`, focuses `focus_chat_list`,
-    // highlights `ListRow::Archive`, and makes it active_descendant.
-    vcx.simulate_keystrokes("escape");
+    vcx.simulate_keystrokes(FOCUS_SIDEBAR_CHORD);
     frames(vcx);
-    assert_eq!(
-        app.read_with(vcx, |app, _| app.chat_list.view.filter()),
-        ChatListFilter::All
-    );
-    assert!(app.read_with(vcx, |app, _| {
-        app.chat_list.keys.list_highlighted(ListRow::Archive)
-    }));
-    let tree = draw_a11y_tree(vcx);
-    let archive_node = node_by_tag(&tree, quill::agent::ui_driver::redact::ARCHIVE);
-    assert_eq!(tree.active_descendant, Some(archive_node.id));
-
-    // Focused folder switch (`NextFolder`): `#chat-rows` stays focused and preserves a
-    // valid `active_descendant` inside the new folder on Frame 1.
     vcx.simulate_keystrokes("ctrl-shift-down");
     let folder_tree = draw_a11y_tree(vcx);
     assert_eq!(
         app.read_with(vcx, |app, _| app.chat_list.view.folder()),
         Some(3)
-    );
-    assert!(vcx.update(|window, cx| app.read(cx).chat_list.focus_chat_list.is_focused(window)));
-    assert!(
-        app.read_with(vcx, |app, _| {
-            app.chat_list
-                .keys
-                .list_highlighted(ListRow::Chat(ChatId(9903)))
-        }),
-        "switching folder while `#chat-rows` is focused must highlight a row on Frame 1"
     );
     let folder_chat_node = node_by_tag(
         &folder_tree,
@@ -566,16 +532,14 @@ fn focus_in_selection_guarantee_disappearance_clamp_and_archive_escape(cx: &mut 
     );
     assert_eq!(folder_tree.active_descendant, Some(folder_chat_node.id));
 
-    // Cold/async-loading folder switch (`NextFolder` into initially empty folder 4):
-    // Frame 1 stays focused with `rows.is_empty()` (`tab_stop == false`), and Frame 2
-    // selects row 0 + `active_descendant` immediately once the folder's chat arrives.
+    // Cold/async-loading folder switch into initially empty folder 4 stays focused
+    // on Frame 1 and highlights row 0 immediately when the chat arrives on Frame 2.
     vcx.simulate_keystrokes("ctrl-shift-down");
     let empty_folder_tree = draw_a11y_tree(vcx);
     assert_eq!(
         app.read_with(vcx, |app, _| app.chat_list.view.folder()),
         Some(4)
     );
-    assert!(app.read_with(vcx, |app, _| app.chat_list.items.is_empty()));
     assert!(vcx.update(|window, cx| app.read(cx).chat_list.focus_chat_list.is_focused(window)));
     assert_eq!(empty_folder_tree.active_descendant, None);
     app.update_in(vcx, |app, _, cx| {
@@ -591,24 +555,17 @@ fn focus_in_selection_guarantee_disappearance_clamp_and_archive_escape(cx: &mut 
         cx.notify();
     });
     let loaded_folder_tree = draw_a11y_tree(vcx);
-    assert!(
-        app.read_with(vcx, |app, _| {
-            app.chat_list
-                .keys
-                .list_highlighted(ListRow::Chat(ChatId(9904)))
-        }),
-        "cold folder arrival while `#chat-rows` stayed focused must highlight row 0 on Frame 2"
-    );
     let async_chat_node = node_by_tag(
         &loaded_folder_tree,
         &quill::agent::ui_driver::redact::chat_tag(9904),
     );
     assert_eq!(
         loaded_folder_tree.active_descendant,
-        Some(async_chat_node.id)
+        Some(async_chat_node.id),
+        "cold folder arrival while `#chat-rows` stayed focused must highlight row 0 on Frame 2"
     );
 
-    // Same-view >4px mouse move with screen reader active still drops keyboard highlight
+    // Same-view >4px mouse move with screen reader active drops keyboard highlight
     // cleanly without `ReenterView` fighting mouse takeover.
     app.update_in(vcx, |app, _, _| {
         app.message_ui.a11y.force_screen_reader = true;
@@ -625,25 +582,19 @@ fn focus_in_selection_guarantee_disappearance_clamp_and_archive_escape(cx: &mut 
         Modifiers::default(),
     );
     frames(vcx);
-    let after_mouse_tree = draw_a11y_tree(vcx);
-    assert!(
-        !app.read_with(vcx, |app, _| app.chat_list.keys.has_list_selection()),
+    assert_eq!(
+        draw_a11y_tree(vcx).active_descendant,
+        None,
         ">4px mouse move must drop keyboard highlight even with screen reader active"
     );
-    assert_eq!(after_mouse_tree.active_descendant, None);
     app.update_in(vcx, |app, _, _| {
         app.message_ui.a11y.force_screen_reader = false;
     });
 
     // Disappearance-to-empty followed by blur before new rows arrive clears `ReenterView`,
-    // yielding zero ghost `nav_fill` when a chat later arrives in that folder.
+    // leaving zero ghost highlight when a chat later arrives or on an unfocused folder switch.
     vcx.simulate_keystrokes("down");
     frames(vcx);
-    assert!(app.read_with(vcx, |app, _| {
-        app.chat_list
-            .keys
-            .list_highlighted(ListRow::Chat(ChatId(9904)))
-    }));
     app.update_in(vcx, |app, _, cx| {
         if let Some(session) = app.demo_session.as_mut() {
             let seq = AtomicU64::new(98_150);
@@ -657,7 +608,6 @@ fn focus_in_selection_guarantee_disappearance_clamp_and_archive_escape(cx: &mut 
         cx.notify();
     });
     frames(vcx);
-    assert!(app.read_with(vcx, |app, _| app.chat_list.items.is_empty()));
     app.update_in(vcx, |_, window, cx| window.blur(cx));
     frames(vcx);
     app.update_in(vcx, |app, _, cx| {
@@ -678,23 +628,14 @@ fn focus_in_selection_guarantee_disappearance_clamp_and_archive_escape(cx: &mut 
         "blurring an empty loading view before rows arrive must leave zero ghost nav_fill"
     );
 
-    // Unfocused folder switch must NOT flash a ghost keyboard highlight (`nav_fill`).
     app.update_in(vcx, |app, window, cx| {
         window.blur(cx);
         app.open_folder_tab(None, cx);
     });
     frames(vcx);
-    assert_eq!(
-        app.read_with(vcx, |app, _| app.chat_list.view.folder()),
-        None
-    );
-    assert!(
-        !vcx.update(|window, cx| app.read(cx).chat_list.focus_chat_list.is_focused(window)),
-        "`#chat-rows` must remain unfocused after unfocused folder switch"
-    );
     assert!(
         !app.read_with(vcx, |app, _| app.chat_list.keys.has_list_selection()),
-        "unfocused folder switch must leave `has_list_selection() == false` (no ghost nav_fill)"
+        "unfocused folder switch must leave no ghost nav_fill"
     );
 }
 
@@ -870,12 +811,28 @@ fn shortcuts_space_context_menu_forum_items_and_multiselect_escape(cx: &mut Test
         app.read_with(vcx, |app, _| !app.context_menu_open()),
         "Cmd/Ctrl+\\ must be swallowed in multi-select without bubbling to open chat menu"
     );
+    vcx.simulate_keystrokes(crate::ui::chat_list_keys::OPEN_NEW_WINDOW_CHORD);
+    frames(vcx);
+    assert_eq!(
+        vcx.update(|_, cx| cx.windows().len()),
+        1,
+        "Cmd/Ctrl+Enter must not open a new window in multi-select"
+    );
 
     // `Escape` from `#chat-rows` exits multi-select and keeps focus on `focus_chat_list`.
     vcx.simulate_keystrokes("escape");
     frames(vcx);
     assert!(app.read_with(vcx, |app, _| !app.selecting_chats()));
     assert!(vcx.update(|window, cx| app.read(cx).chat_list.focus_chat_list.is_focused(window)));
+
+    // `Cmd/Ctrl+Enter` in normal mode opens the highlighted chat in a new window.
+    vcx.simulate_keystrokes(crate::ui::chat_list_keys::OPEN_NEW_WINDOW_CHORD);
+    frames(vcx);
+    assert_eq!(
+        vcx.update(|_, cx| cx.windows().len()),
+        2,
+        "Cmd/Ctrl+Enter in normal mode must open the highlighted chat in a new window"
+    );
 
     // `Escape` from composer exits multi-select while keeping focus in composer.
     app.update_in(vcx, |app, window, cx| {
@@ -954,7 +911,7 @@ fn select_bar_proxy_shield_and_suggestion_body_accessibility(cx: &mut TestAppCon
         .iter()
         .find(|n| n.role == Role::Button && n.label.as_deref() == Some("Proxy settings, enabled"))
         .expect("proxy-shield enabled label");
-    assert_eq!(proxy_enabled.description, None);
+    assert_eq!(proxy_enabled.description.as_deref(), Some("Proxy enabled"));
 
     assert!(
         tree.nodes.iter().any(|n| {
@@ -964,8 +921,8 @@ fn select_bar_proxy_shield_and_suggestion_body_accessibility(cx: &mut TestAppCon
     );
 
     // Switch proxy to connecting and suggestion to `CheckPhone`:
-    // `proxy-shield` updates label without redundant description, and `suggestion-body`
-    // must NOT be a button wrapper around `Yes`/`No`.
+    // `proxy-shield` updates label, and `suggestion-body` must NOT be a button
+    // wrapper around `Yes`/`No`.
     app.update_in(vcx, |app, _, cx| {
         if let Some(session) = app.demo_session.as_mut() {
             session.connection = ConnectionState::ConnectingToProxy;
@@ -985,7 +942,10 @@ fn select_bar_proxy_shield_and_suggestion_body_accessibility(cx: &mut TestAppCon
             n.role == Role::Button && n.label.as_deref() == Some("Proxy settings, connecting…")
         })
         .expect("proxy-shield connecting label");
-    assert_eq!(proxy_connecting.description, None);
+    assert_eq!(
+        proxy_connecting.description.as_deref(),
+        Some("Connecting through proxy…")
+    );
     assert!(
         !connecting_tree.nodes.iter().any(|n| {
             n.role == Role::Button
@@ -1129,13 +1089,13 @@ fn hidden_sidebar_focus_sidebar_toggle_peek_and_drawer_focus_trap(cx: &mut TestA
 
     // Repeated Tab presses must stay inside the drawer's `focus_drawer` trap
     // and never leak behind the scrim to the composer.
-    for _ in 0..20 {
+    for _ in 0..12 {
         dvcx.simulate_keystrokes("tab");
         frames(dvcx);
         dvcx.update(|window, cx| {
             let app = drawer_app.read(cx);
             assert!(
-                app.chat_list.focus_drawer.contains_focused(window, cx),
+                app.frame.focus_drawer.contains_focused(window, cx),
                 "Tab escaped held sidebar drawer focus trap"
             );
             assert!(

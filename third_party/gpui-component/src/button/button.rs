@@ -209,8 +209,6 @@ pub struct Button {
     label: Option<SharedString>,
     /// The announced name, when the visible content is not it.
     accessibility_label: Option<SharedString>,
-    /// Supplementary description announced after the name, role, and state.
-    aria_description: Option<SharedString>,
     children: Vec<AnyElement>,
     disabled: bool,
     pub(crate) selected: bool,
@@ -271,7 +269,6 @@ impl Button {
             icon: None,
             label: None,
             accessibility_label: None,
-            aria_description: None,
             children: Vec::new(),
             disabled: false,
             selected: false,
@@ -422,14 +419,6 @@ impl Button {
     /// name without adding anything to the screen.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
-        self
-    }
-
-    /// Set an explicit accessible description for assistive technology.
-    ///
-    /// Overrides the automatic description derived from [`Self::tooltip`].
-    pub fn aria_description(mut self, description: impl Into<SharedString>) -> Self {
-        self.aria_description = Some(description.into());
         self
     }
 
@@ -856,14 +845,13 @@ impl RenderOnce for Button {
 
         // The explicit name wins, then the visible label. Without either or custom
         // children (an icon-only button), a non-empty tooltip becomes the name;
-        // otherwise an explicit `aria_description` wins, and a tooltip only
-        // describes the button when it adds information beyond the resolved name.
+        // otherwise a tooltip only describes the button when it adds information
+        // beyond the resolved name.
         let (accessibility_label, description) = super::resolve_tooltip_a11y(
             self.accessibility_label,
             self.label.clone(),
             !children.is_empty(),
             self.tooltip.as_ref().map(|(tooltip, _)| tooltip.clone()),
-            self.aria_description,
         );
         // A loading button with no icon shows the spinner where an icon would sit.
         let icon = self.icon.or_else(|| {

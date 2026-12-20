@@ -638,7 +638,6 @@ impl QuillApp {
                 } else {
                     tr(keys::Q_PREFS_A11Y_PROXY_SETTINGS_CONNECTING)
                 })
-                .aria_description("")
                 .on_click(cx.listener(|this, _, _, cx| this.open_proxy_list(cx)))
                 .into_any_element(),
         )
