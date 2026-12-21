@@ -51,7 +51,6 @@ impl QuillApp {
         }
         let total = transport.total();
         let scale_factor = window.scale_factor();
-        self.widgets.scales.insert(self.windows.scope, scale_factor);
         self.sync_viewer_seek_preview_on_render(total, scale_factor, cx);
         let turns = self.viewer.reorient.orientation().turns;
         let preview_box =
