@@ -12,9 +12,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::metrics::{
-    BUBBLE_GAP, PANEL_HEIGHT, PILL_ESTIMATE_WIDTH, PREVIEW_BG_OPACITY, PREVIEW_BORDER_OPACITY,
-    PREVIEW_PILL_GAP, PREVIEW_RADIUS, SCRUBBER_ROW, SCRUBBER_ROW_TOP, THUMB, THUMB_DRAG,
-    THUMB_FADE_MS, TRACK, TRACK_HOVER,
+    BUBBLE_GAP, PANEL_HEIGHT, PILL_ESTIMATE_WIDTH, PREVIEW_BG_OPACITY, PREVIEW_BORDER,
+    PREVIEW_BORDER_OPACITY, PREVIEW_IMAGE_RADIUS, PREVIEW_PILL_GAP, PREVIEW_RADIUS, SCRUBBER_ROW,
+    SCRUBBER_ROW_TOP, THUMB, THUMB_DRAG, THUMB_FADE_MS, TRACK, TRACK_HOVER,
 };
 use crate::ui::chat_theme::{accent, text_on_fill};
 use crate::ui::media_viewer::SeekPreviewDraw;
@@ -245,7 +245,7 @@ impl RenderOnce for VideoScrubber {
                     .w(px(box_size.width))
                     .h(px(box_size.height))
                     .rounded(PREVIEW_RADIUS)
-                    .border_1()
+                    .border(PREVIEW_BORDER)
                     .border_color(gpui_kit::white().opacity(PREVIEW_BORDER_OPACITY))
                     .bg(gpui_kit::black().opacity(PREVIEW_BG_OPACITY))
                     .shadow_lg()
@@ -253,6 +253,7 @@ impl RenderOnce for VideoScrubber {
                     .child(
                         img(ImageSource::Render(image))
                             .size_full()
+                            .rounded(PREVIEW_IMAGE_RADIUS)
                             .object_fit(ObjectFit::Cover),
                     )
             });
