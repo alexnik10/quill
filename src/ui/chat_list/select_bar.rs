@@ -138,6 +138,22 @@ impl QuillApp {
         }))
     }
 
+    fn restore_select_bar_focus(
+        &mut self,
+        in_sidebar: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if in_sidebar
+            && !self.selecting_chats()
+            && !self.shortcut_blocked(window, cx)
+            && !self.context_menu_open()
+            && !self.settings.open()
+        {
+            self.focus_chat_list(window, cx);
+        }
+    }
+
     pub(super) fn chat_select_bar(&self, count: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let facts = self.selection_facts();
         let mut actions = div().flex().flex_none().items_center();
@@ -151,13 +167,12 @@ impl QuillApp {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let in_sidebar = this.focus_sidebar.contains_focused(window, cx);
                         action.run(this, cx);
-                        if in_sidebar && !this.selecting_chats() && !window.has_active_dialog(cx) {
-                            this.focus_chat_list(window, cx);
-                        }
+                        this.restore_select_bar_focus(in_sidebar, window, cx);
                     })),
             );
         }
         let owner = cx.entity().downgrade();
+        let close_owner = owner.clone();
         let more = Button::new("select-more")
             .icon(IconName::Ellipsis)
             .ghost()
@@ -178,6 +193,16 @@ impl QuillApp {
                     }));
                 }
                 menu
+            })
+            // Run after `Popover` restores pre-menu focus, so opening `select-more`
+            // by mouse from outside the sidebar (e.g. `composer`) keeps that focus.
+            .on_open_change(move |open, window, cx| {
+                if !open {
+                    let _ = close_owner.update(cx, |this, cx| {
+                        let in_sidebar = this.focus_sidebar.contains_focused(window, cx);
+                        this.restore_select_bar_focus(in_sidebar, window, cx);
+                    });
+                }
             });
         let count_label = SharedString::from(trn(keys::Q_CHATLIST_SELECTED_COUNT, count));
         div()
@@ -214,9 +239,7 @@ impl QuillApp {
                     .on_click(cx.listener(|this, _, window, cx| {
                         let in_sidebar = this.focus_sidebar.contains_focused(window, cx);
                         this.exit_select_mode(cx);
-                        if in_sidebar {
-                            this.focus_chat_list(window, cx);
-                        }
+                        this.restore_select_bar_focus(in_sidebar, window, cx);
                     })),
             )
     }
