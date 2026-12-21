@@ -120,7 +120,8 @@ fn a_real_decode_failure_after_a_frame_keeps_previews_alive() {
         proven.decode(request((160, 90))),
         ThumbOutcome::Frame(_)
     ));
-    // A new pixel box reopens the file, which now fails.
+    // On FFmpeg a new pixel box reopens the file; on macOS the generator stays
+    // open for the same path and fails reading the corrupted bytes underneath.
     std::fs::write(&path, b"not a video").expect("corrupt the copy");
     assert!(matches!(
         proven.decode(request((96, 54))),

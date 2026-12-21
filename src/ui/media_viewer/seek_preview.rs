@@ -569,7 +569,6 @@ impl QuillApp {
 mod tests {
     use super::*;
     use crate::ui::image_budget::{begin_frame, take_unshowable};
-    use crate::ui::video_player::seek_thumb::thumb_channel;
     use smallvec::SmallVec;
 
     fn test_image() -> Arc<RenderImage> {
@@ -792,6 +791,8 @@ mod tests {
     #[cfg(feature = "demo-capture")]
     #[gpui_kit::test]
     fn a_panicking_worker_takes_the_session_out_of_active(cx: &mut gpui_kit::TestAppContext) {
+        use crate::ui::video_player::seek_thumb::thumb_channel;
+
         let mut h = crate::ui::esc_stack::entity_leaks_tests::new_app(cx, "ready-chats");
         let (tx, rx) = thumb_channel();
         h.act(|app, _, cx| {
