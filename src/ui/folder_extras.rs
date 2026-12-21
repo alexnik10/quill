@@ -84,12 +84,13 @@ pub(super) fn tag_chip(text: String, color_id: i32) -> Div {
     let color = peer_name_color(color_id);
     div()
         .flex_none()
+        .h(px(16.))
         .px(px(5.))
         .rounded_sm()
         .bg(color.opacity(0.16))
         .text_color(color)
         .text_size(px(10.))
-        .line_height(px(15.))
+        .line_height(px(16.))
         .font_semibold()
         .child(text)
 }

@@ -2,7 +2,11 @@ use crate::ui::app::QuillApp;
 use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::QuillShell;
 use gpui_kit::component::Root;
-use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext, px, size};
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{
+    AppContext as _, Context, InteractiveElement, IntoElement, ParentElement, Render, Styled,
+    TestAppContext, VisualTestContext, Window, div, px, size,
+};
 
 const FOLDER: i32 = 5;
 
@@ -45,4 +49,30 @@ fn marking_a_folder_read_drops_its_chats_from_the_title_badge(cx: &mut TestAppCo
         badge(app)
     });
     assert!(after < before, "the badge counted {before}, then {after}");
+}
+
+/// A tag strip as the chat row lays it out: taller than one chip.
+struct TagStrip;
+
+impl Render for TagStrip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .h(px(20.))
+            .child(super::tag_chip("ВЬЕТНАМ".into(), 2).debug_selector(|| "folder-tag-chip".into()))
+    }
+}
+
+/// The chip keeps its own height in the strip instead of stretching to it,
+/// and its line fills that height, so the text sits in the middle.
+#[gpui_kit::test]
+fn a_tag_chip_centres_its_text(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let window = cx.open_window(size(px(200.), px(40.)), |_, _| TagStrip);
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.update(|window, cx| window.render_frame(cx));
+    let chip = vcx.debug_bounds("folder-tag-chip").expect("chip painted");
+    assert_eq!(chip.size.height, px(16.));
 }
