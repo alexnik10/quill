@@ -91,9 +91,10 @@ mod tests {
     use super::{DeliveryView, FooterMeta, message_footer_meta};
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{
-        AppContext, Context, Entity, IntoElement, ParentElement, Render, TestAppContext,
+        AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, TestAppContext,
         VisualTestContext, Window, div, px, size,
     };
+    use quill::clock_style::ClockStyle;
     use quill::forward_drag::ForwardDrag;
     use quill::ids::{ChatId, MessageId};
 
@@ -141,5 +142,50 @@ mod tests {
         };
         assert_eq!(interactive_views(meta.clone(), cx), 1, "the row's own");
         assert_eq!(interactive_views(meta.mirrored(), cx), 0, "the layer's");
+    }
+
+    /// The footer in a row, at its own width.
+    struct Row(FooterMeta);
+
+    impl Render for Row {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().flex().children(message_footer_meta(&self.0))
+        }
+    }
+
+    /// Width of the plain footer of an outgoing read message.
+    fn footer_width(cx: &mut TestAppContext) -> gpui_kit::Pixels {
+        let meta = FooterMeta {
+            date: 1_790_000_000,
+            delivery: DeliveryView::Read,
+            views: None,
+            signature: None,
+            edited: false,
+            pinned: false,
+            imported: false,
+            tooltip: None,
+            effect: None,
+            forward_drag: None,
+        };
+        let window = cx.open_window(size(px(400.), px(100.)), |_, _| Row(meta));
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        vcx.update(|window, cx| window.render_frame(cx));
+        vcx.debug_bounds("message-footer-time")
+            .expect("footer painted")
+            .size
+            .width
+    }
+
+    /// The text leaves the footer room to share its last line: the time in
+    /// the clock's own format (`10:22 AM` is wider than `10:22`) has to fit.
+    #[gpui_kit::test]
+    fn the_footer_fits_its_reserve_in_either_clock(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for style in [ClockStyle::Hour24, ClockStyle::Hour12] {
+            let _pin = style.pin();
+            let width = footer_width(cx);
+            let reserve = crate::ui::synthetic::footer_reserve(true);
+            assert!(width <= reserve, "{style:?}: {width:?} over {reserve:?}");
+        }
     }
 }

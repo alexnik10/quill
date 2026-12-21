@@ -371,9 +371,14 @@ pub(crate) fn media_footer_pill(
 }
 
 /// Width the time/receipt footer needs inside a bubble (`21:44 ✓✓` at
-/// `text_xs` plus breathing room). Outgoing rows carry delivery marks.
+/// `text_xs` plus breathing room). Outgoing rows carry delivery marks; the
+/// 12-hour clock's ` AM` widens the time (as `send_effects::preview`'s).
 pub(crate) fn footer_reserve(outgoing: bool) -> Pixels {
-    if outgoing { px(62.) } else { px(46.) }
+    let time = match quill::clock_style::ClockStyle::current() {
+        quill::clock_style::ClockStyle::Hour24 => px(0.),
+        quill::clock_style::ClockStyle::Hour12 => px(20.),
+    };
+    time + if outgoing { px(62.) } else { px(46.) }
 }
 
 pub(crate) fn session_bubble_quoted(

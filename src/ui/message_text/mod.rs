@@ -262,6 +262,7 @@ pub(super) fn message_footer(
     let accessible = format!("{time} {status}");
     let footer = div()
         .id("message-time")
+        .debug_selector(|| "message-footer-time".into())
         .role(Role::Label)
         .aria_label(accessible)
         .flex()
