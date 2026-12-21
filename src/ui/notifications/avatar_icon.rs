@@ -6,6 +6,7 @@
 //! notification still shows with the app icon.
 
 use super::QuillApp;
+use crate::ui::image_decode::{DecodeSize, decode_file};
 use gpui_kit::{AppContext, Context};
 use image::{ImageFormat, RgbaImage, imageops};
 use quill::ids::AccountKey;
@@ -22,7 +23,7 @@ pub(in crate::ui) fn forget_cached_icons() {
 
 /// Decode `source`, crop to a centered square, scale and mask to a circle.
 fn render_circular(source: &Path) -> Option<RgbaImage> {
-    let decoded = image::open(source).ok()?.to_rgba8();
+    let decoded = decode_file(source, DecodeSize::FULL).ok()?;
     let (w, h) = decoded.dimensions();
     let side = w.min(h);
     if side == 0 {

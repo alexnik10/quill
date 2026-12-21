@@ -61,6 +61,12 @@ mod wic;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod damaged_tests;
+
+#[cfg(test)]
+mod fallback_tests;
+
 /// tdesktop `Images::kReadBytesLimit` (lib_ui `ui/image/image_prepare.h`):
 /// bigger image files open in another app instead of the viewer.
 pub(crate) const READ_BYTES_LIMIT: i64 = quill::media_viewer::READ_BYTES_LIMIT;
@@ -234,15 +240,26 @@ pub(crate) fn decode_image(
     };
     match sniffed {
         // The `image` crate is the one decoder on every platform for these
-        // (same pixels everywhere); ImageIO / WIC are the fallback for the
-        // variants it rejects (CMYK JPEG, 16-bit TIFF layouts…).
-        Sniffed::Raster(_) | Sniffed::Svg => rust().or_else(|err| match err {
-            DecodeError::TooLarge => Err(err),
-            _ => contained(|| platform(bytes, size)).map_err(|_| err),
-        }),
+        // (same pixels everywhere).
+        Sniffed::Raster(_) | Sniffed::Svg => rust_then_system(rust(), || platform(bytes, size)),
         Sniffed::JpegXl => contained(|| platform(bytes, size)).or_else(|_| rust()),
         Sniffed::Heif | Sniffed::Avif | Sniffed::Other => contained(|| platform(bytes, size)),
     }
+}
+
+/// The `image` / resvg result, or the system decoder's for a kind of file
+/// ours does not read (some TIFF compressions and layouts, arithmetic or
+/// 12-bit JPEG…). A file ours reads but cannot decode, or that made it
+/// panic, is damaged: ImageIO opens such files as partly black pictures and
+/// calls them complete, so it is not asked.
+fn rust_then_system(
+    rust: Result<image::RgbaImage, DecodeError>,
+    system: impl FnOnce() -> Result<image::RgbaImage, DecodeError>,
+) -> Result<image::RgbaImage, DecodeError> {
+    rust.or_else(|err| match err {
+        DecodeError::Unsupported => contained(system).map_err(|_| err),
+        DecodeError::TooLarge | DecodeError::Failed(_) => Err(err),
+    })
 }
 
 /// Decode with the operating system's codecs.
@@ -300,8 +317,16 @@ pub(crate) fn area_allowed(width: u32, height: u32) -> Result<(), DecodeError> {
 pub(crate) fn contained<T>(
     decode: impl FnOnce() -> Result<T, DecodeError>,
 ) -> Result<T, DecodeError> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode))
-        .unwrap_or_else(|_| Err(DecodeError::Failed("decoder panicked".into())))
+    // `run_guarded` also files the report as a caught panic, so a damaged
+    // file does not bring up "Quill closed unexpectedly" at the next launch.
+    quill::thread_guard::run_guarded(decode)
+        .unwrap_or_else(|| Err(DecodeError::Failed("decoder panicked".into())))
+}
+
+/// A picture file's width and height from its header, without decoding it.
+/// `None` when the header cannot be read, or the reader panicked on it.
+pub(crate) fn dimensions(path: &Path) -> Option<(u32, u32)> {
+    quill::thread_guard::run_guarded(|| image::image_dimensions(path).ok()).flatten()
 }
 
 /// Undo premultiplied alpha in place (CoreGraphics and WIC hand pixels

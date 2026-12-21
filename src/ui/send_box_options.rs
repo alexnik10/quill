@@ -160,7 +160,7 @@ impl QuillApp {
             let path_key = path.clone();
             let read_file = file.clone();
             let worker =
-                cx.background_spawn(async move { image::image_dimensions(&read_file).ok() });
+                cx.background_spawn(async move { super::image_decode::dimensions(&read_file) });
             let timer = cx.background_executor().timer(GIVE_UP_AFTER);
             let (waited, waited_file) = (path.clone(), file.clone());
             let give_up = Self::spawn_app(cx, async move |this, cx| {

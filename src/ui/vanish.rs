@@ -401,7 +401,7 @@ fn picture_of(message: &HistoryMessage) -> Option<image::RgbaImage> {
         return None;
     };
     let mini = photo.minithumbnail.as_ref()?;
-    Some(image::load_from_memory(&mini.data).ok()?.to_rgba8())
+    super::image_decode::decode_image(&mini.data, None, super::image_decode::DecodeSize::FULL).ok()
 }
 
 impl QuillApp {

@@ -102,7 +102,8 @@ thread_local! {
 /// The three tinted copies of the emoji at `path` in `rgb`. `None` when
 /// the file cannot be decoded.
 fn make_copies(path: &Path, rgb: [u8; 3]) -> Option<Copies> {
-    let mask = image::open(path).ok()?.into_rgba8();
+    let mask =
+        super::image_decode::decode_file(path, super::image_decode::DecodeSize::FULL).ok()?;
     let make = |size: u32| {
         let mut image = tinted(&mask, rgb, size * SCALE);
         // GPUI's sprites are BGRA.

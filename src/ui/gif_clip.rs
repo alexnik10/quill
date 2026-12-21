@@ -271,7 +271,10 @@ impl GifClip {
         }
         file.seek(SeekFrom::Start(0))
             .map_err(|err| GifError::Open(err.to_string()))?;
-        Self::decode_from(std::io::BufReader::new(file), max_edge, cancel, started)
+        let reader = std::io::BufReader::new(file);
+        // A decoder panic on a damaged file costs this clip, not the app.
+        quill::thread_guard::run_guarded(|| Self::decode_from(reader, max_edge, cancel, started))
+            .unwrap_or_else(|| Err(GifError::Open("decoder panicked".into())))
     }
 
     fn decode_from(

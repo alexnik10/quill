@@ -150,6 +150,17 @@ fn request(atlas: &Rc<Atlas>, sheet: u16) {
     }
 }
 
+/// A sheet's pixels; `None` when it cannot be decoded, a decoder panic
+/// included.
+fn load_sheet(bytes: &[u8]) -> Option<image::RgbaImage> {
+    quill::thread_guard::run_guarded(|| {
+        image::load_from_memory_with_format(bytes, image::ImageFormat::WebP)
+            .ok()
+            .map(|image| image.to_rgba8())
+    })
+    .flatten()
+}
+
 /// One image per cell of a sheet (empty cells are `None`), BGRA as GPUI
 /// draws them.
 fn decode_sheet(
@@ -160,9 +171,7 @@ fn decode_sheet(
     if !valid_sheet_bytes(&bytes) {
         return None;
     }
-    let sheet = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
-        .ok()?
-        .to_rgba8();
+    let sheet = load_sheet(&bytes)?;
     let edge = pack.cell;
     let count = pack.columns.saturating_mul(pack.rows);
     let mut cells = Vec::with_capacity(count as usize);
@@ -209,9 +218,7 @@ pub(super) fn decode_preview(
                     if !valid_sheet_bytes(&bytes) {
                         return None;
                     }
-                    image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
-                        .ok()
-                        .map(|img| img.to_rgba8())
+                    load_sheet(&bytes)
                 })
                 .as_ref()?;
             let (x, y) = pack.cell_origin(cell.index);

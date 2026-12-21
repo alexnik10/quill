@@ -4,6 +4,7 @@
 //! pixel maths lives in `quill::wallpaper_raster`.
 #![deny(clippy::indexing_slicing)]
 
+use super::image_decode::{DecodeSize, decode_file};
 use super::wallpaper::Wallpaper;
 use quill::wallpaper_raster::{
     BLUR_RADIUS, BLUR_SIDE, FillSampler, MAX_IMAGE_SIDE, Mask, MixTable, PatternMix, Raster, blur,
@@ -176,13 +177,7 @@ fn remember<K: PartialEq, V: Clone>(
 /// A photo as tdesktop prepares it: long images trimmed to 40:1, at most
 /// 2960 px a side, and for Blur fitted in 900 px and blurred.
 fn read_photo(path: &Path, blurred: bool) -> Option<Raster> {
-    let mut image = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .decode()
-        .ok()?
-        .to_rgba8();
+    let mut image = decode_file(path, DecodeSize::FULL).ok()?;
     if let Some(crop) = long_image_crop(image.width(), image.height()) {
         image = image::imageops::crop_imm(
             &image,

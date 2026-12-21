@@ -842,9 +842,12 @@ fn preview_images(id: EmojiSetId) -> Option<Vec<Arc<RenderImage>>> {
     }) {
         return Some(found);
     }
-    let strip = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
-        .ok()?
-        .to_rgba8();
+    let strip = quill::thread_guard::run_guarded(|| {
+        image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
+            .ok()
+            .map(|image| image.to_rgba8())
+    })
+    .flatten()?;
     let edge = strip.height();
     let mut images = Vec::with_capacity(PREVIEW.len());
     for i in 0..PREVIEW.len() as u32 {

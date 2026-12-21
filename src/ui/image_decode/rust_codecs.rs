@@ -15,6 +15,43 @@ fn failed(err: impl std::fmt::Display) -> DecodeError {
     DecodeError::Failed(err.to_string())
 }
 
+/// Whether the `image` crate's error means "not a kind it reads" (the
+/// system decoder may) or "damaged".
+fn raster_error(err: image::ImageError, bytes: &[u8], format: ImageFormat) -> DecodeError {
+    match err {
+        image::ImageError::Unsupported(_) => DecodeError::Unsupported,
+        _ if format == ImageFormat::Jpeg && jpeg_kind_unread(bytes) => DecodeError::Unsupported,
+        other => failed(other),
+    }
+}
+
+/// Whether a JPEG's frame header names a coding zune-jpeg does not decode:
+/// anything but 8-bit SOF0 to SOF2 (lossless, differential, arithmetic,
+/// 12-bit). zune skips those markers as unknown and then reports a damaged
+/// file rather than an unsupported one.
+fn jpeg_kind_unread(bytes: &[u8]) -> bool {
+    let mut at = 2;
+    while let Some(&[0xFF, marker]) = bytes.get(at..at + 2) {
+        match marker {
+            // A fill byte before a marker.
+            0xFF => at += 1,
+            // DHT, JPG and DAC share the SOF range.
+            0xC0..=0xCF if !matches!(marker, 0xC4 | 0xC8 | 0xCC) => {
+                return marker > 0xC2 || bytes.get(at + 4).is_some_and(|&bits| bits != 8);
+            }
+            // The picture starts: no frame header was seen.
+            0xDA | 0xD9 => return false,
+            _ => {
+                let Some(&[high, low]) = bytes.get(at + 2..at + 4) else {
+                    return false;
+                };
+                at += 2 + usize::from(u16::from_be_bytes([high, low]));
+            }
+        }
+    }
+    false
+}
+
 /// PNG, JPEG, WebP, GIF (first frame), BMP, ICO, TIFF, QOI, TGA.
 pub(super) fn decode_raster(
     bytes: &[u8],
@@ -23,15 +60,15 @@ pub(super) fn decode_raster(
 ) -> Result<image::RgbaImage, DecodeError> {
     contained(|| {
         let reader = ImageReader::with_format(Cursor::new(bytes), format);
-        let mut decoder = reader.into_decoder().map_err(|err| match err {
-            image::ImageError::Unsupported(_) => DecodeError::Unsupported,
-            other => failed(other),
-        })?;
+        let mut decoder = reader
+            .into_decoder()
+            .map_err(|err| raster_error(err, bytes, format))?;
         let (width, height) = decoder.dimensions();
         area_allowed(width, height)?;
         let icc = decoder.icc_profile().ok().flatten();
         let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-        let image = DynamicImage::from_decoder(decoder).map_err(failed)?;
+        let image =
+            DynamicImage::from_decoder(decoder).map_err(|err| raster_error(err, bytes, format))?;
         Ok(finish(image, icc.as_deref(), orientation, size))
     })
 }
