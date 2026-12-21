@@ -19,7 +19,7 @@ use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::QuillShell;
 use crate::ui::sidebar_reveal::{LEAVE_GRACE, Peek, SLIDE_DURATION};
 use gpui_kit::accesskit::{HasPopup, Role, Toggled};
-use gpui_kit::component::Root;
+use gpui_kit::component::{Root, WindowExt};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     A11yNodeSnapshot, A11yTreeSnapshot, AccessibleAction, AppContext, Entity, Focusable, Modifiers,
@@ -1334,6 +1334,227 @@ fn select_bar_proxy_shield_and_suggestion_body_accessibility(cx: &mut TestAppCon
     assert!(
         vcx.update(|window, cx| app.read(cx).chat_list.focus_chat_list.is_focused(window)),
         "inline #select-bar action must return sidebar focus to #chat-rows"
+    );
+}
+
+#[gpui_kit::test]
+fn select_bar_overflow_and_cancel_focus_restore(cx: &mut TestAppContext) {
+    let _prefs = own_appearance_prefs("quill-chat-list-a11y-select-bar-overflow");
+    let (app, mut vcx) = open_demo(cx, "ready-chats", 1100., 800.);
+    let vcx = &mut vcx;
+    let ids = chat_ids(&app, vcx);
+    let first = ids.first().copied().expect("first chat");
+
+    let select_bar_button = |tree: &A11yTreeSnapshot, label: &str| {
+        let toolbar = tree
+            .nodes
+            .iter()
+            .find(|n| {
+                n.role == Role::Toolbar && n.label.as_deref() == Some("Selected chat actions")
+            })
+            .expect("#select-bar toolbar");
+        toolbar
+            .children
+            .iter()
+            .find_map(|id| {
+                tree.nodes.iter().find(|n| {
+                    n.id == *id && n.role == Role::Button && n.label.as_deref() == Some(label)
+                })
+            })
+            .unwrap_or_else(|| panic!("{label} button in #select-bar"))
+            .clone()
+    };
+
+    let open_select_more_via_keyboard = |vcx: &mut VisualTestContext| {
+        let tree = draw_a11y_tree(vcx);
+        let more_button = select_bar_button(&tree, "More");
+        vcx.update(|window, cx| {
+            window.simulate_a11y_action(more_button.id, AccessibleAction::Focus, None, cx);
+        });
+        frames(vcx);
+        let more_focus = vcx.update(|window, cx| window.focused(cx));
+        vcx.simulate_keystrokes("enter");
+        frames(vcx);
+        (draw_a11y_tree(vcx), more_focus)
+    };
+
+    // 1. Overflow `Select unread` staying in multi-select restores focus to `select-more`.
+    app.update_in(vcx, |app, window, cx| {
+        app.select_listed_chat(first, window, cx);
+        app.toggle_chat_selected(first, cx);
+        app.focus_chat_list(window, cx);
+        app.notify_sidebar(cx);
+        cx.notify();
+    });
+    frames(vcx);
+
+    let (menu_tree, more_focus) = open_select_more_via_keyboard(vcx);
+    assert!(
+        more_focus.is_some(),
+        "select-more must hold focus before opening menu"
+    );
+    let select_unread = menu_tree
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::MenuItem && n.label.as_deref() == Some("Select unread"))
+        .expect("Select unread item in select-more overflow menu");
+    vcx.update(|window, cx| {
+        window.simulate_a11y_action(select_unread.id, AccessibleAction::Click, None, cx);
+    });
+    frames(vcx);
+    assert!(
+        app.read_with(vcx, |app, _| app.selecting_chats()),
+        "Select unread must keep multi-select active when a listed chat is selected"
+    );
+    assert_eq!(
+        vcx.update(|window, cx| window.focused(cx)),
+        more_focus,
+        "Select unread staying in multi-select must return focus specifically to select-more"
+    );
+
+    // 2. Overflow `Delete` opens the confirmation dialog and moves focus off the sidebar.
+    let (delete_menu_tree, _) = open_select_more_via_keyboard(vcx);
+    let delete_item = delete_menu_tree
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::MenuItem && n.label.as_deref() == Some("Delete"))
+        .expect("Delete item in select-more overflow menu");
+    vcx.update(|window, cx| {
+        window.simulate_a11y_action(delete_item.id, AccessibleAction::Click, None, cx);
+    });
+    frames(vcx);
+    assert!(
+        vcx.update(|window, cx| {
+            let has_dialog = window.has_active_dialog(cx);
+            let app = app.read(cx);
+            has_dialog && !app.focus_sidebar.contains_focused(window, cx)
+        }),
+        "overflow Delete must open the confirmation dialog and leave sidebar focus"
+    );
+    vcx.simulate_keystrokes("escape");
+    frames(vcx);
+    assert!(
+        vcx.update(|window, cx| !window.has_active_dialog(cx)),
+        "Escape must close the confirmation dialog"
+    );
+
+    // 3. Keyboard-opened overflow action exiting multi-select returns focus to `#chat-rows`.
+    //    Replace `selected` with an unlisted id (`i64::MAX`) without redrawing so `Select unread`
+    //    exits multi-select while the popup is open.
+    app.update_in(vcx, |app, _, cx| {
+        if let Some(session) = app.demo_session.as_mut() {
+            for chat in session.chats.values_mut() {
+                chat.unread_count = 0;
+                chat.is_marked_as_unread = false;
+            }
+        }
+        app.chat_list.selected.clear();
+        app.chat_list.selected.insert(first.0);
+        app.notify_sidebar(cx);
+        cx.notify();
+    });
+    frames(vcx);
+
+    let (exit_menu_tree, _) = open_select_more_via_keyboard(vcx);
+    let select_unread_exit = exit_menu_tree
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::MenuItem && n.label.as_deref() == Some("Select unread"))
+        .expect("Select unread item in open overflow menu");
+    app.update_in(vcx, |app, _, _| {
+        app.chat_list.selected.clear();
+        app.chat_list.selected.insert(i64::MAX);
+    });
+    vcx.update(|window, cx| {
+        window.simulate_a11y_action(select_unread_exit.id, AccessibleAction::Click, None, cx);
+    });
+    frames(vcx);
+    assert!(
+        app.read_with(vcx, |app, _| !app.selecting_chats()),
+        "Select unread with no listed selection or unread chats must exit multi-select"
+    );
+    assert!(
+        vcx.update(|window, cx| app.read(cx).chat_list.focus_chat_list.is_focused(window)),
+        "keyboard-opened overflow action exiting multi-select must return focus to #chat-rows"
+    );
+
+    // 4. Mouse-clicking `select-more` while focus is in `composer` must preserve
+    //    `composer` focus even when the overflow action exits multi-select.
+    app.update_in(vcx, |app, window, cx| {
+        app.chat_list.selected.clear();
+        app.chat_list.selected.insert(first.0);
+        app.composer.update(cx, |input, cx| input.focus(window, cx));
+        app.notify_sidebar(cx);
+        cx.notify();
+    });
+    frames(vcx);
+    let mouse_tree = draw_a11y_tree(vcx);
+    let more_bounds = select_bar_button(&mouse_tree, "More")
+        .bounds
+        .expect("select-more bounds");
+    vcx.simulate_click(more_bounds.center(), Modifiers::none());
+    frames(vcx);
+    let mouse_menu_tree = draw_a11y_tree(vcx);
+    let mouse_select_unread = mouse_menu_tree
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::MenuItem && n.label.as_deref() == Some("Select unread"))
+        .expect("Select unread item after mouse-clicking select-more");
+    app.update_in(vcx, |app, _, _| {
+        app.chat_list.selected.clear();
+        app.chat_list.selected.insert(i64::MAX);
+    });
+    vcx.update(|window, cx| {
+        window.simulate_a11y_action(mouse_select_unread.id, AccessibleAction::Click, None, cx);
+    });
+    frames(vcx);
+    assert!(
+        app.read_with(vcx, |app, _| !app.selecting_chats()),
+        "mouse overflow action must exit multi-select"
+    );
+    assert!(
+        vcx.update(|window, cx| {
+            app.read(cx)
+                .composer
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        }),
+        "mouse-clicking select-more from composer must preserve composer focus on exit"
+    );
+
+    // 5. `select-cancel` (`Exit selection`) returns sidebar focus to `#chat-rows`.
+    app.update_in(vcx, |app, _, cx| {
+        app.toggle_chat_selected(first, cx);
+        app.notify_sidebar(cx);
+        cx.notify();
+    });
+    frames(vcx);
+    let cancel_tree = draw_a11y_tree(vcx);
+    let cancel_button = select_bar_button(&cancel_tree, "Exit selection");
+    vcx.update(|window, cx| {
+        window.simulate_a11y_action(cancel_button.id, AccessibleAction::Focus, None, cx);
+    });
+    frames(vcx);
+    assert!(
+        vcx.update(|window, cx| {
+            let app = app.read(cx);
+            app.focus_sidebar.contains_focused(window, cx)
+                && !app.chat_list.focus_chat_list.is_focused(window)
+        }),
+        "select-cancel must hold sidebar focus off #chat-rows before activation"
+    );
+    vcx.update(|window, cx| {
+        window.simulate_a11y_action(cancel_button.id, AccessibleAction::Click, None, cx);
+    });
+    frames(vcx);
+    assert!(
+        app.read_with(vcx, |app, _| !app.selecting_chats()),
+        "select-cancel must exit multi-select"
+    );
+    assert!(
+        vcx.update(|window, cx| app.read(cx).chat_list.focus_chat_list.is_focused(window)),
+        "select-cancel must return sidebar focus to #chat-rows"
     );
 }
 
