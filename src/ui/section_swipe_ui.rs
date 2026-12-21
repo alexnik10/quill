@@ -163,7 +163,8 @@ impl QuillApp {
         }
     }
 
-    /// The arrow and the wheel listener of `surface`, laid over it.
+    /// The arrow of `surface`, laid over it. Its wheel listener
+    /// (`section_swipe_listener`) goes under the list instead.
     pub(super) fn section_swipe_layer(
         &self,
         surface: SwipeSurface,
@@ -182,12 +183,19 @@ impl QuillApp {
             .absolute()
             .inset_0()
             .overflow_hidden()
-            .child(self.section_swipe_listener(surface, cx))
             .children(arrow)
             .into_any_element()
     }
 
-    fn section_swipe_listener(&self, surface: SwipeSurface, cx: &mut Context<Self>) -> AnyElement {
+    /// The wheel listener of `surface`. Painted before the list: a
+    /// list's bounce takes scroll events in the capture phase and stops
+    /// them there, the end of a gesture included, so a listener painted
+    /// after it never lets go of a swipe.
+    pub(super) fn section_swipe_listener(
+        &self,
+        surface: SwipeSurface,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let app = cx.weak_entity();
         canvas(
             |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),

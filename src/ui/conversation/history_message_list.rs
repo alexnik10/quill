@@ -495,6 +495,7 @@ impl QuillApp {
                 WallpaperSeat::Window => None,
             })
             .child(self.landing_scroll_watch(cx))
+            .child(self.section_swipe_listener(SwipeSurface::History, cx))
             .child(super::history_fx::reveal_viewport(
                 reveal,
                 MessageScroller::new(id, self.history.scroller.clone(), move |ix, window, cx| {

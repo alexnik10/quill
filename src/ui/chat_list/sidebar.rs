@@ -439,6 +439,7 @@ impl QuillApp {
         let swipe = self.section_swipe_layer(SwipeSurface::ChatList, cx);
         let body = body
             .relative()
+            .child(self.section_swipe_listener(SwipeSurface::ChatList, cx))
             .child(rows)
             .when_some(empty_overlay, |body, state| {
                 body.child(

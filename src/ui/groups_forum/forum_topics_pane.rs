@@ -251,6 +251,7 @@ impl QuillApp {
                             ),
                     ),
             )
+            .child(self.section_swipe_listener(SwipeSurface::ForumColumn, cx))
             .child(
                 div()
                     .id("forum-column-scroll")
