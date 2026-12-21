@@ -10,7 +10,7 @@
 use super::QuillApp;
 use crate::ui::owned_image::OwnedImage;
 use crate::ui::video_player::seek_thumb::{
-    SeekThumbSource, SeekThumbWorker, ThumbDelivery, ThumbOutcome, ThumbRequest,
+    SeekThumbSource, SeekThumbWorker, ThumbDelivery, ThumbOutcome, ThumbReceiver, ThumbRequest,
 };
 use gpui_kit::{Context, RenderImage, Task};
 use quill::ids::{FileId, RequestId};
@@ -433,25 +433,11 @@ impl QuillApp {
 
         // Lazily spawn the worker on first hover/scrub.
         if matches!(self.viewer.controls.seek_preview, SeekPreview::Inactive) {
-            let Some((worker, mut rx)) = SeekThumbWorker::spawn(source.clone()) else {
+            let Some((worker, rx)) = SeekThumbWorker::spawn(source.clone()) else {
                 self.viewer.controls.seek_preview = SeekPreview::Unavailable;
                 return;
             };
-            let receiver = self.spawn_scoped(cx, async move |this, cx| {
-                while let Some(delivery) = rx.next().await {
-                    let keep_going = this
-                        .update(cx, |this, cx| {
-                            this.on_viewer_seek_thumb_delivery(delivery, cx)
-                        })
-                        .unwrap_or(false);
-                    if !keep_going {
-                        break;
-                    }
-                }
-                let _ = this.update(cx, |this, cx| {
-                    this.on_viewer_seek_thumb_closed(cx);
-                });
-            });
+            let receiver = self.listen_for_seek_thumbs(rx, cx);
             self.viewer.controls.seek_preview = SeekPreview::Active(SeekPreviewSession::new(
                 source_key.clone(),
                 worker,
@@ -492,6 +478,30 @@ impl QuillApp {
                 session.worker.request(req);
             }
         }
+    }
+
+    /// Apply the worker's deliveries until its channel ends, then leave
+    /// `Active`.
+    fn listen_for_seek_thumbs(
+        &mut self,
+        mut rx: ThumbReceiver,
+        cx: &mut Context<Self>,
+    ) -> Task<()> {
+        self.spawn_scoped(cx, async move |this, cx| {
+            while let Some(delivery) = rx.next().await {
+                let keep_going = this
+                    .update(cx, |this, cx| {
+                        this.on_viewer_seek_thumb_delivery(delivery, cx)
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    break;
+                }
+            }
+            let _ = this.update(cx, |this, cx| {
+                this.on_viewer_seek_thumb_closed(cx);
+            });
+        })
     }
 
     /// Receive a decoded thumbnail from the background worker on the UI thread.
@@ -559,6 +569,7 @@ impl QuillApp {
 mod tests {
     use super::*;
     use crate::ui::image_budget::{begin_frame, take_unshowable};
+    use crate::ui::video_player::seek_thumb::thumb_channel;
     use smallvec::SmallVec;
 
     fn test_image() -> Arc<RenderImage> {
@@ -728,6 +739,23 @@ mod tests {
         assert_eq!(session.transition_to(9000, false), PreviewAction::NoDecode);
         assert!(session.shown_image().is_none());
 
+        // An `Unbuffered` answer shows the pill only and caches nothing.
+        let PreviewAction::Decode { request, .. } = session.transition_to(4000, true) else {
+            panic!("expected Decode(4000)");
+        };
+        let cached = session.cache.len();
+        assert_eq!(
+            session.apply_delivery(ThumbDelivery {
+                request,
+                bucket_ms: 4000,
+                turns: 0,
+                outcome: ThumbOutcome::Unbuffered,
+            }),
+            Ok(true)
+        );
+        assert!(session.shown_image().is_none());
+        assert_eq!(session.cache.len(), cached);
+
         // Rotation invalidates cache and hides stale orientation.
         session.invalidate_turns(1);
         assert_eq!(session.cache.len(), 0);
@@ -759,5 +787,38 @@ mod tests {
         assert!(preview.on_receiver_closed());
         assert!(matches!(preview, SeekPreview::Unavailable));
         assert!(!preview.on_receiver_closed());
+    }
+
+    #[cfg(feature = "demo-capture")]
+    #[gpui_kit::test]
+    fn a_panicking_worker_takes_the_session_out_of_active(cx: &mut gpui_kit::TestAppContext) {
+        let mut h = crate::ui::esc_stack::entity_leaks_tests::new_app(cx, "ready-chats");
+        let (tx, rx) = thumb_channel();
+        h.act(|app, _, cx| {
+            let mut session = dummy_session();
+            session._receiver = app.listen_for_seek_thumbs(rx, cx);
+            session.transition_to(1000, true);
+            app.viewer.controls.seek_preview = SeekPreview::Active(session);
+        });
+        h.act(|app, _, _| {
+            assert!(matches!(
+                app.viewer.controls.seek_preview,
+                SeekPreview::Active(_)
+            ));
+        });
+
+        // The worker unwinds with a request unanswered, dropping its sender.
+        let ended = quill::thread_guard::run_guarded(move || {
+            let _tx = tx;
+            panic!("thumbnail worker panic");
+        });
+        assert_eq!(ended, None::<()>);
+        h.vcx.run_until_parked();
+        h.act(|app, _, _| {
+            assert!(matches!(
+                app.viewer.controls.seek_preview,
+                SeekPreview::Unavailable
+            ));
+        });
     }
 }

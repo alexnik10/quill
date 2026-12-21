@@ -133,7 +133,7 @@ impl Drop for ThumbReceiver {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn thumb_channel() -> (ThumbSender, ThumbReceiver) {
+pub(crate) fn thumb_channel() -> (ThumbSender, ThumbReceiver) {
     let shared = Arc::new(Mutex::new(DeliveryQueue::Open {
         items: VecDeque::new(),
         wake: None,

@@ -99,6 +99,43 @@ fn proven_decoder_downgrades_later_failure_to_missed_not_unavailable() {
 }
 
 #[test]
+fn a_real_decode_failure_after_a_frame_keeps_previews_alive() {
+    #[cfg(not(target_os = "macos"))]
+    if !quill::video_decode::available() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("quill-thumb-missed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let path = dir.join("clip.mp4");
+    std::fs::copy(fixture("clip-h264-aac.mp4"), &path).expect("copy fixture");
+    let request = |max_px| ThumbRequest {
+        request: RequestId(1),
+        bucket_ms: 200,
+        duration_secs: 1.0,
+        max_px,
+        turns: 0,
+    };
+    let mut proven = BackendDecoder::new(SeekThumbSource::LocalFile(path.clone()));
+    assert!(matches!(
+        proven.decode(request((160, 90))),
+        ThumbOutcome::Frame(_)
+    ));
+    // A new pixel box reopens the file, which now fails.
+    std::fs::write(&path, b"not a video").expect("corrupt the copy");
+    assert!(matches!(
+        proven.decode(request((96, 54))),
+        ThumbOutcome::Missed
+    ));
+    // The same file on a clip that never produced a frame ends previews.
+    let mut fresh = BackendDecoder::new(SeekThumbSource::LocalFile(path));
+    assert!(matches!(
+        fresh.decode(request((96, 54))),
+        ThumbOutcome::Unavailable
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn rotated_fixture_decodes_upright_and_keeps_sharpness_on_odd_turns() {
     let path = fixture("clip-rotated.mp4");
     #[cfg(not(target_os = "macos"))]
