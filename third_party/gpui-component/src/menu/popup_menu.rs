@@ -368,6 +368,7 @@ pub struct PopupMenu {
     pub(crate) trigger_focus_handle: Option<FocusHandle>,
     /// The menu's name for assistive technology.
     accessibility_label: Option<SharedString>,
+    accessibility_id: Option<SharedString>,
     selected_index: Option<usize>,
     open_submenu_index: Option<usize>,
     cancel_mode: PopupCancelMode,
@@ -384,6 +385,11 @@ pub struct PopupMenu {
     /// The parent menu of this menu, if this is a submenu
     parent_menu: Option<WeakEntity<Self>>,
     scrollable: bool,
+    /// Whether a scrollable menu opens scrolled to its checked item, as a
+    /// picker opens on its current value. A context menu holds commands, where
+    /// a check shows a toggle's state, so it opens on its first item instead,
+    /// and so do its submenus.
+    opens_on_checked_item: bool,
     /// Frames left to scroll the checked item into view on open. Zero once
     /// done, so the user's scrolling is not overridden afterwards.
     scroll_to_checked_frames: u8,
@@ -429,6 +435,7 @@ impl PopupMenu {
             previous_focus_handle: None,
             trigger_focus_handle: None,
             accessibility_label: None,
+            accessibility_id: None,
             parent_menu: None,
             menu_items: Vec::new(),
             selected_index: None,
@@ -441,6 +448,7 @@ impl PopupMenu {
             checkable: HashSet::new(),
             bounds: Bounds::default(),
             scrollable: false,
+            opens_on_checked_item: true,
             scroll_to_checked_frames: SCROLL_TO_CHECKED_FRAMES,
             scroll_handle: ScrollHandle::default(),
             external_link_icon: true,
@@ -534,6 +542,12 @@ impl PopupMenu {
     /// A submenu is named after its item unless this is set.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Sets the author-provided identifier exposed to accessibility clients (AXIdentifier on macOS, AutomationId on Windows, AT-SPI id on Linux).
+    pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.accessibility_id = Some(id.into());
         self
     }
 
@@ -871,11 +885,13 @@ impl PopupMenu {
     ) {
         let priority = self.priority + 1;
         let cancel_mode = self.cancel_mode;
+        let opens_on_checked_item = self.opens_on_checked_item;
         let needs_wire = {
             let submenu = menu.read(cx);
             submenu.parent_menu.is_none()
                 || submenu.priority != priority
                 || submenu.cancel_mode != cancel_mode
+                || (!opens_on_checked_item && submenu.opens_on_checked_item)
         };
         if !needs_wire {
             return;
@@ -884,6 +900,9 @@ impl PopupMenu {
         menu.update(cx, |menu, cx| {
             menu.parent_menu.get_or_insert(parent);
             menu.priority = priority;
+            if !opens_on_checked_item {
+                menu.opens_on_checked_item = false;
+            }
             menu.apply_cancel_mode_recursive(cancel_mode, cx);
             menu.accessibility_label
                 .get_or_insert_with(|| label.clone());
@@ -1343,6 +1362,14 @@ impl PopupMenu {
         }
     }
 
+    /// Set whether a scrollable menu opens on its checked item (the default)
+    /// or on its first item. Menus of commands, such as a context menu, pass
+    /// `false`: their checks show toggles rather than a current value. Their
+    /// submenus follow when the menu is drawn.
+    pub(crate) fn set_opens_on_checked_item(&mut self, opens_on_checked_item: bool) {
+        self.opens_on_checked_item = opens_on_checked_item;
+    }
+
     pub(crate) fn select_first_enabled(&mut self, cx: &mut Context<Self>) {
         let first_ix = self.clickable_menu_items().next().map(|(ix, _)| ix);
         self.select_edge_enabled(first_ix, cx);
@@ -1389,6 +1416,7 @@ impl PopupMenu {
 
     /// Scroll a scrollable menu once, as it opens, so its checked item is the
     /// first one in view, the way a native picker opens on its current value.
+    /// A menu that does not open on its checked item is left at the top.
     ///
     /// `ScrollHandle::scroll_to_top_of_item` is not used: it measures the item
     /// against the container bounds recorded on the previous frame, which a
@@ -1399,7 +1427,7 @@ impl PopupMenu {
     /// are measured on the first prepaint, so until then this asks for another
     /// frame, up to `SCROLL_TO_CHECKED_FRAMES` times.
     fn scroll_to_checked_item(&mut self, cx: &mut Context<Self>) {
-        if !self.scrollable || self.scroll_to_checked_frames == 0 {
+        if !self.scrollable || !self.opens_on_checked_item || self.scroll_to_checked_frames == 0 {
             return;
         }
 
@@ -1864,13 +1892,19 @@ impl PopupMenu {
             );
 
         match item {
+            // A 2px row drawing a 1px line along its bottom. Square, so the
+            // line does not depend on the menu radius: a border as tall as its
+            // row is drawn whole without rounded corners, and only its lower
+            // half with them. A scroll container shrinks rows that allow it.
             PopupMenuItem::Separator => this
                 .presentational()
-                .h_auto()
+                .h(px(2.))
+                .flex_shrink_0()
                 .p_0()
                 .my_0p5()
                 .mx_neg_1()
-                .border_b(px(2.))
+                .rounded_none()
+                .border_b_1()
                 .border_color(cx.theme().border)
                 .disabled(true),
             PopupMenuItem::Label(label) => {
@@ -1934,7 +1968,7 @@ impl PopupMenu {
                 let key = self.render_key_binding(action, window, cx);
                 let shortcut_text = key
                     .as_ref()
-                    .map(|kbd| kbd.text())
+                    .map(|kbd| kbd.text(cx.platform_info().os))
                     .filter(|text| !text.is_empty());
                 let danger_text = danger_text_color(*danger, *disabled, cx.theme());
                 let icon = icon.clone().map(|icon| match danger_text {
@@ -2080,7 +2114,7 @@ impl PopupMenu {
                 )
                 .when(submenu_open, |this| {
                     let menu = menu.clone();
-                    let priority = self.priority + 1;
+                    let priority = gpui_base::layer_priority(self.priority + 1);
                     let (corner, anchor) = submenu_attachment(LayoutDirection::global(cx).is_rtl());
                     // Built once the item is placed and attached to it, with no
                     // offset: a platform that places popups itself flips it
@@ -2208,6 +2242,9 @@ impl Render for PopupMenu {
             .when(set_size > 0, |this| this.aria_size_of_set(set_size))
             .when_some(self.accessibility_label.clone(), |this, label| {
                 this.aria_label(label)
+            })
+            .when_some(self.accessibility_id.clone(), |this, id| {
+                this.accessibility_id(id)
             })
             .key_context(CONTEXT)
             .track_focus(&self.focus_handle)

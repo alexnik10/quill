@@ -107,7 +107,10 @@ impl QuillApp {
                         .font_semibold()
                         .child(tr(keys::POLLS_CREATE_DEADLINE_TITLE)),
                 )
-                .child(DatePicker::new(&deadline.picker.state))
+                .child(
+                    DatePicker::new(&deadline.picker.state)
+                        .accessibility_label(tr(keys::POLLS_CREATE_DEADLINE_TITLE)),
+                )
                 .child(
                     div()
                         .flex()

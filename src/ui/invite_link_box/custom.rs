@@ -146,6 +146,7 @@ impl QuillApp {
                 .title(crate::ui::shell::dialog_title(title));
             let field = match this.invite_link_custom() {
                 Some(CustomBox::Date(picker)) => DatePicker::new(&picker.state)
+                    .accessibility_label(tr(keys::GROUP_INVITE_EXPIRE_AFTER))
                     .placeholder(tr(keys::GROUP_INVITE_EXPIRE_AFTER))
                     .into_any_element(),
                 Some(CustomBox::Limit { input }) => Input::new(input).into_any_element(),

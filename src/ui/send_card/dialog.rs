@@ -290,7 +290,7 @@ impl QuillApp {
             // from. The layer that closes it on a click elsewhere covers
             // the window under it (`send_box_emoji_cover`).
             div().absolute().bottom_full().right_0().size_0().child(
-                deferred(
+                crate::ui::layer_defer::deferred_in_layer(
                     anchored()
                         .anchor(Anchor::BottomRight)
                         .offset(point(px(0.), px(-8.)))
@@ -302,8 +302,8 @@ impl QuillApp {
                                 .occlude()
                                 .child(panel),
                         ),
-                )
-                .with_priority(gpui_base::POPUP_PRIORITY),
+                    gpui_base::POPUP_PRIORITY,
+                ),
             )
         });
         div()
@@ -494,7 +494,7 @@ impl QuillApp {
     }
 }
 
-/// Above the kit dialog's layer (10), under every popup.
+/// Above the kit dialog's layer (+10), under every popup in the same layer.
 const DROP_LAYER_PRIORITY: usize = 11;
 
 /// Files dropped anywhere in the window join the box, not only on the box
@@ -502,7 +502,7 @@ const DROP_LAYER_PRIORITY: usize = 11;
 /// takes nothing but a file drop: it does not occlude, so clicks, hover and
 /// scroll reach what is under it.
 fn send_box_drop_layer(viewport: gpui_kit::Size<Pixels>, app: WeakEntity<QuillApp>) -> AnyElement {
-    deferred(
+    crate::ui::layer_defer::deferred_in_layer(
         anchored().position(point(px(0.), px(0.))).child(
             div().w(viewport.width).h(viewport.height).on_drop(
                 move |paths: &ExternalPaths, _, cx| {
@@ -510,9 +510,8 @@ fn send_box_drop_layer(viewport: gpui_kit::Size<Pixels>, app: WeakEntity<QuillAp
                 },
             ),
         ),
+        DROP_LAYER_PRIORITY,
     )
-    .with_priority(DROP_LAYER_PRIORITY)
-    .into_any_element()
 }
 
 /// The layer under the open emoji panel: it covers the window, so the box
@@ -525,7 +524,7 @@ fn send_box_emoji_cover(viewport: gpui_kit::Size<Pixels>, app: WeakEntity<QuillA
             this.focus_caption(window, cx);
         });
     });
-    deferred(
+    crate::ui::layer_defer::deferred_in_layer(
         anchored().position(point(px(0.), px(0.))).child(
             div()
                 .relative()
@@ -533,9 +532,8 @@ fn send_box_emoji_cover(viewport: gpui_kit::Size<Pixels>, app: WeakEntity<QuillA
                 .h(viewport.height)
                 .child(layer),
         ),
+        gpui_base::POPUP_PRIORITY - 1,
     )
-    .with_priority(gpui_base::POPUP_PRIORITY - 1)
-    .into_any_element()
 }
 
 crate::ui::shell::register_dialogs! {

@@ -7,7 +7,7 @@ use super::app::{ChatListFilter, QuillApp};
 use super::chat_theme::{accent, accent_strong, text_on_fill};
 use super::folder_extras::FolderTabTarget;
 use super::folder_glyphs::folder_glyph;
-use super::folder_tabs_drag::folder_tab_drag;
+use super::folder_tabs_drag::{folder_tab_drag, slot_can_reorder};
 use super::folder_tabs_fit::{FadeEdges, RevealKey, fade_edges, needs_reveal};
 use super::pressable::PressableDiv;
 use gpui_kit::assets::IconName;
@@ -183,7 +183,7 @@ fn folder_tab(
             });
         });
     }
-    folder_tab_drag(tab, slot.kind, slot.name.clone().into(), premium, weak)
+    tab.reorderable(slot_can_reorder(slot.kind, premium))
 }
 
 /// The fade over an edge of the strip that hides tabs.
@@ -507,6 +507,8 @@ impl QuillApp {
             })
             .collect();
         let kinds: Vec<FolderSlotKind> = slots.iter().map(|s| s.kind).collect();
+        let reorder_kinds = kinds.clone();
+        let reorder_weak = weak.clone();
         let tab_count = kinds.len();
         let bar = TabBar::new("folder-tabs")
             .children(tabs)
@@ -530,6 +532,11 @@ impl QuillApp {
                         );
                     })
             })
+            .on_reorder(move |from, to, _window, cx| {
+                let _ = reorder_weak.update(cx, |this, cx| {
+                    this.reorder_folder_slot(&reorder_kinds, from, to, cx);
+                });
+            })
             .on_click(move |ix, _window, cx| {
                 if let Some(kind) = kinds.get(*ix).copied() {
                     let clicked = *ix;
@@ -549,6 +556,10 @@ impl QuillApp {
     /// The Left layout's column (tdesktop `FiltersMenu`): one item per
     /// slot, the folders' icon over its name, an accent bar on the active
     /// one, and the folder settings button at the foot.
+    ///
+    /// Built as a vertical icon-over-label list rather than a kit `TabBar`
+    /// (which is horizontal), so drag-to-reorder here uses `folder_tab_drag`
+    /// while the top strip uses `TabBar::on_reorder`.
     pub(super) fn folder_rail(&self, cx: &mut Context<Self>) -> AnyElement {
         let slots = self.folder_slots();
         let (show_icon, show_text) = self

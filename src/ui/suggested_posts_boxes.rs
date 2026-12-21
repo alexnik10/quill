@@ -469,6 +469,7 @@ impl QuillApp {
                 .gap_3()
                 .child(
                     DatePicker::new(&time_box.picker.state)
+                        .accessibility_label(tr(keys::Q_MONEY_PICK_A_DATE_AND_TIME_2))
                         .placeholder(tr(keys::Q_MONEY_PICK_A_DATE_AND_TIME_2)),
                 )
                 .children(

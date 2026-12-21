@@ -1,18 +1,62 @@
 # Changes made by the Quill project
 
-This directory is gpui-component 1.0.0 from crates.io (Apache-2.0,
+This directory is gpui-component 1.1.0 from crates.io (Apache-2.0,
 `LICENSE-APACHE`), used through `[patch.crates-io]` in Quill's
-`Cargo.toml`. The commit `06ba94012ac1e5c918a670562556f3fc87e1d01a`
-("Vendor the unmodified gpui-component 1.0.0 registry copy of gpui-component") added the
+`Cargo.toml`. The commit `cfc626e87d535eb90099e9d22b5ea86d4941eab5`
+("Vendor the unmodified gpui-component 1.1.0 registry copy of gpui-component") added the
 unmodified registry copy (without the registry's `.cargo-ok`,
 `.cargo_vcs_info.json`, `Cargo.toml.orig` and `Cargo.lock`), so
-`git diff 06ba94012ac1e5c918a670562556f3fc87e1d01a -- third_party/gpui-component`
+`git diff cfc626e87d535eb90099e9d22b5ea86d4941eab5 -- third_party/gpui-component`
 shows every change. (First vendored at 0.7.3 in `255bf944`; carried to 0.8.0 in
 `docs/decisions/gpui-kit-0-8-0.md`, to 0.8.1 in `docs/decisions/gpui-kit-0-8-1.md`,
 to 0.10.0 in `docs/decisions/gpui-kit-0-10-0.md`, to 0.11.0 in
 `docs/decisions/gpui-kit-0-11-0.md`, where the patch applied unchanged, to
 0.12.0 in `docs/decisions/gpui-kit-0-12-0.md`, to 0.13.0 in
-`docs/decisions/gpui-kit-0-13-0.md`, and to 1.0.0 in `docs/decisions/gpui-kit-1-0-0.md`.)
+`docs/decisions/gpui-kit-0-13-0.md`, to 1.0.0 in `docs/decisions/gpui-kit-1-0-0.md`,
+and to 1.1.0 in `docs/decisions/gpui-kit-1-1-0.md`.)
+
+1.1.0 note (`docs/decisions/gpui-kit-1-1-0.md`): all 15 Quill patch groups
+rebased onto 1.1.0; none dropped.
+
+- `src/input/input.rs`: keeps upstream #4859 floating overlay positioning
+  outside the row flex flow alongside Quill's `list_popup.attach(this, window, cx)`.
+- `src/input/popovers/hover_popover.rs`: keeps Quill's `.popover_style(window, cx)`
+  with upstream #4860 `.w(width)`.
+- `src/kbd.rs` and `src/menu/popup_menu.rs`: adapts Quill's `pub(crate) fn text`
+  to upstream #4781's `os: OperatingSystem` parameter and passes
+  `cx.platform_info().os` when formatting shortcut accessible labels.
+- `src/menu/app_menu_bar.rs` and `src/menu/popup_menu.rs`: preserves Quill's
+  `MenuBarStage` (including `set_allow_hidden_activation`), `SubmenuAim`,
+  `wire_submenus`, and Floating `popover_row_radius(MENU_PADDING, window, cx)`
+  while integrating upstream #4908 (`set_opens_on_checked_item(false)` in
+  `MenuBarStage::expand` and propagating `opens_on_checked_item = false` inside
+  `wire_submenu`), #4925 (1px menu separators), #4722 (layer priority), and
+  #4937 (`accessibility_id`).
+- `src/menu/context_menu.rs`: preserves Quill's `PassingRightClick` pass-through
+  and `drawn_this_frame` / `draw_check_queued` orphan guard alongside upstream
+  #4917 (`open_at_position`), #4722 (`layer_priority(POPUP_PRIORITY)`), and
+  #4908 (`set_opens_on_checked_item(false)`).
+- `src/message_scroller.rs`: merges upstream #4837 (`generation`, `unsettled`,
+  `Settled` bottom fade) with Quill's `below` jump-button threshold,
+  `MessageScrolled`, and scroll helpers.
+- `src/root.rs`: merges upstream #4797's `entity_id()` ownership check in
+  `WindowStateHost`'s `on_release` callback with Quill's `Rc<Cell<WindowId>>`
+  GPU-reset re-filing (`Window::take_over` / `replacing_window_id`), keeping
+  upstream #4824 `TOP_PRIORITY` notifications.
+- `src/searchable_list/item.rs`: keeps Quill's `popover_row_radius(DROPDOWN_LIST_PADDING, window, cx)`
+  for Floating layout compatibility (superset of upstream #4848).
+- `src/tab/tab_bar.rs` and `src/tab/tab.rs`: preserves Quill's sliding indicator
+  jump counter, `glass_selection`, `bar_radius`, `selection_fill`,
+  `external_indicator`, and `on_selected_bounds` alongside upstream #4796
+  (`on_reorder`), #4895 (`menu_when_overflowing`), and #4924
+  (`Tab::caller_corners` / `.refine_style(corners)`). Adds `Tab::reorderable(bool)`
+  (default `true`) so pinned or synthetic tabs in a reorderable `TabBar` stay
+  clickable without starting a drag ghost or drawing a drop insertion line.
+- `src/dialog/dialog.rs`: preserves `Dialog::wrap_surface` and `dialog_radius`
+  alongside upstream #4722 (`stacked_layer`) and #4554/#4854/#4864
+  (`CONTENT_CONTEXT` / `input::Enter` confirm behavior).
+- `src/button/{mod.rs,button.rs,toggle.rs}` and `src/pagination.rs`: rebased
+  accessible tooltip naming cleanly alongside upstream #4937 (`accessibility_id`).
 
 1.0.0 note (`docs/decisions/gpui-kit-1-0-0.md`): 189 hunks of the 0.13.0
 patch: 185 applied verbatim, 4 ported; none dropped.
@@ -280,8 +324,9 @@ the theme's `radius` (Floating's settings groups).
 
 Changed by the Quill project in 2026
 (`docs/decisions/rounded-content-masks.md`): gpui-pre's `ContentMask` gained
-a rounded part, so the masks built here are made with `ContentMask::rect`
-instead of a struct literal. Nothing else changes.
+a rounded part, so the masks built here (`src/shimmer.rs`, `src/table/state.rs`,
+`src/chart/mod.rs`, `src/speech/waveform.rs`, and `src/carousel/scroll_mask.rs`)
+are made with `ContentMask::rect` instead of a struct literal. Nothing else changes.
 
 ## Concentric highlights and glass highlights
 

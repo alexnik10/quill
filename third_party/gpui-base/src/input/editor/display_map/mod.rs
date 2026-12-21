@@ -11,6 +11,7 @@ mod bidi;
 ///
 /// The goal is to provide a clean, unified API where Editor only needs to know
 /// about `BufferPoint ↔ DisplayPoint` mapping, without worrying about internal wrap/fold complexity.
+mod bidi_caret;
 mod display_map;
 mod inline_line;
 pub(crate) use bidi::{BidiLine, Fragment, Paragraph, mirror_neutral_run, needs_bidi, starts_rtl};

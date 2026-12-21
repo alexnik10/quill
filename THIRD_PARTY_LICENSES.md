@@ -1442,8 +1442,8 @@ Apache License
 Used by:
 - [constant_time_eq 0.6.2](https://codeberg.org/cesarb/constant_time_eq)
 - [dunce 1.0.5](https://gitlab.com/kornelski/dunce)
-- [gpui-kit-assets 1.0.0](https://github.com/longbridge/gpui-kit)
-- [gpui-kit 1.0.0](https://github.com/longbridge/gpui-kit)
+- [gpui-kit-assets 1.1.0](https://github.com/longbridge/gpui-kit)
+- [gpui-kit 1.1.0](https://github.com/longbridge/gpui-kit)
 - [interprocess 2.4.11](https://github.com/kotauskas/interprocess)
 - [ryu 1.0.23](https://github.com/dtolnay/ryu)
 - [spirv 0.4.0+sdk-1.4.341.0](https://github.com/gfx-rs/rspirv)
@@ -1775,9 +1775,9 @@ Apache License
 ### Apache License 2.0
 
 Used by:
-- [gpui-base 1.0.0](https://github.com/longbridge/gpui-kit)
-- [gpui-component 1.0.0](https://github.com/longbridge/gpui-kit)
-- [gpui-component-macros 1.0.0](https://crates.io/crates/gpui-component-macros)
+- [gpui-base 1.1.0](https://github.com/longbridge/gpui-kit)
+- [gpui-component 1.1.0](https://github.com/longbridge/gpui-kit)
+- [gpui-component-macros 1.1.0](https://crates.io/crates/gpui-component-macros)
 
 ````text
 Copyright 2024 - 2026 Longbridge <https://longbridge.com>

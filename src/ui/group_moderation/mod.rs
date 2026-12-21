@@ -649,6 +649,7 @@ impl QuillApp {
             if matches!(until, RestrictUntil::Custom(_)) {
                 body = body.child(
                     DatePicker::new(&dialog_state.custom.state)
+                        .accessibility_label(tr(keys::Q_PEOPLE_PICK_A_DATE_AND_TIME))
                         .placeholder(tr(keys::Q_PEOPLE_PICK_A_DATE_AND_TIME)),
                 );
             }

@@ -6,19 +6,19 @@ description: 'How to build desktop applications with GPUI Kit, the Rust framewor
 # GPUI Kit
 
 > **Quill pin (local note, not upstream).** This copy is vendored from
-> `longbridge/gpui-kit` (formerly `gpui-component`) tag `v1.0.0` (Apache-2.0,
-> see `LICENSE-APACHE`), matching `gpui-kit = "=1.0.0"` in Quill's
+> `longbridge/gpui-kit` (formerly `gpui-component`) tag `v1.1.0` (Apache-2.0,
+> see `LICENSE-APACHE`), matching `gpui-kit = "=1.1.0"` in Quill's
 > `Cargo.toml`. gpui-kit.com docs track the *latest* release and may describe
 > APIs this version lacks. The source of truth for signatures is the local
 > registry source: `~/.cargo/registry/src/index.crates.io-*/` →
-> `gpui-kit-1.0.0` (plus the official `gpui` 0.3.0 crates). Quill builds
-> patched copies of `gpui-base` and `gpui-component` 1.0.0 and of GPUI itself
+> `gpui-kit-1.1.0` (plus the official `gpui` 0.3.0 crates). Quill builds
+> patched copies of `gpui-base` and `gpui-component` 1.1.0 and of GPUI itself
 > (`gpui`) and `gpui_platform_{apple,macos,linux,windows}` /
 > `gpui_renderer_{wgpu,d3d11}` 0.3.0 from `third_party/`
 > (`[patch.crates-io]`), so for those crates the code that runs, and the
 > source to grep, is in `third_party/`. Grep there before using any API.
 > Quill turns the kit's default features off and asks for `gpui-pre` (which
-> in 1.0 selects the official GPUI crates) by name; it does not enable the
+> in 1.x selects the official GPUI crates) by name; it does not enable the
 > `speech`, `gpui-fast`, `driver` or `web-threads` features, so
 > `SpeechButton` / `SpeechState` and `gpui_kit::driver` are not available
 > (Quill drives its window with the `/verify` screenshot demos instead).
@@ -284,7 +284,7 @@ GPUI_KIT_DRIVER=stdin GPUI_KIT_DRIVER_SIZE=1200x800 cargo run --features driver 
 
 Each line gets a one-line JSON reply; `find role:button` lists what selectors
 can reach, and failures list the visible labels. The driver needs a debug
-build, does not move the user's pointer (nor take the foreground on macOS), and saves
+build (or the `driver-in-release` feature), does not move the user's pointer (nor take the foreground on macOS), and saves
 screenshots on macOS and Linux only. Use it to see the result; keep behavior
 that must stay correct in a UI integration test. The full protocol is at
 `https://gpui-kit.com/docs/driver.md`.

@@ -7,7 +7,7 @@ use gpui_base::A11yDisabledExt as _;
 
 use crate::{
     ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, Size, StyleSized, StyledExt,
-    h_flex,
+    h_flex, sizing::DROPDOWN_LIST_PADDING,
 };
 
 /// A single row element used inside searchable-list dropdowns (Select, ComboBox, MultiComboBox).
@@ -106,7 +106,7 @@ impl RenderOnce for SearchableListItemElement {
             // QUILL (concentric corners): the row sits in a select's or
             // combobox's popup, inset by the list's padding.
             .rounded(crate::popover_shape::popover_row_radius(
-                crate::sizing::DROPDOWN_LIST_PADDING,
+                DROPDOWN_LIST_PADDING,
                 window,
                 cx,
             ))

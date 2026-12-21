@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 name = "gpui-base"
-version = "1.0.0"
+version = "1.1.0"
 build = false
 exclude = ["examples/"]
 publish = true
@@ -93,7 +93,7 @@ version = "=0.3.0"
 optional = true
 
 [dependencies.gpui-fast]
-version = "0.1.23"
+version = "0.1.24"
 optional = true
 package = "gpui-fast"
 
@@ -143,6 +143,9 @@ features = [
 [dependencies.rust_decimal]
 version = "1.37.0"
 optional = true
+
+[dependencies.rustc-hash]
+version = "2"
 
 [dependencies.schemars]
 version = "1"
@@ -216,7 +219,7 @@ version = "1.0"
 features = ["js"]
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.ashpd]
-version = "0.13"
+version = "0.14"
 features = [
     "async-io",
     "settings",

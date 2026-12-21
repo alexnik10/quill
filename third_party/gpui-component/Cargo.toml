@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 name = "gpui-component"
-version = "1.0.0"
+version = "1.1.0"
 build = "build.rs"
 publish = true
 autolib = false
@@ -282,6 +282,10 @@ name = "candlestick_bench"
 path = "tests/candlestick_bench.rs"
 
 [[test]]
+name = "combobox_editor_semantics"
+path = "tests/combobox_editor_semantics.rs"
+
+[[test]]
 name = "command_bench"
 path = "tests/command_bench.rs"
 
@@ -304,19 +308,19 @@ version = "=0.3.0"
 optional = true
 
 [dependencies.gpui-base]
-version = "1.0.0"
+version = "1.1.0"
 default-features = false
 
 [dependencies.gpui-component-macros]
-version = "1.0.0"
+version = "1.1.0"
 
 [dependencies.gpui-fast]
-version = "0.1.23"
+version = "0.1.24"
 optional = true
 package = "gpui-fast"
 
 [dependencies.gpui-kit-assets]
-version = "1.0.0"
+version = "1.1.0"
 default-features = false
 
 [dependencies.gpui_macros]
@@ -540,7 +544,7 @@ features = [
 ]
 
 [dev-dependencies.gpui-fast]
-version = "0.1.23"
+version = "0.1.24"
 features = [
     "test-support",
     "bench-support",
@@ -548,7 +552,7 @@ features = [
 package = "gpui-fast"
 
 [dev-dependencies.gpui-kit-assets]
-version = "1.0.0"
+version = "1.1.0"
 features = ["bundled"]
 default-features = false
 

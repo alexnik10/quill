@@ -3,6 +3,7 @@
 // third_party/gpui-base/QUILL-CHANGES.md.
 //! A visual row whose offsets remain in source UTF-8 bytes.
 use super::bidi::{BidiLine, Cluster, Fragment, clusters_from_glyphs, fragment_extent};
+use super::bidi_caret::BidiCaretMap;
 use gpui::{
     App, LineLayout, Pixels, Point, ShapedGlyph, ShapedLine, ShapedRun, SharedString, TextAlign,
     Window, point, px,
@@ -38,6 +39,9 @@ pub(crate) struct InputLine {
     pub(crate) width: Pixels,
     pub(crate) text: SharedString,
     content: Content,
+    /// Visual caret map for a shaped row with bidi text. `None` when logical
+    /// order and x agree, where GPUI's own lookups are exact.
+    bidi: Option<BidiCaretMap>,
 }
 // A shaped row is boxed: `ShapedLine` keeps its decoration runs inline, kilobytes
 // per row, and a long wrapped line lays out tens of thousands of unshaped rows
@@ -71,11 +75,13 @@ fn shaped_heap_size(line: &ShapedLine) -> usize {
 
 impl From<ShapedLine> for InputLine {
     fn from(line: ShapedLine) -> Self {
+        let bidi = BidiCaretMap::new(&line, &line.text);
         Self {
             len: line.len,
             width: line.width,
             text: line.text.clone(),
             content: Content::Text(Box::new(line)),
+            bidi,
         }
     }
 }
@@ -87,6 +93,7 @@ impl InputLine {
             text,
             width,
             content: Content::Inline(fragments),
+            bidi: None,
         }
     }
     /// A row whose runs were shaped separately and laid out by [`BidiLine`].
@@ -106,6 +113,7 @@ impl InputLine {
             width: px(geo.width),
             text,
             content: Content::Bidi { geo, lines },
+            bidi: None,
         }
     }
 
@@ -207,6 +215,9 @@ impl InputLine {
     }
 
     pub(crate) fn x_for_index(&self, ix: usize) -> Pixels {
+        if let Some(bidi) = &self.bidi {
+            return bidi.x_for_index(ix);
+        }
         match &self.content {
             Content::Bidi { geo, .. } => px(geo.x_for_index(ix)),
             Content::Text(line) => line.x_for_index(ix),
@@ -221,6 +232,9 @@ impl InputLine {
         }
     }
     pub(crate) fn closest_index_for_x(&self, x: Pixels) -> usize {
+        if let Some(bidi) = &self.bidi {
+            return bidi.closest_index_for_x(x);
+        }
         match &self.content {
             Content::Bidi { geo, .. } => geo.closest_index_for_x(x.as_f32()),
             Content::Text(line) => line.closest_index_for_x(x),
@@ -250,7 +264,11 @@ impl InputLine {
                 px(geo.x_for_index(range.start)),
                 px(geo.x_for_index(range.end)),
             ),
-            Content::Text(line) => (line.x_for_index(range.start), line.x_for_index(range.end)),
+            Content::Text(_) => {
+                let start = self.x_for_index(range.start);
+                let end = self.x_for_index(range.end);
+                (start.min(end), start.max(end))
+            }
             Content::Inline(fragments) => fragments
                 .iter()
                 .find(|f| f.range.start <= range.start && range.start < f.range.end)
@@ -260,6 +278,9 @@ impl InputLine {
         }
     }
     pub(crate) fn index_for_x(&self, x: Pixels) -> Option<usize> {
+        if let Some(bidi) = &self.bidi {
+            return (x < bidi.width()).then(|| bidi.closest_index_for_x(x));
+        }
         match &self.content {
             Content::Bidi { geo, .. } => geo.index_for_x(x.as_f32()),
             Content::Text(line) => line.index_for_x(x),

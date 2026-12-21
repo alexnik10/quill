@@ -203,6 +203,7 @@ impl QuillApp {
                 .test_support()
                 .child(
                     DatePicker::new(&dialog.picker.state)
+                        .accessibility_label(tr(keys::Q_CHAT_PICK_A_DATE_AND_TIME_2))
                         .placeholder(tr(keys::Q_CHAT_PICK_A_DATE_AND_TIME_2)),
                 )
                 .into_any_element(),

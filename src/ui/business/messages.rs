@@ -365,6 +365,7 @@ impl QuillApp {
                         .child(
                             div().w(px(240.)).child(
                                 DatePicker::new(&state.state)
+                                    .accessibility_label(label)
                                     .placeholder(tr(keys::Q_OPS_PICK_A_DATE_AND_TIME)),
                             ),
                         ),

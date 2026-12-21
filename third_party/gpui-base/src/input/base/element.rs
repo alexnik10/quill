@@ -791,6 +791,9 @@ pub(super) struct OverviewRulerRows {
 struct OverviewRulerKey {
     decorations: u64,
     document: u64,
+    /// The display map's rows version: rows move in place while a wrap width change is
+    /// wrapped over frames, with the totals and the width unchanged.
+    rows_version: usize,
     wrap_rows: usize,
     display_rows: usize,
     wrap_width: Option<Pixels>,
@@ -805,6 +808,7 @@ impl OverviewRulerKey {
     ) -> bool {
         self.decorations == state.extras.overview_ruler_revision()
             && self.document == state.document_revision
+            && self.rows_version == state.display_map.rows_version()
             && self.wrap_rows == state.display_map.wrap_row_count()
             && self.display_rows == state.display_map.display_row_count()
             && self.wrap_width == snapshot.wrap_width
@@ -861,6 +865,7 @@ fn layout_overview_ruler<M: InputModeKind>(
             key: Some(OverviewRulerKey {
                 decorations: state.extras.overview_ruler_revision(),
                 document: state.document_revision,
+                rows_version: state.display_map.rows_version(),
                 wrap_rows: state.display_map.wrap_row_count(),
                 display_rows: state.display_map.display_row_count(),
                 wrap_width: snapshot.wrap_width,
@@ -1277,15 +1282,10 @@ impl<M: InputModeKind, R: EditorLineNumberRenderer> TextElement<M, R> {
                 if !hitbox.should_handle_scroll(window) {
                     return;
                 }
-                let line_height = state
-                    .read(cx)
-                    .last_layout
-                    .as_ref()
-                    .map_or(window.line_height(), |layout| layout.line_height);
-                let delta = event.delta.pixel_delta(line_height);
                 let now = cx.background_executor().now();
                 let claimed_around = crate::scroll_bounce::claimed_around(hitbox, window, cx);
                 let (takes, held) = state.update(cx, |state, cx| {
+                    let delta = state.wheel_pixels(event, window.line_height());
                     (
                         state.takes_scroll(event, delta, claimed_around, now, cx),
                         state.holds_scroll(event, now),
@@ -7633,6 +7633,26 @@ mod tests {
         draw(&mut cx);
         assert!(at_top());
 
+        // An input that stops being drawn while the window's focus stays with
+        // it, as an item scrolled out of a virtual list does, has not lost
+        // the focus to anything. Drawn again, it does not ask again.
+        cx.update(|_, cx| {
+            view.update(cx, |view, cx| {
+                view.show_input = false;
+                cx.notify();
+            });
+        });
+        draw(&mut cx);
+        cx.update(|_, cx| {
+            view.update(cx, |view, cx| {
+                view.show_input = true;
+                cx.notify();
+            });
+        });
+        draw(&mut cx);
+        draw(&mut cx);
+        assert!(at_top());
+
         // A temporarily unmounted input does not prepaint while unfocused.
         // Its blur event must still reset the reveal cache before remounting.
         cx.update(|window, cx| {
@@ -11998,6 +12018,43 @@ mod tests {
                         "the intercepted terminal must release the visible edge without another event"
                     );
                 }
+            }
+        }
+    }
+
+    /// Per-keystroke cost of a large editor while an accessibility client is
+    /// active (#4791). Run with `--ignored --nocapture` to print the timings.
+    #[gpui::test]
+    #[ignore]
+    fn typing_cost_with_an_accessibility_client(cx: &mut TestAppContext) {
+        for lines in [50usize, 500, 2_500, 5_000] {
+            let text: String = (0..lines)
+                .map(|i| format!("{i:06} {}\n", "lorem ipsum dolor sit amet ".repeat(4)))
+                .collect();
+            for a11y in [false, true] {
+                let (editor, window) = decoration_editor(cx, &text, false);
+                let mut cx = VisualTestContext::from_window(window.into(), cx);
+                if a11y {
+                    cx.simulate_accessibility_activation();
+                }
+                cx.update(|window, cx| {
+                    editor.update(cx, |state, _| {
+                        state.set_accessibility(crate::input::InputAccessibility::new(Some(
+                            gpui::Role::MultilineTextInput,
+                        )))
+                    });
+                    window.draw(cx).clear(cx);
+                    let start = std::time::Instant::now();
+                    for _ in 0..20 {
+                        editor.update(cx, |state, cx| state.insert("x", window, cx));
+                        window.draw(cx).clear(cx);
+                    }
+                    eprintln!(
+                        "#4791 bytes={} a11y={a11y} per_keystroke={:.2}ms",
+                        text.len(),
+                        start.elapsed().as_secs_f64() * 1000. / 20.
+                    );
+                });
             }
         }
     }

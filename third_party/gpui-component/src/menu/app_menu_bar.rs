@@ -313,6 +313,9 @@ impl AppMenuBar {
                 .in_menu_bar(cx)
         });
         popup.update(cx, |menu, cx| {
+            // Like a context menu, a menu bar menu holds commands, and
+            // its checks are toggles: keep the first command in view.
+            menu.set_opens_on_checked_item(false);
             menu.set_action_context(return_focus.clone(), cx);
             match selection {
                 InitialPopupSelection::None => {}

@@ -1,18 +1,59 @@
 # Changes made by the Quill project
 
-This directory is gpui-base 1.0.0 from crates.io (Apache-2.0,
+This directory is gpui-base 1.1.0 from crates.io (Apache-2.0,
 `LICENSE-APACHE`), used through `[patch.crates-io]` in Quill's
-`Cargo.toml`. The commit `c523ce326a30bf2ff2caaa06512576675d1d2ec4`
-("Vendor the unmodified gpui-base 1.0.0 registry copy of gpui-base") added the
+`Cargo.toml`. The commit `2ec7603d5af8af97687a0115aae038096b0414bd`
+("Vendor the unmodified gpui-base 1.1.0 registry copy of gpui-base") added the
 unmodified registry copy (without the registry's `.cargo-ok`,
 `.cargo_vcs_info.json`, `Cargo.toml.orig` and `Cargo.lock`), so
-`git diff c523ce326a30bf2ff2caaa06512576675d1d2ec4 -- third_party/gpui-base`
+`git diff 2ec7603d5af8af97687a0115aae038096b0414bd -- third_party/gpui-base`
 shows every change. (The patch was first made on 0.7.0, vendored in `eb465597`,
 carried to 0.7.1 in `docs/decisions/codex-gpui-kit-0.7.1.md`, to 0.7.3 in
 `docs/decisions/gpui-kit-0-7-3.md` and to 0.8.0 in
 `docs/decisions/gpui-kit-0-8-0.md`, to 0.8.1 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.11.0 in
 `docs/decisions/gpui-kit-0-11-0.md`, to 0.12.0 in `docs/decisions/gpui-kit-0-12-0.md`, to 0.13.0 in
-`docs/decisions/gpui-kit-0-13-0.md`, and to 1.0.0 in `docs/decisions/gpui-kit-1-0-0.md`.)
+`docs/decisions/gpui-kit-0-13-0.md`, to 1.0.0 in `docs/decisions/gpui-kit-1-0-0.md`, and to 1.1.0 in `docs/decisions/gpui-kit-1-1-0.md`.)
+
+1.1.0 note (`docs/decisions/gpui-kit-1-1-0.md`):
+
+- Left out of upstream 1.1.0: incremental budgeted wrapping after a wrap-width
+  change (#4920: `begin_wrap_width`, `has_stale_rows`, `wrap_stale_rows`,
+  `LineItem::generation`, `wrap_for_frame`, `ScrollAnchor` and its three tests
+  in `input/base/element.rs`). Upstream builds it on `valid_widths: WidthRange`,
+  which Quill omits in favor of `row_wrap.rs` and `LineWindow` (same precedent
+  as #4348).
+- Removed upstream's new `benches/selection.rs` alongside `benches/{motion,text_view_scroll}.rs`
+  and bench dev-dependencies; kept `rustc-hash = "2"` and upgraded `ashpd` to
+  `0.14` (#4931) while keeping Quill's `any(target_os = "linux", target_os = "freebsd")`
+  target predicate.
+- `input/base/state.rs`: upstream #4889 and #4896 added `ctrl-insert` (`Copy`),
+  `shift-insert` (`Paste`), and `shift-delete` (`Cut`) outside macOS, but
+  registered `ctrl-insert` after `ctrl-c` and `shift-insert` after `ctrl-v`,
+  which made `highest_precedence_binding_for_action` display `Ctrl+Insert` /
+  `Shift+Insert` in menus. Quill keeps `ctrl-insert` before `ctrl-c` and
+  `shift-insert` before `ctrl-v` (dropping the duplicate `shift-insert`
+  binding). PR #1671's direct right-press context menu and removal of
+  `is_in_deferred_context` stay rebased alongside upstream's #4823/#4828/#4878
+  `on_blur` fixes.
+- `input/editor/display_map/{inline_line,mod}.rs`: kept Quill's `Content::Bidi`
+  and visual-step helpers alongside upstream's `bidi_caret::BidiCaretMap` on
+  `Content::Text` (#4792).
+- `text_boundary.rs` and `text_selection.rs`: adopted upstream's
+  `offset_beside_text` (#4825), CRLF stripping in `line_range_at` (#4900),
+  `is_word_character` helpers for `offset_beside_text` (#4899),
+  `TripleClickSelection::Rows` (#4882), and `pub fn in_paint_order` (#4806),
+  ported onto Quill's UAX #29 word boundaries and `RunGeometry`.
+- `motion/reveal.rs`: kept upstream's `progress == 0.0` early return (#4851)
+  with Quill's `ContentMask::rect`.
+- `scroll_bounce.rs`: kept `WheelGlider` before upstream's #4909 `wheel_pixels`
+  / `precise` handling.
+- `slider.rs`: kept `SliderState::label` fallback alongside upstream's
+  `accessibility_id` (#4937).
+- Documented previously unenumerated patches: `src/number_input.rs`
+  (`open_window_sync` in the stepper unit test), `src/input/base/blink_cursor.rs`
+  (`BlinkCursor::is_blinking`), and `ContentMask::rect` in
+  `src/motion/reveal.rs`, `src/scrollable_mask.rs`, `src/text/text_view.rs`,
+  and `src/virtual_list.rs`.
 
 1.0.0 note (`docs/decisions/gpui-kit-1-0-0.md`): 283 hunks of the 0.13.0
 patch: 264 applied verbatim, 8 ported, the 9 file removals kept (`benches/`

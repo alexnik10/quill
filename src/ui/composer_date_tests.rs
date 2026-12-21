@@ -67,6 +67,19 @@ fn the_date_box_turns_the_selection_into_a_date(cx: &mut TestAppContext) {
     frames(vcx);
     app.update(vcx, |app, _| assert!(app.chat_ui.date_dialog.is_some()));
     assert!(vcx.update(|window, _| window.try_find("composer-date-dialog").is_some()));
+    vcx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        let expected = quill::lang::tr(quill::lang::keys::Q_CHAT_PICK_A_DATE_AND_TIME_2);
+        let named = gpui_base::test_support::snapshots(window)
+            .into_iter()
+            .any(|node| {
+                node.role() == Some(gpui_kit::Role::ComboBox) && node.label() == Some(expected)
+            });
+        assert!(
+            named,
+            "date picker should expose localized accessibility_label"
+        );
+    });
 
     app.update_in(vcx, |app, window, cx| {
         let dialog = app.chat_ui.date_dialog.as_ref().expect("box");
