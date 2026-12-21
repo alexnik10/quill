@@ -424,7 +424,7 @@ pub(crate) fn fetch_release_json(_list: bool) -> Result<(u16, Vec<u8>), Fetch> {
 /// body; the body is empty unless the status is 200. Blocking and bounded.
 pub(crate) fn fetch_release_json(list: bool) -> Result<(u16, Vec<u8>), Fetch> {
     let (url, https_only) = check_endpoint(list);
-    let agent = ureq::Agent::config_builder()
+    let agent = crate::https::agent_config()
         .https_only(https_only)
         .max_redirects(0)
         .timeout_global(Some(std::time::Duration::from_secs(15)))

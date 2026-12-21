@@ -78,7 +78,7 @@ pub struct UreqTransport {
 #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
 impl Default for UreqTransport {
     fn default() -> Self {
-        let agent = ureq::Agent::config_builder()
+        let agent = crate::https::agent_config()
             .https_only(true)
             .max_redirects(0)
             .http_status_as_error(false)
