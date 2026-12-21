@@ -431,7 +431,7 @@ impl QuillApp {
         });
         // The whole window under the menu: the menu reaches past the
         // box, and a press anywhere off it closes only the menu.
-        let cover = deferred(
+        let cover = crate::ui::layer_defer::deferred_in_layer(
             anchored()
                 .position_mode(AnchoredPositionMode::Window)
                 .position(point(px(0.), px(0.)))
@@ -449,9 +449,8 @@ impl QuillApp {
                             }),
                         ),
                 ),
-        )
-        .with_priority(gpui_base::POPUP_PRIORITY - 1)
-        .into_any_element();
+            gpui_base::POPUP_PRIORITY - 1,
+        );
         let menu = div()
             .id("peer-qr-menu")
             .debug_selector(|| "peer-qr-menu".into())
@@ -467,15 +466,14 @@ impl QuillApp {
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(entries);
-        let popup = deferred(
+        let popup = crate::ui::layer_defer::deferred_in_layer(
             anchored()
                 .position_mode(AnchoredPositionMode::Local)
                 .position(point(px(0.), at(pill_top)))
                 .snap_to_window_with_margin(px(8.))
                 .child(div().w(at(BOX_WIDTH)).flex().justify_center().child(menu)),
-        )
-        .with_priority(gpui_base::POPUP_PRIORITY)
-        .into_any_element();
+            gpui_base::POPUP_PRIORITY,
+        );
         vec![cover, popup]
     }
 

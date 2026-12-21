@@ -32,8 +32,8 @@ use quill::lang::{keys, tr, tr_with};
 use std::cell::Cell;
 use std::time::Duration;
 
-/// Above the kit's popups (100) and tooltips (200).
-const TAKEOVER_PRIORITY: usize = 300;
+/// Above the kit's dialogs, notifications (`TOP_PRIORITY`), and tooltips (`TOP_PRIORITY + 1`).
+pub(super) const TAKEOVER_PRIORITY: usize = gpui_base::TOP_PRIORITY + 2;
 /// The ghost cursor's ring, and how far its press pulse spreads.
 const GHOST_RADIUS: f32 = 11.0;
 const PULSE_SPREAD: f32 = 18.0;

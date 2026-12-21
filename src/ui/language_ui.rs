@@ -204,10 +204,16 @@ fn kit_locale(snapshot: &quill::lang::Snapshot) -> &'static str {
     }
     let language = language.to_ascii_lowercase();
     match language.split(['-', '_']).next().unwrap_or_default() {
-        "ru" => "ru",
+        "ar" => "ar",
+        "da" => "da",
+        "es" => "es",
+        "fr" => "fr",
         "it" => "it",
         "ja" => "ja",
+        "ko" => "ko",
         "pt" => "pt-BR",
+        "ru" => "ru",
+        "uk" => "uk",
         _ => "en",
     }
 }

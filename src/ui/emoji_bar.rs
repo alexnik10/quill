@@ -523,41 +523,39 @@ impl QuillApp {
         let word_bar = spec.on_leave.is_some();
         let bar = self.emoji_bar(spec, cx);
         let weak = cx.weak_entity();
-        Some(
-            deferred(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .bottom(relative(1.))
-                    .pb_2()
-                    .child(bar)
-                    // A word's bar follows the pointer wherever it goes.
-                    .when(word_bar, |this| {
-                        this.child(
-                            canvas(
-                                |_, _, _| (),
-                                move |_, (), window, _| {
-                                    window.on_mouse_event(
-                                        move |_: &MouseMoveEvent, phase, window, cx| {
-                                            if phase != DispatchPhase::Bubble {
-                                                return;
-                                            }
-                                            let _ = weak.update(cx, |this, cx| {
-                                                this.leave_word_bar(window, cx);
-                                            });
-                                        },
-                                    );
-                                },
-                            )
-                            .absolute()
-                            .size_0(),
+        Some(crate::ui::layer_defer::deferred_in_layer_or(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(relative(1.))
+                .pb_2()
+                .child(bar)
+                // A word's bar follows the pointer wherever it goes.
+                .when(word_bar, |this| {
+                    this.child(
+                        canvas(
+                            |_, _, _| (),
+                            move |_, (), window, _| {
+                                window.on_mouse_event(
+                                    move |_: &MouseMoveEvent, phase, window, cx| {
+                                        if phase != DispatchPhase::Bubble {
+                                            return;
+                                        }
+                                        let _ = weak.update(cx, |this, cx| {
+                                            this.leave_word_bar(window, cx);
+                                        });
+                                    },
+                                );
+                            },
                         )
-                    }),
-            )
-            .with_priority(1)
-            .into_any_element(),
-        )
+                        .absolute()
+                        .size_0(),
+                    )
+                }),
+            1,
+            gpui_base::POPUP_PRIORITY - 2,
+        ))
     }
 }
 

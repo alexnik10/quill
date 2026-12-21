@@ -1,13 +1,13 @@
 //! Exact pins for this checkout. Recheck together; never refresh one layer alone.
 #![deny(clippy::indexing_slicing)]
 
-/// crates.io `gpui-kit` version (`=1.0.0` in Cargo.toml, 2026-12-14). The
+/// crates.io `gpui-kit` version (`=1.1.0` in Cargo.toml, 2026-12-21). The
 /// whole UI family is this Kit release, with GPUI from the official standalone
 /// `gpui` 0.3.0 crates; `gpui-base`, `gpui-component`, `gpui`,
 /// `gpui_platform_{apple,macos,linux,windows}` and
 /// `gpui_renderer_{wgpu,d3d11}` are patched copies in `third_party/`
-/// (docs/decisions/gpui-kit-1-0-0.md).
-pub const GPUI_KIT_VERSION: &str = "1.0.0";
+/// (docs/decisions/gpui-kit-1-1-0.md).
+pub const GPUI_KIT_VERSION: &str = "1.1.0";
 
 /// Official TDLib git commit used as the schema/runtime baseline.
 pub const TDLIB_GIT_COMMIT: &str = "ba53e6aefe05047ca11c476bfad519c5d580e7d5";

@@ -17,8 +17,8 @@ crate-type = ["cdylib", "rlib"]
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 quill = { path = "../..", default-features = false, features = ["ui"] }
 gpui = { version = "=0.3.0", default-features = false }
-gpui-base = { version = "=1.0.0" }
-gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "component", "assets", "syntect"] }
+gpui-base = { version = "=1.1.0" }
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component", "assets", "syntect"] }
 gpui_platform_web = { version = "=0.3.0", default-features = false }
 gpui_renderer_wgpu = { version = "=0.3.0", default-features = false }
 console_error_panic_hook = "0.1.7"

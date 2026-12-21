@@ -302,7 +302,11 @@ impl QuillApp {
                 this.activate_card_field(CardField::Country, window, cx);
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "space" {
+                if !event.keystroke.modifiers.modified()
+                    && matches!(event.keystroke.key.as_str(), "space" | "enter")
+                {
+                    cx.stop_propagation();
+                    window.prevent_default();
                     this.activate_card_field(CardField::Country, window, cx);
                 }
             }))

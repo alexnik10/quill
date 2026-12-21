@@ -814,6 +814,11 @@ fn schedule_body(step: &ScheduleStep, channel: bool, cx: &mut Context<QuillApp>)
         .error
         .filter(|(refused, _)| *refused == picked)
         .map(|(_, error)| error);
+    let picker_label = if channel {
+        tr(keys::GROUP_CALL_SCHEDULE_TITLE_CHANNEL)
+    } else {
+        tr(keys::GROUP_CALL_SCHEDULE_TITLE)
+    };
     div()
         .flex()
         .flex_col()
@@ -821,7 +826,11 @@ fn schedule_body(step: &ScheduleStep, channel: bool, cx: &mut Context<QuillApp>)
         .child(
             div()
                 .debug_selector(|| "group-call-schedule-picker".into())
-                .child(DatePicker::new(&step.picker.state).small()),
+                .child(
+                    DatePicker::new(&step.picker.state)
+                        .accessibility_label(picker_label)
+                        .small(),
+                ),
         )
         .when_some(shown_error, |this, error| {
             this.child(

@@ -92,7 +92,7 @@ impl QuillApp {
             return None;
         }
         let panel = self.media_panel(cx);
-        let cover = deferred(
+        let cover = crate::ui::layer_defer::deferred_in_layer(
             anchored().position(point(px(0.), px(0.))).child(
                 div()
                     .id("group-edit-title-emoji-cover")
@@ -104,9 +104,9 @@ impl QuillApp {
                         cx.listener(|this, _, _, cx| this.close_group_title_emoji(cx)),
                     ),
             ),
-        )
-        .with_priority(gpui_base::POPUP_PRIORITY - 1);
-        let popup = deferred(
+            gpui_base::POPUP_PRIORITY - 1,
+        );
+        let popup = crate::ui::layer_defer::deferred_in_layer(
             anchored()
                 .anchor(Anchor::TopRight)
                 .offset(point(px(0.), px(8.)))
@@ -117,8 +117,8 @@ impl QuillApp {
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(panel),
                 ),
-        )
-        .with_priority(gpui_base::POPUP_PRIORITY);
+            gpui_base::POPUP_PRIORITY,
+        );
         // A point at the toggle's bottom-right corner to hang the panel from.
         Some(
             div()

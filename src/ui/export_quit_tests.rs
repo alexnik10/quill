@@ -6,7 +6,8 @@ use super::super::screenshot_demo::ScreenshotDemo;
 use super::super::shell::QuillShell;
 use gpui_kit::component::Root;
 use gpui_kit::{
-    AppContext, Entity, QuitAnswer, TestAppContext, VisualContext, VisualTestContext, px, size,
+    AppContext, Entity, KeyDownEvent, KeyUpEvent, Keystroke, QuitAnswer, TestAppContext,
+    VisualContext, VisualTestContext, px, size,
 };
 use quill::clock::Instant;
 use quill::export::account::{AccountSettings, Section, Sections};
@@ -84,6 +85,28 @@ fn settle(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
 }
 
+/// Presses `key` as the platform delivers it (key down + key up), which is
+/// how focused buttons activate on Enter or Space.
+fn press_key(vcx: &mut VisualTestContext, key: &str) {
+    let keystroke = vcx.update(|_, cx| {
+        Keystroke::parse_with_os(key, cx.platform_info().os).expect("valid keystroke")
+    });
+    vcx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    vcx.simulate_event(KeyUpEvent { keystroke });
+    vcx.run_until_parked();
+}
+
+/// Move focus from the alert's initially focused Cancel button to OK and confirm.
+fn confirm_alert(vcx: &mut VisualTestContext) {
+    press_key(vcx, "tab");
+    press_key(vcx, "enter");
+    settle(vcx);
+}
+
 fn ask(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) -> Rc<Cell<bool>> {
     settle(vcx);
     let exited = Rc::new(Cell::new(false));
@@ -156,8 +179,7 @@ fn stop_ends_the_export_and_then_quits(cx: &mut TestAppContext) {
     });
     let exited = ask(&app, vcx);
     assert!(!exited.get());
-    vcx.simulate_keystrokes("enter");
-    settle(vcx);
+    confirm_alert(vcx);
     assert!(exited.get(), "stopped, then exited");
     let export = app.update(vcx, |app, _| {
         let session = app.demo_session.as_mut().unwrap();
@@ -188,8 +210,7 @@ fn a_replaced_screen_leaves_the_quit_and_its_alert_in_step(cx: &mut TestAppConte
         box_open(&app, vcx),
         "the alert is the window's and stays up"
     );
-    vcx.simulate_keystrokes("enter");
-    settle(vcx);
+    confirm_alert(vcx);
     assert!(exited.get(), "Stop still quits");
     assert!(!box_open(&app, vcx));
     let export = app.update(vcx, |app, _| {
@@ -278,8 +299,7 @@ fn a_running_save_as_html_asks_and_stop_ends_it(cx: &mut TestAppContext) {
     let exited = ask(&app, vcx);
     assert!(!exited.get(), "held back");
     assert!(box_open(&app, vcx));
-    vcx.simulate_keystrokes("enter");
-    settle(vcx);
+    confirm_alert(vcx);
     assert!(exited.get(), "stopped, then exited");
     let export = app.update(vcx, |app, _| {
         let session = app.demo_session.as_mut().unwrap();
@@ -392,8 +412,7 @@ fn an_os_quit_during_an_export_is_refused_and_stop_ends_the_app(cx: &mut TestApp
     assert!(box_open(&app, vcx));
     assert!(!vcx.cx.windows().is_empty(), "still running");
 
-    vcx.simulate_keystrokes("enter");
-    settle(vcx);
+    confirm_alert(vcx);
     assert!(vcx.cx.windows().is_empty(), "Stop ends the app");
     let export = app.update(vcx, |app, _| {
         let session = app.demo_session.as_mut().unwrap();
@@ -427,14 +446,41 @@ fn cmd_q_with_the_box_focused_becomes_what_stop_does(cx: &mut TestAppContext) {
     assert!(box_open(&app, vcx), "the box stays up");
     assert!(!vcx.cx.windows().is_empty(), "still running");
 
-    vcx.simulate_keystrokes("enter");
-    settle(vcx);
+    confirm_alert(vcx);
     assert!(!restart.get(), "the first request gave way");
     assert!(vcx.cx.windows().is_empty(), "Stop quits");
     let export = app.update(vcx, |app, _| {
         let session = app.demo_session.as_mut().unwrap();
         session.settings.chat_export.take().unwrap()
     });
+    wait_for_the_end(|| export.progress().is_settled());
+    drop(export);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn plain_enter_on_quit_alert_cancels_cleanly(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    let dir = scratch("plain-enter-cancel");
+    let export = running_account_export(&dir);
+    app.update(vcx, |app, _| {
+        app.demo_session.as_mut().unwrap().settings.account_export = Some(export);
+    });
+    let exited = ask(&app, vcx);
+    assert!(!exited.get());
+    assert!(box_open(&app, vcx));
+    // Plain Enter activates the initially focused Cancel button rather than stopping the export.
+    press_key(vcx, "enter");
+    settle(vcx);
+    assert!(!box_open(&app, vcx), "alert dismissed cleanly");
+    assert!(!exited.get(), "did not quit on plain Enter");
+    let export = app.update(vcx, |app, _| {
+        let session = app.demo_session.as_mut().unwrap();
+        session.settings.account_export.take().unwrap()
+    });
+    assert!(!export.progress().is_settled(), "export keeps running");
+    export.cancel();
     wait_for_the_end(|| export.progress().is_settled());
     drop(export);
     let _ = std::fs::remove_dir_all(&dir);

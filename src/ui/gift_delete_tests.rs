@@ -9,7 +9,23 @@ use crate::ui::keybindings::bind_keys;
 use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::QuillShell;
 use gpui_kit::component::Root;
-use gpui_kit::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
+use gpui_kit::{
+    AppContext, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext,
+    VisualTestContext, px, size,
+};
+
+fn press_key(vcx: &mut VisualTestContext, key: &str) {
+    let keystroke = vcx.update(|_, cx| {
+        Keystroke::parse_with_os(key, cx.platform_info().os).expect("valid keystroke")
+    });
+    vcx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    vcx.simulate_event(KeyUpEvent { keystroke });
+    vcx.run_until_parked();
+}
 
 fn new_app(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
     quill::gift_market::set_gift_market_persistence(false);
@@ -81,13 +97,13 @@ fn confirming_removes_the_gift_from_the_grid_and_the_box(cx: &mut TestAppContext
     vcx.run_until_parked();
     // The confirmation is up and nothing is gone yet.
     assert_eq!(ids(&app, vcx), [DELETABLE, KEPT]);
-    // Let the alert finish sliding in and take focus.
+    // Let the alert finish sliding in and take focus (Cancel is focused first).
     vcx.executor()
         .advance_clock(std::time::Duration::from_millis(600));
     vcx.run_until_parked();
-    // Enter presses the alert's OK button, so this goes through `on_ok`.
-    vcx.simulate_keystrokes("enter");
-    vcx.run_until_parked();
+    // Tab moves focus from Cancel to the alert's OK button, so Enter goes through `on_ok`.
+    press_key(vcx, "tab");
+    press_key(vcx, "enter");
     assert_eq!(ids(&app, vcx), [KEPT]);
     app.read_with(vcx, |app, _| {
         let hub = app.session().map(|s| &s.payments.hub);
@@ -97,6 +113,22 @@ fn confirming_removes_the_gift_from_the_grid_and_the_box(cx: &mut TestAppContext
         );
         assert_eq!(hub.map(|h| h.received.total), Some(1));
     });
+}
+
+#[gpui_kit::test]
+fn plain_enter_on_delete_confirmation_cancels_without_removing_the_gift(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    vcx.run_until_parked();
+    let button = vcx.debug_bounds("gift-delete").expect("the entry");
+    vcx.simulate_click(button.center(), Modifiers::default());
+    vcx.run_until_parked();
+    vcx.executor()
+        .advance_clock(std::time::Duration::from_millis(600));
+    vcx.run_until_parked();
+    // Plain Enter activates the initially focused Cancel button rather than deleting.
+    press_key(vcx, "enter");
+    assert_eq!(ids(&app, vcx), [DELETABLE, KEPT]);
 }
 
 fn new_with_owner(cx: &mut TestAppContext, owner: i64) -> (Entity<QuillApp>, VisualTestContext) {
