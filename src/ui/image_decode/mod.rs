@@ -61,6 +61,9 @@ mod wic;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod damaged_tests;
+
 /// tdesktop `Images::kReadBytesLimit` (lib_ui `ui/image/image_prepare.h`):
 /// bigger image files open in another app instead of the viewer.
 pub(crate) const READ_BYTES_LIMIT: i64 = quill::media_viewer::READ_BYTES_LIMIT;
@@ -300,8 +303,16 @@ pub(crate) fn area_allowed(width: u32, height: u32) -> Result<(), DecodeError> {
 pub(crate) fn contained<T>(
     decode: impl FnOnce() -> Result<T, DecodeError>,
 ) -> Result<T, DecodeError> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode))
-        .unwrap_or_else(|_| Err(DecodeError::Failed("decoder panicked".into())))
+    // `run_guarded` also files the report as a caught panic, so a damaged
+    // file does not bring up "Quill closed unexpectedly" at the next launch.
+    quill::thread_guard::run_guarded(decode)
+        .unwrap_or_else(|| Err(DecodeError::Failed("decoder panicked".into())))
+}
+
+/// A picture file's width and height from its header, without decoding it.
+/// `None` when the header cannot be read, or the reader panicked on it.
+pub(crate) fn dimensions(path: &Path) -> Option<(u32, u32)> {
+    quill::thread_guard::run_guarded(|| image::image_dimensions(path).ok()).flatten()
 }
 
 /// Undo premultiplied alpha in place (CoreGraphics and WIC hand pixels

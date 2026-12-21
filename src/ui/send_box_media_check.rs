@@ -186,7 +186,7 @@ pub(super) fn check_photo(path: &Path) -> MediaCheck {
         return MediaCheck::FileOnly;
     }
     if !photo_needs_jpeg(path)
-        && let Ok(size) = image::image_dimensions(path)
+        && let Some(size) = image_decode::dimensions(path)
     {
         return if media_dimensions_valid(size.0, size.1)
             && image_decode::area_allowed(size.0, size.1).is_ok()
@@ -219,8 +219,11 @@ fn is_animated_webp(path: &Path) -> bool {
     let Ok(file) = std::fs::File::open(path) else {
         return false;
     };
-    image::codecs::webp::WebPDecoder::new(BufReader::new(file))
-        .is_ok_and(|decoder| decoder.has_animation())
+    quill::thread_guard::run_guarded(|| {
+        image::codecs::webp::WebPDecoder::new(BufReader::new(file))
+            .is_ok_and(|decoder| decoder.has_animation())
+    })
+    .unwrap_or(false)
 }
 
 #[cfg(test)]

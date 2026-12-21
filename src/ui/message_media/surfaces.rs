@@ -314,7 +314,12 @@ fn content_hash(bytes: &[u8]) -> u64 {
 }
 
 fn blur(jpeg: &[u8]) -> Option<Arc<RenderImage>> {
-    let small = image::load_from_memory(jpeg).ok()?.to_rgba8();
+    let small = crate::ui::image_decode::decode_image(
+        jpeg,
+        None,
+        crate::ui::image_decode::DecodeSize::FULL,
+    )
+    .ok()?;
     let (w, h) = small.dimensions();
     let scale = 160.0 / w.max(h).max(1) as f32;
     let large = image::imageops::resize(

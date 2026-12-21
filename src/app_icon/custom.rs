@@ -82,6 +82,13 @@ pub fn file_name(png: &[u8]) -> String {
 /// [`SIDE`] px, transparency kept.
 #[cfg(feature = "ui")]
 pub fn square_png(bytes: &[u8]) -> Result<Vec<u8>, ImportError> {
+    // A decoder panic on a damaged file is a picture that cannot be read.
+    crate::thread_guard::run_guarded(|| decode_square_png(bytes))
+        .unwrap_or(Err(ImportError::NotAPicture))
+}
+
+#[cfg(feature = "ui")]
+fn decode_square_png(bytes: &[u8]) -> Result<Vec<u8>, ImportError> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| ImportError::NotAPicture)?;

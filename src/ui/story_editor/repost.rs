@@ -8,6 +8,7 @@
 use super::StoryEditor;
 use super::post_card::{PostCard, draw_card};
 use crate::ui::app::QuillApp;
+use crate::ui::image_decode::{DecodeSize, decode_file};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::{ActiveTheme, Icon, StyledExt};
 use gpui_kit::*;
@@ -153,8 +154,7 @@ impl QuillApp {
                 let photo = source
                     .photo
                     .as_deref()
-                    .and_then(|path| image::open(path).ok())
-                    .map(|image| image.to_rgba8());
+                    .and_then(|path| decode_file(path, DecodeSize::FULL).ok());
                 let background = photo
                     .as_ref()
                     .map_or(NO_PHOTO_BACKGROUND, super::enhance::dominant_background);

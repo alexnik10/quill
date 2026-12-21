@@ -108,7 +108,11 @@ fn still_source(sticker: &StickerContent) -> Option<(FileId, StickerFormat)> {
 
 /// Straight-alpha BGRA `edge × edge` pixels of the sticker's first frame
 /// (GPUI's RenderImage layout).
-fn sticker_bgra(path: &PathBuf, format: StickerFormat, edge: usize) -> Option<image::RgbaImage> {
+fn sticker_bgra(
+    path: &std::path::Path,
+    format: StickerFormat,
+    edge: usize,
+) -> Option<image::RgbaImage> {
     let side = u32::try_from(edge).ok()?;
     match format {
         StickerFormat::Tgs => {
@@ -125,8 +129,12 @@ fn sticker_bgra(path: &PathBuf, format: StickerFormat, edge: usize) -> Option<im
             image::RgbaImage::from_raw(side, side, frames.frames.into_iter().next()?)
         }
         _ => {
-            let image = image::open(path)
-                .ok()?
+            let decoded = crate::ui::image_decode::decode_file(
+                path,
+                crate::ui::image_decode::DecodeSize::FULL,
+            )
+            .ok()?;
+            let image = image::DynamicImage::ImageRgba8(decoded)
                 .resize(side, side, image::imageops::FilterType::Triangle)
                 .into_rgba8();
             let (width, height) = image.dimensions();

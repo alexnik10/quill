@@ -43,6 +43,7 @@ mod tests;
 
 use self::paint::{Brushes, LiveStroke};
 use self::raster::{Assets, DisplayCache};
+use super::image_decode::{DecodeSize, decode_file};
 use gpui_kit::Task;
 use image::RgbaImage;
 use quill::story_scene::geometry::{Guide, Handle};
@@ -536,17 +537,8 @@ impl StoryEditor {
     }
 }
 
-/// The photo decoded for the editor, with its EXIF turn applied.
+/// The photo decoded for the editor, with its EXIF turn applied. `None`
+/// for a damaged file and for one over the decoder's size limits.
 pub(super) fn load_photo(path: &std::path::Path) -> Option<RgbaImage> {
-    let decoded = image::ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?;
-    let mut decoder = decoded.into_decoder().ok()?;
-    let orientation = image::ImageDecoder::orientation(&mut decoder).ok();
-    let mut image = image::DynamicImage::from_decoder(decoder).ok()?;
-    if let Some(orientation) = orientation {
-        image.apply_orientation(orientation);
-    }
-    Some(image.to_rgba8())
+    decode_file(path, DecodeSize::FULL).ok()
 }

@@ -20,6 +20,7 @@ mod omarchy_demo;
 mod reads;
 
 use super::QuillApp;
+use crate::ui::image_decode::{DecodeSize, decode_image};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
 use quill::app_theme::{
@@ -249,8 +250,8 @@ fn image_color(file: &ThemeFile) -> Option<u32> {
     if let Some(rgb) = quill::app_theme::png::solid_color(&image.bytes) {
         return Some(rgb);
     }
-    let decoded = image::load_from_memory(&image.bytes).ok()?;
-    let pixel = decoded
+    let decoded = decode_image(&image.bytes, None, DecodeSize::FULL).ok()?;
+    let pixel = image::DynamicImage::ImageRgba8(decoded)
         .resize_exact(1, 1, image::imageops::FilterType::Triangle)
         .to_rgb8();
     let [r, g, b] = pixel.get_pixel(0, 0).0;

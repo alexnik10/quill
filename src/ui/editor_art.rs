@@ -75,7 +75,7 @@ pub(super) fn sticker_pixels(path: &Path, format: StickerFormat) -> Option<RgbaI
             let (width, height, rgba) = frames.first_rgba()?;
             RgbaImage::from_raw(width, height, rgba)?
         }
-        _ => image::open(path).ok()?.to_rgba8(),
+        _ => super::image_decode::decode_file(path, super::image_decode::DecodeSize::FULL).ok()?,
     };
     Some(trim_transparent(image))
 }

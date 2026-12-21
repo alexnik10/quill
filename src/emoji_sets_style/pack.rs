@@ -181,10 +181,12 @@ pub fn valid_sheet_bytes(bytes: &[u8]) -> bool {
         if !header_ok {
             return false;
         }
-        let Ok((width, height)) =
+        let read = crate::thread_guard::run_guarded(|| {
             image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::WebP)
                 .into_dimensions()
-        else {
+                .ok()
+        });
+        let Some((width, height)) = read.flatten() else {
             return false;
         };
         width > 0
