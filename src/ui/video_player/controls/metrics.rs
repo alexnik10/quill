@@ -67,9 +67,17 @@ pub(crate) const THUMB_FADE_MS: u64 = 120;
 pub(crate) const BUBBLE_GAP: Pixels = px(8.);
 /// Vertical gap between the `0:05` timestamp pill and the preview thumbnail.
 pub(crate) const PREVIEW_PILL_GAP: Pixels = px(quill::media_viewer::seek_preview::PREVIEW_PILL_GAP);
+const PREVIEW_RADIUS_PX: f32 = 8.0;
+const PREVIEW_BORDER_PX: f32 = 1.0;
+/// Border width of the seek preview thumbnail frame.
+pub(crate) const PREVIEW_BORDER: Pixels = px(PREVIEW_BORDER_PX);
 /// Corner radius of the seek preview thumbnail frame (aligned with the
 /// viewer's dark overlay chrome).
-pub(crate) const PREVIEW_RADIUS: Pixels = px(8.);
+pub(crate) const PREVIEW_RADIUS: Pixels = px(PREVIEW_RADIUS_PX);
+/// Corner radius of the painted thumbnail image inside the 1 px frame border
+/// (`PREVIEW_RADIUS - PREVIEW_BORDER`) so the picture stays inside the rounded
+/// rim at all four corners.
+pub(crate) const PREVIEW_IMAGE_RADIUS: Pixels = px(PREVIEW_RADIUS_PX - PREVIEW_BORDER_PX);
 /// Subtle light rim around dark video thumbnails so they stay separated from
 /// the black media viewer backdrop.
 pub(crate) const PREVIEW_BORDER_OPACITY: f32 = 0.18;
