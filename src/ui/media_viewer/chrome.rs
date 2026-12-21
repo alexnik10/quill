@@ -110,7 +110,17 @@ impl QuillApp {
         // Parity slice 5: the video player panel (or a download CTA).
         let is_video = item.kind == MediaViewerKind::Video;
         let video_controls: Option<AnyElement> = is_video
-            .then(|| self.viewer_video_controls(item, row_id, geometry.controller, docked, cx))
+            .then(|| {
+                self.viewer_video_controls(
+                    item,
+                    row_id,
+                    geometry.controller,
+                    geometry.safe,
+                    docked,
+                    window,
+                    cx,
+                )
+            })
             .flatten();
         let key_focus = self.viewer_key_focus_probe(cx);
         // Videos get the player panel; zoom controls are for photos.

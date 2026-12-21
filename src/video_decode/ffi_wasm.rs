@@ -30,8 +30,27 @@ impl FfiDemuxer {
         Err("Video playback is unavailable in the web demo".into())
     }
 
+    pub(super) fn open_stream_local_only(
+        _stream: std::sync::Arc<crate::video_stream::StreamBuffer>,
+        _options: &OpenOptions,
+    ) -> Result<Self, String> {
+        Err("Video playback is unavailable in the web demo".into())
+    }
+
     pub(super) fn with_bgra_pool(self, _pool: BgraPool) -> Self {
         self
+    }
+
+    pub(super) fn seek_keyframe(&mut self, _secs: f64) -> Result<(), String> {
+        Err("Video playback is unavailable in the web demo".into())
+    }
+
+    pub(super) fn set_hdr_tonemap(&mut self, _enable: bool) {}
+
+    pub(super) fn clear_unbuffered_flag(&mut self) {}
+
+    pub(super) fn saw_unbuffered(&self) -> bool {
+        false
     }
 }
 

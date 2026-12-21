@@ -11,7 +11,7 @@ use super::nv12::{
     BufferPool, PixelOutput, Pixels, YuvColor, YuvMatrix, nv12_len, pack_nv12, plane_span,
 };
 use super::{AudioChunk, BgraPool, Demuxer, Item, MediaInfo, OpenOptions, VideoFrame, rotate_bgra};
-use crate::video_stream::StreamBuffer;
+use crate::video_stream::{LocalStreamRead, StreamBuffer};
 
 /// `QV_ABI_VERSION` in `quillvideo.h`.
 const ABI_VERSION: i32 = 5;
@@ -222,6 +222,7 @@ type NextFn = unsafe extern "C" fn(*mut c_void, *mut QvItem) -> i32;
 type SeekFn = unsafe extern "C" fn(*mut c_void, f64) -> i32;
 type CloseFn = unsafe extern "C" fn(*mut c_void);
 type SetOutputFn = unsafe extern "C" fn(*mut c_void, i32) -> i32;
+type SetHdrTonemapFn = unsafe extern "C" fn(*mut c_void, i32) -> i32;
 
 struct Api {
     _library: libloading::Library,
@@ -231,6 +232,12 @@ struct Api {
     next: NextFn,
     next_sound: NextFn,
     seek: SeekFn,
+    /// Optional fast keyframe-only seek (additive on ABI 5; falls back to
+    /// `seek` when loading an older dev shim).
+    seek_keyframe: Option<SeekFn>,
+    /// Optional CPU HDR -> sRGB tone mapping toggle (additive on ABI 5;
+    /// opt-in for thumbnail contexts only so normal playback pays zero cost).
+    set_hdr_tonemap: Option<SetHdrTonemapFn>,
     close: CloseFn,
     set_output: SetOutputFn,
 }
@@ -358,6 +365,14 @@ impl Api {
                 let next: NextFn = *library.get(b"qv_next\0").map_err(incompatible)?;
                 let next_sound: NextFn = *library.get(b"qv_next_sound\0").map_err(incompatible)?;
                 let seek: SeekFn = *library.get(b"qv_seek\0").map_err(incompatible)?;
+                let seek_keyframe: Option<SeekFn> = library
+                    .get::<SeekFn>(b"qv_seek_keyframe\0")
+                    .ok()
+                    .map(|sym| *sym);
+                let set_hdr_tonemap: Option<SetHdrTonemapFn> = library
+                    .get::<SetHdrTonemapFn>(b"qv_set_hdr_tonemap\0")
+                    .ok()
+                    .map(|sym| *sym);
                 let close: CloseFn = *library.get(b"qv_close\0").map_err(incompatible)?;
                 let set_output: SetOutputFn =
                     *library.get(b"qv_set_output\0").map_err(incompatible)?;
@@ -368,6 +383,8 @@ impl Api {
                     next,
                     next_sound,
                     seek,
+                    seek_keyframe,
+                    set_hdr_tonemap,
                     close,
                     set_output,
                     _library: library,
@@ -415,10 +432,18 @@ pub(super) fn availability() -> Result<(), &'static str> {
     api().map(|_| ())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StreamReadMode {
+    Blocking,
+    LocalOnly,
+}
+
 struct StreamIoContext {
     stream: Arc<StreamBuffer>,
     cursor: u64,
     cached_file: Option<(PathBuf, std::fs::File)>,
+    mode: StreamReadMode,
+    saw_unbuffered: bool,
 }
 
 unsafe extern "C" fn stream_read_cb(opaque: *mut c_void, buf: *mut u8, buf_size: i32) -> i32 {
@@ -431,13 +456,34 @@ unsafe extern "C" fn stream_read_cb(opaque: *mut c_void, buf: *mut u8, buf_size:
         let io = unsafe { &mut *opaque.cast::<StreamIoContext>() };
         // SAFETY: FFmpeg provides a writable buffer of `buf_size` bytes.
         let dst = unsafe { std::slice::from_raw_parts_mut(buf, buf_size as usize) };
-        match io.stream.read_blocking(io.cursor, dst, &mut io.cached_file) {
-            Ok(0) => QV_STREAM_EOF,
-            Ok(n) => {
-                io.cursor = io.cursor.saturating_add(n as u64);
-                i32::try_from(n).unwrap_or(i32::MAX)
+        match io.mode {
+            StreamReadMode::Blocking => {
+                match io.stream.read_blocking(io.cursor, dst, &mut io.cached_file) {
+                    Ok(0) => QV_STREAM_EOF,
+                    Ok(n) => {
+                        io.cursor = io.cursor.saturating_add(n as u64);
+                        i32::try_from(n).unwrap_or(i32::MAX)
+                    }
+                    Err(_) => QV_STREAM_ERR,
+                }
             }
-            Err(_) => QV_STREAM_ERR,
+            StreamReadMode::LocalOnly => {
+                match io
+                    .stream
+                    .read_local_only(io.cursor, dst, &mut io.cached_file)
+                {
+                    LocalStreamRead::Eof => QV_STREAM_EOF,
+                    LocalStreamRead::Data(n) => {
+                        io.cursor = io.cursor.saturating_add(n as u64);
+                        i32::try_from(n).unwrap_or(i32::MAX)
+                    }
+                    LocalStreamRead::Unbuffered => {
+                        io.saw_unbuffered = true;
+                        QV_STREAM_ERR
+                    }
+                    LocalStreamRead::Closed => QV_STREAM_ERR,
+                }
+            }
         }
     })
 }
@@ -511,6 +557,21 @@ impl FfiDemuxer {
         stream: Arc<StreamBuffer>,
         options: &OpenOptions,
     ) -> Result<Self, String> {
+        Self::open_stream_with_mode(stream, options, StreamReadMode::Blocking)
+    }
+
+    pub(super) fn open_stream_local_only(
+        stream: Arc<StreamBuffer>,
+        options: &OpenOptions,
+    ) -> Result<Self, String> {
+        Self::open_stream_with_mode(stream, options, StreamReadMode::LocalOnly)
+    }
+
+    fn open_stream_with_mode(
+        stream: Arc<StreamBuffer>,
+        options: &OpenOptions,
+        mode: StreamReadMode,
+    ) -> Result<Self, String> {
         let api = api().map_err(str::to_string)?;
         let hw = if options.hardware { HW_ALLOWED } else { HW_OFF };
         let opts = QvOptions {
@@ -524,6 +585,8 @@ impl FfiDemuxer {
             stream,
             cursor: 0,
             cached_file: None,
+            mode,
+            saw_unbuffered: false,
         }));
         let mut err = [0u8; 256];
         // SAFETY: `io_ptr` remains valid until `qv_close` finishes (or is
@@ -645,6 +708,51 @@ impl FfiDemuxer {
     pub(super) fn with_bgra_pool(mut self, pool: BgraPool) -> Self {
         self.bgra_pool = pool;
         self
+    }
+
+    /// Seek to the nearest keyframe at or before `secs` without decoding
+    /// intermediate frames. Falls back to [`Demuxer::seek`] on older ABI-5
+    /// shims that do not export `qv_seek_keyframe`.
+    pub(super) fn seek_keyframe(&mut self, secs: f64) -> Result<(), String> {
+        self.clear_unbuffered_flag();
+        let target = secs.max(0.0);
+        // SAFETY: `self.ctx` is a live context owned exclusively by this demuxer.
+        let r = unsafe {
+            match self.api.seek_keyframe {
+                Some(seek_kf) => seek_kf(self.ctx, target),
+                None => (self.api.seek)(self.ctx, target),
+            }
+        };
+        if r < 0 {
+            Err(format!("keyframe seek failed ({r})"))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Enable or disable CPU PQ/HLG -> sRGB tone mapping on this context.
+    /// Opt-in for thumbnail contexts only; no-op on older ABI-5 shims.
+    pub(super) fn set_hdr_tonemap(&mut self, enable: bool) {
+        if let Some(set_tm) = self.api.set_hdr_tonemap {
+            // SAFETY: `self.ctx` is a live context owned exclusively by this demuxer.
+            unsafe {
+                let _ = set_tm(self.ctx, i32::from(enable));
+            }
+        }
+    }
+
+    pub(super) fn clear_unbuffered_flag(&mut self) {
+        if let Some(io_ptr) = self.stream_io {
+            // SAFETY: `io_ptr` is owned by `self` and accessed on one thread.
+            unsafe { (*io_ptr).saw_unbuffered = false };
+        }
+    }
+
+    pub(super) fn saw_unbuffered(&self) -> bool {
+        self.stream_io.is_some_and(|io_ptr| {
+            // SAFETY: `io_ptr` is owned by `self` and accessed on one thread.
+            unsafe { (*io_ptr).saw_unbuffered }
+        })
     }
 
     fn refresh_hardware_flag(&mut self) {
@@ -870,7 +978,7 @@ mod load_tests {
 
     #[test]
     fn stream_seek_cb_handles_avseek_force_flag() {
-        use super::{QV_SEEK_FORCE, QV_SEEK_SIZE, StreamIoContext, stream_seek_cb};
+        use super::{QV_SEEK_FORCE, QV_SEEK_SIZE, StreamIoContext, StreamReadMode, stream_seek_cb};
         use crate::ids::FileId;
         use crate::video_stream::StreamBuffer;
 
@@ -879,6 +987,8 @@ mod load_tests {
             stream,
             cursor: 100,
             cached_file: None,
+            mode: StreamReadMode::Blocking,
+            saw_unbuffered: false,
         };
         let ptr: *mut std::ffi::c_void = (&mut io as *mut StreamIoContext).cast();
         // SAFETY: `ptr` points to live `io` for the duration of this test.

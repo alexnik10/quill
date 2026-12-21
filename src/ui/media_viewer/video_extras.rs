@@ -44,6 +44,10 @@ impl QuillApp {
         let mut orientation = self.viewer.reorient.orientation();
         orientation.rotate_cw();
         self.viewer.reorient.reset(orientation);
+        self.viewer
+            .controls
+            .seek_preview
+            .invalidate_for_rotation(orientation.turns);
         if let Some(item) = self.screen.viewer.state.current() {
             store_turns(
                 &mut self.screen.viewer.extra.rotations,

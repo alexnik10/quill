@@ -163,6 +163,20 @@ pub enum StreamReadOutcome {
     Err(StreamReadError),
 }
 
+/// Pure local-only read outcome for passive consumers (such as hover seek
+/// preview thumbnails) that must never trigger TDLib downloads or block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LocalStreamRead {
+    /// `n` bytes were copied into the caller's buffer from local disk.
+    Data(usize),
+    /// Requested offset is at or past `total_size` (or buffer was empty).
+    Eof,
+    /// Bytes at the requested offset are not yet downloaded locally.
+    Unbuffered,
+    /// Stream was canceled, failed, or local I/O errored.
+    Closed,
+}
+
 type NeedDataWake = Box<dyn Fn(u64) + Send + Sync>;
 type DataAvailableWake = Box<dyn Fn() + Send + Sync>;
 type NeedWake = (Arc<NeedDataWake>, u64);
@@ -395,6 +409,82 @@ impl StreamBuffer {
                 }
             }
             _ => inner.downloaded.as_time_ranges(duration, self.total_size),
+        }
+    }
+
+    /// Whether `secs` falls inside an already-downloaded range of the stream.
+    /// Always `true` once completed; returns `false` on canceled/failed streams
+    /// or non-finite inputs. Never triggers a download or blocks.
+    pub fn is_time_buffered(&self, secs: f64, duration: f64) -> bool {
+        if !secs.is_finite() || !duration.is_finite() || duration <= 0.0 {
+            return false;
+        }
+        let target = secs.clamp(0.0, duration);
+        let inner = lock_or_recover(&self.inner);
+        match &inner.status {
+            StreamStatus::Completed { .. } => true,
+            StreamStatus::Canceled | StreamStatus::Failed { .. } => false,
+            StreamStatus::Active => {
+                if inner.local_path.is_none() || self.total_size == 0 {
+                    return false;
+                }
+                let ranges = inner.downloaded.as_time_ranges(duration, self.total_size);
+                ranges
+                    .iter()
+                    .any(|range| target >= range.start && target <= range.end)
+            }
+        }
+    }
+
+    /// Pure non-blocking read of already-downloaded local bytes only.
+    ///
+    /// Unlike [`Self::try_read`] and [`Self::read_blocking`], this **never**
+    /// invokes `need_data_wake`, never mutates download scheduling state, and
+    /// never blocks on the condvar — safe for hover seek previews that must
+    /// not hijack TDLib's active download cursor or stall playback.
+    pub fn read_local_only(
+        &self,
+        offset: u64,
+        buf: &mut [u8],
+        cached_file: &mut Option<(PathBuf, File)>,
+    ) -> LocalStreamRead {
+        if offset >= self.total_size || buf.is_empty() {
+            return LocalStreamRead::Eof;
+        }
+        let ready: Option<(PathBuf, usize)> = {
+            let inner = lock_or_recover(&self.inner);
+            match &inner.status {
+                StreamStatus::Canceled | StreamStatus::Failed { .. } => {
+                    return LocalStreamRead::Closed;
+                }
+                StreamStatus::Completed { path } => {
+                    let avail = self.total_size.saturating_sub(offset);
+                    let len = usize::try_from(avail).unwrap_or(usize::MAX).min(buf.len());
+                    Some((path.clone(), len))
+                }
+                StreamStatus::Active => {
+                    let avail = inner.downloaded.contiguous_available_from(offset);
+                    if avail > 0
+                        && let Some(path) = inner.local_path.clone()
+                    {
+                        let len = usize::try_from(avail).unwrap_or(usize::MAX).min(buf.len());
+                        Some((path, len))
+                    } else {
+                        None
+                    }
+                }
+            }
+        };
+        let Some((path, to_read)) = ready else {
+            return LocalStreamRead::Unbuffered;
+        };
+        let Some(slice) = buf.get_mut(..to_read) else {
+            return LocalStreamRead::Closed;
+        };
+        match read_into_cached(cached_file, &path, offset, slice) {
+            Ok(0) => LocalStreamRead::Eof,
+            Ok(n) => LocalStreamRead::Data(n),
+            Err(_) => LocalStreamRead::Closed,
         }
     }
 
@@ -812,5 +902,71 @@ mod tests {
             buf.try_read(0, 64),
             StreamReadOutcome::Err(StreamReadError::Failed(_))
         ));
+    }
+
+    #[test]
+    fn read_local_only_reads_buffered_bytes_and_never_wakes_downloader() {
+        let dir = temp_test_dir("local-only");
+        let file_path = dir.join("partial.bin");
+        let payload: Vec<u8> = (0..4096u32).map(|i| (i % 199) as u8).collect();
+        std::fs::write(&file_path, &payload).unwrap();
+
+        let buf = StreamBuffer::new(FileId(13), 4096, "video/mp4");
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let wakes_clone = wakes.clone();
+        buf.set_need_data_wake(Box::new(move |_| {
+            wakes_clone.fetch_add(1, Ordering::SeqCst);
+        }));
+
+        // Nothing downloaded yet -> Unbuffered, 0 wakes.
+        let mut cached = None;
+        let mut out = [0u8; 256];
+        assert_eq!(
+            buf.read_local_only(0, &mut out, &mut cached),
+            LocalStreamRead::Unbuffered
+        );
+        assert!(!buf.is_time_buffered(0.0, 20.0));
+        assert_eq!(wakes.load(Ordering::SeqCst), 0);
+
+        // Deliver first half [0, 2048).
+        buf.on_file_update(&parsed_partial(
+            13,
+            file_path.to_str().unwrap(),
+            4096,
+            0,
+            2048,
+            true,
+            false,
+        ));
+        assert!(buf.is_time_buffered(5.0, 20.0));
+        assert!(!buf.is_time_buffered(15.0, 20.0));
+
+        // Reading buffered bytes succeeds without triggering read-ahead wakes.
+        assert_eq!(
+            buf.read_local_only(1792, &mut out, &mut cached),
+            LocalStreamRead::Data(256)
+        );
+        assert_eq!(&out[..256], &payload[1792..2048]);
+        // Reading unbuffered tail returns Unbuffered immediately with 0 wakes.
+        assert_eq!(
+            buf.read_local_only(3072, &mut out, &mut cached),
+            LocalStreamRead::Unbuffered
+        );
+        assert_eq!(wakes.load(Ordering::SeqCst), 0);
+
+        // EOF past total_size.
+        assert_eq!(
+            buf.read_local_only(4096, &mut out, &mut cached),
+            LocalStreamRead::Eof
+        );
+        // Canceled returns Closed.
+        buf.cancel();
+        assert_eq!(
+            buf.read_local_only(0, &mut out, &mut cached),
+            LocalStreamRead::Closed
+        );
+        assert!(!buf.is_time_buffered(5.0, 20.0));
+        assert_eq!(wakes.load(Ordering::SeqCst), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

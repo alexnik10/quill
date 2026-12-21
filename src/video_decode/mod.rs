@@ -35,7 +35,9 @@ mod nv12;
 mod present;
 mod probe_cli;
 mod reattach;
+mod thumb;
 pub use probe_cli::probe_cli;
+pub use thumb::{ThumbDecodeError, ThumbnailDecoder};
 #[cfg(test)]
 mod test_clock;
 

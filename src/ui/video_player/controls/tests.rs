@@ -72,19 +72,23 @@ mod ui {
         WaitingGate, speed_trigger,
     };
     use crate::ui::chat_theme::set_theme_mode;
+    use crate::ui::media_viewer::SeekPreviewDraw;
     use crate::ui::video_player::PlayState;
     use crate::ui::video_player::Transport;
     use gpui_kit::component::slider::SliderState;
     use gpui_kit::component::{Root, ThemeMode};
     use gpui_kit::test::TestWindowExt;
     use gpui_kit::{
-        AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Styled as _,
-        Window, div, px, size,
+        AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+        Pixels, Render, RenderImage, Size, Styled as _, Window, div, px, size,
     };
     use gpui_kit::{TestAppContext, VisualTestContext};
     use quill::clock::Instant;
+    use quill::media_viewer::seek_preview::{PreviewBox, PreviewClampBounds};
+    use smallvec::SmallVec;
     use std::cell::Cell;
     use std::rc::Rc;
+    use std::sync::Arc;
     use std::time::Duration;
 
     fn transport(state: PlayState, volume: f32) -> Transport {
@@ -108,6 +112,10 @@ mod ui {
         speed: f64,
         gate: WaitingGate,
         failed: bool,
+        shown: bool,
+        controller_at_top: bool,
+        preview_draw: Option<SeekPreviewDraw>,
+        clamp_bounds: Option<PreviewClampBounds>,
         presses: Rc<Cell<u32>>,
     }
 
@@ -135,6 +143,33 @@ mod ui {
             } else {
                 shown.then_some(PictureState::Spinner)
             };
+            let controller = div()
+                .w_full()
+                .flex()
+                .justify_center()
+                .debug_selector(|| "test-host-controller".into())
+                .child(
+                    VideoController::new(1, &self.transport, &self.controls, actions)
+                        .level(self.transport.volume)
+                        .shown(self.shown)
+                        .seek_preview_draw(self.preview_draw.clone())
+                        .clamp_bounds(self.clamp_bounds)
+                        .speed_dial(
+                            speed_trigger(("media-viewer-speed", 1u64), self.speed, boosted, cx)
+                                .into_any_element(),
+                        ),
+                );
+            if self.controller_at_top {
+                return div()
+                    .size_full()
+                    .bg(gpui_kit::black())
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_start()
+                    .pt(px(8.))
+                    .child(controller);
+            }
             div()
                 .size_full()
                 .bg(gpui_kit::black())
@@ -146,25 +181,23 @@ mod ui {
                     div()
                         .relative()
                         .w(px(480.))
+                        .max_w_full()
                         .h(px(270.))
                         .children(picture.map(|state| PictureOverlay::new(1, state))),
                 )
-                .child(
-                    VideoController::new(1, &self.transport, &self.controls, actions)
-                        .level(self.transport.volume)
-                        .speed_dial(
-                            speed_trigger(("media-viewer-speed", 1u64), self.speed, boosted, cx)
-                                .into_any_element(),
-                        ),
-                )
+                .child(controller)
         }
     }
 
-    fn open(cx: &mut TestAppContext, mode: ThemeMode) -> (Entity<Host>, VisualTestContext) {
+    fn open_sized(
+        cx: &mut TestAppContext,
+        mode: ThemeMode,
+        window_size: Size<Pixels>,
+    ) -> (Entity<Host>, VisualTestContext) {
         cx.update(|cx| set_theme_mode(mode, None, cx));
         let slot = Rc::new(std::cell::RefCell::new(None));
         let slot_in = slot.clone();
-        let handle = cx.open_window(size(px(800.), px(500.)), move |window, cx| {
+        let handle = cx.open_window(window_size, move |window, cx| {
             let host = cx.new(|cx| {
                 let seek = cx.new(|_| SliderState::new().min(0.0).max(12.0).default_value(3.0));
                 let volume = cx.new(|_| SliderState::new().min(0.0).max(100.0).default_value(80.0));
@@ -178,6 +211,10 @@ mod ui {
                     speed: 1.0,
                     gate: WaitingGate::default(),
                     failed: false,
+                    shown: true,
+                    controller_at_top: false,
+                    preview_draw: None,
+                    clamp_bounds: None,
                     presses: Rc::new(Cell::new(0)),
                 }
             });
@@ -187,6 +224,10 @@ mod ui {
         let host = slot.borrow().clone().expect("host view");
         let vcx = VisualTestContext::from_window(handle.into(), cx);
         (host, vcx)
+    }
+
+    fn open(cx: &mut TestAppContext, mode: ThemeMode) -> (Entity<Host>, VisualTestContext) {
+        open_sized(cx, mode, size(px(800.), px(500.)))
     }
 
     fn label(vcx: &mut VisualTestContext, id: (&'static str, u64)) -> Option<String> {
@@ -325,6 +366,206 @@ mod ui {
             assert!(present(vcx, ("viewer-failed", 1)));
             assert!(present(vcx, ("media-viewer-open-externally", 1)));
             assert!(!present(vcx, ("viewer-waiting", 1)));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn seek_preview_renders_clamped_above_scrubber_in_both_themes(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for mode in THEMES {
+            let (host, mut vcx) = open(cx, mode);
+            let vcx = &mut vcx;
+            let image = Arc::new(RenderImage::new(SmallVec::from_buf([image::Frame::new(
+                image::RgbaImage::new(16, 9),
+            )])));
+            let panel_left = 160.0;
+            let panel_width = 480.0;
+            let clamp = PreviewClampBounds {
+                panel_left,
+                panel_width,
+                safe_left: 0.0,
+                safe_top: 0.0,
+                safe_right: 800.0,
+            };
+            host.update(vcx, |host, cx| {
+                host.controls.hover = Some(0.0);
+                host.preview_draw = Some(SeekPreviewDraw {
+                    image: Some(image.clone()),
+                    box_size: PreviewBox {
+                        width: 160.0,
+                        height: 90.0,
+                    },
+                });
+                host.clamp_bounds = Some(clamp);
+                cx.notify();
+            });
+            // Two frames: first lays out SliderState bounds, second uses them for clamping.
+            vcx.update(|window, cx| window.render_frame(cx));
+            vcx.update(|window, cx| window.render_frame(cx));
+            let left_bounds = vcx
+                .debug_bounds("viewer-seek-preview")
+                .expect("preview thumbnail visible at left edge");
+            assert!(
+                f32::from(left_bounds.left()) >= panel_left - 1.0,
+                "left edge must stay inside panel: {:?}",
+                left_bounds
+            );
+            assert!(
+                f32::from(left_bounds.right()) <= panel_left + panel_width + 1.0,
+                "right edge must stay inside panel: {:?}",
+                left_bounds
+            );
+
+            // Hover right edge (1.0): stays clamped inside right edge of panel.
+            host.update(vcx, |host, cx| {
+                host.controls.hover = Some(1.0);
+                cx.notify();
+            });
+            vcx.update(|window, cx| window.render_frame(cx));
+            let right_bounds = vcx
+                .debug_bounds("viewer-seek-preview")
+                .expect("preview thumbnail visible at right edge");
+            assert!(
+                f32::from(right_bounds.right()) <= panel_left + panel_width + 1.0,
+                "right edge must clamp inside panel: {:?}",
+                right_bounds
+            );
+            assert!(
+                f32::from(right_bounds.left()) > f32::from(left_bounds.left()),
+                "preview moves across scrubber"
+            );
+
+            // Hiding controls hides the preview thumbnail.
+            host.update(vcx, |host, cx| {
+                host.shown = false;
+                cx.notify();
+            });
+            vcx.update(|window, cx| window.render_frame(cx));
+            assert!(
+                vcx.debug_bounds("viewer-seek-preview").is_none(),
+                "preview hides when controls fade"
+            );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn seek_preview_clamps_both_edges_at_minimum_380px_window_width(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for mode in THEMES {
+            let (host, mut vcx) = open_sized(cx, mode, size(px(380.), px(500.)));
+            let vcx = &mut vcx;
+            let image = Arc::new(RenderImage::new(SmallVec::from_buf([image::Frame::new(
+                image::RgbaImage::new(16, 9),
+            )])));
+            let clamp = PreviewClampBounds {
+                // The viewer insets its controller 24px on each side.
+                panel_left: 24.0,
+                panel_width: 332.0,
+                safe_left: 0.0,
+                safe_top: 0.0,
+                safe_right: 380.0,
+            };
+            host.update(vcx, |host, cx| {
+                host.controls.hover = Some(0.0);
+                host.preview_draw = Some(SeekPreviewDraw {
+                    image: Some(image.clone()),
+                    box_size: PreviewBox {
+                        width: 160.0,
+                        height: 90.0,
+                    },
+                });
+                host.clamp_bounds = Some(clamp);
+                cx.notify();
+            });
+            vcx.update(|window, cx| window.render_frame(cx));
+            vcx.update(|window, cx| window.render_frame(cx));
+            let left_bounds = vcx
+                .debug_bounds("viewer-seek-preview")
+                .expect("preview visible at 380px left edge");
+            assert!(
+                f32::from(left_bounds.left()) >= 24.0 - 1.0,
+                "380px left edge must stay within the panel: {:?}",
+                left_bounds
+            );
+            assert!(
+                f32::from(left_bounds.right()) <= 356.0 + 1.0,
+                "380px left edge must stay inside the panel: {:?}",
+                left_bounds
+            );
+
+            host.update(vcx, |host, cx| {
+                host.controls.hover = Some(1.0);
+                cx.notify();
+            });
+            vcx.update(|window, cx| window.render_frame(cx));
+            let right_bounds = vcx
+                .debug_bounds("viewer-seek-preview")
+                .expect("preview visible at 380px right edge");
+            assert!(
+                f32::from(right_bounds.left()) >= 24.0 - 1.0,
+                "380px right edge must stay inside the panel: {:?}",
+                right_bounds
+            );
+            assert!(
+                f32::from(right_bounds.right()) <= 356.0 + 1.0,
+                "380px right edge must stay within the panel: {:?}",
+                right_bounds
+            );
+            assert!(
+                f32::from(right_bounds.left()) > f32::from(left_bounds.left()),
+                "preview must traverse scrubber at 380px width"
+            );
+        }
+    }
+
+    #[gpui_kit::test]
+    fn seek_preview_flips_below_when_controller_is_near_top_edge(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        for mode in THEMES {
+            let (host, mut vcx) = open(cx, mode);
+            let vcx = &mut vcx;
+            let image = Arc::new(RenderImage::new(SmallVec::from_buf([image::Frame::new(
+                image::RgbaImage::new(16, 9),
+            )])));
+            let clamp = PreviewClampBounds {
+                panel_left: 160.0,
+                panel_width: 480.0,
+                safe_left: 0.0,
+                safe_top: 0.0,
+                safe_right: 800.0,
+            };
+            host.update(vcx, |host, cx| {
+                host.controller_at_top = true;
+                host.controls.hover = Some(0.5);
+                host.preview_draw = Some(SeekPreviewDraw {
+                    image: Some(image.clone()),
+                    box_size: PreviewBox {
+                        width: 160.0,
+                        height: 90.0,
+                    },
+                });
+                host.clamp_bounds = Some(clamp);
+                cx.notify();
+            });
+            vcx.update(|window, cx| window.render_frame(cx));
+            vcx.update(|window, cx| window.render_frame(cx));
+            let panel_bounds = vcx
+                .debug_bounds("test-host-controller")
+                .expect("top controller bounds");
+            let preview_bounds = vcx
+                .debug_bounds("viewer-seek-preview")
+                .expect("preview visible below top-dragged controller");
+            assert!(
+                f32::from(preview_bounds.top()) >= f32::from(panel_bounds.bottom()) - 1.0,
+                "preview ({:?}) must flip below top-dragged controller ({:?})",
+                preview_bounds,
+                panel_bounds
+            );
+            assert!(
+                f32::from(preview_bounds.bottom()) <= 500.0,
+                "flipped preview must remain inside window: {:?}",
+                preview_bounds
+            );
         }
     }
 }

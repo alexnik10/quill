@@ -47,6 +47,7 @@ pub(crate) use speed::{SpeedMenu, speed_pill, speed_pill_trigger, speed_trigger}
 
 use super::Transport;
 use crate::ui::glass::{GlassRole, GlassSurface as _};
+use crate::ui::media_viewer::{SeekPreview, SeekPreviewDraw};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::kbd::Kbd;
@@ -62,6 +63,7 @@ use metrics::{
 pub(crate) use metrics::{PANEL_HEIGHT, PANEL_WIDTH};
 use quill::lang::{keys, tr};
 use quill::media_viewer::BoostState;
+use quill::media_viewer::seek_preview::PreviewClampBounds;
 use std::rc::Rc;
 
 /// The controller's per-viewer state on `ViewerUi`: the slider entities,
@@ -93,6 +95,8 @@ pub(crate) struct VideoControlsState {
     /// The waiting spinner's delay, for chat windows (the main window's
     /// video layer keeps its own).
     pub(crate) waiting: WaitingGate,
+    /// Dedicated seek preview thumbnail session and LRU cache for the open clip.
+    pub(crate) seek_preview: SeekPreview,
 }
 
 /// The slider whose thumb is held: none, the seek thumb (with the position
@@ -152,6 +156,7 @@ impl VideoControlsState {
         self.drag = SliderDrag::None;
         self.hover = None;
         self.waiting = WaitingGate::default();
+        self.seek_preview = SeekPreview::default();
         self.boost.cancel()
     }
 }
@@ -224,6 +229,8 @@ pub(crate) struct VideoController {
     transport: Transport,
     seek: Option<Entity<SliderState>>,
     seek_preview: Option<f64>,
+    seek_preview_draw: Option<SeekPreviewDraw>,
+    clamp_bounds: Option<PreviewClampBounds>,
     hover: Option<f32>,
     volume: Option<Entity<SliderState>>,
     level: f32,
@@ -251,6 +258,8 @@ impl VideoController {
             transport: transport.clone(),
             seek: state.seek.clone(),
             seek_preview: state.seek_preview(),
+            seek_preview_draw: None,
+            clamp_bounds: None,
             hover: state.hover,
             volume: state.volume.clone(),
             level: transport.volume,
@@ -282,6 +291,19 @@ impl VideoController {
     /// above everything, goes with them.
     pub(crate) fn shown(mut self, shown: bool) -> Self {
         self.shown = shown;
+        self
+    }
+
+    /// Live seek preview thumbnail frame and box to show above the timestamp pill.
+    pub(crate) fn seek_preview_draw(mut self, draw: Option<SeekPreviewDraw>) -> Self {
+        self.seek_preview_draw = draw;
+        self
+    }
+
+    /// Window-space bounds of the controller panel and safe area for clamping
+    /// the unified seek preview column.
+    pub(crate) fn clamp_bounds(mut self, bounds: Option<PreviewClampBounds>) -> Self {
+        self.clamp_bounds = bounds;
         self
     }
 
@@ -357,6 +379,7 @@ impl RenderOnce for VideoController {
                 .child(text)
         };
         let actions = self.actions;
+        let show_preview = self.shown || self.seek_preview.is_some();
         let scrubber = self.seek.as_ref().map(|seek| {
             VideoScrubber::new(
                 ("viewer-scrubber", row_id),
@@ -367,6 +390,8 @@ impl RenderOnce for VideoController {
             .buffered(&transport.buffered)
             .hover(self.hover.filter(|_| self.shown))
             .preview(self.seek_preview)
+            .seek_preview(self.seek_preview_draw.filter(|_| show_preview))
+            .clamp_bounds(self.clamp_bounds)
         });
         let scrubber_row = keep_press(div())
             .absolute()

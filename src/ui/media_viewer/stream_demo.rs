@@ -33,9 +33,16 @@ fn seed_streaming_video(
     sink: &Arc<dyn DiagnosticSink>,
     seq: &AtomicU64,
 ) {
-    let fixture = demo_media_allowlist().join("demo-clip.mp4");
+    let fixture = std::env::var("QUILL_DEMO_STREAM_CLIP")
+        .ok()
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| demo_media_allowlist().join("demo-clip.mp4"));
     let size = std::fs::metadata(&fixture).map_or(1_000_000i64, |m| m.len() as i64);
-    let prefix = (size * 45 / 100).max(1);
+    let pct = std::env::var("QUILL_DEMO_STREAM_PREFIX_PCT")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .map_or(45, |p| p.clamp(1, 99));
+    let prefix = (size * pct / 100).max(1);
     let thumb_path = demo_thumb_png_path();
     let clip_path = fixture.to_string_lossy().into_owned();
 
@@ -145,7 +152,11 @@ impl QuillApp {
             seed_streaming_video(session, &sink, &self.demo_ui.seq);
         }
         self.open_media_viewer(ChatId(CHAT), MessageId(STREAM_MSG), cx);
-        self.viewer.controls.hover = Some(0.45);
+        let hover = std::env::var("QUILL_DEMO_HOVER_FRACTION")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .map_or(0.45, |f| f.clamp(0.0, 1.0));
+        self.viewer.controls.hover = Some(hover);
         self.set_note(StatusNote::silent(
             "screenshot demo — progressive video streaming",
         ));

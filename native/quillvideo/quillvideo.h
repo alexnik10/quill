@@ -167,6 +167,18 @@ QV_API int32_t qv_next_sound(void *ctx, QvItem *out);
  * end. Returns 0 on success. */
 QV_API int32_t qv_seek(void *ctx, double seconds);
 
+/* Fast keyframe seek (optional extension on ABI 5): seeks to the nearest
+ * keyframe at or before `seconds` and returns that frame directly on the next
+ * qv_next() without decoding intermediate frames up to `seconds`. Used for
+ * hover seek preview thumbnails on longer clips. Returns 0 on success. */
+QV_API int32_t qv_seek_keyframe(void *ctx, double seconds);
+
+/* Opt-in CPU HDR (PQ / HLG) -> SDR sRGB tone mapping for BGRA frames
+ * (optional extension on ABI 5). Disabled by default so normal playback incurs
+ * zero extra CPU cost; enabled only on lightweight thumbnail contexts.
+ * Returns 0 on success. */
+QV_API int32_t qv_set_hdr_tonemap(void *ctx, int32_t enable);
+
 QV_API void qv_close(void *ctx);
 
 #ifdef __cplusplus
