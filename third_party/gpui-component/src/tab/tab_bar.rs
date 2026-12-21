@@ -854,6 +854,7 @@ impl RenderOnce for TabBar {
                 && !has_shape(ix)
                 && !has_shape(ix + 1);
             let disabled = tab.disabled;
+            let reorderable = tab.reorderable;
             let mut tab = tab
                 .when_some(selected_index, |tab, selected_index| {
                     tab.selected(selected_index == ix)
@@ -905,7 +906,7 @@ impl RenderOnce for TabBar {
                 .on_reorder
                 .as_ref()
                 .zip(drop_after.as_ref())
-                .filter(|_| !disabled)
+                .filter(|_| !disabled && reorderable)
             {
                 Self::attach_drag_reorder(
                     on_reorder.clone(),

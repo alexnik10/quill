@@ -45,10 +45,13 @@ rebased onto 1.1.0; none dropped.
   upstream #4824 `TOP_PRIORITY` notifications.
 - `src/searchable_list/item.rs`: keeps Quill's `popover_row_radius(DROPDOWN_LIST_PADDING, window, cx)`
   for Floating layout compatibility (superset of upstream #4848).
-- `src/tab/tab_bar.rs`: preserves Quill's sliding indicator jump counter,
-  `glass_selection`, `bar_radius`, `selection_fill`, `external_indicator`, and
-  `on_selected_bounds` alongside upstream #4796 (`on_reorder`), #4895
-  (`menu_when_overflowing`), and #4924 (`Tab::caller_corners` / `.refine_style(corners)`).
+- `src/tab/tab_bar.rs` and `src/tab/tab.rs`: preserves Quill's sliding indicator
+  jump counter, `glass_selection`, `bar_radius`, `selection_fill`,
+  `external_indicator`, and `on_selected_bounds` alongside upstream #4796
+  (`on_reorder`), #4895 (`menu_when_overflowing`), and #4924
+  (`Tab::caller_corners` / `.refine_style(corners)`). Adds `Tab::reorderable(bool)`
+  (default `true`) so pinned or synthetic tabs in a reorderable `TabBar` stay
+  clickable without starting a drag ghost or drawing a drop insertion line.
 - `src/dialog/dialog.rs`: preserves `Dialog::wrap_surface` and `dialog_radius`
   alongside upstream #4722 (`stacked_layer`) and #4554/#4854/#4864
   (`CONTENT_CONTEXT` / `input::Enter` confirm behavior).

@@ -577,6 +577,10 @@ pub struct Tab {
     variant: TabVariant,
     size: Size,
     pub(super) disabled: bool,
+    /// QUILL: whether `TabBar::on_reorder` allows dragging or dropping on this
+    /// tab (default `true`). Fixed/pinned tabs set this to `false` so they
+    /// stay clickable without starting a drag or drawing a drop indicator.
+    pub(super) reorderable: bool,
     pub(super) selected: bool,
     pub(super) indicator_active: bool,
     pub(super) indicator_ready: bool,
@@ -645,6 +649,7 @@ impl Default for Tab {
             tab_bar_prefix: None,
             children: Vec::new(),
             disabled: false,
+            reorderable: true,
             selected: false,
             indicator_active: false,
             indicator_ready: true,
@@ -743,6 +748,14 @@ impl Tab {
     /// Set disabled state to the tab, default false.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// QUILL: set whether this tab participates in [`super::TabBar::on_reorder`]
+    /// drag-and-drop (default `true`). Non-reorderable tabs stay clickable and
+    /// accessible, but never start a drag or act as a drop target.
+    pub fn reorderable(mut self, reorderable: bool) -> Self {
+        self.reorderable = reorderable;
         self
     }
 
