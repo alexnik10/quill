@@ -52,8 +52,8 @@ FOOTER = (
 HELD_MAJORS = {
     "moxcms": ("0.9", "waits for `image` and `jxl-oxide` to move to moxcms 0.9"),
     "x11rb": ("0.14", "waits for the vendored `gpui_platform_linux` to move to x11rb 0.14"),
-    "windows": ("0.101", "gpui_platform_windows, tao, wry and webview2-com all link `windows` 0.62, so Quill alone on 0.101 adds another copy; 0.101 also stops `VARIANT`/`PROPVARIANT` clearing on drop, which Quill's property-store code relies on"),
-    "windows-sys": ("0.101", "moves with `windows` (same release train); every other crate in the tree links 0.61 or older"),
+    "windows": ("0.101", "gpui_platform_windows, tao, wry and webview2-com all link `windows` 0.62, so Quill alone on 0.101 adds another copy"),
+    "windows-sys": ("0.101", "moves with `windows` (same release train); `mio`, `tokio`, `socket2`, `muda` and `tray-icon` still link 0.61, so moving Quill alone would not drop that copy"),
     "windows-future": ("0.101", "pairs with `windows` 0.101 (Quill's `windows` 0.62 returns `windows-future` 0.3 operations)"),
     "zbus": ("6", "`ksni`, `accesskit_unix` and GPUI (through `ashpd` 0.13) are still on zbus 5; Quill's `ashpd` 0.14 brings zbus 6 alongside"),
 }
