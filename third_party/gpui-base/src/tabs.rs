@@ -78,9 +78,7 @@ impl Tab {
     /// Sets this tab's one-based position and the tab list's total size, so
     /// assistive technology can announce "tab 2 of 5".
     pub fn set_position(mut self, position: usize, size: usize) -> Self {
-        // QUILL: Quill's gpui takes the 1-based WAI-ARIA position and stores
-        // AccessKit's 0-based one (`Interactivity::aria_position_in_set`).
-        self.position_in_set = Some(position);
+        self.position_in_set = position.checked_sub(1);
         self.size_of_set = Some(size);
         self
     }
@@ -213,7 +211,8 @@ impl RenderOnce for Tab {
             .when_some(
                 (!disabled).then_some(self.on_click).flatten(),
                 |this, on_click| {
-                    this.on_click(move |event, window, cx| on_click(event, window, cx))
+                    this.on_key_down(crate::actions::claim_enter)
+                        .on_click(move |event, window, cx| on_click(event, window, cx))
                 },
             )
             .children(self.children)
@@ -355,12 +354,9 @@ impl Element for TabListScope {
         cx: &mut App,
     ) {
         if sync_tab_stops(&self.registry.borrow(), self.tab_stop, window, cx) {
-            // QUILL: the tabs pick up the flag when the view that draws them
-            // renders again; re-render that view on the next frame, not the
-            // whole window (upstream refreshes the window, which redraws every
-            // cached view on each tab switch).
-            let view = window.current_view();
-            window.on_next_frame(move |_, cx| cx.notify(view));
+            // `window.refresh()` is ignored while drawing, so schedule the
+            // follow-up refresh on the next frame for tabs to pick up the flag.
+            window.on_next_frame(|window, _| window.refresh());
         }
         self.inner.prepaint(window, cx);
     }
@@ -702,6 +698,7 @@ mod tests {
                                 .selected(true)
                                 .set_position(1, 3)
                                 .accessibility_label("Account")
+                                .accessibility_id("settings.account")
                                 .on_click(|_, _, _| {}),
                         );
                         let disabled =
@@ -721,6 +718,7 @@ mod tests {
 
         assert_eq!(selected.role(), Role::Tab);
         assert_eq!(selected.label(), Some("Account"));
+        assert_eq!(selected.author_id(), Some("settings.account"));
         assert_eq!(selected.position_in_set(), Some(0));
         assert_eq!(selected.is_selected(), Some(true));
         assert!(selected.supports_action(accesskit::Action::Click));

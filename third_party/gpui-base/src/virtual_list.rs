@@ -82,14 +82,6 @@ impl crate::ScrollbarHandle for VirtualListScrollHandle {
     fn content_size(&self) -> Size<Pixels> {
         self.base_handle.content_size()
     }
-
-    fn wheel_glider(&self) -> Option<gpui::WheelGlider> {
-        Some(self.base_handle.wheel_glider())
-    }
-
-    fn set_glide_offset(&self, offset: Point<Pixels>) {
-        self.base_handle.set_glide_offset(offset);
-    }
 }
 
 impl Deref for VirtualListScrollHandle {
@@ -763,7 +755,7 @@ impl Element for VirtualList {
 
                     let items = (self.render_items)(visible_range.clone(), window, cx);
 
-                    let content_mask = ContentMask::rect(bounds);
+                    let content_mask = ContentMask { bounds };
                     window.with_content_mask(Some(content_mask), |window| {
                         for (mut item, ix) in items.into_iter().zip(visible_range.clone()) {
                             let item_origin = match self.axis {
@@ -858,7 +850,11 @@ impl VirtualList {
                 // Give up a claim this list still holds from an earlier
                 // event, so a packet it declines is not stopped in bubble.
                 let _ = crate::scroll_bounce::claimed_around(id, window, cx);
-                let delta = event.delta.pixel_delta(window.line_height());
+                let delta = crate::event::wheel_pixels(
+                    event.delta,
+                    window.line_height(),
+                    handle.bounds().size,
+                );
                 let along = if axis.is_vertical() {
                     delta.y.abs() >= delta.x.abs()
                 } else {
@@ -1368,11 +1364,7 @@ mod tests {
             delta: gpui::ScrollDelta::Lines(delta),
             ..Default::default()
         });
-        cx.executor().advance_clock(gpui::WHEEL_GLIDE_DURATION);
-        cx.update(|window, cx| {
-            window.simulate_next_frame(cx);
-            window.draw(cx).clear(cx);
-        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
         (page, list)
     }
 
@@ -1406,12 +1398,7 @@ mod tests {
             delta: gpui::ScrollDelta::Lines(point(0., -2.)),
             ..Default::default()
         });
-        // QUILL: the notch glides (`gpui::WheelGlider`); step its frames.
-        cx.executor().advance_clock(gpui::WHEEL_GLIDE_DURATION);
-        cx.update(|window, cx| {
-            window.simulate_next_frame(cx);
-            window.draw(cx).clear(cx);
-        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(list.offset().y, end, "the list stays at its end");
         assert!(page.offset().y < px(0.), "the page scrolls");
     }

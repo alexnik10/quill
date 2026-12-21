@@ -1,5 +1,3 @@
-// Changed by the Quill project (2026): `SliderState::label` names the slider
-// for assistive technology; see QUILL-CHANGES.md.
 use crate::TestSupportExt as _;
 use crate::ValueMapping;
 use std::ops::Range;
@@ -177,8 +175,6 @@ pub struct SliderState {
     dragging: bool,
     /// The touch drag this slider claimed, while one is live.
     touch_drag: Option<TouchDrag>,
-    /// The accessible name (Quill change).
-    label: Option<SharedString>,
 }
 
 /// A touch drag claimed by a slider.
@@ -203,15 +199,7 @@ impl SliderState {
             mapping: ValueMapping::default(),
             dragging: false,
             touch_drag: None,
-            label: None,
         }
-    }
-
-    /// Name the slider for assistive technology (Quill change). Every
-    /// slider drawn from this state carries it, including composed ones.
-    pub fn label(mut self, label: impl Into<SharedString>) -> Self {
-        self.label = Some(label.into());
-        self
     }
 
     /// Set the minimum value of the slider, default: 0.0
@@ -721,6 +709,7 @@ pub struct Slider {
     axis: Axis,
     disabled: bool,
     accessibility_label: Option<SharedString>,
+    accessibility_id: Option<SharedString>,
     focus: Option<FocusHandle>,
     base: Div,
     children: Vec<AnyElement>,
@@ -733,6 +722,7 @@ impl Slider {
             axis: Axis::Horizontal,
             disabled: false,
             accessibility_label: None,
+            accessibility_id: None,
             focus: None,
             base: div(),
             children: Vec::new(),
@@ -756,6 +746,12 @@ impl Slider {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Sets the author-provided identifier exposed to accessibility clients (AXIdentifier on macOS, AutomationId on Windows, AT-SPI id on Linux).
+    pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.accessibility_id = Some(id.into());
         self
     }
 
@@ -799,10 +795,10 @@ impl RenderOnce for Slider {
             .test_support()
             .when_some(self.focus, |this, focus| this.track_focus(&focus))
             .role(Role::Slider)
-            .when_some(
-                self.accessibility_label.or_else(|| state.label.clone()),
-                |this, label| this.aria_label(label),
-            )
+            .when_some(self.accessibility_label, |this, label| {
+                this.aria_label(label)
+            })
+            .when_some(self.accessibility_id, |this, id| this.accessibility_id(id))
             .aria_numeric_value(state.value().end() as f64)
             .aria_min_numeric_value(state.min_value() as f64)
             .aria_max_numeric_value(state.max_value() as f64)
@@ -1360,7 +1356,9 @@ mod tests {
 
         impl Render for Focusable {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                Slider::new(&self.state).track_focus(&self.focus)
+                Slider::new(&self.state)
+                    .track_focus(&self.focus)
+                    .accessibility_id("player.volume")
             }
         }
 
@@ -1377,6 +1375,7 @@ mod tests {
                 .find(|node| node.role() == Some(Role::Slider))
                 .expect("a slider node");
             assert_eq!(slider.focused(), Some(true));
+            assert_eq!(slider.author_id(), Some("player.volume"));
         });
     }
 

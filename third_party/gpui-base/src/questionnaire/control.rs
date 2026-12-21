@@ -79,8 +79,8 @@ impl QuestionnaireChoiceControl {
                         this.aria_description(description)
                     })
                     .when_some(position, |this, (position, total)| {
-                        // QUILL: 1-based; Quill's gpui stores the 0-based AccessKit value.
-                        this.aria_position_in_set(position).aria_size_of_set(total)
+                        this.aria_position_in_set(position - 1)
+                            .aria_size_of_set(total)
                     })
                     .when_some(focus_handle, |this, focus_handle| {
                         this.track_focus(&focus_handle)
@@ -112,10 +112,13 @@ impl QuestionnaireChoiceControl {
                     // `on_change` would leave a checked radio inert, but
                     // choosing the selected answer again still confirms it.
                     .when(!disabled, |this| {
-                        this.on_click(move |_, window, cx| {
-                            let _ = change_state
-                                .update(cx, |state, cx| state.choose(&item, &value, window, cx));
-                        })
+                        this.on_key_down(crate::actions::claim_enter).on_click(
+                            move |_, window, cx| {
+                                let _ = change_state.update(cx, |state, cx| {
+                                    state.choose(&item, &value, window, cx)
+                                });
+                            },
+                        )
                     }),
             )
         })

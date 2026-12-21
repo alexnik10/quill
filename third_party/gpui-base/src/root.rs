@@ -205,10 +205,7 @@ impl Root {
         let unfocused_tab = cx.observe_keystrokes(move |_, event, window, cx| {
             // Only a key no binding took, in this window, with nothing focused.
             if event.action.is_some()
-                // QUILL: or in the window that took this one over
-                // (`Window::take_over`, a GPU reset).
-                || cx.replacing_window_id(window_handle.window_id())
-                    != window.window_handle().window_id()
+                || window.window_handle() != window_handle
                 || window.focused(cx).is_some()
             {
                 return;

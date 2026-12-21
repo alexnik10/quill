@@ -1,5 +1,3 @@
-// Modified by the Quill project (2026) from gpui-base 0.7.3 (Apache-2.0):
-// bidirectional text support in the input engine. See third_party/gpui-base/QUILL-CHANGES.md.
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -317,9 +315,11 @@ impl TextSelectionRegistration {
         self
     }
 
-    /// Uses the order of the TextViews in a complete painted frame. A cached
-    /// view keeps that order while only some of its siblings paint again.
-    pub(crate) fn in_paint_order(mut self) -> Self {
+    /// Uses the order the participants registered in during a complete
+    /// painted frame, as the TextViews do, instead of a document order. A
+    /// cached view keeps that order while only some of its siblings paint
+    /// again. Register from `paint` so the order is the paint order.
+    pub fn in_paint_order(mut self) -> Self {
         self.paint_order = true;
         self
     }
@@ -374,63 +374,6 @@ impl TextSelectionRegistration {
     }
 }
 
-/// Glyph geometry of laid-out text, as the selection machinery reads it. `TextLayout`
-/// implements it; text that does its own layout (bidirectional paragraphs, whose rows
-/// are not a left-to-right sequence of glyphs) supplies another implementation through
-/// [`TextSelectionRun::with_geometry`].
-pub trait RunGeometry {
-    /// Byte length of the laid-out text.
-    fn len(&self) -> usize;
-    /// Height of one row.
-    fn line_height(&self) -> Pixels;
-    /// Window-coordinate bounds of the text.
-    fn bounds(&self) -> Bounds<Pixels>;
-    /// Window position of the caret at byte offset `index`.
-    fn position_for_index(&self, index: usize) -> Option<Point<Pixels>>;
-    /// The byte offset under `position` (`Ok`), or the nearest one (`Err`).
-    fn index_for_position(&self, position: Point<Pixels>) -> Result<usize, usize>;
-    /// The top of the first row and the bottom of the last, in window coordinates.
-    fn rows_extent(&self, line_height: Pixels) -> (Pixels, Pixels);
-    /// What a drag from `start` to `end` selects, when the geometry decides it itself
-    /// instead of leaving it to the left-to-right reading-order walk (text whose rows read
-    /// right to left selects the logical range between the two endpoints): `None` leaves
-    /// it to the walk, `Some(range)` is the answer (`Some(None)` selects nothing).
-    #[allow(clippy::option_option)]
-    fn selected_range(
-        &self,
-        _start: Point<Pixels>,
-        _end: Point<Pixels>,
-    ) -> Option<Option<Range<usize>>> {
-        None
-    }
-}
-
-impl RunGeometry for TextLayout {
-    fn len(&self) -> usize {
-        TextLayout::len(self)
-    }
-    fn line_height(&self) -> Pixels {
-        TextLayout::line_height(self)
-    }
-    fn bounds(&self) -> Bounds<Pixels> {
-        TextLayout::bounds(self)
-    }
-    fn position_for_index(&self, index: usize) -> Option<Point<Pixels>> {
-        TextLayout::position_for_index(self, index)
-    }
-    fn index_for_position(&self, position: Point<Pixels>) -> Result<usize, usize> {
-        TextLayout::index_for_position(self, position)
-    }
-    fn rows_extent(&self, line_height: Pixels) -> (Pixels, Pixels) {
-        rows_extent_for_lines(
-            &self.line_layouts(),
-            self.bounds().top(),
-            TextLayout::line_height(self),
-            line_height,
-        )
-    }
-}
-
 /// Laid-out text reported by a plain selection participant during paint.
 #[derive(Clone)]
 pub struct TextSelectionRun {
@@ -440,8 +383,6 @@ pub struct TextSelectionRun {
     text: SharedString,
     /// Laid-out glyph geometry in window coordinates.
     layout: TextLayout,
-    /// Geometry of text that lays itself out; replaces `layout` when set.
-    geometry: Option<Rc<dyn RunGeometry>>,
     /// The run's window-coordinate paint bounds.
     bounds: Bounds<Pixels>,
     /// The boundary a triple-click drag snaps to in this run.
@@ -452,7 +393,9 @@ pub struct TextSelectionRun {
 enum TripleClickSelection {
     LogicalLine,
     Paragraph,
-    Row(Bounds<Pixels>),
+    /// A piece of an inline flow: the rows of the line between hard breaks
+    /// it is laid out on, across the flow's other pieces on them.
+    Rows(crate::text::ParagraphRows),
 }
 
 impl TextSelectionRun {
@@ -462,33 +405,8 @@ impl TextSelectionRun {
             document_order: 0,
             text: text.into(),
             layout,
-            geometry: None,
             bounds,
             triple_click: TripleClickSelection::LogicalLine,
-        }
-    }
-
-    /// Creates a run whose geometry comes from `geometry` instead of a `TextLayout`.
-    pub fn with_geometry(
-        text: impl Into<SharedString>,
-        geometry: Rc<dyn RunGeometry>,
-        bounds: Bounds<Pixels>,
-    ) -> Self {
-        Self {
-            document_order: 0,
-            text: text.into(),
-            layout: TextLayout::default(),
-            geometry: Some(geometry),
-            bounds,
-            triple_click: TripleClickSelection::LogicalLine,
-        }
-    }
-
-    /// The geometry the selection reads: the custom one, else the `TextLayout`.
-    fn geo(&self) -> &dyn RunGeometry {
-        match &self.geometry {
-            Some(geometry) => geometry.as_ref(),
-            None => &self.layout,
         }
     }
 
@@ -498,11 +416,12 @@ impl TextSelectionRun {
         self
     }
 
-    /// Uses TextView's triple-click boundary: the whole paragraph, or the
-    /// laid-out row when this run is one piece of an inline flow.
-    pub(crate) const fn with_paragraph(mut self, row: Option<Bounds<Pixels>>) -> Self {
-        self.triple_click = match row {
-            Some(row) => TripleClickSelection::Row(row),
+    /// Uses TextView's triple-click boundary: the line between hard breaks
+    /// in the paragraph, or, when this run is one piece of an inline flow,
+    /// the rows of the line it is laid out on.
+    pub(crate) const fn with_paragraph(mut self, rows: Option<crate::text::ParagraphRows>) -> Self {
+        self.triple_click = match rows {
+            Some(rows) => TripleClickSelection::Rows(rows),
             None => TripleClickSelection::Paragraph,
         };
         self
@@ -586,16 +505,6 @@ fn selection_range_for_run(
     selection_start: Point<Pixels>,
     selection_end: Point<Pixels>,
 ) -> Option<Range<usize>> {
-    // QUILL: text that lays itself out (bidirectional paragraphs) has no
-    // `WrappedLineLayout` rows to walk; it is projected through its geometry.
-    if let Some(geometry) = &run.geometry {
-        return selection_range_for_geometry(
-            &run.text,
-            geometry.as_ref(),
-            selection_start,
-            selection_end,
-        );
-    }
     if run.text.len() != run.layout.len() || run.text.is_empty() {
         return None;
     }
@@ -1161,103 +1070,6 @@ pub(crate) fn project_selection_lines(
     selection
 }
 
-/// QUILL: [`selection_range_for_run`] for a run with its own [`RunGeometry`],
-/// testing each character against the drag band.
-fn selection_range_for_geometry(
-    text: &str,
-    geo: &dyn RunGeometry,
-    selection_start: Point<Pixels>,
-    selection_end: Point<Pixels>,
-) -> Option<Range<usize>> {
-    if text.len() != geo.len() {
-        return None;
-    }
-
-    if text.is_empty() {
-        return None;
-    }
-
-    if let Some(decided) = geo.selected_range(selection_start, selection_end) {
-        return decided;
-    }
-
-    let line_height = geo.line_height();
-    // Each character is tested with its row's top and height, so a run whose
-    // rows all miss the band, or all lie strictly inside it with no endpoint
-    // on any row, has the same answer for every character. Decide those
-    // without the walk below, which scans the layout twice per character.
-    let (rows_top, rows_bottom) = geo.rows_extent(line_height);
-    let band_top = selection_start.y.min(selection_end.y);
-    let band_bottom = selection_start.y.max(selection_end.y);
-    if rows_bottom <= band_top || rows_top > band_bottom {
-        return None;
-    }
-    if band_top < rows_top && band_bottom >= rows_bottom {
-        return Some(0..text.len());
-    }
-
-    let mut range = None;
-    for (offset, character) in text.char_indices() {
-        let next_offset = offset + character.len_utf8();
-        let Some(position) = geo.position_for_index(offset) else {
-            continue;
-        };
-
-        let char_width = geo
-            .position_for_index(next_offset)
-            .filter(|next| next.y == position.y)
-            .map_or_else(|| line_height.half(), |next| next.x - position.x);
-
-        if point_in_selection_band(
-            position,
-            char_width,
-            selection_start,
-            selection_end,
-            line_height,
-        ) {
-            range.get_or_insert(offset..offset).end = next_offset;
-        }
-    }
-    range
-}
-
-fn point_in_selection_band(
-    position: Point<Pixels>,
-    char_width: Pixels,
-    selection_start: Point<Pixels>,
-    selection_end: Point<Pixels>,
-    line_height: Pixels,
-) -> bool {
-    let point_in_line =
-        |point: Point<Pixels>| point.y >= position.y && point.y < position.y + line_height;
-    let top = selection_start.y.min(selection_end.y);
-    let bottom = selection_start.y.max(selection_end.y);
-    let x = position.x + char_width.half();
-
-    if position.y + line_height <= top || position.y > bottom {
-        return false;
-    }
-
-    if point_in_line(selection_start) && point_in_line(selection_end) {
-        let left = selection_start.x.min(selection_end.x);
-        let right = selection_start.x.max(selection_end.x);
-        return x >= left && x <= right;
-    }
-
-    let (top_point, bottom_point) = if selection_start.y < selection_end.y {
-        (selection_start, selection_end)
-    } else {
-        (selection_end, selection_start)
-    };
-    if point_in_line(top_point) {
-        x >= top_point.x
-    } else if point_in_line(bottom_point) {
-        x <= bottom_point.x
-    } else {
-        true
-    }
-}
-
 /// The top of the first laid-out row of `lines` and the bottom of its last one,
 /// each row `row_height` tall while rows advance by `layout_line_height`.
 pub(crate) fn rows_extent_for_lines(
@@ -1296,21 +1108,45 @@ pub(crate) fn text_rows_extent(text_layout: &TextLayout, line_height: Pixels) ->
 }
 
 /// The carets at the two ends of what `click_count` clicks at `position`
-/// select: the word under it for two, its line or paragraph for three.
+/// select: the word under it for two, its line or paragraph for three. A
+/// click beside the text, as past a line's end, in a block's padding or
+/// between paragraphs, selects the nearest word or line, as a browser does.
 fn carets_for_multi_click(
     runs: &[TextSelectionRun],
     position: Point<Pixels>,
     click_count: usize,
 ) -> Option<(Bounds<Pixels>, Bounds<Pixels>)> {
-    let run = runs.iter().find(|run| run.bounds.contains(&position))?;
-    if run.text.len() != run.geo().len() {
+    let distance = |run: &&TextSelectionRun| {
+        let gap = |at: Pixels, from: Pixels, to: Pixels| {
+            f32::from((from - at).max(at - to).max(Pixels::ZERO))
+        };
+        let bounds = run.bounds;
+        (
+            gap(position.y, bounds.top(), bounds.bottom()),
+            gap(position.x, bounds.left(), bounds.right()),
+        )
+    };
+    let run = runs
+        .iter()
+        .find(|run| run.bounds.contains(&position))
+        .or_else(|| {
+            runs.iter().min_by(|a, b| {
+                distance(a)
+                    .partial_cmp(&distance(b))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+        })?;
+    if run.text.len() != run.layout.len() {
         return None;
     }
-    let offset = match run.geo().index_for_position(position) {
-        Ok(offset) => offset,
-        // Beside a line, as after a short last one: three clicks still mean that line.
-        Err(nearest) if click_count >= 3 => nearest,
-        Err(_) => return None,
+    let bounds = run.bounds;
+    let inside = point(
+        position.x.clamp(bounds.left(), bounds.right()),
+        position.y.clamp(bounds.top(), bounds.bottom() - px(1.)),
+    );
+    let offset = match run.layout.index_for_position(inside) {
+        Ok(offset) if inside == position => offset,
+        Ok(offset) | Err(offset) => crate::text_boundary::offset_beside_text(&run.text, offset),
     };
     unit_carets(run, offset, click_count)
 }
@@ -1326,11 +1162,18 @@ fn unit_carets(
         2 => word_range_at(&run.text, offset)?,
         3.. => match run.triple_click {
             TripleClickSelection::LogicalLine => line_range_at(&run.text, offset),
-            TripleClickSelection::Paragraph => 0..run.text.len(),
-            TripleClickSelection::Row(row) => {
+            // The line between hard line breaks: all of a paragraph
+            // without them.
+            TripleClickSelection::Paragraph => line_range_at(&run.text, offset),
+            // From the start of the line's first row to the end of its last.
+            TripleClickSelection::Rows(rows) => {
+                let bounds = rows.bounds;
                 return Some((
-                    caret_line_box(row.origin, row.size.height),
-                    caret_line_box(row.top_right(), row.size.height),
+                    caret_line_box(bounds.origin, rows.first_row_height),
+                    caret_line_box(
+                        point(bounds.right(), bounds.bottom() - rows.last_row_height),
+                        rows.last_row_height,
+                    ),
                 ));
             }
         },
@@ -1339,10 +1182,10 @@ fn unit_carets(
     if range.is_empty() {
         return None;
     }
-    let line_height = run.geo().line_height();
+    let line_height = run.layout.line_height();
     Some((
-        caret_line_box(run.geo().position_for_index(range.start)?, line_height),
-        caret_line_box(run.geo().position_for_index(range.end)?, line_height),
+        caret_line_box(run.layout.position_for_index(range.start)?, line_height),
+        caret_line_box(run.layout.position_for_index(range.end)?, line_height),
     ))
 }
 
@@ -2811,8 +2654,8 @@ impl WindowSelectionState {
                 return;
             };
             let (Some(start), Some(end)) = (
-                first.geo().position_for_index(0),
-                last.geo().position_for_index(last.text.len()),
+                first.layout.position_for_index(0),
+                last.layout.position_for_index(last.text.len()),
             ) else {
                 return;
             };
@@ -2820,8 +2663,8 @@ impl WindowSelectionState {
             // land on text.
             let inset = px(1.);
             (
-                point(start.x + inset, start.y + first.geo().line_height() / 2.),
-                point(end.x - inset, end.y + last.geo().line_height() / 2.),
+                point(start.x + inset, start.y + first.layout.line_height() / 2.),
+                point(end.x - inset, end.y + last.layout.line_height() / 2.),
             )
         };
         let content_key_resolver = participant.read(cx).content_key_resolver.clone();
@@ -2971,8 +2814,10 @@ impl WindowSelectionState {
         if GlobalState::is_text_selection_suppressed(cx) {
             return None;
         }
+        // Beside a participant's text, as on its blank space, the clicks
+        // still select its nearest word or line.
         let hit = self.endpoint(position, Some(window), None, cx);
-        if !hit.inside_text {
+        if !hit.inside {
             return None;
         }
         let participant = hit.participant?.upgrade()?;
@@ -3098,12 +2943,12 @@ impl WindowSelectionState {
         let participant = endpoint.participant.as_ref()?.upgrade()?;
         let runs = participant.read(cx).runs.borrow();
         let run = runs.iter().find(|run| run.bounds.contains(&position))?;
-        if run.text.len() != run.geo().len() {
+        if run.text.len() != run.layout.len() {
             return None;
         }
         // Past the end of a row, the pointer takes the character closest to it.
         let offset = run
-            .geo()
+            .layout
             .index_for_position(position)
             .unwrap_or_else(|closest| closest);
         let (start, end) = unit_carets(run, offset, click_count)?;
@@ -4853,7 +4698,7 @@ mod tests {
                     Hitbox {
                         id: HitboxId::placeholder(),
                         bounds,
-                        content_mask: ContentMask::rect(bounds),
+                        content_mask: ContentMask { bounds },
                         behavior: HitboxBehavior::Normal,
                     },
                     bounds,
@@ -5012,7 +4857,7 @@ mod tests {
         let hitbox = Hitbox {
             id: HitboxId::placeholder(),
             bounds,
-            content_mask: ContentMask::rect(bounds),
+            content_mask: ContentMask { bounds },
             behavior: HitboxBehavior::Normal,
         };
         let scope = TextSelectionScopeId::from_raw(7);
@@ -5161,7 +5006,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn triple_click_beside_a_short_line_selects_that_line(cx: &mut TestAppContext) {
+    fn multi_clicks_beside_a_short_line_select_its_last_word_or_the_line(cx: &mut TestAppContext) {
         let (text, layout) = laid_out_runs(&["a long first line\nend"], cx)
             .pop()
             .unwrap();
@@ -5178,8 +5023,18 @@ mod tests {
             std::slice::from_ref(&run),
         );
         assert_eq!(states.ranges(), &[Some(18..21)]);
-        // Two clicks beside the text still select nothing.
-        assert!(carets_for_multi_click(&[run], beside, 2).is_none());
+        // Two clicks beside the text select the word that ends its line, as
+        // in a browser; so do two below the run, beside its last line.
+        let below = point(beside.x, run.bounds.bottom() + px(12.));
+        for at in [beside, below] {
+            let (anchor, cursor) =
+                carets_for_multi_click(std::slice::from_ref(&run), at, 2).unwrap();
+            let states = project_ranges(
+                Some(plain_snapshot(anchor.origin, cursor.origin)),
+                std::slice::from_ref(&run),
+            );
+            assert_eq!(states.ranges(), &[Some(18..21)], "{at:?}");
+        }
     }
 
     #[gpui::test]
@@ -6068,7 +5923,7 @@ mod tests {
                             Hitbox {
                                 id: HitboxId::placeholder(),
                                 bounds: collapsed,
-                                content_mask: ContentMask::rect(collapsed),
+                                content_mask: ContentMask { bounds: collapsed },
                                 behavior: HitboxBehavior::Normal,
                             },
                             collapsed,
@@ -6094,7 +5949,7 @@ mod tests {
                 Hitbox {
                     id: HitboxId::placeholder(),
                     bounds,
-                    content_mask: ContentMask::rect(mask),
+                    content_mask: ContentMask { bounds: mask },
                     behavior: HitboxBehavior::Normal,
                 },
                 bounds,
@@ -6292,7 +6147,7 @@ mod tests {
             let hitbox = Hitbox {
                 id: HitboxId::placeholder(),
                 bounds,
-                content_mask: ContentMask::rect(bounds),
+                content_mask: ContentMask { bounds },
                 behavior: HitboxBehavior::Normal,
             };
             selection.register(
