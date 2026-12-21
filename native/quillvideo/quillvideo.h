@@ -167,6 +167,12 @@ QV_API int32_t qv_next_sound(void *ctx, QvItem *out);
  * end. Returns 0 on success. */
 QV_API int32_t qv_seek(void *ctx, double seconds);
 
+/* Fast keyframe seek (optional extension on ABI 5): seeks to the nearest
+ * keyframe at or before `seconds` and returns that frame directly on the next
+ * qv_next() without decoding intermediate frames up to `seconds`. Used for
+ * hover seek preview thumbnails on longer clips. Returns 0 on success. */
+QV_API int32_t qv_seek_keyframe(void *ctx, double seconds);
+
 QV_API void qv_close(void *ctx);
 
 #ifdef __cplusplus

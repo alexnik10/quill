@@ -18,11 +18,42 @@ impl QuillApp {
     ) {
         match event {
             SliderEvent::Change(value) => {
-                self.viewer.controls.drag = SliderDrag::Seek(f64::from(value.end()));
+                let secs = f64::from(value.end());
+                self.viewer.controls.drag = SliderDrag::Seek(secs);
+                if let Some(total) = self
+                    .viewer_transport()
+                    .map(|t| t.total())
+                    .filter(|t| *t > 0.0)
+                {
+                    self.update_viewer_seek_preview(
+                        PreviewInteraction::Scrub,
+                        secs,
+                        total,
+                        2.0,
+                        cx,
+                    );
+                }
                 self.notify_viewer_panel(cx);
             }
             SliderEvent::Release(value) => {
                 self.viewer.controls.drag = SliderDrag::None;
+                if let Some(frac) = self.viewer.controls.hover {
+                    if let Some(total) = self
+                        .viewer_transport()
+                        .map(|t| t.total())
+                        .filter(|t| *t > 0.0)
+                    {
+                        self.update_viewer_seek_preview(
+                            PreviewInteraction::Hover,
+                            f64::from(frac.clamp(0.0, 1.0)) * total,
+                            total,
+                            2.0,
+                            cx,
+                        );
+                    }
+                } else {
+                    self.hide_viewer_seek_preview();
+                }
                 self.viewer_note_activity(cx);
                 self.seek_viewer_to(f64::from(value.end()), cx);
             }

@@ -12,15 +12,21 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::metrics::{
-    BUBBLE_GAP, SCRUBBER_ROW, THUMB, THUMB_DRAG, THUMB_FADE_MS, TRACK, TRACK_HOVER,
+    BUBBLE_GAP, PANEL_HEIGHT, PILL_ESTIMATE_WIDTH, PREVIEW_BG_OPACITY, PREVIEW_BORDER_OPACITY,
+    PREVIEW_PILL_GAP, PREVIEW_RADIUS, SCRUBBER_ROW, SCRUBBER_ROW_TOP, THUMB, THUMB_DRAG,
+    THUMB_FADE_MS, TRACK, TRACK_HOVER,
 };
 use crate::ui::chat_theme::{accent, text_on_fill};
+use crate::ui::media_viewer::SeekPreviewDraw;
 use gpui_kit::base::{
     Slider as BaseSlider, SliderIndicator, SliderThumb, SliderTrack, Transition, transition,
 };
 use gpui_kit::component::slider::SliderState;
 use gpui_kit::component::{ActiveTheme, StyledExt as _};
 use gpui_kit::*;
+use quill::media_viewer::seek_preview::{
+    PreviewClampBounds, PreviewSide, clamp_preview_center_x, preview_side,
+};
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -99,6 +105,8 @@ pub(crate) struct VideoScrubber {
     buffered: Vec<(f32, f32)>,
     hover: Option<f32>,
     preview: Option<f64>,
+    seek_preview: Option<SeekPreviewDraw>,
+    clamp_bounds: Option<PreviewClampBounds>,
     on_hover: HoverHandler,
 }
 
@@ -117,6 +125,8 @@ impl VideoScrubber {
             buffered: Vec::new(),
             hover: None,
             preview: None,
+            seek_preview: None,
+            clamp_bounds: None,
             on_hover,
         }
     }
@@ -137,6 +147,21 @@ impl VideoScrubber {
     /// The dragged position while the thumb is held (seconds).
     pub(crate) fn preview(mut self, preview: Option<f64>) -> Self {
         self.preview = preview;
+        self
+    }
+
+    /// The decoded seek preview frame and aspect-fitted box to render directly
+    /// above the timestamp pill.
+    pub(crate) fn seek_preview(mut self, seek_preview: Option<SeekPreviewDraw>) -> Self {
+        self.seek_preview = seek_preview;
+        self
+    }
+
+    /// Controller panel and safe-area bounds (window coordinates) used to
+    /// clamp the unified preview column horizontally and flip vertically when
+    /// dragged near the top edge.
+    pub(crate) fn clamp_bounds(mut self, clamp_bounds: Option<PreviewClampBounds>) -> Self {
+        self.clamp_bounds = clamp_bounds;
         self
     }
 }
@@ -175,7 +200,7 @@ impl RenderOnce for VideoScrubber {
             window,
             cx,
         );
-        // The bubble follows the drag, else the pointer.
+        // The bubble (and live preview thumbnail) follows the drag, else the pointer.
         let bubble_at = self
             .preview
             .map(|secs| fraction(secs, self.total))
@@ -183,34 +208,90 @@ impl RenderOnce for VideoScrubber {
         let bubble = bubble_at.filter(|_| self.total > 0.0).map(|at| {
             let label = bubble_label(at, self.total);
             let theme = cx.theme();
-            // Deferred so it paints above the picture layer; laid out at
-            // the pointer in a zero-width box that centers it. Styled as
-            // the kit `Tooltip` view (which is a view, built per show).
-            deferred(
+            let thumb_frame = self
+                .seek_preview
+                .as_ref()
+                .and_then(|draw| draw.image.clone().map(|image| (image, draw.box_size)));
+            let card_w = thumb_frame
+                .as_ref()
+                .map_or(PILL_ESTIMATE_WIDTH, |(_, size)| {
+                    size.width.max(PILL_ESTIMATE_WIDTH)
+                });
+            let thumb_h = thumb_frame.as_ref().map_or(0.0, |(_, size)| size.height);
+            let track_left = f32::from(bounds.left());
+            let track_top = f32::from(bounds.top());
+            let track_w = f32::from(bounds.size.width);
+            let side = preview_side(track_top, thumb_h, f32::from(BUBBLE_GAP), self.clamp_bounds);
+
+            let pill = gpui_kit::base::Tooltip::new((id.clone(), "bubble"))
+                .flex_none()
+                .px_2()
+                .py_0p5()
+                .rounded(theme.radius)
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.popover)
+                .text_color(theme.popover_foreground)
+                .shadow_md()
+                .text_xs()
+                .font_semibold()
+                .child(label);
+
+            let thumb_el = thumb_frame.map(|(image, box_size)| {
                 div()
-                    .absolute()
-                    .left(relative(at))
-                    .bottom(SCRUBBER_ROW / 2. + BUBBLE_GAP)
-                    .w(px(0.))
-                    .flex()
-                    .justify_center()
+                    .id((id.clone(), "preview-thumb"))
+                    .debug_selector(|| "viewer-seek-preview".into())
+                    .flex_none()
+                    .w(px(box_size.width))
+                    .h(px(box_size.height))
+                    .rounded(PREVIEW_RADIUS)
+                    .border_1()
+                    .border_color(gpui_kit::white().opacity(PREVIEW_BORDER_OPACITY))
+                    .bg(gpui_kit::black().opacity(PREVIEW_BG_OPACITY))
+                    .shadow_lg()
+                    .overflow_hidden()
                     .child(
-                        gpui_kit::base::Tooltip::new((id.clone(), "bubble"))
-                            .flex_none()
-                            .px_2()
-                            .py_0p5()
-                            .rounded(theme.radius)
-                            .border_1()
-                            .border_color(theme.border)
-                            .bg(theme.popover)
-                            .text_color(theme.popover_foreground)
-                            .shadow_md()
-                            .text_xs()
-                            .font_semibold()
-                            .child(label),
-                    ),
-            )
-            .with_priority(1)
+                        img(ImageSource::Render(image))
+                            .size_full()
+                            .object_fit(ObjectFit::Cover),
+                    )
+            });
+
+            let column = match side {
+                PreviewSide::Above => div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(PREVIEW_PILL_GAP)
+                    .children(thumb_el)
+                    .child(pill),
+                PreviewSide::Below => div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(PREVIEW_PILL_GAP)
+                    .child(pill)
+                    .children(thumb_el),
+            };
+
+            let mut anchor = div().absolute().w(px(0.)).flex().justify_center();
+            anchor = if track_w > 0.0 {
+                let center_x =
+                    clamp_preview_center_x(at, track_left, track_w, card_w, self.clamp_bounds);
+                anchor.left(px(center_x))
+            } else {
+                anchor.left(relative(at))
+            };
+            anchor = match side {
+                PreviewSide::Above => anchor.bottom(SCRUBBER_ROW / 2. + BUBBLE_GAP),
+                PreviewSide::Below => anchor.top(PANEL_HEIGHT - SCRUBBER_ROW_TOP + BUBBLE_GAP),
+            };
+
+            // Deferred so the unified preview column paints above the picture
+            // layer and chrome, anchored on the scrubber track.
+            deferred(anchor.child(column)).with_priority(1)
         });
         let on_move = self.on_hover.clone();
         let on_leave = self.on_hover;

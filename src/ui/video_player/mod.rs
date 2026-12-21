@@ -35,6 +35,7 @@ mod open_wait;
 pub(super) mod pacing;
 mod picture;
 mod rotate;
+pub(crate) mod seek_thumb;
 pub(crate) mod surface;
 mod trace;
 mod transport;

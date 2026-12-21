@@ -21,7 +21,9 @@ impl QuillApp {
         item: &MediaViewerItem,
         row_id: u64,
         place: super::controller_drag::ControllerFrame,
+        safe: quill::media_viewer::ViewRect,
         docked: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let has_player = self.viewer.clip.player().is_some();
@@ -47,6 +49,21 @@ impl QuillApp {
         if transport.state == PlayState::Failed {
             return None;
         }
+        let total = transport.total();
+        let scale_factor = window.scale_factor();
+        self.sync_viewer_seek_preview_on_render(total, scale_factor, cx);
+        let turns = self.viewer.reorient.orientation().turns;
+        let preview_box =
+            quill::media_viewer::seek_preview::fit_preview_box(item.natural_size, turns);
+        let seek_preview_draw = self.viewer.controls.seek_preview.draw_snapshot(preview_box);
+        let (dx, _dy) = self.viewer_controller_offset(place);
+        let clamp_bounds = quill::media_viewer::seek_preview::PreviewClampBounds {
+            panel_left: place.home.x + dx,
+            panel_width: place.home.w,
+            safe_left: safe.x,
+            safe_top: safe.y,
+            safe_right: safe.right(),
+        };
         let boosted = self.viewer.controls.boost.is_active();
         let trigger = speed_trigger(
             ("media-viewer-speed", row_id),
@@ -70,10 +87,29 @@ impl QuillApp {
             fullscreen: handler(|this, window, cx| this.viewer_toggle_fullscreen(window, cx)),
             pip: (self.viewer.clip.player().is_some() && self.viewer_may_pip(item))
                 .then(|| handler(|this, _, cx| this.open_video_pip(cx))),
-            hover: Rc::new(move |at, _, cx| {
+            hover: Rc::new(move |at, window, cx| {
+                let scale = window.scale_factor();
                 let _ = hover_view.update(cx, |this, cx| {
                     if this.viewer.controls.hover != at {
                         this.viewer.controls.hover = at;
+                        if this.viewer.controls.seek_preview().is_none() {
+                            match at {
+                                Some(frac) => {
+                                    let duration =
+                                        this.viewer_transport().map_or(total, |t| t.total());
+                                    if duration > 0.0 {
+                                        this.update_viewer_seek_preview(
+                                            PreviewInteraction::Hover,
+                                            f64::from(frac.clamp(0.0, 1.0)) * duration,
+                                            duration,
+                                            scale,
+                                            cx,
+                                        );
+                                    }
+                                }
+                                None => this.hide_viewer_seek_preview(),
+                            }
+                        }
                         this.notify_viewer_panel(cx);
                     }
                 });
@@ -84,6 +120,8 @@ impl QuillApp {
                 .level(self.players.volume())
                 .fullscreen(self.viewer.extra.video_fullscreen.is_on())
                 .shown(!self.viewer.visibility.is_hidden())
+                .seek_preview_draw(seek_preview_draw)
+                .clamp_bounds(Some(clamp_bounds))
                 .speed_dial(speed_dial)
                 .quality(quality)
                 .bare(docked)

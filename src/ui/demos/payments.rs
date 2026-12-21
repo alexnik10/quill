@@ -87,7 +87,11 @@ impl QuillApp {
             }
             VideoPlaybackDemo::Controls => {
                 self.set_playback_speed(1.5, cx);
-                self.viewer.controls.hover = Some(0.42);
+                let hover = std::env::var("QUILL_DEMO_HOVER_FRACTION")
+                    .ok()
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .map_or(0.42, |f| f.clamp(0.0, 1.0));
+                self.viewer.controls.hover = Some(hover);
             }
             VideoPlaybackDemo::Speed => {
                 self.set_playback_speed(1.5, cx);

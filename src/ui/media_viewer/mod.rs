@@ -67,6 +67,7 @@ mod playback;
 mod profile_photos;
 mod saved_toast;
 mod screen_cover;
+mod seek_preview;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod stream_ui_tests;
@@ -78,6 +79,7 @@ mod video_extras;
 pub(in crate::ui) use cover::ViewerCover;
 pub(in crate::ui) use layer::ViewerVideoLayer;
 pub(in crate::ui) use pip::PipLink;
+pub(in crate::ui) use seek_preview::{PreviewInteraction, SeekPreview, SeekPreviewDraw};
 
 /// Viewer state that is not part of the item list: Shared Media paging,
 /// video full screen, and the inactive-window pause of looping clips.

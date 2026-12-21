@@ -31,6 +31,7 @@ mod placement;
 mod profile;
 mod quality;
 mod save;
+pub mod seek_preview;
 mod swipe;
 mod transform;
 mod ttl;

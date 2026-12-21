@@ -65,6 +65,18 @@ pub(crate) const THUMB_DRAG: Pixels = px(14.);
 pub(crate) const THUMB_FADE_MS: u64 = 120;
 /// The time bubble's gap above the scrubber line.
 pub(crate) const BUBBLE_GAP: Pixels = px(8.);
+/// Vertical gap between the `0:05` timestamp pill and the preview thumbnail.
+pub(crate) const PREVIEW_PILL_GAP: Pixels = px(quill::media_viewer::seek_preview::PREVIEW_PILL_GAP);
+/// Corner radius of the seek preview thumbnail frame (aligned with the
+/// viewer's dark overlay chrome).
+pub(crate) const PREVIEW_RADIUS: Pixels = px(8.);
+/// Subtle light rim around dark video thumbnails so they stay separated from
+/// the black media viewer backdrop.
+pub(crate) const PREVIEW_BORDER_OPACITY: f32 = 0.18;
+/// Backing surface behind the thumbnail image.
+pub(crate) const PREVIEW_BG_OPACITY: f32 = 0.85;
+/// Conservative width estimate of the `0:05` pill alone for edge clamping.
+pub(crate) const PILL_ESTIMATE_WIDTH: f32 = 48.0;
 
 /// The waiting spinner (kit `Spinner` at `size_8`, 2 rem).
 pub(crate) const SPINNER: Pixels = px(32.);
