@@ -219,7 +219,9 @@ ogg = { version = "0.9", optional = true }
 opus-decoder = { version = "0.1", optional = true }
 cpal = { version = "0.18", optional = true, default-features = false }
 rusty-opus = { version = "1", optional = true }
-ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
+# Not the `rustls` feature: it picks aws-lc-rs. Every agent is built with
+# `https::agent_config`, which hands ureq the `ring` provider.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Browser monotonic and wall-clock time (`std::time::Instant::now` panics on wasm32-unknown-unknown).
@@ -311,7 +313,7 @@ objc2-media-player = { version = "0.3.2", optional = true, default-features = fa
 futures-lite = "2"
 pretty_assertions = "1"
 unicode-bidi-mirroring = "0.4"
-ureq = { version = "3.5", default-features = false }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 # Turns on the test-only branches of the library (private media-cache root) for
 # every test target, including the binary's tests.
 quill = { path = ".", default-features = false, features = ["test-support"] }

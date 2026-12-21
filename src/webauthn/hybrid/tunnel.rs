@@ -251,11 +251,7 @@ fn tls_config() -> Option<Arc<rustls::ClientConfig>> {
             let roots = rustls::RootCertStore {
                 roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
             };
-            // Quill keeps `ring` (shared with `ureq`) to avoid adding
-            // `aws-lc-rs`'s native C/CMake/NASM build dependencies.
-            #[allow(deprecated)]
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
-            rustls::ClientConfig::builder_with_provider(provider)
+            rustls::ClientConfig::builder_with_provider(crate::https::ring_provider())
                 .with_safe_default_protocol_versions()
                 .ok()
                 .map(|builder| {

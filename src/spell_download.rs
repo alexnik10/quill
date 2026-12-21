@@ -177,7 +177,7 @@ fn fetch(url: &str, progress: &Progress) -> Result<Vec<u8>, DownloadError> {
     if !is_allowed_url(url) {
         return Err("Unexpected dictionary address.".into());
     }
-    let agent = ureq::Agent::config_builder()
+    let agent = crate::https::agent_config()
         .https_only(true)
         .max_redirects(0)
         .timeout_global(Some(std::time::Duration::from_secs(180)))

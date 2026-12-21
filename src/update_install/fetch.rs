@@ -45,7 +45,7 @@ pub(super) fn clear_other_partials(stage_root: &Path, keep: &Path) {
 }
 
 pub(super) fn agent(https_only: bool, redirects: u32) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    crate::https::agent_config()
         .https_only(https_only)
         .max_redirects(redirects)
         .timeout_resolve(Some(CONNECT_LIMIT))

@@ -120,6 +120,7 @@ pub mod go_to_message;
 pub mod group_info_edit;
 pub mod group_manage;
 pub mod group_type;
+pub mod https;
 pub mod icon_badge;
 pub mod ids;
 pub mod inline_grid;
