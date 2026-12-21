@@ -248,19 +248,12 @@ impl SeekPreviewSession {
                 Ok(false)
             }
             ThumbOutcome::Missed => {
-                if let PreviewStage::Decoding {
-                    request,
-                    previous_bucket,
-                    ..
-                } = self.stage
+                if let PreviewStage::Decoding { request, .. } = self.stage
                     && request == delivery.request
                 {
-                    // Single timestamp failed on an otherwise working clip:
-                    // exit Decoding cleanly without disabling future previews.
-                    self.stage = match previous_bucket {
-                        Some(prev) => PreviewStage::Ready { bucket_ms: prev },
-                        None => PreviewStage::Hidden,
-                    };
+                    // One timestamp failed on a working clip: an older picture
+                    // must not stay under this time, so only the pill shows.
+                    self.stage = PreviewStage::Hidden;
                     return Ok(true);
                 }
                 Ok(false)
@@ -658,8 +651,8 @@ mod tests {
         };
         assert_eq!(session.shown_image().map(|i| i.id.0), Some(id1));
 
-        // Single failed timestamp on a working clip exits Decoding cleanly and
-        // preserves previews for other timestamps.
+        // A failed timestamp drops the old picture (pill only) and keeps
+        // previews alive for other timestamps.
         assert_eq!(
             session.apply_delivery(ThumbDelivery {
                 request: req2,
@@ -669,7 +662,7 @@ mod tests {
             }),
             Ok(true)
         );
-        assert_eq!(session.shown_image().map(|i| i.id.0), Some(id1));
+        assert!(session.shown_image().is_none());
 
         // Move fast from 2000 to 3000 before 2000 lands; then 2000 lands out of order.
         let PreviewAction::Decode {
