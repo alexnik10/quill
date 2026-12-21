@@ -25,13 +25,8 @@ impl QuillApp {
                     .map(|t| t.total())
                     .filter(|t| *t > 0.0)
                 {
-                    self.update_viewer_seek_preview(
-                        PreviewInteraction::Scrub,
-                        secs,
-                        total,
-                        2.0,
-                        cx,
-                    );
+                    let scale = self.viewer_scale_factor();
+                    self.update_viewer_seek_preview(secs, total, scale, cx);
                 }
                 self.notify_viewer_panel(cx);
             }
@@ -43,11 +38,11 @@ impl QuillApp {
                         .map(|t| t.total())
                         .filter(|t| *t > 0.0)
                     {
+                        let scale = self.viewer_scale_factor();
                         self.update_viewer_seek_preview(
-                            PreviewInteraction::Hover,
                             f64::from(frac.clamp(0.0, 1.0)) * total,
                             total,
-                            2.0,
+                            scale,
                             cx,
                         );
                     }

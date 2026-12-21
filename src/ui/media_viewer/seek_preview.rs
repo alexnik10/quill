@@ -13,8 +13,7 @@ use crate::ui::video_player::seek_thumb::{
     SeekThumbSource, SeekThumbWorker, ThumbDelivery, ThumbOutcome, ThumbRequest,
 };
 use gpui_kit::{Context, RenderImage, Task};
-use quill::clock::Instant;
-use quill::ids::FileId;
+use quill::ids::{FileId, RequestId};
 use quill::media_viewer::MediaViewerItem;
 use quill::media_viewer::seek_preview::{PreviewBox, bucket_ms, fit_preview_box};
 use std::collections::HashMap;
@@ -32,11 +31,13 @@ pub(crate) struct SeekPreviewDraw {
     pub(crate) box_size: PreviewBox,
 }
 
-/// Identifies the clip file and user rotation a [`SeekPreviewSession`] belongs to.
+/// Identifies the clip file, user rotation, and decode pixel box a
+/// [`SeekPreviewSession`] belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PreviewSourceKey {
     pub(crate) file_id: Option<FileId>,
     pub(crate) turns: u8,
+    pub(crate) max_px: (u32, u32),
 }
 
 /// Bounded LRU cache that owns every decoded thumbnail as an [`OwnedImage`],
@@ -98,13 +99,6 @@ impl ThumbCache {
     }
 }
 
-/// Which pointer interaction currently drives the seek preview.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PreviewInteraction {
-    Hover,
-    Scrub,
-}
-
 /// Interactive stage of an active seek preview session.
 #[derive(Default)]
 pub(crate) enum PreviewStage {
@@ -112,26 +106,17 @@ pub(crate) enum PreviewStage {
     #[default]
     Hidden,
     /// Cached frame matches `bucket_ms`.
-    Ready {
-        _interaction: PreviewInteraction,
-        _target_ms: u64,
-        bucket_ms: u64,
-    },
-    /// Waiting for `bucket_ms` to decode; `previous_bucket` stays visible to
-    /// prevent flicker during scrubbing.
+    Ready { bucket_ms: u64 },
+    /// Waiting for `request` (`bucket_ms`) to decode; `previous_bucket` stays
+    /// visible to prevent flicker during scrubbing.
     Decoding {
-        _interaction: PreviewInteraction,
-        _target_ms: u64,
+        request: RequestId,
         bucket_ms: u64,
         previous_bucket: Option<u64>,
-        _requested_at: Instant,
     },
     /// Hovered/scrubbed position lies in an unbuffered region of a progressive
     /// stream; the scrubber renders only the `0:05` timestamp pill.
-    Unbuffered {
-        _interaction: PreviewInteraction,
-        _target_ms: u64,
-    },
+    Unbuffered,
 }
 
 /// Live seek-preview session for one open video clip.
@@ -139,6 +124,7 @@ pub(crate) struct SeekPreviewSession {
     source: PreviewSourceKey,
     cache: ThumbCache,
     worker: SeekThumbWorker,
+    next_request: u64,
     stage: PreviewStage,
     _receiver: Task<()>,
 }
@@ -155,14 +141,14 @@ pub(crate) enum SeekPreview {
     Unavailable,
 }
 
-/// Decision returned by [`SeekPreviewSession::seek_to`] so tests and callers
-/// can observe whether a background decode was needed.
+/// Decision returned by [`SeekPreviewSession::transition_to`] so tests and
+/// callers can observe whether a background decode was needed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PreviewAction {
     /// Satisfied from cache or unchanged bucket; no decode dispatched.
     NoDecode,
     /// Dispatched a decode request for this millisecond bucket.
-    Decode(u64),
+    Decode { request: RequestId, bucket_ms: u64 },
 }
 
 impl SeekPreviewSession {
@@ -171,6 +157,7 @@ impl SeekPreviewSession {
             source,
             cache: ThumbCache::new(THUMB_CACHE_CAP),
             worker,
+            next_request: 1,
             stage: PreviewStage::Hidden,
             _receiver: receiver,
         }
@@ -194,59 +181,52 @@ impl SeekPreviewSession {
         self.stage = PreviewStage::Hidden;
     }
 
-    /// Move the preview target to `target_ms` / `bucket`. Returns whether the
-    /// worker must decode `bucket`.
-    pub(crate) fn transition_to(
-        &mut self,
-        interaction: PreviewInteraction,
-        target_ms: u64,
-        bucket: u64,
-        buffered: bool,
-        now: Instant,
-    ) -> PreviewAction {
+    pub(crate) fn invalidate_geometry(&mut self, turns: u8, max_px: (u32, u32)) {
+        let turns = turns % 4;
+        if self.source.turns == turns && self.source.max_px == max_px {
+            return;
+        }
+        self.source.turns = turns;
+        self.source.max_px = max_px;
+        self.cache.clear();
+        self.stage = PreviewStage::Hidden;
+    }
+
+    /// Move the preview target to `bucket`. Returns whether the worker must
+    /// decode `bucket`.
+    pub(crate) fn transition_to(&mut self, bucket: u64, buffered: bool) -> PreviewAction {
         if !buffered {
-            self.stage = PreviewStage::Unbuffered {
-                _interaction: interaction,
-                _target_ms: target_ms,
-            };
+            self.stage = PreviewStage::Unbuffered;
             return PreviewAction::NoDecode;
         }
         if self.cache.get(bucket).is_some() {
-            self.stage = PreviewStage::Ready {
-                _interaction: interaction,
-                _target_ms: target_ms,
-                bucket_ms: bucket,
-            };
+            self.stage = PreviewStage::Ready { bucket_ms: bucket };
             return PreviewAction::NoDecode;
         }
-        // Already decoding this exact bucket: just update metadata.
-        if let PreviewStage::Decoding {
-            _interaction: cur_interaction,
-            _target_ms: cur_target,
-            bucket_ms,
-            ..
-        } = &mut self.stage
+        // Already decoding this exact bucket: no duplicate decode.
+        if let PreviewStage::Decoding { bucket_ms, .. } = &self.stage
             && *bucket_ms == bucket
         {
-            *cur_interaction = interaction;
-            *cur_target = target_ms;
             return PreviewAction::NoDecode;
         }
         let previous_bucket = match &self.stage {
-            PreviewStage::Ready { bucket_ms, .. } => Some(*bucket_ms),
+            PreviewStage::Ready { bucket_ms } => Some(*bucket_ms),
             PreviewStage::Decoding {
                 previous_bucket, ..
             } => *previous_bucket,
-            PreviewStage::Hidden | PreviewStage::Unbuffered { .. } => None,
+            PreviewStage::Hidden | PreviewStage::Unbuffered => None,
         };
+        let request = RequestId(self.next_request);
+        self.next_request = self.next_request.saturating_add(1);
         self.stage = PreviewStage::Decoding {
-            _interaction: interaction,
-            _target_ms: target_ms,
+            request,
             bucket_ms: bucket,
             previous_bucket,
-            _requested_at: now,
         };
-        PreviewAction::Decode(bucket)
+        PreviewAction::Decode {
+            request,
+            bucket_ms: bucket,
+        }
     }
 
     /// Apply a completed worker delivery. Returns `Ok(changed)` or `Err(())`
@@ -259,17 +239,27 @@ impl SeekPreviewSession {
         match delivery.outcome {
             ThumbOutcome::Unavailable => Err(()),
             ThumbOutcome::Unbuffered => {
+                if let PreviewStage::Decoding { request, .. } = self.stage
+                    && request == delivery.request
+                {
+                    self.stage = PreviewStage::Unbuffered;
+                    return Ok(true);
+                }
+                Ok(false)
+            }
+            ThumbOutcome::Missed => {
                 if let PreviewStage::Decoding {
-                    _interaction,
-                    _target_ms,
-                    bucket_ms,
+                    request,
+                    previous_bucket,
                     ..
                 } = self.stage
-                    && bucket_ms == delivery.bucket_ms
+                    && request == delivery.request
                 {
-                    self.stage = PreviewStage::Unbuffered {
-                        _interaction,
-                        _target_ms,
+                    // Single timestamp failed on an otherwise working clip:
+                    // exit Decoding cleanly without disabling future previews.
+                    self.stage = match previous_bucket {
+                        Some(prev) => PreviewStage::Ready { bucket_ms: prev },
+                        None => PreviewStage::Hidden,
                     };
                     return Ok(true);
                 }
@@ -280,16 +270,12 @@ impl SeekPreviewSession {
                     .insert(delivery.bucket_ms, OwnedImage::new(image));
                 match &mut self.stage {
                     PreviewStage::Decoding {
-                        _interaction,
-                        _target_ms,
-                        bucket_ms,
+                        request,
                         previous_bucket,
                         ..
                     } => {
-                        if *bucket_ms == delivery.bucket_ms {
+                        if *request == delivery.request {
                             self.stage = PreviewStage::Ready {
-                                _interaction: *_interaction,
-                                _target_ms: *_target_ms,
                                 bucket_ms: delivery.bucket_ms,
                             };
                             Ok(true)
@@ -305,7 +291,7 @@ impl SeekPreviewSession {
                     // late out-of-order frame (it stays cached for later hits).
                     PreviewStage::Hidden
                     | PreviewStage::Ready { .. }
-                    | PreviewStage::Unbuffered { .. } => Ok(false),
+                    | PreviewStage::Unbuffered => Ok(false),
                 }
             }
         }
@@ -314,7 +300,7 @@ impl SeekPreviewSession {
     /// Current frame to draw in the scrubber popup, if any.
     pub(crate) fn shown_image(&self) -> Option<Arc<RenderImage>> {
         match &self.stage {
-            PreviewStage::Ready { bucket_ms, .. } => self.cache.peek(*bucket_ms),
+            PreviewStage::Ready { bucket_ms } => self.cache.peek(*bucket_ms),
             PreviewStage::Decoding {
                 previous_bucket: Some(prev),
                 ..
@@ -324,7 +310,7 @@ impl SeekPreviewSession {
                 previous_bucket: None,
                 ..
             }
-            | PreviewStage::Unbuffered { .. } => None,
+            | PreviewStage::Unbuffered => None,
         }
     }
 }
@@ -339,6 +325,17 @@ impl SeekPreview {
     pub(crate) fn invalidate_for_rotation(&mut self, turns: u8) {
         if let Self::Active(session) = self {
             session.invalidate_turns(turns);
+        }
+    }
+
+    /// Move out of `Active` if the worker receiver ended for any reason
+    /// (fatal error, clean exit, or worker panic) so `Decoding` never stalls.
+    pub(crate) fn on_receiver_closed(&mut self) -> bool {
+        if matches!(self, Self::Active(_)) {
+            *self = Self::Unavailable;
+            true
+        } else {
+            false
         }
     }
 
@@ -369,11 +366,29 @@ impl QuillApp {
             .map(|stream| SeekThumbSource::Stream(stream.buffer.clone()))
     }
 
-    fn viewer_preview_source_key(&self, item: &MediaViewerItem) -> PreviewSourceKey {
+    fn viewer_preview_source_key(
+        &self,
+        item: &MediaViewerItem,
+        scale_factor: f32,
+    ) -> PreviewSourceKey {
+        let turns = self.viewer.reorient.orientation().turns % 4;
+        let max_px = fit_preview_box(item.natural_size, turns).decode_pixels(scale_factor);
         PreviewSourceKey {
             file_id: item.play_file_id,
-            turns: self.viewer.reorient.orientation().turns % 4,
+            turns,
+            max_px,
         }
+    }
+
+    /// The current window's display scale factor (falls back to 1.0 before the
+    /// first frame records it).
+    pub(in crate::ui) fn viewer_scale_factor(&self) -> f32 {
+        self.widgets
+            .scales
+            .get(&self.windows.scope)
+            .copied()
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .unwrap_or(1.0)
     }
 
     /// Hide the seek preview popup while keeping the warm worker & LRU cache
@@ -385,7 +400,6 @@ impl QuillApp {
     /// Update the live seek preview target on scrubber hover or drag.
     pub(in crate::ui) fn update_viewer_seek_preview(
         &mut self,
-        interaction: PreviewInteraction,
         target_secs: f64,
         duration_secs: f64,
         scale_factor: f32,
@@ -401,7 +415,7 @@ impl QuillApp {
         if item.kind != quill::media_viewer::MediaViewerKind::Video || item.loops() {
             return;
         }
-        let source_key = self.viewer_preview_source_key(&item);
+        let source_key = self.viewer_preview_source_key(&item, scale_factor);
         // Reset if the clip file changed since last hover (e.g. quality switch).
         if let SeekPreview::Active(session) = &self.viewer.controls.seek_preview
             && session.source().file_id != source_key.file_id
@@ -415,7 +429,6 @@ impl QuillApp {
             return;
         };
         let target_clamped = target_secs.clamp(0.0, duration_secs);
-        let target_ms = (target_clamped * 1000.0).round().max(0.0) as u64;
         let bucket = bucket_ms(target_clamped, duration_secs);
         let buffered = match &source {
             SeekThumbSource::LocalFile(_) => true,
@@ -423,9 +436,7 @@ impl QuillApp {
                 stream.is_time_buffered(bucket as f64 / 1000.0, duration_secs)
             }
         };
-        let box_size = fit_preview_box(item.natural_size, source_key.turns);
-        let max_px = box_size.decode_pixels(scale_factor);
-        let now = cx.background_executor().now();
+        let max_px = source_key.max_px;
 
         // Lazily spawn the worker on first hover/scrub.
         if matches!(self.viewer.controls.seek_preview, SeekPreview::Inactive) {
@@ -444,6 +455,9 @@ impl QuillApp {
                         break;
                     }
                 }
+                let _ = this.update(cx, |this, cx| {
+                    this.on_viewer_seek_thumb_closed(cx);
+                });
             });
             self.viewer.controls.seek_preview = SeekPreview::Active(SeekPreviewSession::new(
                 source_key.clone(),
@@ -453,10 +467,15 @@ impl QuillApp {
         }
 
         if let SeekPreview::Active(session) = &mut self.viewer.controls.seek_preview {
-            session.invalidate_turns(source_key.turns);
-            let action = session.transition_to(interaction, target_ms, bucket, buffered, now);
-            if let PreviewAction::Decode(req_bucket) = action {
+            session.invalidate_geometry(source_key.turns, max_px);
+            let action = session.transition_to(bucket, buffered);
+            if let PreviewAction::Decode {
+                request,
+                bucket_ms: req_bucket,
+            } = action
+            {
                 let req = ThumbRequest {
+                    request,
                     bucket_ms: req_bucket,
                     duration_secs,
                     max_px,
@@ -469,6 +488,7 @@ impl QuillApp {
                     let outcome =
                         crate::ui::video_player::seek_thumb::decode_still_sync(&source, req);
                     let delivery = ThumbDelivery {
+                        request,
                         bucket_ms: req_bucket,
                         turns: source_key.turns,
                         outcome,
@@ -506,6 +526,14 @@ impl QuillApp {
         }
     }
 
+    /// Ensure the preview session leaves `Active` if the receiver ends for any
+    /// reason (e.g. worker exited or panicked without delivering a frame).
+    fn on_viewer_seek_thumb_closed(&mut self, cx: &mut Context<Self>) {
+        if self.viewer.controls.seek_preview.on_receiver_closed() {
+            self.notify_viewer_panel(cx);
+        }
+    }
+
     /// Ensure demo setups that set `viewer.controls.hover` directly (without a
     /// mouse move event) trigger the seek preview before rendering.
     pub(super) fn sync_viewer_seek_preview_on_render(
@@ -519,19 +547,12 @@ impl QuillApp {
         }
         if let Some(secs) = self.viewer.controls.seek_preview() {
             if matches!(self.viewer.controls.seek_preview, SeekPreview::Inactive) {
-                self.update_viewer_seek_preview(
-                    PreviewInteraction::Scrub,
-                    secs,
-                    total,
-                    scale_factor,
-                    cx,
-                );
+                self.update_viewer_seek_preview(secs, total, scale_factor, cx);
             }
         } else if let Some(frac) = self.viewer.controls.hover
             && matches!(self.viewer.controls.seek_preview, SeekPreview::Inactive)
         {
             self.update_viewer_seek_preview(
-                PreviewInteraction::Hover,
                 f64::from(frac.clamp(0.0, 1.0)) * total,
                 total,
                 scale_factor,
@@ -566,14 +587,9 @@ mod tests {
         let source = PreviewSourceKey {
             file_id: Some(FileId(3)),
             turns: 0,
+            max_px: (320, 180),
         };
-        // Worker handle is never requested in pure state-machine tests; spawn
-        // over a dummy stream or construct via an immediately stopped worker.
-        let stream = quill::video_stream::StreamBuffer::new(FileId(3), 1024, "video/mp4");
-        stream.cancel();
-        let (worker, _rx) =
-            SeekThumbWorker::spawn(SeekThumbSource::Stream(stream)).expect("spawn worker");
-        SeekPreviewSession::new(source, worker, Task::ready(()))
+        SeekPreviewSession::new(source, SeekThumbWorker::inert(), Task::ready(()))
     }
 
     #[test]
@@ -604,17 +620,18 @@ mod tests {
         assert!(swept_after.contains(&third_id));
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn state_transitions_hold_previous_frame_and_drop_stale_deliveries() {
         let mut session = dummy_session();
-        let t0 = Instant::now();
 
         // First hover -> Decoding with no previous frame.
-        assert_eq!(
-            session.transition_to(PreviewInteraction::Hover, 1000, 1000, true, t0),
-            PreviewAction::Decode(1000)
-        );
+        let PreviewAction::Decode {
+            request: req1,
+            bucket_ms: 1000,
+        } = session.transition_to(1000, true)
+        else {
+            panic!("expected Decode(1000)");
+        };
         assert!(session.shown_image().is_none());
 
         // Deliver frame for 1000 -> Ready.
@@ -622,6 +639,7 @@ mod tests {
         let id1 = img1.id.0;
         assert_eq!(
             session.apply_delivery(ThumbDelivery {
+                request: req1,
                 bucket_ms: 1000,
                 turns: 0,
                 outcome: ThumbOutcome::Frame(img1),
@@ -631,21 +649,48 @@ mod tests {
         assert_eq!(session.shown_image().map(|i| i.id.0), Some(id1));
 
         // Scrub to 2000 -> Decoding while holding frame 1000 (zero flicker).
+        let PreviewAction::Decode {
+            request: req2,
+            bucket_ms: 2000,
+        } = session.transition_to(2000, true)
+        else {
+            panic!("expected Decode(2000)");
+        };
+        assert_eq!(session.shown_image().map(|i| i.id.0), Some(id1));
+
+        // Single failed timestamp on a working clip exits Decoding cleanly and
+        // preserves previews for other timestamps.
         assert_eq!(
-            session.transition_to(PreviewInteraction::Scrub, 2000, 2000, true, t0),
-            PreviewAction::Decode(2000)
+            session.apply_delivery(ThumbDelivery {
+                request: req2,
+                bucket_ms: 2000,
+                turns: 0,
+                outcome: ThumbOutcome::Missed,
+            }),
+            Ok(true)
         );
         assert_eq!(session.shown_image().map(|i| i.id.0), Some(id1));
 
-        // Move fast to 3000 before 2000 lands; then 2000 lands out of order.
-        assert_eq!(
-            session.transition_to(PreviewInteraction::Scrub, 3000, 3000, true, t0),
-            PreviewAction::Decode(3000)
-        );
+        // Move fast from 2000 to 3000 before 2000 lands; then 2000 lands out of order.
+        let PreviewAction::Decode {
+            request: req3,
+            bucket_ms: 2000,
+        } = session.transition_to(2000, true)
+        else {
+            panic!("expected Decode(2000)");
+        };
+        let PreviewAction::Decode {
+            request: req4,
+            bucket_ms: 3000,
+        } = session.transition_to(3000, true)
+        else {
+            panic!("expected Decode(3000)");
+        };
         let img2 = test_image();
         let id2 = img2.id.0;
         assert_eq!(
             session.apply_delivery(ThumbDelivery {
+                request: req3,
                 bucket_ms: 2000,
                 turns: 0,
                 outcome: ThumbOutcome::Frame(img2),
@@ -660,6 +705,7 @@ mod tests {
         let id3 = img3.id.0;
         assert_eq!(
             session.apply_delivery(ThumbDelivery {
+                request: req4,
                 bucket_ms: 3000,
                 turns: 0,
                 outcome: ThumbOutcome::Frame(img3),
@@ -672,6 +718,7 @@ mod tests {
         let stale = test_image();
         assert_eq!(
             session.apply_delivery(ThumbDelivery {
+                request: RequestId(999),
                 bucket_ms: 500,
                 turns: 0,
                 outcome: ThumbOutcome::Frame(stale),
@@ -681,17 +728,11 @@ mod tests {
         assert_eq!(session.shown_image().map(|i| i.id.0), Some(id3));
 
         // Hovering back to cached 2000 hits cache with NoDecode.
-        assert_eq!(
-            session.transition_to(PreviewInteraction::Hover, 2000, 2000, true, t0),
-            PreviewAction::NoDecode
-        );
+        assert_eq!(session.transition_to(2000, true), PreviewAction::NoDecode);
         assert_eq!(session.shown_image().map(|i| i.id.0), Some(id2));
 
         // Unbuffered target clears visible image (timestamp pill only).
-        assert_eq!(
-            session.transition_to(PreviewInteraction::Hover, 9000, 9000, false, t0),
-            PreviewAction::NoDecode
-        );
+        assert_eq!(session.transition_to(9000, false), PreviewAction::NoDecode);
         assert!(session.shown_image().is_none());
 
         // Rotation invalidates cache and hides stale orientation.
@@ -700,6 +741,7 @@ mod tests {
         // Delivery from old rotation (turns = 0) is ignored.
         assert_eq!(
             session.apply_delivery(ThumbDelivery {
+                request: RequestId(1000),
                 bucket_ms: 1000,
                 turns: 0,
                 outcome: ThumbOutcome::Frame(test_image()),
@@ -710,11 +752,19 @@ mod tests {
         // Fatal error signals Unavailable.
         assert_eq!(
             session.apply_delivery(ThumbDelivery {
+                request: RequestId(1001),
                 bucket_ms: 1000,
                 turns: 1,
                 outcome: ThumbOutcome::Unavailable,
             }),
             Err(())
         );
+
+        // Receiver close moves Active -> Unavailable so a worker panic never
+        // leaves the session stuck in Decoding.
+        let mut preview = SeekPreview::Active(session);
+        assert!(preview.on_receiver_closed());
+        assert!(matches!(preview, SeekPreview::Unavailable));
+        assert!(!preview.on_receiver_closed());
     }
 }

@@ -45,6 +45,8 @@ impl FfiDemuxer {
         Err("Video playback is unavailable in the web demo".into())
     }
 
+    pub(super) fn set_hdr_tonemap(&mut self, _enable: bool) {}
+
     pub(super) fn clear_unbuffered_flag(&mut self) {}
 
     pub(super) fn saw_unbuffered(&self) -> bool {

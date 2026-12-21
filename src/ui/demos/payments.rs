@@ -48,6 +48,7 @@ impl QuillApp {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.apply_demo_matrix_env(cx);
         if let Some(session) = self.demo_session.as_mut() {
             self.demo_ui.seq.store(session.last_seq, Ordering::SeqCst);
             apply_ready_video_viewer(session, &self.demo_ui.sink, &self.demo_ui.seq);

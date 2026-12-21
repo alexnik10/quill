@@ -51,6 +51,7 @@ impl QuillApp {
         }
         let total = transport.total();
         let scale_factor = window.scale_factor();
+        self.widgets.scales.insert(self.windows.scope, scale_factor);
         self.sync_viewer_seek_preview_on_render(total, scale_factor, cx);
         let turns = self.viewer.reorient.orientation().turns;
         let preview_box =
@@ -99,7 +100,6 @@ impl QuillApp {
                                         this.viewer_transport().map_or(total, |t| t.total());
                                     if duration > 0.0 {
                                         this.update_viewer_seek_preview(
-                                            PreviewInteraction::Hover,
                                             f64::from(frac.clamp(0.0, 1.0)) * duration,
                                             duration,
                                             scale,

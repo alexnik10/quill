@@ -17,6 +17,7 @@
 
 use futures_channel::oneshot;
 use gpui_kit::RenderImage;
+use quill::ids::RequestId;
 use quill::locks::lock_or_recover;
 use quill::video_stream::StreamBuffer;
 use std::collections::VecDeque;
@@ -24,10 +25,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 enum DeliveryQueue {
+    /// Both sender and receiver are alive.
     Open {
         items: VecDeque<ThumbDelivery>,
         wake: Option<oneshot::Sender<()>>,
     },
+    /// Sender dropped with queued items still unread; receiver drains them
+    /// before reporting end-of-stream (`None`).
+    SenderClosed { items: VecDeque<ThumbDelivery> },
+    /// Receiver dropped, or all queued items were drained after sender drop.
     Closed,
 }
 
@@ -59,7 +65,18 @@ impl Drop for ThumbSender {
             let mut q = lock_or_recover(&self.0);
             let prev = std::mem::replace(&mut *q, DeliveryQueue::Closed);
             match prev {
-                DeliveryQueue::Open { wake, .. } => wake,
+                DeliveryQueue::Open { items, wake } => {
+                    if !items.is_empty() {
+                        *q = DeliveryQueue::SenderClosed { items };
+                    }
+                    wake
+                }
+                DeliveryQueue::SenderClosed { items } => {
+                    if !items.is_empty() {
+                        *q = DeliveryQueue::SenderClosed { items };
+                    }
+                    None
+                }
                 DeliveryQueue::Closed => None,
             }
         };
@@ -79,25 +96,31 @@ impl ThumbReceiver {
         loop {
             let rx = {
                 let mut q = lock_or_recover(&self.0);
-                let DeliveryQueue::Open { items, wake } = &mut *q else {
-                    return None;
-                };
-                if let Some(item) = items.pop_front() {
-                    return Some(item);
+                match &mut *q {
+                    DeliveryQueue::Open { items, wake } => {
+                        if let Some(item) = items.pop_front() {
+                            return Some(item);
+                        }
+                        let (tx, rx) = oneshot::channel();
+                        *wake = Some(tx);
+                        rx
+                    }
+                    DeliveryQueue::SenderClosed { items } => {
+                        if let Some(item) = items.pop_front() {
+                            if items.is_empty() {
+                                *q = DeliveryQueue::Closed;
+                            }
+                            return Some(item);
+                        }
+                        *q = DeliveryQueue::Closed;
+                        return None;
+                    }
+                    DeliveryQueue::Closed => return None,
                 }
-                let (tx, rx) = oneshot::channel();
-                *wake = Some(tx);
-                rx
             };
-            if rx.await.is_err() {
-                let mut q = lock_or_recover(&self.0);
-                if let DeliveryQueue::Open { items, .. } = &mut *q
-                    && let Some(item) = items.pop_front()
-                {
-                    return Some(item);
-                }
-                return None;
-            }
+            // Always loop back and re-inspect `DeliveryQueue` so any items
+            // queued right before the sender dropped are drained before `None`.
+            let _ = rx.await;
         }
     }
 }
@@ -128,6 +151,7 @@ pub(crate) enum SeekThumbSource {
 /// One thumbnail decode request (latest-request-wins coalescing).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ThumbRequest {
+    pub(crate) request: RequestId,
     pub(crate) bucket_ms: u64,
     pub(crate) duration_secs: f64,
     pub(crate) max_px: (u32, u32),
@@ -139,12 +163,16 @@ pub(crate) enum ThumbOutcome {
     Frame(Arc<RenderImage>),
     /// Requested timestamp is not yet locally buffered (retryable later).
     Unbuffered,
+    /// Single timestamp failed on a clip that already produced frames; keep
+    /// previews alive for other timestamps.
+    Missed,
     /// Clip cannot produce thumbnails (audio-only, unsupported, or missing decoder).
     Unavailable,
 }
 
 /// Message sent from the worker thread back to the viewer's scoped task.
 pub(crate) struct ThumbDelivery {
+    pub(crate) request: RequestId,
     pub(crate) bucket_ms: u64,
     pub(crate) turns: u8,
     pub(crate) outcome: ThumbOutcome,
@@ -161,10 +189,45 @@ mod native {
     use quill::locks::lock_or_recover;
     use quill::media_viewer::seek_preview::prefer_keyframe_seek;
     use quill::video_decode::{ThumbDecodeError, ThumbnailDecoder};
-    #[cfg(test)]
-    use std::path::Path;
     use std::path::PathBuf;
     use std::sync::{Arc, Condvar, Mutex};
+
+    /// Whether a decoder/generator has produced at least one valid frame for
+    /// the current clip.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(super) enum DecoderHealth {
+        Unproven,
+        Proven,
+    }
+
+    /// Map a post-rotation display pixel box back to pre-turn decode pixels so
+    /// 90° / 270° user rotations decode at full sharpness before turning.
+    pub(super) fn pre_turn_max_px(max_px: (u32, u32), turns: u8) -> (u32, u32) {
+        if turns % 2 == 1 {
+            (max_px.1, max_px.0)
+        } else {
+            max_px
+        }
+    }
+
+    /// Downgrade a single-timestamp failure to `Missed` once the clip has
+    /// already produced a valid frame.
+    pub(super) fn classify_outcome(
+        health: &mut DecoderHealth,
+        outcome: ThumbOutcome,
+    ) -> ThumbOutcome {
+        match outcome {
+            ThumbOutcome::Frame(image) => {
+                *health = DecoderHealth::Proven;
+                ThumbOutcome::Frame(image)
+            }
+            ThumbOutcome::Unavailable => match *health {
+                DecoderHealth::Proven => ThumbOutcome::Missed,
+                DecoderHealth::Unproven => ThumbOutcome::Unavailable,
+            },
+            other => other,
+        }
+    }
 
     enum WorkerInbox {
         Open { latest: Option<ThumbRequest> },
@@ -208,6 +271,17 @@ mod native {
             if let WorkerInbox::Open { latest } = &mut *slot {
                 *latest = Some(req);
                 self.shared.cvar.notify_one();
+            }
+        }
+
+        /// Inert handle that spawns no OS thread, for cross-platform unit tests.
+        #[cfg(test)]
+        pub(crate) fn inert() -> Self {
+            Self {
+                shared: Arc::new(WorkerShared {
+                    slot: Mutex::new(WorkerInbox::Closed),
+                    cvar: Condvar::new(),
+                }),
             }
         }
     }
@@ -254,6 +328,7 @@ mod native {
             let outcome = decoder.decode(req);
             let fatal = matches!(outcome, ThumbOutcome::Unavailable);
             if !tx.send(ThumbDelivery {
+                request: req.request,
                 bucket_ms: req.bucket_ms,
                 turns: req.turns,
                 outcome,
@@ -280,8 +355,9 @@ mod native {
         rotate::turn_render_image(&image, turns, false).unwrap_or(image)
     }
 
-    struct BackendDecoder {
+    pub(super) struct BackendDecoder {
         source: SeekThumbSource,
+        health: DecoderHealth,
         ffmpeg: Option<(FfmpegSourceKey, ThumbnailDecoder)>,
         #[cfg(target_os = "macos")]
         macos: Option<macos::MacThumbGenerator>,
@@ -294,16 +370,22 @@ mod native {
     }
 
     impl BackendDecoder {
-        fn new(source: SeekThumbSource) -> Self {
+        pub(super) fn new(source: SeekThumbSource) -> Self {
             Self {
                 source,
+                health: DecoderHealth::Unproven,
                 ffmpeg: None,
                 #[cfg(target_os = "macos")]
                 macos: None,
             }
         }
 
-        fn decode(&mut self, req: ThumbRequest) -> ThumbOutcome {
+        pub(super) fn decode(&mut self, req: ThumbRequest) -> ThumbOutcome {
+            let raw = self.decode_raw(req);
+            classify_outcome(&mut self.health, raw)
+        }
+
+        fn decode_raw(&mut self, req: ThumbRequest) -> ThumbOutcome {
             let secs = (req.bucket_ms as f64 / 1000.0).max(0.0);
             // Pre-flight streaming check: never touch decoder if unbuffered.
             if let SeekThumbSource::Stream(stream) = &self.source
@@ -316,6 +398,7 @@ mod native {
                 match self.decode_macos(secs, req) {
                     ThumbOutcome::Frame(image) => return ThumbOutcome::Frame(image),
                     ThumbOutcome::Unbuffered => return ThumbOutcome::Unbuffered,
+                    ThumbOutcome::Missed => return ThumbOutcome::Missed,
                     ThumbOutcome::Unavailable => {
                         // Fall through to FFmpeg if installed (e.g., WebM/VP9).
                         if !quill::video_decode::available() {
@@ -357,14 +440,26 @@ mod native {
                     _ => ThumbOutcome::Unavailable,
                 };
             };
-            match generator.frame_at(secs, req.duration_secs, req.max_px) {
+            let decode_max_px = pre_turn_max_px(req.max_px, req.turns);
+            let outcome = generator.frame_at(secs, req.duration_secs, decode_max_px);
+            let proven = generator.is_proven();
+            match outcome {
                 ThumbOutcome::Frame(image) => ThumbOutcome::Frame(apply_turns(image, req.turns)),
-                other => other,
+                ThumbOutcome::Unavailable if proven => ThumbOutcome::Missed,
+                other => {
+                    if !proven {
+                        // Drop an unproven generator on failure so the next
+                        // hover creates a fresh AVURLAsset once the MP4 header
+                        // arrives instead of staying poisoned until completion.
+                        self.macos = None;
+                    }
+                    other
+                }
             }
         }
 
         fn decode_ffmpeg(&mut self, secs: f64, req: ThumbRequest) -> ThumbOutcome {
-            let (max_w, max_h) = req.max_px;
+            let (max_w, max_h) = pre_turn_max_px(req.max_px, req.turns);
             let completed_path: Option<PathBuf> = match &self.source {
                 SeekThumbSource::LocalFile(path) => Some(path.clone()),
                 SeekThumbSource::Stream(stream) => {
@@ -425,43 +520,9 @@ mod native {
         }
     }
 
-    /// Decode one upright thumbnail from a local path on macOS/FFmpeg for tests.
-    #[cfg(test)]
-    pub(crate) fn decode_local_for_test(
-        path: &Path,
-        secs: f64,
-        max_px: (u32, u32),
-        turns: u8,
-    ) -> ThumbOutcome {
-        let mut decoder = BackendDecoder::new(SeekThumbSource::LocalFile(path.to_path_buf()));
-        decoder.decode(ThumbRequest {
-            bucket_ms: (secs.max(0.0) * 1000.0).round() as u64,
-            duration_secs: 2.0,
-            max_px,
-            turns,
-        })
-    }
-
-    /// Decode one thumbnail from a progressive stream on macOS/FFmpeg for tests.
-    #[cfg(test)]
-    pub(crate) fn decode_stream_for_test(
-        stream: Arc<quill::video_stream::StreamBuffer>,
-        secs: f64,
-        duration_secs: f64,
-        max_px: (u32, u32),
-    ) -> ThumbOutcome {
-        let mut decoder = BackendDecoder::new(SeekThumbSource::Stream(stream));
-        decoder.decode(ThumbRequest {
-            bucket_ms: (secs.max(0.0) * 1000.0).round() as u64,
-            duration_secs,
-            max_px,
-            turns: 0,
-        })
-    }
-
     #[cfg(target_os = "macos")]
     mod macos {
-        use super::ThumbOutcome;
+        use super::{DecoderHealth, ThumbOutcome};
         use dispatch2::{DispatchQueue, DispatchRetained};
         use gpui_kit::RenderImage;
         use objc2::rc::{Retained, autoreleasepool};
@@ -489,9 +550,6 @@ mod native {
             cached_file: Option<(PathBuf, File)>,
             saw_unbuffered: bool,
         }
-
-        // SAFETY: accessed only through the mutex inside `ReadOnlyResourceLoader`.
-        unsafe impl Send for ReadOnlyLoaderState {}
 
         fn uti_for_mime(mime: &str) -> &'static str {
             if mime.eq_ignore_ascii_case("video/quicktime") {
@@ -625,11 +683,16 @@ mod native {
             _asset: Retained<AVURLAsset>,
             generator: Retained<AVAssetImageGenerator>,
             stream: Option<StreamAttachment>,
+            health: DecoderHealth,
         }
 
         impl MacThumbGenerator {
             pub(super) fn matches_local(&self, path: &Path) -> bool {
                 self.local_path.as_deref() == Some(path)
+            }
+
+            pub(super) fn is_proven(&self) -> bool {
+                matches!(self.health, DecoderHealth::Proven)
             }
 
             pub(super) fn open_local(path: &Path) -> Option<Self> {
@@ -647,6 +710,7 @@ mod native {
                             _asset: asset,
                             generator,
                             stream: None,
+                            health: DecoderHealth::Unproven,
                         })
                     }
                 })
@@ -689,6 +753,7 @@ mod native {
                                 _queue: queue,
                                 state,
                             }),
+                            health: DecoderHealth::Unproven,
                         })
                     }
                 })
@@ -746,6 +811,7 @@ mod native {
                 }
                 let image =
                     RenderImage::new(smallvec::SmallVec::from_buf([image::Frame::new(rgba)]));
+                self.health = DecoderHealth::Proven;
                 ThumbOutcome::Frame(Arc::new(image))
             }
         }
@@ -764,6 +830,11 @@ mod wasm {
         }
 
         pub(crate) fn request(&self, _req: ThumbRequest) {}
+
+        #[cfg(test)]
+        pub(crate) fn inert() -> Self {
+            Self
+        }
     }
 
     #[cfg(feature = "demo-capture")]
@@ -776,9 +847,6 @@ mod wasm {
 pub(crate) use native::SeekThumbWorker;
 #[cfg(all(not(target_arch = "wasm32"), feature = "demo-capture"))]
 pub(crate) use native::decode_still_sync;
-#[cfg(test)]
-#[cfg(not(target_arch = "wasm32"))]
-use native::{decode_local_for_test, decode_stream_for_test};
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) use wasm::SeekThumbWorker;
@@ -787,94 +855,5 @@ pub(crate) use wasm::decode_still_sync;
 
 #[cfg(test)]
 #[cfg(not(target_arch = "wasm32"))]
-mod tests {
-    use super::*;
-    use std::path::PathBuf;
-
-    fn fixture(name: &str) -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures")
-            .join(name)
-    }
-
-    #[test]
-    fn rotated_fixture_decodes_upright_on_active_platform_backend() {
-        let path = fixture("clip-rotated.mp4");
-        #[cfg(not(target_os = "macos"))]
-        if !quill::video_decode::available() {
-            return;
-        }
-        let ThumbOutcome::Frame(image) = decode_local_for_test(&path, 0.2, (158, 280), 0) else {
-            panic!("expected upright thumbnail frame from clip-rotated.mp4");
-        };
-        let sz = image.size(0);
-        assert!(
-            sz.height.0 > sz.width.0,
-            "expected upright portrait thumbnail, got {}x{}",
-            sz.width.0,
-            sz.height.0
-        );
-        // Rotating 90° clockwise swaps to landscape.
-        let ThumbOutcome::Frame(turned) = decode_local_for_test(&path, 0.2, (158, 280), 1) else {
-            panic!("expected rotated thumbnail frame");
-        };
-        let tsz = turned.size(0);
-        assert!(
-            tsz.width.0 > tsz.height.0,
-            "expected turned landscape thumbnail, got {}x{}",
-            tsz.width.0,
-            tsz.height.0
-        );
-    }
-
-    #[test]
-    fn partial_stream_decodes_buffered_segment_and_skips_unbuffered_with_zero_wakes() {
-        use quill::ids::FileId;
-        use quill::telegram::envelope::{LocalFileState, ParsedFile};
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        let path = fixture("clip-h264-aac.mp4");
-        #[cfg(not(target_os = "macos"))]
-        if !quill::video_decode::available() {
-            return;
-        }
-        let total = std::fs::metadata(&path).expect("fixture metadata").len();
-        // `clip-h264-aac.mp4` is faststart (moov at 32..1818); 70% covers moov
-        // and the first part of mdat while leaving the tail unbuffered.
-        let buffered_prefix = (total * 70) / 100;
-        let stream = StreamBuffer::new(FileId(77), total, "video/mp4");
-        let wakes = Arc::new(AtomicUsize::new(0));
-        let wakes_clone = wakes.clone();
-        stream.set_need_data_wake(Box::new(move |_| {
-            wakes_clone.fetch_add(1, Ordering::SeqCst);
-        }));
-        stream.on_file_update(&ParsedFile {
-            id: FileId(77),
-            size: total as i64,
-            expected_size: total as i64,
-            remote_unique_id: "r".into(),
-            local: LocalFileState::from_parts(
-                path.to_str().expect("utf8 fixture path"),
-                true,
-                true,
-                false,
-                buffered_prefix as i64,
-            )
-            .with_prefix(0, buffered_prefix as i64),
-        });
-
-        // Buffered timestamp decodes a valid frame with 0 download wakes.
-        let buffered = decode_stream_for_test(stream.clone(), 0.2, 2.0, (320, 180));
-        assert!(
-            matches!(buffered, ThumbOutcome::Frame(_)),
-            "expected decoded frame in buffered prefix"
-        );
-        // Unbuffered timestamp returns Unbuffered with 0 download wakes.
-        let unbuffered = decode_stream_for_test(stream, 1.8, 2.0, (320, 180));
-        assert!(
-            matches!(unbuffered, ThumbOutcome::Unbuffered),
-            "expected Unbuffered outside buffered prefix"
-        );
-        assert_eq!(wakes.load(Ordering::SeqCst), 0);
-    }
-}
+#[path = "seek_thumb_tests.rs"]
+mod tests;

@@ -96,8 +96,9 @@ typedef struct Ctx {
   int out_channels;
   float *pcm;
   size_t pcm_cap; /* floats */
-  /* Lazy per-context HDR -> sRGB tone-mapping LUTs (allocated only for
-   * PQ/HLG clips; single-threaded per Ctx). */
+  /* Lazy per-context HDR -> sRGB tone-mapping LUTs (opt-in via
+   * qv_set_hdr_tonemap() for thumbnail contexts only; single-threaded per Ctx). */
+  int hdr_tonemap;
   float *hdr_lut;
   int hdr_lut_trc;
   uint8_t *srgb_lut;
@@ -638,9 +639,10 @@ static void save_skipped(Ctx *c, const AVFrame *f) {
 }
 
 /* Lightweight PQ (ST 2084) and HLG (ARIB STD-B67) HDR -> SDR sRGB tone map
- * for BGRA frames. Never runs on SDR clips (strictly gated on
+ * for BGRA thumbnail frames. Opt-in via qv_set_hdr_tonemap() so normal
+ * playback incurs zero CPU cost; never runs on SDR clips (strictly gated on
  * AVCOL_TRC_SMPTE2084 / AVCOL_TRC_ARIB_STD_B67). Uses per-context precomputed
- * LUTs (zero shared mutable globals) so a thumbnail frame runs in < 0.2 ms. */
+ * LUTs (zero shared mutable globals); a 320x180 thumbnail takes ~0.35-0.43 ms. */
 static int ensure_hdr_luts(Ctx *c, enum AVColorTransferCharacteristic trc) {
   if (!c->srgb_lut) {
     c->srgb_lut = malloc(4096);
@@ -818,8 +820,9 @@ static int emit_video(Ctx *c, const AVFrame *f, QvItem *out) {
                        f->height, dst, dst_stride);
   if (rows <= 0)
     return AVERROR(EINVAL);
-  if (f->color_trc == AVCOL_TRC_SMPTE2084 ||
-      f->color_trc == AVCOL_TRC_ARIB_STD_B67) {
+  if (c->hdr_tonemap &&
+      (f->color_trc == AVCOL_TRC_SMPTE2084 ||
+       f->color_trc == AVCOL_TRC_ARIB_STD_B67)) {
     int bt2020 = f->color_primaries == AVCOL_PRI_BT2020 || cs == SWS_CS_BT2020;
     tonemap_hdr_bgra(c, c->rgb, ow, oh, stride, f->color_trc, bt2020);
   }
@@ -1194,6 +1197,14 @@ int32_t qv_seek_keyframe(void *ctx, double seconds) {
     c->anext = seconds;
   }
   return r;
+}
+
+int32_t qv_set_hdr_tonemap(void *ctx, int32_t enable) {
+  Ctx *c = ctx;
+  if (!c)
+    return AVERROR(EINVAL);
+  c->hdr_tonemap = enable ? 1 : 0;
+  return 0;
 }
 
 void qv_close(void *ctx) {

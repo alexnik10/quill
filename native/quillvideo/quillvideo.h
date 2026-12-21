@@ -173,6 +173,12 @@ QV_API int32_t qv_seek(void *ctx, double seconds);
  * hover seek preview thumbnails on longer clips. Returns 0 on success. */
 QV_API int32_t qv_seek_keyframe(void *ctx, double seconds);
 
+/* Opt-in CPU HDR (PQ / HLG) -> SDR sRGB tone mapping for BGRA frames
+ * (optional extension on ABI 5). Disabled by default so normal playback incurs
+ * zero extra CPU cost; enabled only on lightweight thumbnail contexts.
+ * Returns 0 on success. */
+QV_API int32_t qv_set_hdr_tonemap(void *ctx, int32_t enable);
+
 QV_API void qv_close(void *ctx);
 
 #ifdef __cplusplus

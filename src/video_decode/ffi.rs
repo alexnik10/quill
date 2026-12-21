@@ -222,6 +222,7 @@ type NextFn = unsafe extern "C" fn(*mut c_void, *mut QvItem) -> i32;
 type SeekFn = unsafe extern "C" fn(*mut c_void, f64) -> i32;
 type CloseFn = unsafe extern "C" fn(*mut c_void);
 type SetOutputFn = unsafe extern "C" fn(*mut c_void, i32) -> i32;
+type SetHdrTonemapFn = unsafe extern "C" fn(*mut c_void, i32) -> i32;
 
 struct Api {
     _library: libloading::Library,
@@ -234,6 +235,9 @@ struct Api {
     /// Optional fast keyframe-only seek (additive on ABI 5; falls back to
     /// `seek` when loading an older dev shim).
     seek_keyframe: Option<SeekFn>,
+    /// Optional CPU HDR -> sRGB tone mapping toggle (additive on ABI 5;
+    /// opt-in for thumbnail contexts only so normal playback pays zero cost).
+    set_hdr_tonemap: Option<SetHdrTonemapFn>,
     close: CloseFn,
     set_output: SetOutputFn,
 }
@@ -365,6 +369,10 @@ impl Api {
                     .get::<SeekFn>(b"qv_seek_keyframe\0")
                     .ok()
                     .map(|sym| *sym);
+                let set_hdr_tonemap: Option<SetHdrTonemapFn> = library
+                    .get::<SetHdrTonemapFn>(b"qv_set_hdr_tonemap\0")
+                    .ok()
+                    .map(|sym| *sym);
                 let close: CloseFn = *library.get(b"qv_close\0").map_err(incompatible)?;
                 let set_output: SetOutputFn =
                     *library.get(b"qv_set_output\0").map_err(incompatible)?;
@@ -376,6 +384,7 @@ impl Api {
                     next_sound,
                     seek,
                     seek_keyframe,
+                    set_hdr_tonemap,
                     close,
                     set_output,
                     _library: library,
@@ -718,6 +727,17 @@ impl FfiDemuxer {
             Err(format!("keyframe seek failed ({r})"))
         } else {
             Ok(())
+        }
+    }
+
+    /// Enable or disable CPU PQ/HLG -> sRGB tone mapping on this context.
+    /// Opt-in for thumbnail contexts only; no-op on older ABI-5 shims.
+    pub(super) fn set_hdr_tonemap(&mut self, enable: bool) {
+        if let Some(set_tm) = self.api.set_hdr_tonemap {
+            // SAFETY: `self.ctx` is a live context owned exclusively by this demuxer.
+            unsafe {
+                let _ = set_tm(self.ctx, i32::from(enable));
+            }
         }
     }
 
