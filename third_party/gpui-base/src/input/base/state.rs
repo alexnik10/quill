@@ -1,15 +1,18 @@
+// Modified by the Quill project (2026) from gpui-base 0.7.3 (Apache-2.0):
+// bidirectional text support and formatting spans in the input engine. See
+// third_party/gpui-base/QUILL-CHANGES.md.
 //! A text input field that allows the user to enter text.
 //!
 //! Based on the `Input` example from the `gpui` crate.
 //! https://github.com/zed-industries/zed/blob/main/crates/gpui/examples/input.rs
 use gpui::TextAlign;
 use gpui::{
-    Action, App, AppContext, Bounds, ClipboardItem, Context, Edges, Entity, EntityInputHandler,
-    EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement as _, IntoElement, KeyBinding,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
-    Render, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Subscription, UTF16Selection, WeakFocusHandle, Window, actions, div, point,
-    prelude::FluentBuilder as _, px,
+    Action, AnyWindowHandle, App, AppContext, Bounds, ClipboardItem, Context, Edges, Entity,
+    EntityInputHandler, EventEmitter, FocusHandle, Focusable, Hsla, InteractiveElement as _,
+    IntoElement, KeyBinding, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, UTF16Selection, WeakFocusHandle,
+    Window, actions, div, point, prelude::FluentBuilder as _, px,
 };
 use gpui::{Autocapitalize, TextInputAction, TextInputConfiguration};
 use ropey::{Rope, RopeSlice};
@@ -40,7 +43,7 @@ use super::{
 };
 use crate::ScrollbarPlacement;
 use crate::Side;
-use crate::actions::{SelectDown, SelectLeft, SelectRight, SelectUp};
+use crate::actions::{SelectDown, SelectLeft, SelectPageDown, SelectPageUp, SelectRight, SelectUp};
 use crate::input::blink_cursor::CURSOR_WIDTH;
 use crate::input::movement::MoveDirection;
 use crate::input::rope_ext::{
@@ -251,9 +254,11 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("shift-right", SelectRight, Some(CONTEXT)),
         KeyBinding::new("shift-up", SelectUp, Some(CONTEXT)),
         KeyBinding::new("shift-down", SelectDown, Some(CONTEXT)),
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        KeyBinding::new("shift-pageup", SelectPageUp, Some(CONTEXT)),
+        KeyBinding::new("shift-pagedown", SelectPageDown, Some(CONTEXT)),
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
         KeyBinding::new("shift-alt-left", SelectLeft, Some(CONTEXT)),
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
         KeyBinding::new("shift-alt-right", SelectRight, Some(CONTEXT)),
         // Avoid Ctrl+Alt+arrows on Linux, where desktops may reserve them.
         #[cfg(target_os = "macos")]
@@ -288,11 +293,11 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("shift-cmd-left", SelectToStartOfLine, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
         KeyBinding::new("shift-cmd-right", SelectToEndOfLine, Some(CONTEXT)),
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         KeyBinding::new("alt-shift-left", SelectToPreviousWordStart, Some(CONTEXT)),
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-shift-left", SelectToPreviousWordStart, Some(CONTEXT)),
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         KeyBinding::new("alt-shift-right", SelectToNextWordEnd, Some(CONTEXT)),
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-shift-right", SelectToNextWordEnd, Some(CONTEXT)),
@@ -304,6 +309,12 @@ pub(crate) fn init(cx: &mut App) {
         KeyBinding::new("ctrl-a", SelectAll, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
         KeyBinding::new("cmd-c", Copy, Some(CONTEXT)),
+        // Windows/Linux convention: Ctrl+Insert copies, Shift+Insert pastes.
+        // Registered before `ctrl-c` / `ctrl-v` because
+        // `highest_precedence_binding_for_action` picks the last registered
+        // binding for menu display, so `ctrl-c` and `ctrl-v` must stay last.
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("ctrl-insert", Copy, Some(CONTEXT)),
         #[cfg(not(target_os = "macos"))]
         KeyBinding::new("ctrl-c", Copy, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
@@ -313,18 +324,23 @@ pub(crate) fn init(cx: &mut App) {
         #[cfg(target_os = "macos")]
         KeyBinding::new("cmd-v", Paste, Some(CONTEXT)),
         #[cfg(not(target_os = "macos"))]
-        KeyBinding::new("ctrl-v", Paste, Some(CONTEXT)),
-        // Windows/Linux convention: Ctrl+Insert copies, Shift+Insert pastes.
-        #[cfg(not(target_os = "macos"))]
-        KeyBinding::new("ctrl-insert", Copy, Some(CONTEXT)),
-        #[cfg(not(target_os = "macos"))]
         KeyBinding::new("shift-insert", Paste, Some(CONTEXT)),
+        #[cfg(not(target_os = "macos"))]
+        KeyBinding::new("ctrl-v", Paste, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
         KeyBinding::new("ctrl-a", MoveHome, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
         KeyBinding::new("cmd-left", MoveHome, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
         KeyBinding::new("ctrl-e", MoveEnd, Some(CONTEXT)),
+        // The remaining Cocoa standard Ctrl text keys not already bound
+        // above (macOS StandardKeyBinding.dict).
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("ctrl-n", MoveDown, Some(CONTEXT)),
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("ctrl-p", MoveUp, Some(CONTEXT)),
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("ctrl-d", Delete, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
         KeyBinding::new("cmd-right", MoveEnd, Some(CONTEXT)),
         #[cfg(target_os = "macos")]
@@ -475,12 +491,24 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) undo_manager: UndoManager,
     pub(super) inline_tokens: Option<Box<super::inline_tokens::InlineTokenStore>>,
     pub(super) pending_token: Option<super::InlineToken>,
+    /// Tokens of content being inserted, relative to it (Quill patch).
+    pub(super) pending_tokens: Option<Vec<super::InlineTokenSpan>>,
+    /// Formatting spans, sorted by start (Quill patch, `text_spans.rs`).
+    pub(super) text_spans: std::rc::Rc<[super::TextSpan]>,
+    /// The tags the next text typed at the caret takes (Quill patch).
+    pub(super) typing_spans: Option<super::text_spans::TypingSpans>,
+    /// Spans of content being inserted, relative to it (Quill patch).
+    pub(super) pending_spans: Option<Vec<super::TextSpan>>,
+    /// Presentation of span tags, installed by the view (Quill patch).
+    pub(super) span_styler: Option<super::TextSpanStyler>,
     pub(super) replaying_history: bool,
     pub(super) validated_token_edit: bool,
     pub(super) document_revision: u64,
     /// The document and decorations revisions, and whether masked, that soft wrap's font
     /// spans were last worked out from. See `sync_font_spans`.
     pub(super) font_spans_key: Option<(u64, u64, bool)>,
+    /// `text` as a string, until the next edit takes it (Quill patch).
+    value_memo: std::cell::Cell<Option<SharedString>>,
     pub(super) token_presentation: super::InlineTokenPresentation,
     pub(super) token_layout_cache: Option<Box<super::token_presentation::TokenLayoutCache>>,
     /// Real per-frame bounds of the placed token elements, keyed by token
@@ -508,6 +536,9 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) scroll_beyond_last_line: Option<usize>,
     pub(super) cursor_surrounding_lines: Option<usize>,
     pub(super) blink_cursor: Entity<BlinkCursor>,
+    /// QUILL: the window that started the caret's blink, the one whose
+    /// paint may stop it (`sync_blink`).
+    pub(super) blink_window: Cell<Option<AnyWindowHandle>>,
     pub(super) loading: bool,
     /// The cursors and selections.
     ///
@@ -597,8 +628,6 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) gutter_order: [GutterColumn; 4],
     /// The widest measured unwrapped line width and what it was measured for.
     pub(super) longest_line_width: Cell<Option<(LongestLineKey, Pixels)>>,
-    /// Cell geometry of long visible lines, shaped one window at a time.
-    pub(super) long_lines: std::cell::RefCell<super::long_lines::LongLineCache>,
     pub(super) editor_paddings: Edges<Pixels>,
     /// The style this state paints with: what was projected onto it, with
     /// every colour left unset resolved from the palette that is current. It
@@ -636,7 +665,6 @@ pub struct InputBaseState<M: InputModeKind> {
     context_menu_handler: Option<
         Rc<dyn Fn(NativeMenu, InputContextMenuCapabilities, Point<Pixels>, &mut Window, &mut App)>,
     >,
-    pending_context_menu: Option<(Point<Pixels>, usize, Option<InputHit>)>,
     context_menu_offset: Option<usize>,
     context_menu_hit: Option<InputHit>,
 
@@ -1065,6 +1093,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             // Observe the blink cursor to repaint the view when it changes.
             cx.observe(&blink_cursor, |_, _, cx| cx.notify()),
             // Blink the cursor when the window is active, pause when it's not.
+            // QUILL: the paint stops it in an inactive window (`sync_blink`).
             cx.observe_window_activation(window, |input, window, cx| {
                 if !window.is_window_active() {
                     input.cancel_mouse_gesture(cx);
@@ -1072,9 +1101,7 @@ impl<M: InputModeKind> InputBaseState<M> {
                 if window.is_window_active() {
                     let focus_handle = input.focus_handle.clone();
                     if focus_handle.is_focused(window) {
-                        input.blink_cursor.update(cx, |blink_cursor, cx| {
-                            blink_cursor.start(cx);
-                        });
+                        input.start_blink_cursor(window, cx);
                     }
                 }
             }),
@@ -1102,9 +1129,15 @@ impl<M: InputModeKind> InputBaseState<M> {
             scroll_beyond_last_line: None,
             cursor_surrounding_lines: None,
             blink_cursor,
+            blink_window: Cell::new(None),
             undo_manager,
             inline_tokens: None,
             pending_token: None,
+            pending_tokens: None,
+            text_spans: std::rc::Rc::from([]),
+            typing_spans: None,
+            pending_spans: None,
+            span_styler: None,
             replaying_history: false,
             validated_token_edit: false,
             document_revision: 0,
@@ -1166,7 +1199,6 @@ impl<M: InputModeKind> InputBaseState<M> {
             gutter_side: Side::Left,
             gutter_order: GutterColumn::DEFAULT_ORDER,
             longest_line_width: Cell::new(None),
-            long_lines: Default::default(),
             editor_paddings: Edges::default(),
             deferred_scroll_offset: None,
             placeholder: SharedString::default(),
@@ -1182,13 +1214,13 @@ impl<M: InputModeKind> InputBaseState<M> {
             diagnostic_popover: None,
             spelling: None,
             context_menu_handler: None,
-            pending_context_menu: None,
             context_menu_offset: None,
             context_menu_hit: None,
             enable_context_menu: true,
             completion_inserting: false,
             overlay_action_handler: None,
             silent_replace_text: false,
+            value_memo: Default::default(),
             emit_events: true,
             _subscriptions,
             _pending_update: false,
@@ -1414,6 +1446,17 @@ impl<M: InputModeKind> InputBaseState<M> {
         &self,
         offset: usize,
     ) -> (usize, usize, Option<Point<Pixels>>) {
+        self.line_and_position_for_offset_with_affinity(offset, false)
+    }
+
+    /// Like [`Self::line_and_position_for_offset`], placing a caret that hangs on the
+    /// character before `offset` (see [`Self::cursor_line_end_affinity`]) when
+    /// `line_end_affinity` is set.
+    pub(super) fn line_and_position_for_offset_with_affinity(
+        &self,
+        offset: usize,
+        line_end_affinity: bool,
+    ) -> (usize, usize, Option<Point<Pixels>>) {
         let Some(last_layout) = &self.last_layout else {
             return (0, 0, None);
         };
@@ -1429,7 +1472,7 @@ impl<M: InputModeKind> InputBaseState<M> {
                 let prev_lines_offset = last_layout.visible_line_byte_offsets[vi];
                 let local_offset = offset.saturating_sub(prev_lines_offset).min(line.len());
                 let pos = line
-                    .position_for_index(local_offset, last_layout, false)
+                    .position_for_index(local_offset, last_layout, line_end_affinity)
                     .unwrap_or_else(|| point(px(0.), px(0.)));
                 let sub_line_index = (pos.y / line_height) as usize;
                 let adjusted_pos = point(pos.x + last_layout.text_origin_x, pos.y + y_offset);
@@ -1457,11 +1500,16 @@ impl<M: InputModeKind> InputBaseState<M> {
     ) {
         let content = value.into();
         self.inline_tokens = None;
+        self.text_spans = std::rc::Rc::from([]);
+        self.typing_spans = None;
+        self.display_map.stage_span_fonts(std::rc::Rc::from([]));
         self.undo_manager.set_ignoring(true);
         self.emit_events = false;
         self.replace_text(content.text().clone(), window, cx);
         self.ime_original_text = None;
+        self.install_spans(&content, cx);
         self.install_tokens(content);
+        self.document_revision = self.document_revision.wrapping_add(1);
         self.undo_manager.set_ignoring(false);
         self.emit_events = true;
 
@@ -1828,12 +1876,28 @@ impl<M: InputModeKind> InputBaseState<M> {
         self
     }
 
+    /// Moves with every change to the text or its spans (Quill patch), so a
+    /// caller can keep what it derived from them until it does.
+    pub fn document_revision(&self) -> u64 {
+        self.document_revision
+    }
+
     /// Return the value of the input field as an owned string.
     ///
-    /// The string is materialized on each call. See [`Self::text`] for the
-    /// [`Rope`] the state owns, which is borrowed and costs nothing to read.
+    /// The string is materialized once per edit (Quill patch). See
+    /// [`Self::text`] for the [`Rope`] the state owns, which is borrowed and
+    /// costs nothing to read.
     pub fn value(&self) -> SharedString {
-        SharedString::new(self.text.to_string())
+        let value = self
+            .value_memo
+            .take()
+            .unwrap_or_else(|| SharedString::new(self.text.to_string()));
+        debug_assert!(
+            self.text == value.as_ref(),
+            "a text edit kept the old value"
+        );
+        self.value_memo.set(Some(value.clone()));
+        value
     }
 
     /// Return the portion of the value within the input field that
@@ -1917,9 +1981,7 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Focus the input field.
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.focus_handle.focus(window, cx);
-        self.blink_cursor.update(cx, |cursor, cx| {
-            cursor.start(cx);
-        });
+        self.start_blink_cursor(window, cx);
     }
 
     /// Refresh the input, so the next render re-runs syntax highlighting and
@@ -1942,29 +2004,17 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     pub(super) fn select_left(&mut self, _: &SelectLeft, _: &mut Window, cx: &mut Context<Self>) {
         self.undo_manager.break_transaction_coalescing();
-        let mirrored = self.arrows_mirrored(cx);
-        self.select_all_cursors_to(
-            move |s, sel| {
-                if mirrored {
-                    s.next_boundary(sel.cursor_offset())
-                } else {
-                    s.previous_boundary(sel.cursor_offset())
-                }
-            },
+        self.select_all_cursors_to_with_affinity(
+            |s, sel| s.step_horizontally(sel.cursor_offset(), s.line_end_affinity_for(sel), true),
+            false,
             cx,
         );
     }
 
     pub(super) fn select_right(&mut self, _: &SelectRight, _: &mut Window, cx: &mut Context<Self>) {
-        let mirrored = self.arrows_mirrored(cx);
-        self.select_all_cursors_to(
-            move |s, sel| {
-                if mirrored {
-                    s.previous_boundary(sel.cursor_offset())
-                } else {
-                    s.next_boundary(sel.cursor_offset())
-                }
-            },
+        self.select_all_cursors_to_with_affinity(
+            |s, sel| s.step_horizontally(sel.cursor_offset(), s.line_end_affinity_for(sel), false),
+            false,
             cx,
         );
     }
@@ -1998,6 +2048,61 @@ impl<M: InputModeKind> InputBaseState<M> {
                     sel.column_anchor,
                     s.line_end_affinity_for(sel),
                     1,
+                )
+            },
+            true,
+            cx,
+        );
+    }
+
+    pub(super) fn select_page_up(
+        &mut self,
+        _: &SelectPageUp,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_single_line() {
+            return;
+        }
+        let Some(display_lines) = self.last_layout.as_ref().map(|l| self.page_step_lines(l)) else {
+            self.select_all_cursors_to_with_affinity(|_, _| (0, false), false, cx);
+            return;
+        };
+        self.select_all_cursors_to_with_affinity(
+            |s, sel| {
+                s.vertical_selection_target(
+                    sel.cursor_offset(),
+                    sel.column_anchor,
+                    s.line_end_affinity_for(sel),
+                    -display_lines,
+                )
+            },
+            true,
+            cx,
+        );
+    }
+
+    pub(super) fn select_page_down(
+        &mut self,
+        _: &SelectPageDown,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_single_line() {
+            return;
+        }
+        let Some(display_lines) = self.last_layout.as_ref().map(|l| self.page_step_lines(l)) else {
+            let end = self.text.len();
+            self.select_all_cursors_to_with_affinity(move |_, _| (end, false), false, cx);
+            return;
+        };
+        self.select_all_cursors_to_with_affinity(
+            |s, sel| {
+                s.vertical_selection_target(
+                    sel.cursor_offset(),
+                    sel.column_anchor,
+                    s.line_end_affinity_for(sel),
+                    display_lines,
                 )
             },
             true,
@@ -2074,15 +2179,11 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx: &mut Context<Self>,
     ) {
         self.undo_manager.break_transaction_coalescing();
-        let mirrored = self.arrows_mirrored(cx);
-        self.select_all_cursors_to(
-            move |s, sel| {
-                if mirrored {
-                    s.next_end_of_word_at(sel.cursor_offset())
-                } else {
-                    s.previous_start_of_word_at(sel.cursor_offset())
-                }
+        self.select_all_cursors_to_with_affinity(
+            |s, sel| {
+                s.step_word_horizontally(sel.cursor_offset(), s.line_end_affinity_for(sel), true)
             },
+            false,
             cx,
         );
     }
@@ -2094,15 +2195,11 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx: &mut Context<Self>,
     ) {
         self.undo_manager.break_transaction_coalescing();
-        let mirrored = self.arrows_mirrored(cx);
-        self.select_all_cursors_to(
-            move |s, sel| {
-                if mirrored {
-                    s.previous_start_of_word_at(sel.cursor_offset())
-                } else {
-                    s.next_end_of_word_at(sel.cursor_offset())
-                }
+        self.select_all_cursors_to_with_affinity(
+            |s, sel| {
+                s.step_word_horizontally(sel.cursor_offset(), s.line_end_affinity_for(sel), false)
             },
+            false,
             cx,
         );
     }
@@ -2509,7 +2606,15 @@ impl<M: InputModeKind> InputBaseState<M> {
         self.delete_selections(
             false,
             EditIntent::Backspace,
-            |s, offset| s.previous_boundary(offset)..offset,
+            // QUILL: after a Hebrew or Arabic point (niqqud, harakat) Backspace
+            // takes that point alone, so a writer fixing a vowel keeps the
+            // letter; anything else goes a grapheme at a time.
+            |s, offset| match s.text.chars_at(offset).reversed().next() {
+                Some(c) if crate::text_boundary::is_detachable_point(c) => {
+                    offset.saturating_sub(c.len_utf8())..offset
+                }
+                _ => s.previous_boundary(offset)..offset,
+            },
             window,
             cx,
         );
@@ -2828,9 +2933,6 @@ impl<M: InputModeKind> InputBaseState<M> {
         if self.disabled {
             return;
         }
-        if crate::GlobalState::is_in_deferred_context(cx) {
-            return;
-        }
 
         self.context_menu_offset = Some(offset);
         self.context_menu_hit = hit;
@@ -3102,14 +3204,15 @@ impl<M: InputModeKind> InputBaseState<M> {
             return;
         }
 
-        // Show Mouse context menu
+        // Show Mouse context menu on press so pointer drift between down and
+        // up (or a mismatched button release) cannot drop the menu.
         if event.button == MouseButton::Right {
             if self.enable_context_menu {
                 let hit = self.hit_test(event.position);
                 if !self.active_selection().contains(offset) {
                     self.move_to(offset, None, cx);
                 }
-                self.pending_context_menu = Some((event.position, offset, hit));
+                self.handle_right_click_menu(event.position, offset, hit, window, cx);
             }
             return;
         }
@@ -3117,7 +3220,9 @@ impl<M: InputModeKind> InputBaseState<M> {
         // Multi-cursor placement, multi-line only.
         if self.is_multi_line() && event.button == MouseButton::Left {
             if event.modifiers.alt
-                && (event.modifiers.shift || (cfg!(target_os = "linux") && event.modifiers.control))
+                && (event.modifiers.shift
+                    || (cfg!(any(target_os = "linux", target_os = "freebsd"))
+                        && event.modifiers.control))
             {
                 // Alt+Shift starts a block; Linux also accepts Ghostty's Ctrl+Alt.
                 // Mark selecting so the drag handler extends the block.
@@ -3143,15 +3248,10 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     pub(super) fn on_mouse_up(
         &mut self,
-        event: &MouseUpEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        _event: &MouseUpEvent,
+        _window: &mut Window,
+        _cx: &mut Context<Self>,
     ) {
-        if event.button == MouseButton::Right {
-            if let Some((position, offset, hit)) = self.pending_context_menu.take() {
-                self.handle_right_click_menu(position, offset, hit, window, cx);
-            }
-        }
         if self.active_selection().is_empty() {
             self.active_selection_mut().reversed = false;
         }
@@ -3624,6 +3724,8 @@ impl<M: InputModeKind> InputBaseState<M> {
         {
             let line = &last_layout.lines[vi];
             let local_offset = offset.saturating_sub(last_layout.visible_line_byte_offsets[vi]);
+            // A right-to-left paragraph rests against the right edge: no margin there.
+            let safety_margin = if line.is_rtl() { px(0.) } else { safety_margin };
             if let Some(pos) = line.position_for_index(local_offset, last_layout, false) {
                 let bounds_width = last_layout.text_width;
                 let col_offset_x = pos.x;
@@ -3717,7 +3819,7 @@ impl<M: InputModeKind> InputBaseState<M> {
 
         let texts = self.selected_texts();
 
-        cx.write_to_clipboard(ClipboardItem::new_string(texts.join("\n")));
+        cx.write_to_clipboard(self.clipboard_item(texts.join("\n")));
     }
 
     pub(super) fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
@@ -3727,7 +3829,7 @@ impl<M: InputModeKind> InputBaseState<M> {
 
         let texts = self.selected_texts();
 
-        cx.write_to_clipboard(ClipboardItem::new_string(texts.join("\n")));
+        cx.write_to_clipboard(self.clipboard_item(texts.join("\n")));
 
         self.undo_manager.set_pending_intent(EditIntent::Atomic);
         self.replace_text_in_range_silent(None, "", window, cx);
@@ -3795,6 +3897,12 @@ impl<M: InputModeKind> InputBaseState<M> {
         let Some(mut new_text) = clipboard.text().filter(|text| !text.is_empty()) else {
             return;
         };
+        // A copy from an input with formatting spans or tokens carries them;
+        // paste restores them into a single selection (Quill patch).
+        if self.selections.is_single() && self.paste_rich(&clipboard, &new_text, window, cx) {
+            self.scroll_to(self.cursor(), None, cx);
+            return;
+        }
         // A paste is one atomic edit, never part of a typing run.
         self.undo_manager.set_pending_intent(EditIntent::Atomic);
 
@@ -3900,8 +4008,10 @@ impl<M: InputModeKind> InputBaseState<M> {
         selection_before: CursorSelection,
         selection_after: Option<CursorSelection>,
     ) -> bool {
+        let revision = self.document_revision;
         self.document_revision = self.document_revision.wrapping_add(1);
         let token_delta = self.edit_tokens(range, new_text.len());
+        let span_snapshot = self.edit_spans(range, new_text, revision);
         if self.undo_manager.is_ignoring() {
             return false;
         }
@@ -3931,6 +4041,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         let open_transaction = self.undo_manager.has_open_transaction();
         let mut change = Change::new(range, &old_text, new_range, new_text);
         change.token_delta = token_delta;
+        change.spans = span_snapshot;
         let recorded = self.undo_manager.record_transaction(change, intent);
         // A batch records its own cursor sets. This covers a change that is a
         // transaction on its own.
@@ -3964,13 +4075,18 @@ impl<M: InputModeKind> InputBaseState<M> {
             cx.propagate();
             return;
         };
-        let token_aware = self.inline_tokens.is_some()
-            || replay
-                .changes
-                .iter()
-                .any(|change| change.token_delta.is_some());
-
-        if !self.is_multi_line() {
+        // QUILL: formatting spans replay change by change (`text_spans` moves
+        // with each one), so a span-aware replay takes the per-change path.
+        let span_aware = !self.text_spans.is_empty()
+            || replay.changes.iter().any(|change| change.spans.is_some());
+        if !self.is_multi_line() || span_aware {
+            let token_aware = self.inline_tokens.is_some()
+                || !self.text_spans.is_empty()
+                || replay
+                    .changes
+                    .iter()
+                    .any(|change| change.token_delta.is_some() || change.spans.is_some());
+            let spans_before = self.text_spans.clone();
             let emit_events = self.emit_events;
             if token_aware {
                 self.emit_events = false;
@@ -3984,10 +4100,21 @@ impl<M: InputModeKind> InputBaseState<M> {
                 } else {
                     (change.old_range.into(), &change.new_text)
                 };
-                let range_utf16 = self.range_to_utf16(&range);
-                self.replace_text_in_range_silent(Some(range_utf16), text, window, cx);
-                self.replay_tokens(&range, text.len(), change.token_delta.as_deref(), undo);
+                if !change.is_span_only() {
+                    let range_utf16 = self.range_to_utf16(&range);
+                    self.replace_text_in_range_silent(Some(range_utf16), text, window, cx);
+                    self.replay_tokens(&range, text.len(), change.token_delta.as_deref(), undo);
+                }
+                if let Some(spans) = &change.spans {
+                    self.text_spans = if undo {
+                        spans.before.clone()
+                    } else {
+                        spans.after.clone()
+                    };
+                }
             }
+            self.document_revision = self.document_revision.wrapping_add(1);
+            self.refresh_span_layout(&spans_before, true, cx);
             self.restore_selections(replay.selections);
             self.mode
                 .restore_auto_closed_pairs(replay.auto_closed_pairs.unwrap_or_default());
@@ -4009,6 +4136,12 @@ impl<M: InputModeKind> InputBaseState<M> {
             cx.notify();
             return;
         }
+
+        let token_aware = self.inline_tokens.is_some()
+            || replay
+                .changes
+                .iter()
+                .any(|change| change.token_delta.is_some());
 
         // Multi-line batched replay: apply all text replacements first, flush
         // annotations/folds/wrap-map once per monotonic disjoint run (typically 1),
@@ -4143,6 +4276,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             }
 
             let old_text = self.text.clone();
+            self.value_memo.take();
             self.text.replace(range.clone(), new_text);
             self.document_revision = self.document_revision.wrapping_add(1);
             if token_aware {
@@ -4358,6 +4492,13 @@ impl<M: InputModeKind> InputBaseState<M> {
         } else {
             f64::from(f32::from(self.scroll_size.height))
         }
+    }
+
+    /// The font and size the input lays its text out with, so an overlay
+    /// (an inline bot's hint) can match it.
+    pub fn text_style(&self) -> (gpui::Font, gpui::Pixels) {
+        let (font, size) = self.display_map.font();
+        (font.clone(), size)
     }
 
     /// Laid-out line height; `None` before first layout.
@@ -4627,6 +4768,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             }
 
             // Check if mouse is in this line's bounds
+            let pos = line_layout.nearest_laid_out(pos, line_height);
             if let Some((local_index, line_end_affinity)) =
                 line_layout.closest_index_for_position(pos, last_layout)
             {
@@ -4886,17 +5028,55 @@ impl<M: InputModeKind> InputBaseState<M> {
 
     /// Returns the true to let InputElement to render cursor, when Input is focused and current BlinkCursor is visible.
     pub(crate) fn show_cursor(&self, window: &Window, cx: &App) -> bool {
+        self.caret_can_show(window, cx) && !self.disabled && self.blink_cursor.read(cx).visible()
+    }
+
+    /// QUILL: whether the caret can be drawn at all in `window`: the field
+    /// is focused there, or its context menu keeps it looking focused, and
+    /// the window is active. A blink is only worth its redraws while this
+    /// holds.
+    fn caret_can_show(&self, window: &Window, cx: &App) -> bool {
         (self.focus_handle.is_focused(window) || M::is_context_menu_open(self, cx))
-            && !self.disabled
-            && self.blink_cursor.read(cx).visible()
             && window.is_window_active()
     }
 
-    fn on_focus(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    /// QUILL: keep the caret's blink running exactly while the caret can
+    /// show in `window`, the window painting the field. That need not be
+    /// the window the field was made in, the one its focus and activation
+    /// listeners watch (a call window's message field is made by the main
+    /// window). So the paint starts a blink no listener started (its window
+    /// came back to the front, the field was focused there) and stops one
+    /// that shows nothing (the window went behind another app, or the field
+    /// lost its focus or its menu there). Only the window that started a
+    /// blink stops it, so a field painted in two windows can't have them
+    /// take turns.
+    pub(super) fn sync_blink(&self, window: &Window, cx: &mut Context<Self>) {
+        let can_show = self.caret_can_show(window, cx);
+        let blinking = self.blink_cursor.read(cx).is_blinking();
+        if can_show && !blinking {
+            self.start_blink_cursor(window, cx);
+        } else if !can_show && blinking && self.blink_window.get() == Some(window.window_handle()) {
+            self.blink_cursor.update(cx, |cursor, cx| cursor.stop(cx));
+        }
+    }
+
+    fn on_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_blink_cursor(window, cx);
+        cx.emit(InputEvent::Focus);
+    }
+
+    /// QUILL: start the caret's blink in an active window only. An inactive
+    /// one never shows the caret (`show_cursor`), so a blink there redrew
+    /// the window twice a second for nothing and kept it from going idle.
+    /// Activating the window starts it.
+    fn start_blink_cursor(&self, window: &Window, cx: &mut Context<Self>) {
+        if !window.is_window_active() {
+            return;
+        }
+        self.blink_window.set(Some(window.window_handle()));
         self.blink_cursor.update(cx, |cursor, cx| {
             cursor.start(cx);
         });
-        cx.emit(InputEvent::Focus);
     }
 
     fn on_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -5261,6 +5441,50 @@ impl<M: InputModeKind> InputBaseState<M> {
         })
     }
 
+    /// The rectangle the caret is drawn at, in window coordinates, with its affinity: at a
+    /// direction change in bidirectional text the caret offset has two places on screen, and
+    /// this is the one the caret is in (the plain [`Self::range_to_bounds`] of an empty range
+    /// is always the leading one). `None` when the caret is not laid out.
+    pub fn caret_bounds(&self) -> Option<Bounds<Pixels>> {
+        let last_layout = self.last_layout.as_ref()?;
+        let last_bounds = self.last_bounds?;
+        let (_, _, pos) = self.line_and_position_for_offset_with_affinity(
+            self.cursor(),
+            self.cursor_line_end_affinity,
+        );
+        let pos = last_bounds.origin + pos?;
+        Some(Bounds::new(
+            pos,
+            gpui::size(px(0.), last_layout.line_height),
+        ))
+    }
+
+    /// Whether the caret hangs on the character before its offset: at the end of a soft
+    /// wrapped row, or on the near side of a direction change (see [`Self::caret_bounds`]).
+    pub fn caret_hangs_on_previous_character(&self) -> bool {
+        self.cursor_line_end_affinity
+    }
+
+    /// Return the rendered rectangles of a UTF-8 byte range in the current input contents, in
+    /// window coordinates: one per visual line the range crosses, and several on one line where
+    /// the range crosses a direction change in bidirectional text (a logical range is not one
+    /// visual interval there). Empty when the range is not currently laid out or visible.
+    pub fn range_to_rects(&self, range: &Range<usize>) -> Vec<Bounds<Pixels>> {
+        let (Some(last_layout), Some(last_bounds)) =
+            (self.last_layout.as_ref(), self.last_bounds.as_ref())
+        else {
+            return Vec::new();
+        };
+        let Some(corners) = TextElement::<M>::layout_range_corners(range, last_layout) else {
+            return Vec::new();
+        };
+        let origin = last_bounds.origin + point(last_layout.text_origin_x, px(0.));
+        corners
+            .into_iter()
+            .map(|c| Bounds::from_corners(origin + c.top_left, origin + c.bottom_right))
+            .collect()
+    }
+
     /// Replace text in range in silent.
     ///
     /// This will not trigger any UI interaction, such as auto-completion.
@@ -5373,6 +5597,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         for (range, new_text) in &sorted {
             let old_text = self.text.clone();
             self.mode.adjust_auto_closed_pair(range, new_text.len());
+            self.value_memo.take();
             self.text.replace(range.clone(), new_text);
 
             recorded |= self.push_history(
@@ -5760,6 +5985,9 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         if !self.is_editable() {
             return;
         }
+        // An edit places the caret by text offset: it no longer hangs on the character before
+        // a direction change it may have been parked at.
+        self.cursor_line_end_affinity = false;
         let selection_before = *self.active_selection();
         // Committing a composition ends the transaction it opened, whether or
         // not the platform follows up with `unmark_text`.
@@ -5881,6 +6109,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
             self.last_input_edits.clear();
         }
         self.mode.adjust_auto_closed_pair(&range, new_text.len());
+        self.value_memo.take();
         self.text.replace(range.clone(), new_text);
 
         let mut new_offset = (range.start + new_text.len()).min(self.text.len());
@@ -5901,6 +6130,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
                 && !self.is_valid_input(&pending_text, cx)
                 && self.is_valid_input(&old_text.to_string(), cx)
             {
+                self.value_memo.take();
                 self.text = old_text;
                 return;
             }
@@ -5910,6 +6140,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
                     .mask_pattern
                     .mask_with_cursor(&pending_text, new_offset);
                 mask_changed = mask_text.as_str() != pending_text;
+                self.value_memo.take();
                 self.text = Rope::from(mask_text.as_str());
                 new_offset = masked_offset;
             }
@@ -6017,6 +6248,9 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         if !self.is_editable() {
             return;
         }
+        // An edit places the caret by text offset: it no longer hangs on the character before
+        // a direction change it may have been parked at.
+        self.cursor_line_end_affinity = false;
         let selection_before = *self.active_selection();
 
         // A change in editability can discard the transaction for a live preedit.
@@ -6058,6 +6292,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
         // the most recent change after it.
         self.last_input_edits.clear();
         self.mode.adjust_auto_closed_pair(&range, new_text.len());
+        self.value_memo.take();
         self.text.replace(range.clone(), new_text);
 
         if self.is_single_line() {
@@ -6068,6 +6303,7 @@ impl<M: InputModeKind> EntityInputHandler for InputBaseState<M> {
                 && !self.is_valid_input(&pending_text, cx)
                 && self.is_valid_input(&old_text.to_string(), cx)
             {
+                self.value_memo.take();
                 self.text = old_text;
                 if opens_transaction {
                     self.undo_manager.commit_transaction();
@@ -6450,6 +6686,8 @@ impl<M: InputModeKind> InputBaseState<M> {
                     .on_action(window.listener_for(&entity, InputBaseState::select_down))
                     .on_action(window.listener_for(&entity, InputBaseState::page_up))
                     .on_action(window.listener_for(&entity, InputBaseState::page_down))
+                    .on_action(window.listener_for(&entity, InputBaseState::select_page_up))
+                    .on_action(window.listener_for(&entity, InputBaseState::select_page_down))
                     .on_action(window.listener_for(&entity, InputBaseState::add_cursor_above))
                     .on_action(window.listener_for(&entity, InputBaseState::add_cursor_below))
             })
@@ -7899,7 +8137,7 @@ mod tests {
         ) -> Self {
             let input_slot = std::rc::Rc::new(std::cell::RefCell::new(None));
             let window = cx.update(|cx| {
-                cx.open_window(Default::default(), {
+                cx.open_window_sync(Default::default(), {
                     let input_slot = input_slot.clone();
                     move |window, cx| {
                         // Set up the theme first
@@ -7912,9 +8150,15 @@ mod tests {
                         cx.new(|_| TestRoot(input_slot.borrow().clone().unwrap()))
                     }
                 })
+                .unwrap()
             });
-            let window = cx.foreground_executor().block_test(window).unwrap();
             let input = input_slot.take();
+            // QUILL: the caret blinks in an active window only, as a real
+            // window that takes a click or a key is.
+            window
+                .update(cx, |_, window, _| window.activate_window())
+                .unwrap();
+            cx.run_until_parked();
 
             Self {
                 input: input.unwrap(),
@@ -8784,13 +9028,23 @@ mod tests {
             assert!(input.read(cx).has_selection_focus(window, cx));
         });
 
+        // An open deferred popover must not drop the input's context menu.
+        cx.update(|window, cx| {
+            let _popover = crate::GlobalState::register_deferred_popover(cx);
+            assert!(crate::GlobalState::is_in_deferred_context(cx));
+            input.update(cx, |state, cx| {
+                state.handle_right_click_menu(point(px(0.), px(0.)), 0, None, window, cx);
+            });
+        });
+        assert_eq!(calls.get(), 3);
+
         cx.update(|window, cx| {
             input.update(cx, |state, cx| {
                 state.disabled = true;
                 state.handle_right_click_menu(point(px(0.), px(0.)), 0, None, window, cx);
             })
         });
-        assert_eq!(calls.get(), 2);
+        assert_eq!(calls.get(), 3);
     }
 
     #[gpui::test]
@@ -9180,7 +9434,7 @@ mod tests {
         let search_requests = Rc::new(Cell::new(0));
         let editor_slot = std::rc::Rc::new(std::cell::RefCell::new(None));
         let window = cx.update(|cx| {
-            cx.open_window(Default::default(), {
+            cx.open_window_sync(Default::default(), {
                 let editor_slot = editor_slot.clone();
                 let search_requests = search_requests.clone();
                 move |window, cx| {
@@ -9196,8 +9450,8 @@ mod tests {
                     })
                 }
             })
+            .unwrap()
         });
-        let window = cx.foreground_executor().block_test(window).unwrap();
         let editor = editor_slot.take();
         let editor = editor.unwrap();
         let mut cx = VisualTestContext::from_window(window.into(), cx);
@@ -13048,7 +13302,7 @@ mod tests {
                 shift: true,
                 ..Default::default()
             },
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             gpui::Modifiers {
                 alt: true,
                 control: true,
@@ -13239,10 +13493,13 @@ mod tests {
         let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
         setup_cursors(&mut cx, &view.input, "a|b");
         cx.update(|window, cx| {
-            view.input.update(cx, |state, cx| {
-                state.focus(window, cx);
-                state.pause_blink_cursor(cx);
-            });
+            view.input.update(cx, |state, cx| state.focus(window, cx));
+        });
+        // The focus observer restarts the blink once the focus lands.
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            view.input
+                .update(cx, |state, cx| state.pause_blink_cursor(cx));
         });
         cx.run_until_parked();
         cx.executor()
@@ -13360,9 +13617,11 @@ mod tests {
         cx.run_until_parked();
 
         // Pressing elsewhere in the focused input, in the hidden phase of the
-        // blink, shows the caret again at the press.
+        // blink, shows the caret again at the press. The focus observer
+        // restarted the blink from a shown caret after the first press, so
+        // the hidden phase begins one 500 ms interval later.
         cx.executor()
-            .advance_clock(std::time::Duration::from_millis(400));
+            .advance_clock(std::time::Duration::from_millis(600));
         cx.run_until_parked();
         assert!(!visible(&mut cx));
         let second = position(px(30.), &mut cx);
@@ -13373,6 +13632,154 @@ mod tests {
         cx.run_until_parked();
         assert!(visible(&mut cx));
         cx.simulate_mouse_up(second, MouseButton::Left, Default::default());
+    }
+
+    /// QUILL: how many times the input repaints over three seconds of the
+    /// test clock, with nothing else going on: six while the caret blinks.
+    fn caret_repaints<M: InputModeKind>(
+        input: &Entity<InputBaseState<M>>,
+        cx: &mut VisualTestContext,
+    ) -> usize {
+        let repaints = Rc::new(Cell::new(0));
+        let _watch = cx.update(|_, cx| {
+            let repaints = repaints.clone();
+            cx.observe(input, move |_, _| repaints.set(repaints.get() + 1))
+        });
+        for _ in 0..6 {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(500));
+            cx.run_until_parked();
+        }
+        repaints.get()
+    }
+
+    /// QUILL: the blur handler leaves the caret blinking while the completion
+    /// menu is open, so the menu keeps the field looking focused. A window
+    /// deactivated with the menu open stopped the blink no more, and the
+    /// inactive window, which never shows the caret, repainted twice a second.
+    #[gpui::test]
+    fn an_open_completion_menu_does_not_blink_the_caret_in_the_background(cx: &mut TestAppContext) {
+        let view = InputView::<EditorMode>::new(cx);
+        let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
+        cx.update(|window, cx| {
+            view.input.update(cx, |state, cx| state.focus(window, cx));
+        });
+        cx.run_until_parked();
+        view.input.update(&mut cx, |state, _| {
+            state.extras.context_menu_content.completion.open = true;
+        });
+        assert!(caret_repaints(&view.input, &mut cx) >= 5, "it blinks");
+
+        cx.deactivate_window();
+        assert_eq!(
+            caret_repaints(&view.input, &mut cx),
+            0,
+            "no blink while inactive"
+        );
+        view.input.read_with(&cx, |state, cx| {
+            assert!(state.is_context_menu_open(cx), "the menu stays open");
+        });
+
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        assert!(
+            caret_repaints(&view.input, &mut cx) >= 5,
+            "it blinks once active"
+        );
+        view.input
+            .update(&mut cx, |state, cx| state.hide_context_menu(cx));
+        cx.run_until_parked();
+        assert!(
+            caret_repaints(&view.input, &mut cx) >= 5,
+            "and after the menu closes"
+        );
+    }
+
+    /// QUILL: a field that loses its focus while the completion menu is open
+    /// keeps blinking under the menu, and stops once the menu closes.
+    #[gpui::test]
+    fn a_caret_blinking_under_its_menu_stops_when_the_menu_closes_without_focus(
+        cx: &mut TestAppContext,
+    ) {
+        let view = InputView::<EditorMode>::new(cx);
+        let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
+        cx.update(|window, cx| {
+            view.input.update(cx, |state, cx| state.focus(window, cx));
+        });
+        cx.run_until_parked();
+        view.input.update(&mut cx, |state, _| {
+            state.extras.context_menu_content.completion.open = true;
+        });
+        cx.update(|window, cx| window.blur(cx));
+        cx.run_until_parked();
+        assert!(
+            caret_repaints(&view.input, &mut cx) >= 5,
+            "the menu keeps the caret blinking"
+        );
+
+        view.input
+            .update(&mut cx, |state, cx| state.hide_context_menu(cx));
+        cx.run_until_parked();
+        // The next blink finds nothing to show and stops.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(500));
+        cx.run_until_parked();
+        assert_eq!(
+            caret_repaints(&view.input, &mut cx),
+            0,
+            "no blink left behind"
+        );
+    }
+
+    /// QUILL: a field drawn in another window than the one it was made in
+    /// (a call window's message field is made by the main window) blinks by
+    /// the window it is drawn in: not while that window is behind another
+    /// app, again when it comes back, and not once the field loses its focus
+    /// there. The focus and activation listeners watch the window the field
+    /// was made in, so nothing started the blink again on the way back and
+    /// the caret stayed hidden until a click.
+    #[gpui::test]
+    fn a_field_drawn_in_another_window_blinks_by_that_window(cx: &mut TestAppContext) {
+        let view = InputView::<InputMode>::build(cx, |state| state);
+        let input = view.input.clone();
+        let other = cx.update(|cx| {
+            cx.open_window_sync(Default::default(), |_, cx| cx.new(|_| TestRoot(input)))
+                .unwrap()
+        });
+        other
+            .update(cx, |_, window, _| window.activate_window())
+            .unwrap();
+        let mut cx = VisualTestContext::from_window(other.into(), cx);
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            view.input.update(cx, |state, cx| state.focus(window, cx));
+        });
+        cx.run_until_parked();
+        assert!(caret_repaints(&view.input, &mut cx) >= 5, "it blinks");
+
+        cx.deactivate_window();
+        assert_eq!(
+            caret_repaints(&view.input, &mut cx),
+            0,
+            "not behind another app"
+        );
+
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        let shown = cx.update(|window, cx| view.input.read(cx).show_cursor(window, cx));
+        assert!(shown, "the caret is back with its window");
+        assert!(
+            caret_repaints(&view.input, &mut cx) >= 5,
+            "and blinks again"
+        );
+
+        cx.update(|window, cx| window.blur(cx));
+        cx.run_until_parked();
+        assert_eq!(
+            caret_repaints(&view.input, &mut cx),
+            0,
+            "not once it loses its focus"
+        );
     }
 
     #[gpui::test]
@@ -13559,16 +13966,16 @@ mod tests {
         cx.update(|window, cx| {
             view.input.update(cx, |state, cx| state.focus(window, cx));
         });
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         cx.simulate_keystrokes("alt-shift-right");
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
         cx.simulate_keystrokes("ctrl-shift-right");
         cx.simulate_keystrokes("x");
         assert_cursors(&mut cx, &view.input, "one x|\none x|");
         setup_cursors(&mut cx, &view.input, "one two|\none two|");
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "freebsd"))]
         cx.simulate_keystrokes("alt-shift-left");
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "freebsd")))]
         cx.simulate_keystrokes("ctrl-shift-left");
         cx.simulate_keystrokes("x");
         assert_cursors(&mut cx, &view.input, "one x|\none x|");
@@ -13587,9 +13994,9 @@ mod tests {
         cx.simulate_keystrokes("ctrl-alt-up");
         #[cfg(not(target_os = "windows"))]
         cx.simulate_keystrokes("alt-shift-up");
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         cx.simulate_keystrokes("shift-right");
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         cx.simulate_keystrokes("alt-shift-right");
         view.input.read_with(&cx, |state, _| {
             assert_eq!(
@@ -13601,9 +14008,9 @@ mod tests {
                 vec![4..5, 1..2]
             );
         });
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         cx.simulate_keystrokes("shift-left shift-left");
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         cx.simulate_keystrokes("alt-shift-left alt-shift-left");
         view.input.read_with(&cx, |state, _| {
             assert_eq!(
@@ -13742,111 +14149,6 @@ mod tests {
                 assert_eq!(state.selections(), vec![(4..7, true)]);
             });
         });
-    }
-
-    /// A long monospace line is shaped only around the viewport, while carets,
-    /// hit testing and the scroll extent keep exact cell geometry across the whole line.
-    #[gpui::test]
-    fn long_monospace_lines_shape_only_their_visible_window(cx: &mut TestAppContext) {
-        let view = InputView::build_editor(cx, |state| {
-            let mut long_lines = state.long_lines.borrow_mut();
-            long_lines.forced_advance = Some(px(8.));
-            long_lines.trust_shaped_windows = true;
-            drop(long_lines);
-            state.soft_wrap(false)
-        });
-        let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
-        let input = view.input;
-        let ascii = "abcdefghij".repeat(1000);
-        let czech = "žluťoučký kůň ".repeat(400);
-        let text = format!("short\n{ascii}\n{czech}\n");
-        cx.update(|window, cx| {
-            input.update(cx, |state, cx| state.set_value(text.as_str(), window, cx));
-        });
-        cx.run_until_parked();
-
-        let advance =
-            cx.update(|window, cx| input.read(cx).long_lines.borrow_mut().advance(window));
-        let advance = advance.expect("the forced test cell advance is used");
-
-        input.read_with(&cx, |state, _| {
-            let layout = state.last_layout.as_ref().unwrap();
-            assert!(!layout.line(0).unwrap().wrapped_lines[0].is_windowed());
-            for row in [1, 2] {
-                let line = layout.line(row).unwrap();
-                let row_line = &line.wrapped_lines[0];
-                assert!(row_line.is_windowed(), "row {row} should be windowed");
-                let shaped: usize = row_line.shaped_ranges().iter().map(|r| r.len()).sum();
-                assert!(shaped < 2_000, "row {row} shaped {shaped} bytes");
-                let columns = row_line.text.chars().count();
-                // Exact geometry far outside the shaped window.
-                assert_eq!(row_line.width, advance * columns as f32);
-                let (byte, _) = row_line.text.char_indices().nth(3_000).unwrap();
-                assert_eq!(row_line.x_for_index(byte), advance * 3_000.);
-                assert_eq!(row_line.closest_index_for_x(advance * 3_000.2), byte);
-            }
-            let longest = state.scroll_size.width;
-            assert!(
-                longest >= advance * 10_000.,
-                "scroll extent covers the long line"
-            );
-        });
-
-        // Jump to the end of the long line: the frame must shape the window around the caret.
-        let end = 6 + ascii.len();
-        cx.update(|window, cx| {
-            input.update(cx, |state, cx| {
-                state.set_selected_range_with_direction(end..end, false, cx);
-                state.focus(window, cx);
-            });
-        });
-        cx.run_until_parked();
-        input.read_with(&cx, |state, _| {
-            let layout = state.last_layout.as_ref().unwrap();
-            let row_line = &layout.line(1).unwrap().wrapped_lines[0];
-            let shaped = row_line.shaped_ranges();
-            assert!(
-                shaped.iter().any(|range| range.end == ascii.len()),
-                "the window follows the caret to the line end: {shaped:?}"
-            );
-        });
-    }
-
-    /// A shaped window whose glyphs leave the cell grid (here: the test text system's zero-wide
-    /// glyphs, standing in for a bold or italic face with a different advance) is not joined to
-    /// the cell-measured rest of the line: the line falls back to full shaping.
-    #[gpui::test]
-    fn long_lines_whose_window_leaves_the_cell_grid_are_shaped_in_full(cx: &mut TestAppContext) {
-        let view = InputView::build_editor(cx, |state| {
-            state.long_lines.borrow_mut().forced_advance = Some(px(8.));
-            state.soft_wrap(false)
-        });
-        let mut cx = VisualTestContext::from_window(view.window_handle.into(), cx);
-        let input = view.input;
-        let ascii = "abcdefghij".repeat(1000);
-        let text = format!("short\n{ascii}\n");
-        cx.update(|window, cx| {
-            input.update(cx, |state, cx| state.set_value(text.as_str(), window, cx));
-        });
-        cx.run_until_parked();
-
-        for _ in 0..2 {
-            input.read_with(&cx, |state, _| {
-                let layout = state.last_layout.as_ref().unwrap();
-                let row_line = &layout.line(1).unwrap().wrapped_lines[0];
-                assert!(
-                    !row_line.is_windowed(),
-                    "the off-grid window must not be used"
-                );
-                assert_eq!(row_line.shaped_ranges(), vec![0..ascii.len()]);
-            });
-            // The next frame keeps the full-shaping path for the rejected line.
-            cx.update(|window, cx| {
-                input.update(cx, |_, cx| cx.notify());
-                window.refresh();
-            });
-            cx.run_until_parked();
-        }
     }
 
     #[gpui::test]
@@ -15866,10 +16168,15 @@ mod tests {
         });
         assert_eq!(selection(&mut cx).2, text.find(' ').unwrap());
 
-        // Left to right keeps the logical meaning.
+        // QUILL: the paragraph's own direction decides, not the layout direction, so a
+        // right-to-left paragraph in a left-to-right window still steps toward its start.
+        // Nothing has been drawn here, so this also covers the step before the first layout.
         cx.update(|_, cx| crate::LayoutDirection::Ltr.set_global(cx));
         place(&mut cx, 4);
         cx.update(|window, cx| input.update(cx, |s, cx| s.right(&MoveRight, window, cx)));
+        assert_eq!(selection(&mut cx).2, 2);
+        place(&mut cx, 4);
+        cx.update(|window, cx| input.update(cx, |s, cx| s.left(&MoveLeft, window, cx)));
         assert_eq!(selection(&mut cx).2, 6);
     }
 
@@ -15919,36 +16226,10 @@ mod tests {
         });
         assert_eq!(selection(&mut cx).2, 5);
 
-        // Mixed content follows the line's paragraph direction (first strong
-        // character), and repeated presses keep crossing run boundaries.
-        let latin_first = "abc مرحبا";
-        place(&mut cx, latin_first, 0);
-        for _ in 0..3 {
-            cx.update(|window, cx| {
-                input.update(cx, |s, cx| s.select_right(&SelectRight, window, cx))
-            });
-        }
-        assert_eq!(selection(&mut cx), (0, 3, 3));
-        place(&mut cx, latin_first, 3);
-        for _ in 0..3 {
-            cx.update(|window, cx| input.update(cx, |s, cx| s.right(&MoveRight, window, cx)));
-        }
-        assert_eq!(selection(&mut cx).2, 8);
-
-        // A right-to-left paragraph with a Latin word stays mirrored, and Left
-        // walks out of the Latin word without bouncing back.
-        let arabic_first = "مرحبا abc";
-        let latin = arabic_first.find('a').unwrap();
-        place(&mut cx, arabic_first, latin + 1);
-        for _ in 0..3 {
-            cx.update(|window, cx| input.update(cx, |s, cx| s.left(&MoveLeft, window, cx)));
-        }
-        assert_eq!(selection(&mut cx).2, arabic_first.len());
-        place(&mut cx, arabic_first, latin);
-        for _ in 0..3 {
-            cx.update(|window, cx| input.update(cx, |s, cx| s.right(&MoveRight, window, cx)));
-        }
-        assert_eq!(selection(&mut cx).2, latin - 5);
+        // QUILL: upstream's mixed-direction cases (a Latin run inside an Arabic
+        // paragraph and the reverse) step logically there; Quill's carets step
+        // in visual order in mixed lines (`test_rtl_arrow_keys_move_visually`),
+        // so only the pure left-to-right cases above are upstream's contract.
     }
 
     /// The Input's own row layout maps the logical ends of an RTL line to the
@@ -16473,6 +16754,76 @@ mod tests {
             !handle.is_open(),
             "first Escape on an empty input should close the dialog"
         );
+    }
+
+    #[gpui::test]
+    fn test_page_keys_reach_edges_and_select_in_textarea(cx: &mut TestAppContext) {
+        cx.update(crate::init);
+        let view = multi_line(cx);
+        let mut vcx = VisualTestContext::from_window(view.window_handle.into(), cx);
+        let input = view.input.clone();
+
+        // Single-line draft in a multi-line textarea: PageUp reaches 0, PageDown reaches end,
+        // and Shift+PageUp/PageDown select to 0 and end.
+        vcx.update(|window, cx| {
+            input.update(cx, |state, cx| {
+                state.set_value("hello world", window, cx);
+                state.set_cursor_to(5);
+                state.focus(window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        vcx.simulate_keystrokes("pageup");
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), 0);
+
+        vcx.simulate_keystrokes("pagedown");
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), 11);
+
+        vcx.update(|_, cx| {
+            input.update(cx, |state, cx| {
+                state.set_cursor_to(5);
+                cx.notify();
+            });
+        });
+        vcx.simulate_keystrokes("shift-pageup");
+        assert_eq!(input.read_with(&vcx, |s, _| s.selected_range()), 0..5);
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), 0);
+
+        vcx.simulate_keystrokes("shift-pagedown");
+        assert_eq!(input.read_with(&vcx, |s, _| s.selected_range()), 5..11);
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), 11);
+
+        // Multi-line draft: PageUp/PageDown step across lines and reach 0 / text.len() at edges.
+        let lines: Vec<String> = (1..=30).map(|i| format!("line {i:02}")).collect();
+        let text = lines.join("\n");
+        let text_len = text.len();
+        let mid_offset = lines[..15].iter().map(|l| l.len() + 1).sum::<usize>() + 3;
+        vcx.update(|window, cx| {
+            input.update(cx, |state, cx| {
+                state.set_value(&text, window, cx);
+                state.set_cursor_to(mid_offset);
+                state.focus(window, cx);
+            });
+            window.draw(cx).clear(cx);
+        });
+        vcx.simulate_keystrokes("pageup");
+        let after_up = input.read_with(&vcx, |s, _| s.cursor());
+        assert!(after_up < mid_offset, "{after_up} < {mid_offset}");
+
+        for _ in 0..8 {
+            vcx.simulate_keystrokes("pageup");
+        }
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), 0);
+
+        vcx.simulate_keystrokes("shift-pagedown");
+        let selected = input.read_with(&vcx, |s, _| s.selected_range());
+        assert!(!selected.is_empty());
+        assert!(selected.start == 0 && selected.end <= text_len);
+
+        for _ in 0..8 {
+            vcx.simulate_keystrokes("pagedown");
+        }
+        assert_eq!(input.read_with(&vcx, |s, _| s.cursor()), text_len);
     }
 }
 

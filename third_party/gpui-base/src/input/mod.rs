@@ -1,3 +1,6 @@
+// Modified by the Quill project (2026) from gpui-base 0.7.3 (Apache-2.0):
+// bidirectional text support and formatting spans in the input engine. See
+// third_party/gpui-base/QUILL-CHANGES.md.
 //! Text input: the shared editing engine and the three states built on it.
 //!
 //! Nothing here should be `pub` unless it is reachable from outside the crate.
@@ -13,6 +16,7 @@ pub(crate) const MASK_CHAR: char = '•';
 #[path = "editor/auto_close.rs"]
 mod auto_close;
 mod base;
+pub mod bidi_paragraph;
 #[path = "base/blink_cursor.rs"]
 pub(crate) mod blink_cursor;
 #[path = "base/change.rs"]
@@ -37,9 +41,12 @@ mod indent_guides;
 #[path = "base/inline_tokens.rs"]
 mod inline_tokens;
 mod input;
+#[path = "base/text_spans.rs"]
+mod text_spans;
 #[path = "base/token_presentation.rs"]
 mod token_presentation;
 pub use inline_tokens::{InlineToken, InlineTokenError, InlineTokenSpan, InputContent};
+pub use text_spans::{TextSpan, TextSpanStyle, TextSpanStyler};
 pub(crate) use token_presentation::InlineTokenPresentation;
 pub use token_presentation::{
     InlineTokenClickEvent, InlineTokenClickListener, InlineTokenContext, InlineTokenHoverEvent,
@@ -57,8 +64,6 @@ pub mod language_config;
 mod layout;
 #[path = "editor/line_decorations.rs"]
 mod line_decorations;
-#[path = "base/long_lines.rs"]
-mod long_lines;
 #[path = "editor/lsp/mod.rs"]
 mod lsp;
 #[path = "base/mask_pattern.rs"]

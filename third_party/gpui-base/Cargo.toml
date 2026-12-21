@@ -76,21 +76,6 @@ path = "tests/selection_focus.rs"
 name = "text_host"
 path = "tests/text_host.rs"
 
-[[bench]]
-name = "motion"
-path = "benches/motion.rs"
-harness = false
-
-[[bench]]
-name = "selection"
-path = "benches/selection.rs"
-harness = false
-
-[[bench]]
-name = "text_view_scroll"
-path = "benches/text_view_scroll.rs"
-harness = false
-
 [dependencies.aho-corasick]
 version = "1.1.3"
 
@@ -185,8 +170,13 @@ version = "0.3"
 [dependencies.tracing]
 version = "0.1.41"
 
+# unicode-bidi and unicode-bidi-mirroring were added by the Quill project
+# (see QUILL-CHANGES.md).
 [dependencies.unicode-bidi]
 version = "0.3.18"
+
+[dependencies.unicode-bidi-mirroring]
+version = "0.4.0"
 
 [dependencies.unicode-linebreak]
 version = "0.1.5"
@@ -197,37 +187,9 @@ version = "1.12.0"
 [dependencies.web-time]
 version = "1"
 
-[dev-dependencies.criterion]
-version = "0.8"
-
 [dev-dependencies.gpui]
 version = "=0.3.0"
-features = [
-    "test-support",
-    "bench-support",
-]
-
-[dev-dependencies.gpui-fast]
-version = "0.1.24"
-features = [
-    "test-support",
-    "bench-support",
-]
-package = "gpui-fast"
-
-[dev-dependencies.gpui-fast-platform]
-version = "0.1.24"
-features = [
-    "font-kit",
-    "wayland",
-    "runtime_shaders",
-    "bench-support",
-    "multithreaded",
-    "x11",
-    "windows-manifest-provided-by-host",
-]
-default-features = false
-package = "gpui-fast-platform"
+features = ["test-support"]
 
 [dev-dependencies.gpui_platform]
 version = "=0.3.0"
@@ -235,9 +197,7 @@ features = [
     "font-kit",
     "wayland",
     "runtime_shaders",
-    "bench-support",
     "multithreaded",
-    "x11",
 ]
 default-features = false
 package = "gpui_platform"
@@ -258,7 +218,7 @@ version = "2.3.1"
 version = "1.0"
 features = ["js"]
 
-[target.'cfg(target_os = "linux")'.dependencies.ashpd]
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies.ashpd]
 version = "0.14"
 features = [
     "async-io",

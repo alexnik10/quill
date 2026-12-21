@@ -194,7 +194,7 @@ mod platform {
     pub(super) fn follow(_cx: &mut App) {}
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod platform {
     use ashpd::desktop::settings::{ReducedMotion, Settings};
     use futures::StreamExt as _;
@@ -224,7 +224,12 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "windows",
+    target_os = "linux",
+    target_os = "freebsd"
+)))]
 mod platform {
     use gpui::App;
 

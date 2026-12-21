@@ -97,7 +97,7 @@ impl Element for MotionReveal {
         if self.progress == 0.0 {
             return;
         }
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        window.with_content_mask(Some(ContentMask::rect(bounds)), |window| {
             self.child.prepaint_at(bounds.origin, window, cx);
         });
     }
@@ -115,7 +115,7 @@ impl Element for MotionReveal {
         if self.progress == 0.0 {
             return;
         }
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        window.with_content_mask(Some(ContentMask::rect(bounds)), |window| {
             self.child.paint(window, cx);
         });
     }

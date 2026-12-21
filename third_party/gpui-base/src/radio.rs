@@ -147,7 +147,9 @@ impl Radio {
     /// Sets this radio's one-based position and its group's total size, so
     /// assistive technology can announce "option 2 of 5".
     pub fn set_position(mut self, position: usize, size: usize) -> Self {
-        self.position_in_set = position.checked_sub(1);
+        // QUILL: Quill's gpui takes the 1-based WAI-ARIA position and stores
+        // AccessKit's 0-based one (`Interactivity::aria_position_in_set`).
+        self.position_in_set = Some(position);
         self.size_of_set = Some(size);
         self
     }

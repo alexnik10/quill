@@ -1,3 +1,5 @@
+// Modified by the Quill project (2026) from gpui-base 0.7.3 (Apache-2.0):
+// formatting spans in the input engine. See third_party/gpui-base/QUILL-CHANGES.md.
 /// DisplayMap: Public facade for Editor/Input display mapping.
 ///
 /// This combines WrapMap, FoldMap and SpacerMap to provide a unified API:
@@ -532,6 +534,26 @@ impl DisplayMap {
         self.rebuild_fold_projection();
     }
 
+    /// Install span fonts without wrapping anything: the edit that changed
+    /// them wraps its own rows next (Quill patch).
+    pub(crate) fn stage_span_fonts(&mut self, fonts: crate::input::text_spans::SpanFonts) {
+        self.wrap_map.stage_span_fonts(fonts);
+    }
+
+    /// Install the font changes of formatting spans, wrapping the rows
+    /// `rewrap` asks for again (Quill patch).
+    pub(crate) fn set_span_fonts(
+        &mut self,
+        fonts: crate::input::text_spans::SpanFonts,
+        rewrap: crate::input::text_spans::SpanRewrap,
+        cx: &mut App,
+    ) {
+        self.wrap_map.set_span_fonts(fonts, rewrap, cx);
+        if rewrap != crate::input::text_spans::SpanRewrap::None {
+            self.rebuild_fold_projection();
+        }
+    }
+
     /// Update layout parameters (wrap width or font)
     pub(crate) fn set_inline_metrics(
         &mut self,
@@ -552,43 +574,6 @@ impl DisplayMap {
     pub fn on_layout_changed(&mut self, wrap_width: Option<Pixels>, cx: &mut App) {
         self.wrap_map.on_layout_changed(wrap_width, cx);
         self.rebuild_fold_projection();
-    }
-
-    /// Take `wrap_width` as the width to wrap at, leaving the buffer lines whose breaks may
-    /// change to [`Self::wrap_stale_lines`]. Until then they keep their rows, as estimates.
-    pub(crate) fn begin_wrap_width(&mut self, wrap_width: Option<Pixels>, cx: &mut App) {
-        self.wrap_map.begin_wrap_width(wrap_width, cx);
-        self.rebuild_fold_projection();
-    }
-
-    /// Whether some buffer line still waits to be wrapped at the current width.
-    pub(crate) fn has_stale_lines(&self) -> bool {
-        self.wrap_map.wrapper().has_stale_rows()
-    }
-
-    /// Whether some buffer line of `lines` still waits to be wrapped at the current width.
-    pub(crate) fn has_stale_lines_in(&self, lines: Range<usize>) -> bool {
-        self.wrap_map.wrapper().has_stale_rows_in(lines)
-    }
-
-    /// Wrap at the current width the buffer lines of `lines` that wait for it, in order, until
-    /// `deadline` passes, one line at least. Returns the line to continue from: `lines.end`
-    /// once none of `lines` waits.
-    pub(crate) fn wrap_stale_lines(
-        &mut self,
-        lines: Range<usize>,
-        deadline: Option<web_time::Instant>,
-        cx: &mut App,
-    ) -> usize {
-        let version = self.wrap_map.wrapper().version();
-        let next = self.wrap_map.wrap_stale_rows(lines, deadline, cx);
-        if self.wrap_map.wrapper().version() != version {
-            // Rows moved in place: the total alone may not show it.
-            self.fold_map
-                .mark_dirty_with_wrap_count(self.wrap_map.wrap_row_count());
-            self.rebuild_fold_projection();
-        }
-        next
     }
 
     /// Set the wrapping indent for continuation lines.
@@ -617,7 +602,7 @@ impl DisplayMap {
 
     /// The font and size text is measured in.
     pub(crate) fn font(&self) -> (&Font, Pixels) {
-        self.wrap_map.wrapper().font()
+        self.wrap_map.text_style()
     }
 
     /// Set font parameters

@@ -524,7 +524,7 @@ mod tests {
 
         let created_slot = std::rc::Rc::new(std::cell::RefCell::new(None));
         let window = cx.update(|cx| {
-            cx.open_window(Default::default(), {
+            cx.open_window_sync(Default::default(), {
                 let created_slot = created_slot.clone();
                 move |window, cx| {
                     cx.set_global(Theme::default());
@@ -533,8 +533,8 @@ mod tests {
                     cx.new(|_| StepperHarness { state })
                 }
             })
+            .unwrap()
         });
-        let window = cx.foreground_executor().block_test(window).unwrap();
         let created = created_slot.take();
         let state = created.unwrap();
         let cx = &mut VisualTestContext::from_window(window.into(), cx);
