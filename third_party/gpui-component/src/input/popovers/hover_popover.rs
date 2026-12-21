@@ -258,7 +258,7 @@ impl Element for PopoverSurface {
             .occlude()
             .font_family(cx.theme().font_family.clone())
             .text_sm()
-            .popover_style(cx)
+            .popover_style(window, cx)
             .w(width)
             .max_h(max_height)
             .refine_style(&self.style)

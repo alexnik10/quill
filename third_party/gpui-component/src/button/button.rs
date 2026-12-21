@@ -219,6 +219,8 @@ pub struct Button {
     toggled: Option<bool>,
     expanded: Option<bool>,
     aria_selected: Option<bool>,
+    has_popup: Option<gpui::accesskit::HasPopup>,
+    position_in_set: Option<usize>,
     role: RoleOverride,
     variant: ButtonVariant,
     rounded: ButtonRounded,
@@ -274,6 +276,8 @@ impl Button {
             toggled: None,
             expanded: None,
             aria_selected: None,
+            has_popup: None,
+            position_in_set: None,
             role: RoleOverride::default(),
             variant: ButtonVariant::default(),
             rounded: ButtonRounded::Medium,
@@ -527,6 +531,18 @@ impl Button {
     /// visual selected style.
     pub fn aria_selected(mut self, selected: bool) -> Self {
         self.aria_selected = Some(selected);
+        self
+    }
+
+    /// Expose the popup type controlled by this button to assistive technology.
+    pub fn aria_has_popup(mut self, has_popup: gpui::accesskit::HasPopup) -> Self {
+        self.has_popup = Some(has_popup);
+        self
+    }
+
+    /// Expose the 1-based position of this button in its set to assistive technology.
+    pub fn aria_position_in_set(mut self, position: usize) -> Self {
+        self.position_in_set = Some(position);
         self
     }
 
@@ -827,19 +843,16 @@ impl RenderOnce for Button {
             .line_height(relative(1.25))
             .refine_style(&instance_style);
 
-        // The explicit name wins, then the visible label. An icon-only button
-        // has neither, so its tooltip becomes the name, as it does for Toggle
-        // and as an HTML `title` is the last-resort name; a named button keeps
-        // the tooltip as its description.
-        let tooltip = self.tooltip.as_ref().map(|(tooltip, _)| tooltip.clone());
-        let (accessibility_label, description) = match self
-            .accessibility_label
-            .clone()
-            .or_else(|| self.label.clone())
-        {
-            Some(label) => (Some(label), tooltip),
-            None => (tooltip, None),
-        };
+        // The explicit name wins, then the visible label. Without either or custom
+        // children (an icon-only button), a non-empty tooltip becomes the name;
+        // otherwise a tooltip only describes the button when it adds information
+        // beyond the resolved name.
+        let (accessibility_label, description) = super::resolve_tooltip_a11y(
+            self.accessibility_label,
+            self.label.clone(),
+            !children.is_empty(),
+            self.tooltip.as_ref().map(|(tooltip, _)| tooltip.clone()),
+        );
         // A loading button with no icon shows the spinner where an icon would sit.
         let icon = self.icon.or_else(|| {
             self.loading.then(|| {
@@ -931,6 +944,12 @@ impl RenderOnce for Button {
         .when_some(self.expanded, |this, expanded| this.aria_expanded(expanded))
         .when_some(self.aria_selected, |this, selected| {
             this.aria_selected(selected)
+        })
+        .when_some(self.has_popup, |this, has_popup| {
+            this.aria_has_popup(has_popup)
+        })
+        .when_some(self.position_in_set, |this, position| {
+            this.aria_position_in_set(position)
         })
         .track_focus(&focus_handle)
         .tab_index(self.tab_index)

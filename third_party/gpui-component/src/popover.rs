@@ -1,8 +1,8 @@
 use gpui::{
     Anchor, Animation, AnimationExt as _, AnyElement, App, Bounds, Context, Div, ElementId,
     FocusHandle, InteractiveElement as _, IntoElement, MouseButton, ParentElement, PathBuilder,
-    Pixels, Point, RenderOnce, Stateful, StyleRefinement, Styled, Window, canvas, point,
-    prelude::FluentBuilder as _, px,
+    Pixels, Point, RenderOnce, SnapshotAnimationExt as _, Stateful, StyleRefinement, Styled,
+    Window, canvas, point, prelude::FluentBuilder as _, px,
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
 
@@ -34,6 +34,30 @@ const DROPDOWN_ENTER_OFFSET: Pixels = px(-8.);
 
 /// The gap between a dropdown and its trigger.
 pub(crate) const DROPDOWN_OFFSET: Pixels = px(6.);
+
+/// QUILL (Floating layout): Web K's menu entrance, `.btn-menu-transition`
+/// (tweb `scss/partials/_button.scss`): a scale from .8 and a fade over
+/// 200ms on its standard curve.
+const DROPDOWN_POP_DURATION: Duration = Duration::from_millis(200);
+const DROPDOWN_POP_FROM: f32 = 0.8;
+
+/// `cubic-bezier(.4, 0, .2, 1)` at `x`, by bisection on the curve parameter.
+fn standard_curve(x: f32) -> f32 {
+    let at = |a: f32, b: f32, s: f32| {
+        let r = 1. - s;
+        3. * r * r * s * a + 3. * r * s * s * b + s * s * s
+    };
+    let (mut lo, mut hi) = (0f32, 1f32);
+    for _ in 0..32 {
+        let mid = (lo + hi) / 2.;
+        if at(0.4, 0.2, mid) < x.clamp(0., 1.) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    at(0.0, 1.0, (lo + hi) / 2.)
+}
 
 fn dropdown_positioner(bounds: Bounds<Pixels>) -> gpui_base::Positioner {
     gpui_base::Positioner::side(bounds)
@@ -88,11 +112,47 @@ pub(crate) fn dropdown_popup(
     id: impl Into<ElementId>,
     bounds: Bounds<Pixels>,
     surface: impl IntoElement + Styled + 'static,
+    window: &Window,
     cx: &App,
 ) -> gpui_base::Positioner {
     let travel: f32 = DROPDOWN_ENTER_OFFSET.into();
     // Read out here: the animation runs long after `cx` is gone.
     let ring = popover_ring(cx);
+
+    // QUILL (Floating layout): the app's shape may ask for Web K's pop, a
+    // scale from .8 and a fade from the top corner, drawn through a
+    // snapshot. Without snapshots (`App::snapshot_switch`, which Quill sets
+    // from `QUILL_SNAPSHOTS`) and for glass
+    // popovers, whose lens would not scale, the fade and slide stay.
+    let pop = crate::popover_shape::popover_shape(window, cx)
+        .filter(|shape| shape.enter == crate::popover_shape::MenuEnter::Pop)
+        .filter(|_| {
+            cx.snapshot_switch() == gpui::SnapshotSwitch::On
+                && crate::popover_glass::popover_glass(
+                    crate::popover_glass::PopoverGlassSurface::Popover,
+                    cx,
+                )
+                .is_none()
+        });
+    if let Some(shape) = pop {
+        return dropdown_positioner(bounds).child(
+            surface
+                .with_snapshot_animation(
+                    id,
+                    Animation::new(DROPDOWN_POP_DURATION).with_easing(standard_curve),
+                    |t, bounds| {
+                        gpui::SnapshotDraw::scaled_about(
+                            bounds.origin,
+                            DROPDOWN_POP_FROM + (1. - DROPDOWN_POP_FROM) * t,
+                        )
+                        .faded(t)
+                    },
+                )
+                // Room for the whole shadow: a clipped one would jump when
+                // the run ends and the live surface takes over.
+                .margin(crate::popover_shape::shadow_reach(&shape.shadow)),
+        );
+    }
 
     dropdown_positioner(bounds).child(surface.with_animation(
         id,
@@ -312,14 +372,14 @@ impl Popover {
     pub(crate) fn render_popover_content(
         anchor: Anchor,
         appearance: bool,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut App,
     ) -> Stateful<Div> {
         v_flex()
             .id("content")
             .occlude()
             .tab_group()
-            .when(appearance, |this| this.popover_style(cx).p_3())
+            .when(appearance, |this| this.popover_style(window, cx).p_3())
             .map(|this| match anchor {
                 Anchor::TopLeft | Anchor::TopCenter | Anchor::TopRight => this.top_1(),
                 Anchor::BottomLeft | Anchor::BottomCenter | Anchor::BottomRight => this.bottom_1(),
@@ -368,7 +428,7 @@ impl RenderOnce for Popover {
                     .id("content")
                     .occlude()
                     .tab_group()
-                    .when(appearance, |this| this.popover_style(cx).p_3())
+                    .when(appearance, |this| this.popover_style(window, cx).p_3())
                     .when_some(content, |this, content| {
                         this.child((content)(state, window, cx))
                     })
@@ -1033,12 +1093,13 @@ mod tests {
     }
 
     impl Render for Harness {
-        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             div().size_full().when(self.open, |this| {
                 this.child(dropdown_popup(
                     "dropdown",
                     Bounds::new(point(px(0.), px(100.)), size(px(120.), px(30.))),
                     div().debug_selector(|| "surface".into()).size(px(50.)),
+                    window,
                     cx,
                 ))
             })

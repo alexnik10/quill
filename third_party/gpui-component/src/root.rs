@@ -35,6 +35,10 @@ pub(crate) fn init(cx: &mut App) {
 /// not through the host: reading the host would make a view depend on it.
 struct WindowStateHost {
     state: Entity<WindowState>,
+    /// QUILL: the id [`WindowStates`] files the state under. A window that
+    /// takes over a closed one (`Window::take_over`) keeps this host under a
+    /// new id; [`gpui_base::RootPlugin::prepare`] files the state again.
+    window_id: Rc<Cell<gpui::WindowId>>,
     _observe: Subscription,
     _release: Subscription,
 }
@@ -45,26 +49,29 @@ impl WindowStateHost {
         // Root renders again when its plugin notifies: keep that for changes
         // to the window state, such as a dialog changing the selection scope.
         let _observe = cx.observe(&state, |_, _, cx| cx.notify());
-        let window_id = window.window_handle().window_id();
+        let window_id = Rc::new(Cell::new(window.window_handle().window_id()));
         cx.default_global::<WindowStates>()
             .0
-            .insert(window_id, state.downgrade());
+            .insert(window_id.get(), state.downgrade());
         // A window whose root is replaced builds the new host before the old
         // one is released: remove the entry only while it is still this
         // host's own, or the new root is left without its window state.
+        let filed_under = window_id.clone();
         let _release = cx.on_release(move |this, cx| {
             if cx.has_global::<WindowStates>() {
                 let states = &mut cx.global_mut::<WindowStates>().0;
+                let id = filed_under.get();
                 if states
-                    .get(&window_id)
+                    .get(&id)
                     .is_some_and(|state| state.entity_id() == this.state.entity_id())
                 {
-                    states.remove(&window_id);
+                    states.remove(&id);
                 }
             }
         });
         Self {
             state,
+            window_id,
             _observe,
             _release,
         }
@@ -237,10 +244,18 @@ impl WindowState {
     }
 
     pub(crate) fn entity(window: &Window, cx: &App) -> Option<Entity<Self>> {
-        cx.try_global::<WindowStates>()?
-            .0
-            .get(&window.window_handle().window_id())?
-            .upgrade()
+        let states = &cx.try_global::<WindowStates>()?.0;
+        let window_id = window.window_handle().window_id();
+        match states.get(&window_id) {
+            Some(state) => state.upgrade(),
+            // QUILL: a window that took over a closed one (`Window::take_over`)
+            // finds the state still filed under the closed window's id until
+            // its first draw files it again (`WindowStateHost::prepare`).
+            None => states
+                .iter()
+                .find(|(id, _)| cx.replacing_window_id(**id) == window_id)
+                .and_then(|(_, state)| state.upgrade()),
+        }
     }
 
     fn allocate_text_selection_scope(&mut self) -> TextSelectionScopeId {
@@ -986,6 +1001,13 @@ impl WindowState {
 
 impl gpui_base::RootPlugin for WindowStateHost {
     fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let window_id = window.window_handle().window_id();
+        if self.window_id.get() != window_id {
+            let states = &mut cx.default_global::<WindowStates>().0;
+            states.remove(&self.window_id.get());
+            states.insert(window_id, self.state.downgrade());
+            self.window_id.set(window_id);
+        }
         WindowState::dismiss_removed_tooltip(&self.state, window, cx);
         window.set_rem_size(cx.theme().font_size);
         let scope = self.state.read(cx).active_text_selection_scope();

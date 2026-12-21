@@ -52,7 +52,7 @@ impl Kbd {
 
     /// The text this tag shows: its label, or its keystroke formatted for the
     /// given runtime operating system.
-    fn text(&self, os: OperatingSystem) -> SharedString {
+    pub(crate) fn text(&self, os: OperatingSystem) -> SharedString {
         match &self.label {
             Some(label) => label.clone(),
             None => Self::format_for_os(&self.stroke, os).into(),
