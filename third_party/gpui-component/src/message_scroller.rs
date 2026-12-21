@@ -32,6 +32,19 @@ pub struct MessageScrollerState {
     /// What a scroll last reported to observers, see
     /// [`Self::notify_if_scrolled_changed`].
     reported: std::cell::Cell<Option<ScrolledState>>,
+    /// Which rows the list holds: a new number for each new state and each
+    /// [`Self::reset`], so a new transcript does not carry the last one's
+    /// transitions.
+    generation: u64,
+    /// The list has not laid out since the state was made or reset, so
+    /// whether it is scrolled up is not known while it renders.
+    unsettled: std::cell::Cell<bool>,
+}
+
+/// The next [`MessageScrollerState::generation`].
+fn next_generation() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// What a scroll can change of what the state reports to its observers.
@@ -40,20 +53,6 @@ struct ScrolledState {
     scrolled_up: bool,
     following_tail: bool,
 }
-
-/// QUILL: emitted by [`MessageScrollerState`] after every scroll of its list,
-/// for subscribers that act on each one (a saved position, a preload, a date
-/// pill). Unlike a notification, it does not redraw the views that read the
-/// state: observers are notified only when a scroll changes whether the list
-/// is scrolled up or following its tail.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MessageScrolled {
-    /// This scroll also notified the state's observers, so a view that both
-    /// observes and subscribes handles it once by skipping this event.
-    pub notified: bool,
-}
-
-impl gpui::EventEmitter<MessageScrolled> for MessageScrollerState {}
 
 impl MessageScrollerState {
     /// Create a state for `item_count` rows and enable tail following.
@@ -69,6 +68,8 @@ impl MessageScrollerState {
             uniform_item_height: None,
             uniform_item_height_pending: false,
             reported: std::cell::Cell::new(None),
+            generation: next_generation(),
+            unsettled: std::cell::Cell::new(true),
         }
     }
 
@@ -110,15 +111,9 @@ impl MessageScrollerState {
             };
             state.reported.replace(Some(now)) != Some(now)
         };
-        // QUILL: every scroll is reported as an event, which does not count as
-        // a change to the state (no redraw), for subscribers that act on each
-        // scroll (a saved position, a preload, a date pill).
-        state.update(cx, |_, cx| {
-            cx.emit(MessageScrolled { notified: changed });
-            if changed {
-                cx.notify();
-            }
-        });
+        if changed {
+            state.update(cx, |_, cx| cx.notify());
+        }
     }
 
     /// Estimate every row not yet measured at `height`, so the scrollbar is
@@ -183,28 +178,6 @@ impl MessageScrollerState {
         self.list_state.logical_scroll_top()
     }
 
-    /// QUILL: the row at the top of the viewport and how far into it the list
-    /// is scrolled, resolved even while a bottom-aligned list shows its end
-    /// (where [`Self::logical_scroll_top`] reports [`Self::item_count`]).
-    /// Always returns an offset accepted by [`Self::scroll_to_offset`] and
-    /// [`Self::hold_offset`], or `None` when empty or not laid out yet.
-    pub fn visible_scroll_top(&self) -> Option<ListOffset> {
-        self.list_state.visible_scroll_top()
-    }
-
-    /// How far the viewport is from the first row's top and from the last
-    /// row's bottom, with rows not measured yet counted at the mean row
-    /// height, and the viewport's height. `None` until a row is laid out.
-    pub fn distance_to_edges(&self) -> Option<(Pixels, Pixels, Pixels)> {
-        self.list_state.estimated_distance_to_edges()
-    }
-
-    /// QUILL: the height of each row in `range`, rows not measured yet at
-    /// the mean height of the measured ones. `None` until a row is laid out.
-    pub fn estimated_row_heights(&self, range: Range<usize>) -> Option<Vec<Pixels>> {
-        self.list_state.estimated_item_heights(range)
-    }
-
     /// Reset the list to `item_count` rows.
     pub fn reset(&mut self, item_count: usize, cx: &mut Context<Self>) {
         match self.uniform_item_height {
@@ -215,6 +188,8 @@ impl MessageScrollerState {
             _ => self.list_state.reset(item_count),
         }
         self.list_state.set_follow_mode(FollowMode::Tail);
+        self.generation = next_generation();
+        self.unsettled.set(true);
         cx.notify();
     }
 
@@ -330,43 +305,6 @@ impl MessageScrollerState {
         true
     }
 
-    /// QUILL: [`Self::scroll_to_offset`] for keeping the reader's place
-    /// after rows changed around it: a mouse wheel glide in progress goes
-    /// on from there instead of stopping.
-    pub fn hold_offset(&mut self, offset: ListOffset, cx: &mut Context<Self>) -> bool {
-        if offset.item_ix >= self.list_state.item_count() {
-            return false;
-        }
-
-        self.list_state.keep_scroll_top(offset);
-        cx.notify();
-        true
-    }
-
-    /// The row at the top of the viewport and how many pixels of it are
-    /// scrolled above the viewport. `None` while the list follows its
-    /// tail, so callers keep a position only for a reader who moved away.
-    pub fn top_anchor(&self) -> Option<(usize, f32)> {
-        // Not `is_scrolled_up`: that reads the previous layout's extent, which
-        // right after a reset or a scroll_to still describes the old content.
-        // The follow state is set by the scroll itself and re-engaged by the
-        // layout when the list rests at its end.
-        if self.list_state.is_following_tail() {
-            return None;
-        }
-        let top = self.list_state.logical_scroll_top();
-        (top.item_ix < self.list_state.item_count())
-            .then(|| (top.item_ix, f32::from(top.offset_in_item)))
-    }
-
-    /// QUILL: scroll the rows by `distance` pixels (positive: toward the
-    /// latest row) from where they are, measured over the rows laid out so
-    /// far.
-    pub fn scroll_by(&mut self, distance: Pixels, cx: &mut Context<Self>) {
-        self.list_state.scroll_by(distance);
-        cx.notify();
-    }
-
     /// Resume tail following and scroll to the latest row.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.list_state.set_follow_mode(FollowMode::Tail);
@@ -458,15 +396,11 @@ pub struct MessageScroller {
     row_style: StyleRefinement,
     jump_button_style: StyleRefinement,
     jump_button_renderer: Option<Box<dyn FnOnce(Button) -> Button>>,
-    /// QUILL: see [`MessageScroller::wrap_jump_button`].
-    jump_button_wrap: Option<Box<dyn FnOnce(AnyElement) -> AnyElement>>,
     jump_button_transition: Duration,
     bottom_fade: Option<Hsla>,
     scrollbar: bool,
     jump_button: bool,
     jump_button_label: SharedString,
-    jump_button_shown_after: Pixels,
-    jump_button_always: bool,
 }
 
 impl MessageScroller {
@@ -492,14 +426,11 @@ impl MessageScroller {
             row_style: StyleRefinement::default(),
             jump_button_style: StyleRefinement::default(),
             jump_button_renderer: None,
-            jump_button_wrap: None,
             jump_button_transition: JUMP_BUTTON_TRANSITION,
             bottom_fade: None,
             scrollbar: true,
             jump_button: true,
             jump_button_label: "Jump to latest".into(),
-            jump_button_shown_after: px(0.),
-            jump_button_always: false,
         }
     }
 
@@ -512,25 +443,6 @@ impl MessageScroller {
     /// Enable or disable the built-in jump-to-latest button.
     pub fn jump_button(mut self, jump_button: bool) -> Self {
         self.jump_button = jump_button;
-        self
-    }
-
-    /// Show the jump button only once the viewport is more than `distance`
-    /// above the last row's bottom (zero: as soon as it is scrolled up).
-    ///
-    /// QUILL: the distance is read when the view holding the scroller
-    /// renders. The state notifies only when the list starts or stops
-    /// following its tail, so with a nonzero distance that view has to
-    /// redraw on [`MessageScrolled`] for the button to follow the scroll.
-    pub fn with_jump_button_shown_after(mut self, distance: Pixels) -> Self {
-        self.jump_button_shown_after = distance;
-        self
-    }
-
-    /// Show the jump button wherever the list is scrolled, for content that
-    /// continues past the last loaded row.
-    pub fn jump_button_always(mut self, always: bool) -> Self {
-        self.jump_button_always = always;
         self
     }
 
@@ -576,17 +488,6 @@ impl MessageScroller {
         self
     }
 
-    /// QUILL: wraps the built-in jump button, while it is drawn, in an
-    /// element the caller passes (Quill marks it as covering the rows'
-    /// animations).
-    pub fn wrap_jump_button(
-        mut self,
-        wrap: impl FnOnce(AnyElement) -> AnyElement + 'static,
-    ) -> Self {
-        self.jump_button_wrap = Some(Box::new(wrap));
-        self
-    }
-
     /// Set how long the built-in jump button takes to enter or leave.
     ///
     /// A zero duration disables its transition. Reduced-motion preferences
@@ -618,13 +519,14 @@ impl Styled for MessageScroller {
 impl RenderOnce for MessageScroller {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let root_id = self.id.clone();
-        let (list_state, scrolled_up, below, hint_pending) = {
+        let (list_state, scrolled_up, hint_pending, generation, unsettled) = {
             let state = self.state.read(cx);
             (
                 state.list_state.clone(),
                 state.is_scrolled_up(),
-                state.distance_to_edges().map(|(_, below, _)| below),
                 state.uniform_item_height_pending,
+                state.generation,
+                state.unsettled.get(),
             )
         };
         if hint_pending {
@@ -634,9 +536,7 @@ impl RenderOnce for MessageScroller {
                 state.update(cx, |state, cx| state.apply_pending_uniform_item_height(cx));
             });
         }
-        let far_enough = below.is_none_or(|below| below > self.jump_button_shown_after);
-        let show_jump_button =
-            self.jump_button && (self.jump_button_always || (scrolled_up && far_enough));
+        let show_jump_button = self.jump_button && scrolled_up;
         let jump_button_visibility = if self.jump_button {
             transition(
                 (root_id.clone(), "jump-button-visibility"),
@@ -649,10 +549,15 @@ impl RenderOnce for MessageScroller {
             0.
         };
         // At the live edge nothing is clipped below, so a visible fade would
-        // suggest more content than there is.
-        let bottom_fade_visibility = if self.bottom_fade.is_some() {
+        // suggest more content than there is. A new transcript has not laid
+        // out yet, so the fade waits for the rows below (see `Settled`) and
+        // its transition starts with the next render, at its final state.
+        let bottom_fade_visibility = if self.bottom_fade.is_some() && !unsettled {
             transition(
-                (root_id.clone(), "bottom-fade-visibility"),
+                (
+                    root_id.clone(),
+                    format!("bottom-fade-visibility-{generation}"),
+                ),
                 if scrolled_up { 1. } else { 0. },
                 Transition::new(BOTTOM_FADE_TRANSITION),
                 window,
@@ -665,10 +570,6 @@ impl RenderOnce for MessageScroller {
         let row_style = self.row_style;
         let jump_button_style = self.jump_button_style;
         let jump_button_renderer = self.jump_button_renderer;
-        let wrap_jump_button = move |button: AnyElement| match self.jump_button_wrap {
-            Some(wrap) => wrap(button),
-            None => button,
-        };
         let mut renderer = self.renderer;
 
         // GPUI's `list` lays rows out at the full list width and offsets them
@@ -740,22 +641,29 @@ impl RenderOnce for MessageScroller {
             // The fade sits above the rows but below the scrollbar and the
             // jump button, so neither control is washed out by it.
             .when_some(
-                self.bottom_fade.filter(|_| bottom_fade_visibility > 0.),
+                self.bottom_fade
+                    .filter(|_| unsettled || bottom_fade_visibility > 0.),
                 |this, color| {
-                    this.child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .bottom_0()
-                            .h(rems(3.))
-                            .opacity(bottom_fade_visibility)
-                            .bg(linear_gradient(
-                                180.,
-                                linear_color_stop(color.opacity(0.), 0.),
-                                linear_color_stop(color, 1.),
-                            )),
-                    )
+                    let fade = div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(rems(3.))
+                        .debug_selector(|| "message-scroller-bottom-fade".into())
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(color.opacity(0.), 0.),
+                            linear_color_stop(color, 1.),
+                        ));
+                    if unsettled {
+                        this.child(Settled {
+                            state: self.state.clone(),
+                            fade: fade.into_any_element(),
+                        })
+                    } else {
+                        this.child(fade.opacity(bottom_fade_visibility))
+                    }
                 },
             )
             .when(self.scrollbar, |this| this.vertical_scrollbar(&list_state))
@@ -780,7 +688,7 @@ impl RenderOnce for MessageScroller {
                         .flex()
                         .justify_center()
                         .opacity(jump_button_visibility)
-                        .child(wrap_jump_button(
+                        .child(
                             // No explicit width or height: Button sizes an
                             // icon-only button as a square on its own, and a
                             // renderer that adds a label or another semantic
@@ -795,23 +703,82 @@ impl RenderOnce for MessageScroller {
                                 .bg(tokens.colors.background)
                                 .text_color(tokens.colors.foreground)
                                 .refine_style(&jump_button_style)
-                                // QUILL: it floats over the rows, so it takes
-                                // the pointer from what is under it (a click
-                                // would reach a row's media too); the wheel
-                                // still scrolls the list.
-                                .block_mouse_except_scroll()
                                 .on_click(move |_, _, cx| {
                                     state.update(cx, |state, cx| state.scroll_to_end(cx));
                                 })
                                 .when_some(jump_button_renderer, |button, renderer| {
                                     renderer(button)
                                 })
-                                .when(!show_jump_button, |button| button.disabled(true))
-                                .into_any_element(),
-                        )),
+                                .when(!show_jump_button, |button| button.disabled(true)),
+                        ),
                 )
             })
             .refine_style(&self.style)
+    }
+}
+
+/// A new transcript's bottom fade, which waits for the rows before it to lay
+/// out: it marks the state settled and paints the fade, at full strength,
+/// only if the list turned out scrolled up. The fade takes no room, so it is
+/// always laid out.
+struct Settled {
+    state: Entity<MessageScrollerState>,
+    fade: AnyElement,
+}
+
+impl gpui::Element for Settled {
+    type RequestLayoutState = ();
+    type PrepaintState = bool;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (gpui::LayoutId, ()) {
+        (self.fade.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        _: gpui::Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
+        let state = self.state.read(cx);
+        state.unsettled.set(false);
+        let visible = state.is_scrolled_up();
+        if visible {
+            self.fade.prepaint(window, cx);
+        }
+        visible
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        _: gpui::Bounds<Pixels>,
+        _: &mut (),
+        visible: &mut bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if *visible {
+            self.fade.paint(window, cx);
+        }
     }
 }
 
@@ -829,7 +796,6 @@ mod tests {
             assert_eq!(state.read(cx).item_count(), 3);
             assert!(!state.read(cx).is_scrolled_up());
             assert!(state.read(cx).is_following_tail());
-            assert_eq!(state.read(cx).top_anchor(), None);
 
             state.update(cx, |state, cx| {
                 assert!(!state.scroll_to_item(3, cx));
@@ -1505,29 +1471,6 @@ mod tests {
     }
 
     #[gpui::test]
-    fn top_anchor_reads_a_restored_position_before_any_layout(cx: &mut gpui::TestAppContext) {
-        let state = cx.new(|cx| MessageScrollerState::new(6, cx));
-        cx.update(|cx| {
-            state.update(cx, |state, cx| {
-                state.reset(6, cx);
-                assert!(state.scroll_to_offset(
-                    ListOffset {
-                        item_ix: 2,
-                        offset_in_item: px(12.),
-                    },
-                    cx
-                ));
-                // No layout ran: `is_scrolled_up` still reads the old extent,
-                // the restored position must not look like the tail.
-                assert!(!state.is_scrolled_up());
-                assert_eq!(state.top_anchor(), Some((2, 12.)));
-                state.scroll_to_end(cx);
-                assert_eq!(state.top_anchor(), None);
-            });
-        });
-    }
-
-    #[gpui::test]
     fn test_message_scroller_builder(cx: &mut gpui::TestAppContext) {
         let state = cx.new(|cx| MessageScrollerState::new(0, cx));
         let scroller = MessageScroller::new("message-scroller", state, |_, _, _| div())
@@ -1548,6 +1491,97 @@ mod tests {
         assert!(scroller.jump_button_renderer.is_some());
         assert_eq!(scroller.jump_button_transition, Duration::from_millis(300));
         assert_eq!(scroller.bottom_fade, Some(gpui::white()));
+    }
+
+    struct FadeHarness {
+        state: Entity<MessageScrollerState>,
+    }
+
+    impl gpui::Render for FadeHarness {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size(px(400.)).child(
+                MessageScroller::new("messages", self.state.clone(), |_, _, _| div().h(px(40.)))
+                    .scrollbar(false)
+                    .jump_button(false)
+                    .with_bottom_fade(gpui::white()),
+            )
+        }
+    }
+
+    /// A state for 300 rows, opened at row `at` or, with `None`, at its end.
+    fn opened_at(at: Option<usize>, cx: &mut App) -> Entity<MessageScrollerState> {
+        cx.new(|cx| {
+            let mut state = MessageScrollerState::new(300, cx);
+            if let Some(row) = at {
+                state.scroll_to_item(row, cx);
+            }
+            state
+        })
+    }
+
+    fn fade_shown(cx: &mut gpui::VisualTestContext) -> bool {
+        cx.debug_bounds("message-scroller-bottom-fade").is_some()
+    }
+
+    fn draw_once(cx: &mut gpui::VisualTestContext) {
+        cx.update(|window, cx| {
+            _ = window.draw(cx);
+        });
+    }
+
+    /// A transcript opened away from its end has its bottom fade in the
+    /// first frame, rather than fading it in once it has laid out; one at
+    /// its end has none.
+    #[gpui::test]
+    fn a_new_transcript_shows_its_bottom_fade_from_the_first_frame(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init);
+        let state = cx.update(|cx| opened_at(Some(100), cx));
+        let (view, cx) = cx.add_window_view(move |_, _| FadeHarness { state });
+        draw_once(cx);
+        assert!(fade_shown(cx), "the fade shows in the first frame");
+        draw_once(cx);
+        assert!(fade_shown(cx));
+
+        // Another transcript in the same scroller, at its end: no fade.
+        let state = cx.update(|_, cx| opened_at(None, cx));
+        view.update(cx, |view, cx| {
+            view.state = state;
+            cx.notify();
+        });
+        draw_once(cx);
+        assert!(!fade_shown(cx), "no fade at the end");
+
+        // And one away from its end again: the fade is there at once,
+        // although the last transcript had none.
+        let state = cx.update(|_, cx| opened_at(Some(100), cx));
+        view.update(cx, |view, cx| {
+            view.state = state;
+            cx.notify();
+        });
+        draw_once(cx);
+        assert!(fade_shown(cx), "the fade shows in the first frame");
+    }
+
+    /// Once laid out, the fade follows the reader as before: it goes when
+    /// they return to the end.
+    #[gpui::test]
+    fn the_bottom_fade_goes_at_the_end(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init);
+        let state = cx.update(|cx| opened_at(Some(100), cx));
+        let (_, cx) = cx.add_window_view({
+            let state = state.clone();
+            move |_, _| FadeHarness { state }
+        });
+        draw_once(cx);
+        draw_once(cx);
+        assert!(fade_shown(cx));
+        state.update(cx, |state, cx| state.scroll_to_end(cx));
+        for _ in 0..30 {
+            cx.run_until_parked();
+            draw_once(cx);
+            cx.executor().advance_clock(Duration::from_millis(20));
+        }
+        assert!(!fade_shown(cx));
     }
 
     /// A wheel scroll notifies the state's observers only when it changes

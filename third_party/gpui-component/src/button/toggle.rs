@@ -48,12 +48,8 @@ pub struct Toggle {
     children: SmallVec<[AnyElement; 1]>,
     on_click: Option<Box<dyn Fn(&bool, &mut Window, &mut App) + 'static>>,
     tooltip: ComponentTooltip,
-    /// Explicit accessible name set by the caller.
-    accessibility_label: Option<SharedString>,
     /// The text of the first [`label`](Self::label), used as the accessible name.
     label: Option<SharedString>,
-    /// Whether custom (non-label, non-icon) children were added via `ParentElement`.
-    has_custom_children: bool,
     /// Set by a segmented group, which paints the focus ring above the items.
     focus_ring_layer: Option<FocusRingLayer>,
 }
@@ -78,9 +74,7 @@ impl Toggle {
             children: smallvec![],
             on_click: None,
             tooltip: ComponentTooltip::default(),
-            accessibility_label: None,
             label: None,
-            has_custom_children: false,
             focus_ring_layer: None,
         }
     }
@@ -96,12 +90,6 @@ impl Toggle {
     /// Defaults to [`gpui_base::TooltipDefaults::show_delay`].
     pub fn tooltip_show_delay(mut self, delay: Duration) -> Self {
         self.tooltip.show_delay = Some(delay);
-        self
-    }
-
-    /// Set an explicit accessible label for assistive technology.
-    pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
-        self.accessibility_label = Some(label.into());
         self
     }
 
@@ -156,11 +144,7 @@ impl ToggleVariants for Toggle {
 
 impl ParentElement for Toggle {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
-        let before = self.children.len();
         self.children.extend(elements);
-        if self.children.len() > before {
-            self.has_custom_children = true;
-        }
     }
 }
 
@@ -193,16 +177,14 @@ impl RenderOnce for Toggle {
             .read(cx)
             .clone();
         let focus_visible = is_focus_visible(&focus_handle, window);
-        // The explicit name wins, then the visible label. Without either or
-        // custom children (e.g. an icon-only toggle), a non-empty tooltip
-        // becomes the name; otherwise the tooltip describes it only when it
-        // adds information beyond the resolved name.
-        let (accessibility_label, description) = super::resolve_tooltip_a11y(
-            self.accessibility_label,
-            self.label,
-            self.has_custom_children,
-            self.tooltip.text.as_ref().map(|(text, _)| text.clone()),
-        );
+        let tooltip_text = self.tooltip.text.as_ref().map(|(text, _)| text.clone());
+        // The visible label names the toggle, as it does a Button. An
+        // icon-only toggle falls back to its tooltip; with a label, the
+        // tooltip describes it instead.
+        let (accessibility_label, description) = match self.label.clone() {
+            Some(label) => (Some(label), tooltip_text),
+            None => (tooltip_text, None),
+        };
         let hoverable = !disabled && !checked;
         let rounding = cx.theme().radius;
         let pressed_background = cx.theme().tokens.accent;
@@ -295,6 +277,7 @@ pub struct ToggleGroup {
     segmented: bool,
     single: bool,
     accessibility_label: Option<SharedString>,
+    accessibility_id: Option<SharedString>,
     items: Vec<Toggle>,
     on_click: Option<Rc<dyn Fn(&Vec<bool>, &mut Window, &mut App) + 'static>>,
 }
@@ -311,6 +294,7 @@ impl ToggleGroup {
             segmented: false,
             single: false,
             accessibility_label: None,
+            accessibility_id: None,
             items: Vec::new(),
             on_click: None,
         }
@@ -370,6 +354,12 @@ impl ToggleGroup {
         self.accessibility_label = Some(label.into());
         self
     }
+
+    /// Sets the author-provided identifier exposed to accessibility clients (AXIdentifier on macOS, AutomationId on Windows, AT-SPI id on Linux).
+    pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.accessibility_id = Some(id.into());
+        self
+    }
 }
 
 impl Sizable for ToggleGroup {
@@ -423,6 +413,7 @@ impl RenderOnce for ToggleGroup {
             .when_some(self.accessibility_label, |this, label| {
                 this.aria_label(label)
             })
+            .when_some(self.accessibility_id, |this, id| this.accessibility_id(id))
             // Each item owns its click, so the group itself listens for none.
             .child(
                 crate::h_flex()

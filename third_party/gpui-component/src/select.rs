@@ -87,6 +87,7 @@ struct SelectOptions {
     cleanable: bool,
     placeholder: Option<SharedString>,
     accessibility_label: Option<SharedString>,
+    accessibility_id: Option<SharedString>,
     title_prefix: Option<SharedString>,
     search_placeholder: Option<SharedString>,
     highlight_matches: bool,
@@ -107,6 +108,7 @@ impl Default for SelectOptions {
             cleanable: false,
             placeholder: None,
             accessibility_label: None,
+            accessibility_id: None,
             title_prefix: None,
             menu_width: Length::Auto,
             menu_max_h: rems(20.).into(),
@@ -642,7 +644,7 @@ where
                                     Length::Auto => this.w(bounds.size.width),
                                     Length::Definite(w) => this.w(w),
                                 })
-                                .popover_style(window, cx)
+                                .popover_style(cx)
                                 .child(
                                     List::new(&self.state.list)
                                         .when_some(
@@ -662,10 +664,9 @@ where
                                 .on_mouse_down_out(cx.listener(|this, _, window, cx| {
                                     this.escape(&Cancel, window, cx);
                                 })),
-                            window,
                             cx,
                         ))
-                        .with_priority(gpui_base::POPUP_PRIORITY)
+                        .with_priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY))
                         .extend_beyond_window(cx),
                     )
                 }),
@@ -717,6 +718,12 @@ where
     /// because they describe the current value rather than the control itself.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.options.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Sets the author-provided identifier exposed to accessibility clients (AXIdentifier on macOS, AutomationId on Windows, AT-SPI id on Linux).
+    pub fn accessibility_id(mut self, id: impl Into<SharedString>) -> Self {
+        self.options.accessibility_id = Some(id.into());
         self
     }
 
@@ -859,6 +866,7 @@ where
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let disabled = self.options.disabled;
         let accessibility_label = self.options.accessibility_label.clone();
+        let accessibility_id = self.options.accessibility_id.clone();
         let focus_handle = self.state.read(cx).state.focus_handle.clone();
         let empty = self.empty;
         let opts = self.options;
@@ -895,6 +903,7 @@ where
             .when_some(accessibility_label, |this, label| {
                 this.accessibility_label(label)
             })
+            .when_some(accessibility_id, |this, id| this.accessibility_id(id))
             .focus_handle(&focus_handle)
             .content_focus_handle(&content_focus_handle)
             .accessibility_value(accessibility_value)
@@ -1589,6 +1598,59 @@ mod tests {
             cx.run_until_parked();
             cx.update(|_, cx| assert_eq!(state.read(cx).state.open, unavailable));
         }
+    }
+
+    struct DisabledOptionProbe {
+        state: gpui::Entity<SelectState<Vec<RemoteChoice>>>,
+    }
+
+    impl gpui::Render for DisabledOptionProbe {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            use gpui::{ParentElement as _, Styled as _};
+
+            gpui::div().child(Select::new(&self.state).w(gpui::px(200.)))
+        }
+    }
+
+    /// A disabled option is disabled for the list too: a click on it is
+    /// ignored and the arrow keys pass over it, so the highlight never lands
+    /// on an option that cannot be chosen.
+    #[gpui::test]
+    fn the_list_passes_over_a_disabled_option(cx: &mut TestAppContext) {
+        use crate::{actions::SelectDown, list::ListDelegate as _};
+
+        cx.update(crate::init);
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let choice = |value, unavailable| RemoteChoice {
+                value,
+                title: value,
+                unavailable,
+            };
+            let choices = vec![choice("a", false), choice("b", true), choice("c", false)];
+            DisabledOptionProbe {
+                state: cx.new(|cx| SelectState::new(choices, Some(IndexPath::new(0)), window, cx)),
+            }
+        });
+        let state = view.read_with(cx, |view, _| view.state.clone());
+        state.update(cx, |state, cx| state.set_open(true, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        let list = state.read_with(cx, |state, _| state.state.list.clone());
+        cx.update(|window, cx| {
+            list.update(cx, |list, cx| {
+                let disabled: Vec<_> = (0..3)
+                    .map(|row| list.delegate().is_item_disabled(IndexPath::new(row), cx))
+                    .collect();
+                assert_eq!(disabled, [false, true, false]);
+
+                list.on_action_select_next(&SelectDown, window, cx);
+                assert_eq!(list.selected_index(), Some(IndexPath::new(2)));
+            })
+        });
     }
 
     /// A page holding a select under retained views.

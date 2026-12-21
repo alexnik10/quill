@@ -125,6 +125,7 @@ pub struct Notification {
     placement: Option<Anchor>,
     delivery: Option<NotificationDelivery>,
     autohide: bool,
+    closable: bool,
     action_builder: Option<Rc<dyn Fn(&mut Self, &mut Window, &mut Context<Self>) -> Button>>,
     content_builder: Option<Rc<dyn Fn(&mut Self, &mut Window, &mut Context<Self>) -> AnyElement>>,
     on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>>,
@@ -185,6 +186,7 @@ impl Notification {
             placement: None,
             delivery: None,
             autohide: true,
+            closable: true,
             action_builder: None,
             content_builder: None,
             on_click: None,
@@ -323,6 +325,17 @@ impl Notification {
         self
     }
 
+    /// Set whether the user can dismiss the in-app toast, default is true.
+    ///
+    /// When false, the close button is hidden and middle-click is ignored. An
+    /// [`Notification::on_click`] handler, autohide and programmatic close still
+    /// dismiss it. It has no effect on the system notification, which the OS
+    /// notification center lets the user clear.
+    pub fn closable(mut self, closable: bool) -> Self {
+        self.closable = closable;
+        self
+    }
+
     /// Set the click callback of the notification.
     pub fn on_click(
         mut self,
@@ -424,13 +437,6 @@ impl Render for Notification {
             Some(type_) => Some(type_.icon(cx)),
         };
         let placement = self.placement.unwrap_or(cx.theme().notification.placement);
-        // QUILL (glass effects): glass replaces the card's fill, border and
-        // shadow; the lens draws its own rim and shadow.
-        let glass = crate::popover_glass::popover_glass(
-            crate::popover_glass::PopoverGlassSurface::Toast,
-            cx,
-        );
-        let solid = glass.is_none();
 
         BaseToast::new("notification")
             .transition_status(transition_status)
@@ -440,15 +446,11 @@ impl Render for Notification {
             .occlude()
             .relative()
             .w_full()
+            .border_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().tokens.popover)
             .rounded(cx.theme().radius_lg)
-            .map(|this| match glass {
-                Some(lens) => this.backdrop_glass(Some(lens)),
-                None => this
-                    .border_1()
-                    .border_color(cx.theme().border)
-                    .bg(cx.theme().tokens.popover)
-                    .shadow(toast_shadow(1.)),
-            })
+            .shadow(toast_shadow(1.))
             .py_3p5()
             .px_4()
             .gap_3()
@@ -488,25 +490,27 @@ impl Render for Notification {
                     .when_some(content, |this, content| this.child(content)),
             )
             .when_some(action, |this, action| this.child(action))
-            .child(
-                div()
-                    .absolute()
-                    .top_1()
-                    .inset_e(rems(0.25), cx)
-                    .invisible()
-                    .group_hover("", |this| this.visible())
-                    .child(
-                        Button::new("close")
-                            .icon(IconName::Close)
-                            .accessibility_label("Close")
-                            .ghost()
-                            .xsmall()
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                cx.stop_propagation();
-                                this.dismiss(window, cx);
-                            })),
-                    ),
-            )
+            .when(self.closable, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top_1()
+                        .inset_e(rems(0.25), cx)
+                        .invisible()
+                        .group_hover("", |this| this.visible())
+                        .child(
+                            Button::new("close")
+                                .icon(IconName::Close)
+                                .accessibility_label("Close")
+                                .ghost()
+                                .xsmall()
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.dismiss(window, cx);
+                                })),
+                        ),
+                )
+            })
             .when_some(self.on_click.clone(), |this, on_click| {
                 this.on_click(cx.listener(move |view, event, window, cx| {
                     view.dismiss(window, cx);
@@ -514,7 +518,7 @@ impl Render for Notification {
                 }))
             })
             .on_aux_click(cx.listener(move |view, event: &ClickEvent, window, cx| {
-                if event.is_middle_click() {
+                if view.closable && event.is_middle_click() {
                     view.dismiss(window, cx);
                 }
             }))
@@ -529,9 +533,7 @@ impl Render for Notification {
                 move |this, delta| {
                     if closing {
                         let opacity = 1. - delta;
-                        let that = this
-                            .opacity(opacity)
-                            .when(solid, |this| this.shadow(toast_shadow(opacity.powi(3))));
+                        let that = this.opacity(opacity).shadow(toast_shadow(opacity.powi(3)));
                         let y_offset = match placement {
                             Anchor::TopLeft | Anchor::TopRight | Anchor::TopCenter => {
                                 -delta * NOTIFICATION_TRANSITION_OFFSET
@@ -564,7 +566,7 @@ impl Render for Notification {
                         // threshold, which popped.
                         this.top(px(0.) + y_offset)
                             .opacity(opacity)
-                            .when(solid, |this| this.shadow(toast_shadow(opacity.powi(3))))
+                            .shadow(toast_shadow(opacity.powi(3)))
                     }
                 },
             )
@@ -1169,14 +1171,17 @@ mod tests {
             .with_type(NotificationType::Success)
             .placement(Anchor::BottomLeft)
             .delivery(NotificationDelivery::System)
-            .autohide(false);
+            .autohide(false)
+            .closable(false);
         assert_eq!(note.title, Some("title".into()));
         assert_eq!(note.message, Some("message".into()));
         assert!(matches!(note.type_, Some(NotificationType::Success)));
         assert_eq!(note.placement, Some(Anchor::BottomLeft));
         assert_eq!(note.delivery, Some(NotificationDelivery::System));
         assert!(!note.autohide);
+        assert!(!note.closable);
 
+        assert!(Notification::new().closable);
         assert_eq!(Notification::new().delivery, None);
         assert_eq!(
             Notification::new().system().delivery,

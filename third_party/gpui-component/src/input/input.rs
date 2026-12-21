@@ -3,9 +3,8 @@ use std::rc::Rc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, DefiniteLength, Edges, ElementId, Entity, Global, Hsla,
-    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Rems,
-    RenderOnce, Role, SharedString, StyleRefinement, Styled, TextAlign, TouchPhase, Window, div,
-    px, relative,
+    InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Rems, RenderOnce, Role,
+    SharedString, StyleRefinement, Styled, TextAlign, TouchPhase, Window, div, px, relative,
 };
 
 use crate::button::{Button, ButtonRounded, ButtonVariants as _};
@@ -234,8 +233,6 @@ pub struct Input {
     prefix: Option<AnyElement>,
     suffix: Option<AnyElement>,
     height: Option<DefiniteLength>,
-    center_line: bool,
-    focus_shown: Option<f32>,
     appearance: bool,
     cleanable: bool,
     mask_toggle: bool,
@@ -338,7 +335,7 @@ impl Input {
     ///
     /// `Textarea` and `Editor` render through this. Application code uses
     /// [`Input::new`], [`super::Textarea`], or [`super::Editor`].
-    pub(crate) fn from_state(state: impl Into<TextInputState>) -> Self {
+    pub(super) fn from_state(state: impl Into<TextInputState>) -> Self {
         Self::with_state(state.into())
     }
 
@@ -352,8 +349,6 @@ impl Input {
             prefix: None,
             suffix: None,
             height: None,
-            center_line: false,
-            focus_shown: None,
             appearance: true,
             cleanable: false,
             mask_toggle: false,
@@ -384,7 +379,7 @@ impl Input {
     /// Set the developer-assigned identifier exposed to accessibility clients.
     /// The state this input renders; a compound control reads focus and
     /// presentation from it.
-    pub(crate) fn state(&self) -> &TextInputState {
+    pub(super) fn state(&self) -> &TextInputState {
         &self.state
     }
 
@@ -444,24 +439,6 @@ impl Input {
     /// Set height of the input (Multi-line only).
     pub fn h(mut self, height: impl Into<DefiniteLength>) -> Self {
         self.height = Some(height.into());
-        self
-    }
-
-    /// QUILL: centre the one line of a multi-line input given a fixed
-    /// [`Self::h`] (a search field drawn with a one-row textarea): the
-    /// editor's top and bottom padding become what the line leaves of the
-    /// height, instead of the size's own `input_py`, which leaves the line
-    /// high in a taller field and low in a shorter one.
-    pub fn center_line(mut self, center: bool) -> Self {
-        self.center_line = center;
-        self
-    }
-
-    /// QUILL: how far the focus border and ring show (`0..=1`), for an app
-    /// that animates them; the input then no longer snaps them on with
-    /// focus.
-    pub fn focus_shown(mut self, degree: f32) -> Self {
-        self.focus_shown = Some(degree);
         self
     }
 
@@ -675,7 +652,7 @@ impl Input {
     ) -> impl IntoElement {
         v_flex().size_full().children(search_panel).child(
             div().relative().flex_1().child(match input_state {
-                TextInputState::Editor(state) => BaseEditor::new(&state)
+                TextInputState::Editor { state, .. } => BaseEditor::new(&state)
                     .with_line_number_renderer(gutter_style)
                     .into_any_element(),
                 state => state.into_any_element(),
@@ -690,22 +667,6 @@ impl Styled for Input {
     }
 }
 
-/// The editor's top and bottom padding that centres one line in a fixed
-/// `height`, inside the border, for [`Input::center_line`]. `None` for a
-/// relative height, which has no size here.
-fn centered_line_padding(height: DefiniteLength, bordered: bool, rem: Pixels) -> Option<Pixels> {
-    let height = match height {
-        DefiniteLength::Absolute(length) => length.to_pixels(rem),
-        DefiniteLength::Fraction(_) => return None,
-    };
-    let border = if bordered { px(1.) } else { Pixels::ZERO };
-    let line = INPUT_LINE_HEIGHT.to_pixels(rem);
-    Some(((height - border * 2. - line) / 2.).max(Pixels::ZERO))
-}
-
-/// The line height of every input's text.
-const INPUT_LINE_HEIGHT: Rems = Rems(1.25);
-
 /// The text alignment of the start edge in the global layout direction.
 fn start_text_align(cx: &App) -> TextAlign {
     if LayoutDirection::global(cx).is_rtl() {
@@ -717,6 +678,7 @@ fn start_text_align(cx: &App) -> TextAlign {
 
 impl RenderOnce for Input {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        const LINE_HEIGHT: Rems = Rems(1.25);
         // Unless the caller aligns the text, it starts on the start edge.
         let text_align = self
             .style
@@ -770,6 +732,13 @@ impl RenderOnce for Input {
                         .rounded(ButtonRounded::Small)
                         .size(px(14.))
                         .selected(is_folded)
+                        // Icon only: without a name a screen reader says
+                        // "button" for every foldable block in the gutter.
+                        .accessibility_label(if is_folded {
+                            t!("Input.Unfold")
+                        } else {
+                            t!("Input.Fold")
+                        })
                         .into_any_element()
                 })),
             },
@@ -788,21 +757,10 @@ impl RenderOnce for Input {
                 } else {
                     (self.size.input_px(), gutter_padding)
                 };
-                let py = self
-                    .center_line
-                    .then(|| {
-                        centered_line_padding(
-                            self.height?,
-                            self.appearance && self.bordered,
-                            window.rem_size(),
-                        )
-                    })
-                    .flatten()
-                    .unwrap_or(self.size.input_py());
                 Edges {
-                    top: py,
+                    top: self.size.input_py(),
                     right,
-                    bottom: py,
+                    bottom: self.size.input_py(),
                     left,
                 }
             } else {
@@ -863,6 +821,11 @@ impl RenderOnce for Input {
         // is open, as an HTML `<input list>` is.
         let list_expanded = list_popup.as_ref().map(|popup| popup.is_visible());
         let accessibility_role = match (list_expanded, self.role) {
+            // The editor is the control for an editable field with a list, so
+            // assistive technology reaches its text and popup on one node.
+            (Some(_), RoleOverride::Implicit) if presentation.is_editable() => {
+                Some(Role::EditableComboBox)
+            }
             (Some(_), RoleOverride::Implicit) => Some(Role::ComboBox),
             _ => accessibility_role(
                 is_multi_line,
@@ -974,17 +937,14 @@ impl RenderOnce for Input {
             .styles(|styles| {
                 styles.focused(|style| {
                     style.when(
-                        self.appearance
-                            && self.bordered
-                            && self.focus_bordered
-                            && self.focus_shown.is_none(),
+                        self.appearance && self.bordered && self.focus_bordered,
                         |style| style.border_1().border_color(cx.theme().ring),
                     )
                 })
             })
             .flex_row_dir(cx)
             .size_full()
-            .line_height(INPUT_LINE_HEIGHT)
+            .line_height(LINE_HEIGHT)
             .when(!is_multi_line, |this| {
                 this.input_px(self.size).input_py(self.size)
             })
@@ -1009,13 +969,8 @@ impl RenderOnce for Input {
             .text_color(cx.theme().foreground)
             .refine_style(&self.style)
             .when(
-                self.appearance && self.bordered && self.focus_bordered,
-                |this| match self.focus_shown {
-                    None => this.when(focused, |this| this.focus_ring_style(window, cx)),
-                    Some(degree) => this.when(degree > 0., |this| {
-                        crate::styled::focus_style_at(this, cx.theme().input, degree, window, cx)
-                    }),
-                },
+                focused && self.appearance && self.bordered && self.focus_bordered,
+                |this| this.focus_ring_style(window, cx),
             )
             .children(prefix.map(|p| {
                 div()
@@ -1061,8 +1016,20 @@ impl RenderOnce for Input {
                 )
             })
             .relative()
-            .children(overlays.floating)
-            .when_some(list_popup, |this, popup| popup.attach(this, window, cx))
+            // Floating popovers place themselves from window geometry in
+            // their deferred prepaint. Keep them out of the row's flow so the
+            // row's gap does not narrow the text area while one is shown.
+            .when(!overlays.floating.is_empty(), |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_0()
+                        .children(overlays.floating),
+                )
+            })
+            .when_some(list_popup, |this, popup| popup.attach(this, cx))
             .when_some(paste_handler, |this, handler| {
                 this.capture_action(move |_: &gpui_base::input::Paste, window, cx| {
                     if let Some(clipboard) = cx.read_from_clipboard() {

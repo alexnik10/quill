@@ -10,24 +10,23 @@ use std::{
 };
 
 const DEFAULT_THEME: &str = include_str!("./default-theme.json");
-static DEFAULT_THEME_SET: LazyLock<Vec<ThemeConfig>> = LazyLock::new(|| {
-    serde_json::from_str::<ThemeSet>(DEFAULT_THEME)
-        .expect("Failed to parse themes/default.json")
-        .themes
-});
 pub(crate) static DEFAULT_THEME_COLORS: LazyLock<
     HashMap<ThemeMode, (Arc<ThemeColor>, Arc<HighlightTheme>)>,
 > = LazyLock::new(|| {
     let mut colors = HashMap::new();
 
-    for theme in DEFAULT_THEME_SET.iter() {
+    let themes: Vec<ThemeConfig> = serde_json::from_str::<ThemeSet>(DEFAULT_THEME)
+        .expect("Failed to parse themes/default.json")
+        .themes;
+
+    for theme in themes {
         let mut theme_color = ThemeColor::default();
-        theme_color.apply_config(theme, &ThemeColor::default());
+        theme_color.apply_config(&theme, &ThemeColor::default());
 
         let highlight_theme = HighlightTheme {
             name: theme.name.to_string(),
             appearance: theme.mode,
-            style: theme.highlight.clone().unwrap_or_default(),
+            style: theme.highlight.unwrap_or_default(),
         };
 
         colors.insert(
@@ -189,7 +188,10 @@ impl ThemeRegistry {
     }
 
     fn init_default_themes(&mut self) {
-        for theme in DEFAULT_THEME_SET.iter().cloned() {
+        let default_themes: Vec<ThemeConfig> = serde_json::from_str::<ThemeSet>(DEFAULT_THEME)
+            .expect("failed to parse default theme.")
+            .themes;
+        for theme in default_themes.into_iter() {
             if theme.mode.is_dark() {
                 self.default_themes.insert(ThemeMode::Dark, Rc::new(theme));
             } else {

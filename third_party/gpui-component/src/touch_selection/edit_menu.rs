@@ -76,7 +76,7 @@ impl EditMenu {
 }
 
 impl RenderOnce for EditMenu {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
         let on_paint = self.on_paint;
         // A pill-like bar, as iOS draws its edit menu.
@@ -138,7 +138,7 @@ impl RenderOnce for EditMenu {
                         .relative()
                         .items_stretch()
                         .overflow_hidden()
-                        .popover_style(window, cx)
+                        .popover_style(cx)
                         .rounded(radius)
                         .children(items)
                         .when_some(on_paint, |this, on_paint| {
@@ -153,7 +153,7 @@ impl RenderOnce for EditMenu {
                         }),
                 ),
         )
-        .with_priority(gpui_base::POPUP_PRIORITY)
+        .with_priority(gpui_base::layer_priority(gpui_base::POPUP_PRIORITY))
         .extend_beyond_window(cx)
     }
 }

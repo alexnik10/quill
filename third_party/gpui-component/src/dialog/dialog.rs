@@ -1,3 +1,4 @@
+use super::CONTENT_CONTEXT;
 use super::entrance::{DialogEntrance, EntranceSurface};
 use crate::root::WindowState;
 use gpui_base::TestSupportExt as _;
@@ -13,7 +14,7 @@ use gpui_base::{ElementExt as _, LogicalStyledExt as _, TextSelectionScopeId, mo
 use rust_i18n::t;
 
 use crate::{
-    ActiveTheme as _, IconName, Sizable as _, StyledExt, WindowExt as _,
+    ActiveTheme as _, IconName, Sizable as _, StyledExt, TITLE_BAR_HEIGHT, WindowExt as _,
     animation::cubic_bezier,
     button::{Button, ButtonVariant, ButtonVariants as _},
     dialog::{DialogContent, DialogDispatchAnchor, DialogTitle},
@@ -250,8 +251,8 @@ macro_rules! map_base_root {
 }
 
 impl BaseDialogRoot {
-    fn layer(self, index: usize, topmost: bool) -> Self {
-        map_base_root!(self, layer(index, topmost))
+    fn stacked_layer(self, id: usize, index: usize, topmost: bool) -> Self {
+        map_base_root!(self, stacked_layer(id, index, topmost))
     }
     fn focus_handle(self, focus: FocusHandle) -> Self {
         map_base_root!(self, focus_handle(focus))
@@ -358,8 +359,6 @@ pub struct Dialog {
     pub(crate) selection_scope: TextSelectionScopeId,
     pub(crate) motion: Option<DialogMotion>,
     pub(crate) id: usize,
-    /// QUILL: see [`Dialog::wrap_surface`].
-    surface_wrap: Option<Box<dyn FnOnce(AnyElement) -> AnyElement>>,
 }
 
 /// The text of a plain-text element, for the dialog's accessible name. A
@@ -423,18 +422,7 @@ impl Dialog {
             button_props: DialogButtonProps::default(),
             motion: None,
             id: 0,
-            surface_wrap: None,
         }
-    }
-
-    /// QUILL: wrap the dialog's surface (everything it shows above the
-    /// backdrop) in `wrap`. The base dialog lays the surface out in place
-    /// but prepaints and paints it in a deferred pass, after the rest of the
-    /// window, so an element that sets something up for its subtree while
-    /// it draws (an image cache) has to sit inside the surface to cover it.
-    pub fn wrap_surface(mut self, wrap: impl FnOnce(AnyElement) -> AnyElement + 'static) -> Self {
-        self.surface_wrap = Some(Box::new(wrap));
-        self
     }
 
     /// Sets the trigger element for the dialog.
@@ -779,14 +767,6 @@ impl RenderOnce for Dialog {
             .iter()
             .rposition(|dialog| !dialog.closing);
         let is_topmost = !closing && topmost == Some(layer_ix);
-        // QUILL: the app's popover shape may give dialogs another radius.
-        let dialog_radius = crate::popover_shape::popover_shape(window, cx)
-            .map_or(cx.theme().radius_lg, |shape| shape.dialog_radius);
-        let surface_wrap = self.surface_wrap.take();
-        let wrap_surface = move |surface: AnyElement| match surface_wrap {
-            Some(wrap) => wrap(surface),
-            None => surface,
-        };
 
         anchored()
             .position(point(window_paddings.left, window_paddings.top))
@@ -807,7 +787,7 @@ impl RenderOnce for Dialog {
                         self.base
                             .take()
                             .expect("Dialog base host is always present")
-                            .layer(self.id, is_topmost)
+                            .stacked_layer(self.id, layer_ix, is_topmost)
                             // Base anchors the host to the whole viewport, which includes the
                             // client-decoration shadow inset; keep it and its backdrop inside
                             // the visible window frame.
@@ -820,7 +800,7 @@ impl RenderOnce for Dialog {
                             .accessibility_description(self.accessible_description.clone())
                             .close_on_escape(self.props.keyboard && !closing)
                             .close_on_backdrop_press(self.props.overlay_closable && !closing)
-                            .dismiss_below_y(cx.theme().title_bar_height)
+                            .dismiss_below_y(TITLE_BAR_HEIGHT)
                             .when(self.props.overlay && !closing, |this| {
                                 this.backdrop(
                                     div()
@@ -856,11 +836,28 @@ impl RenderOnce for Dialog {
                                     v_flex()
                                         .id("surface")
                                         .test_support()
+                                        // Enter goes to the focused control
+                                        // first; the host confirms otherwise.
+                                        .key_context(CONTENT_CONTEXT)
+                                        // A focused Input that does not take
+                                        // Enter itself propagates it; turn that
+                                        // into the host's Confirm so forms still
+                                        // submit on Enter.
+                                        .on_action(|action: &crate::input::Enter, window, cx| {
+                                            if action.secondary || action.shift {
+                                                cx.propagate();
+                                                return;
+                                            }
+                                            window.dispatch_action(
+                                                Box::new(Confirm { secondary: false }),
+                                                cx,
+                                            );
+                                        })
                                         .debug_selector(move || format!("dialog-{layer_ix}"))
                                         .bg(cx.theme().tokens.background)
                                         .border_1()
                                         .border_color(cx.theme().border)
-                                        .rounded(dialog_radius)
+                                        .rounded(cx.theme().radius_lg)
                                         .min_h_24()
                                         .pt(paddings.top)
                                         .pb(paddings.bottom)
@@ -993,9 +990,9 @@ impl RenderOnce for Dialog {
                                                     window_paddings.top + margin,
                                                 );
                                                 surface.progress = visibility;
-                                                wrap_surface(surface.into_any_element())
+                                                surface.into_any_element()
                                             } else {
-                                                wrap_surface(surface.into_any_element())
+                                                surface.into_any_element()
                                             }
                                         }),
                                 )
@@ -1020,8 +1017,8 @@ impl RenderOnce for Dialog {
 pub(crate) mod tests {
     use super::*;
     use gpui::{
-        AppContext as _, Bounds, Context, Render, StatefulInteractiveElement as _, TestAppContext,
-        VisualTestContext, size,
+        AppContext as _, Bounds, Context, KeyDownEvent, KeyUpEvent, Keystroke, Render,
+        StatefulInteractiveElement as _, TestAppContext, VisualTestContext, size,
     };
     use std::{cell::Cell, rc::Rc};
 
@@ -2304,5 +2301,353 @@ pub(crate) mod tests {
                 .filter(|alpha| *alpha < 1.0)
                 .fold(0.0_f32, f32::max)
         })
+    }
+
+    /// Presses `key` as the platform delivers it: a key down followed by the
+    /// matching key up, which is where a focused control's native activation
+    /// happens.
+    fn press_key(cx: &mut VisualTestContext, key: &str) {
+        let keystroke =
+            cx.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
+        cx.simulate_event(KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(KeyUpEvent { keystroke });
+    }
+
+    /// Enter belongs to a focused control inside a dialog, exactly like Space:
+    /// it must activate the control, not confirm the dialog around it.
+    #[gpui::test]
+    fn enter_activates_a_focused_control_instead_of_confirming(cx: &mut TestAppContext) {
+        let cx = window(cx, size(px(1000.), px(800.)));
+        let confirmed = Rc::new(Cell::new(0usize));
+        let clicked = Rc::new(Cell::new(0usize));
+        let confirm_cb = confirmed.clone();
+        let click_cb = clicked.clone();
+        let button_focus = cx.update(|_, cx| cx.focus_handle());
+        let tracked = button_focus.clone();
+        open(cx, move |dialog, _, _| {
+            let confirm_cb = confirm_cb.clone();
+            let click_cb = click_cb.clone();
+            let tracked = tracked.clone();
+            dialog
+                .title("Rename")
+                .on_ok(move |_, _, _| {
+                    confirm_cb.set(confirm_cb.get() + 1);
+                    true
+                })
+                .footer(
+                    div().child(
+                        Button::new("dialog-body-action")
+                            .label("Action")
+                            .track_focus(&tracked)
+                            .on_click(move |_, _, _| click_cb.set(click_cb.get() + 1)),
+                    ),
+                )
+        });
+        cx.update(|window, cx| button_focus.focus(window, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        press_key(cx, "space");
+        assert_eq!(clicked.get(), 1, "space activates the focused button");
+
+        press_key(cx, "enter");
+        assert_eq!(clicked.get(), 2, "enter activates the focused button");
+        assert_eq!(confirmed.get(), 0, "enter does not confirm the dialog");
+    }
+
+    /// The content context only outranks the host where a control lives: with
+    /// nothing focusable inside, Enter still confirms the dialog.
+    #[gpui::test]
+    fn enter_confirms_the_dialog_when_the_host_holds_focus(cx: &mut TestAppContext) {
+        let cx = window(cx, size(px(1000.), px(800.)));
+        let confirmed = Rc::new(Cell::new(0usize));
+        let confirm_cb = confirmed.clone();
+        open(cx, move |dialog, _, _| {
+            let confirm_cb = confirm_cb.clone();
+            dialog
+                .close_button(false)
+                .title("Confirm")
+                .on_ok(move |_, _, _| {
+                    confirm_cb.set(confirm_cb.get() + 1);
+                    true
+                })
+                .child("Read only")
+        });
+
+        press_key(cx, "enter");
+        assert_eq!(
+            confirmed.get(),
+            1,
+            "the dialog confirms when it holds focus"
+        );
+    }
+
+    /// A confirm alert focuses its Cancel button first, so Enter there must
+    /// cancel: confirming would run the destructive action the user backed out of.
+    #[gpui::test]
+    fn enter_on_the_focused_cancel_button_of_an_alert_cancels(cx: &mut TestAppContext) {
+        let cx = window(cx, size(px(1000.), px(800.)));
+        let ok = Rc::new(Cell::new(0usize));
+        let cancel = Rc::new(Cell::new(0usize));
+        let ok_cb = ok.clone();
+        let cancel_cb = cancel.clone();
+        cx.update(|window, cx| {
+            window.open_alert_dialog(cx, move |alert, _, _| {
+                let ok_cb = ok_cb.clone();
+                let cancel_cb = cancel_cb.clone();
+                alert
+                    .title("Delete file?")
+                    .confirm()
+                    .on_ok(move |_, _, _| {
+                        ok_cb.set(ok_cb.get() + 1);
+                        true
+                    })
+                    .on_cancel(move |_, _, _| {
+                        cancel_cb.set(cancel_cb.get() + 1);
+                        true
+                    })
+            })
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        press_key(cx, "enter");
+        let (ok, cancel) = (ok.get(), cancel.get());
+        assert_eq!((ok, cancel), (0, 1), "enter: ok={ok} cancel={cancel}");
+    }
+
+    /// Only a control that acts on Enter keeps it: a focused element with no
+    /// click handler or Enter binding leaves the key to the dialog's confirm.
+    #[gpui::test]
+    fn enter_on_a_focused_element_that_ignores_it_confirms(cx: &mut TestAppContext) {
+        let cx = window(cx, size(px(1000.), px(800.)));
+        let confirmed = Rc::new(Cell::new(0usize));
+        let confirm_cb = confirmed.clone();
+        let focus = cx.update(|_, cx| cx.focus_handle());
+        let tracked = focus.clone();
+        open(cx, move |dialog, _, _| {
+            let confirm_cb = confirm_cb.clone();
+            dialog
+                .title("Confirm")
+                .on_ok(move |_, _, _| {
+                    confirm_cb.set(confirm_cb.get() + 1);
+                    true
+                })
+                .child(div().id("plain").track_focus(&tracked).child("Focusable"))
+        });
+        cx.update(|window, cx| focus.focus(window, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        press_key(cx, "enter");
+        assert_eq!(confirmed.get(), 1, "enter confirms the dialog");
+    }
+
+    /// A popover keeps Enter inside its content: a focused element there that
+    /// ignores the key must not confirm the dialog around the popover.
+    #[gpui::test]
+    fn enter_inside_a_popover_in_a_dialog_does_not_confirm(cx: &mut TestAppContext) {
+        use crate::popover::Popover;
+        let cx = window(cx, size(px(1000.), px(800.)));
+        let confirmed = Rc::new(Cell::new(0usize));
+        let confirm_cb = confirmed.clone();
+        let focus = cx.update(|_, cx| cx.focus_handle());
+        let tracked = focus.clone();
+        open(cx, move |dialog, _, _| {
+            let confirm_cb = confirm_cb.clone();
+            dialog
+                .title("Confirm")
+                .on_ok(move |_, _, _| {
+                    confirm_cb.set(confirm_cb.get() + 1);
+                    true
+                })
+                .child(
+                    Popover::new("popover")
+                        .default_open(true)
+                        .trigger(Button::new("popover-trigger").label("More"))
+                        .child(
+                            div()
+                                .id("in-popover")
+                                .debug_selector(|| "in-popover".into())
+                                .track_focus(&tracked)
+                                .child("Item"),
+                        ),
+                )
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|window, cx| focus.focus(window, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(cx.update(|window, _| focus.is_focused(window)));
+
+        press_key(cx, "enter");
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(confirmed.get(), 0, "enter does not confirm the dialog");
+        assert!(
+            cx.debug_bounds("in-popover").is_some(),
+            "enter does not close the popover"
+        );
+    }
+
+    /// A focused element inside the content with its own Enter binding keeps
+    /// the key.
+    #[gpui::test]
+    fn enter_bound_by_a_focused_element_does_not_confirm(cx: &mut TestAppContext) {
+        gpui::actions!(dialog_test, [Submit]);
+        let cx = window(cx, size(px(1000.), px(800.)));
+        cx.update(|_, cx| {
+            cx.bind_keys([gpui::KeyBinding::new(
+                "enter",
+                Submit,
+                Some("DialogTestField"),
+            )])
+        });
+        let confirmed = Rc::new(Cell::new(0usize));
+        let submitted = Rc::new(Cell::new(0usize));
+        let confirm_cb = confirmed.clone();
+        let submit_cb = submitted.clone();
+        let focus = cx.update(|_, cx| cx.focus_handle());
+        let tracked = focus.clone();
+        open(cx, move |dialog, _, _| {
+            let confirm_cb = confirm_cb.clone();
+            let submit_cb = submit_cb.clone();
+            dialog
+                .title("Confirm")
+                .on_ok(move |_, _, _| {
+                    confirm_cb.set(confirm_cb.get() + 1);
+                    true
+                })
+                .child(
+                    div()
+                        .id("field")
+                        .key_context("DialogTestField")
+                        .track_focus(&tracked)
+                        .on_action(move |_: &Submit, _, _| submit_cb.set(submit_cb.get() + 1))
+                        .child("Field"),
+                )
+        });
+        cx.update(|window, cx| focus.focus(window, cx));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        press_key(cx, "enter");
+        assert_eq!(submitted.get(), 1, "the element's own binding runs");
+        assert_eq!(confirmed.get(), 0, "enter does not confirm the dialog");
+    }
+
+    /// A focusable element built on a bare `on_click`, such as a rating star,
+    /// keeps the Enter that activates it.
+    #[gpui::test]
+    fn enter_on_a_focused_clickable_element_does_not_confirm(cx: &mut TestAppContext) {
+        use crate::rating::Rating;
+        let cx = window(cx, size(px(1000.), px(800.)));
+        let confirmed = Rc::new(Cell::new(0usize));
+        let picks = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let confirm_cb = confirmed.clone();
+        let pick_cb = picks.clone();
+        open(cx, move |dialog, _, _| {
+            let confirm_cb = confirm_cb.clone();
+            let pick_cb = pick_cb.clone();
+            dialog
+                .close_button(false)
+                .title("Rate")
+                .on_ok(move |_, _, _| {
+                    confirm_cb.set(confirm_cb.get() + 1);
+                    true
+                })
+                .child(
+                    Rating::new("rating")
+                        .max(3)
+                        .on_click(move |value, _, _| pick_cb.borrow_mut().push(*value)),
+                )
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+
+        // Opening focuses the first control, the first star.
+        press_key(cx, "enter");
+        assert_eq!(&*picks.borrow(), &[1], "enter selects the focused star");
+        assert_eq!(confirmed.get(), 0, "enter does not confirm the dialog");
+    }
+
+    fn open_with_child(
+        cx: &mut VisualTestContext,
+        confirmed: Rc<Cell<usize>>,
+        child: impl Fn() -> gpui::AnyElement + 'static,
+    ) {
+        open(cx, move |dialog, _, _| {
+            let confirmed = confirmed.clone();
+            dialog
+                .title("Rename")
+                .on_ok(move |_, _, _| {
+                    confirmed.set(confirmed.get() + 1);
+                    true
+                })
+                .child(child())
+        });
+    }
+
+    /// A single-line Input submits on Enter; the dialog confirms.
+    #[gpui::test]
+    fn enter_in_a_single_line_input_confirms_the_dialog(cx: &mut TestAppContext) {
+        use crate::input::{Input, InputState};
+        let cx = window(cx, size(px(1000.), px(800.)));
+        let confirmed = Rc::new(Cell::new(0usize));
+        let state = cx.update(|window, cx| cx.new(|cx| InputState::new(window, cx)));
+        let input = state.clone();
+        open_with_child(cx, confirmed.clone(), move || {
+            Input::new(&input).into_any_element()
+        });
+        cx.update(|window, cx| state.update(cx, |s, cx| s.focus(window, cx)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_input("draft");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(confirmed.get(), 1, "enter in the input confirms the dialog");
+        assert_eq!(cx.update(|_, cx| state.read(cx).value()), "draft");
+    }
+
+    /// A Textarea with `submit_on_enter` submits on Enter; the dialog confirms.
+    #[gpui::test]
+    fn enter_in_a_submitting_textarea_confirms_the_dialog(cx: &mut TestAppContext) {
+        use crate::input::{Textarea, TextareaState};
+        let cx = window(cx, size(px(1000.), px(800.)));
+        let confirmed = Rc::new(Cell::new(0usize));
+        let state = cx
+            .update(|window, cx| cx.new(|cx| TextareaState::new(window, cx).submit_on_enter(true)));
+        let input = state.clone();
+        open_with_child(cx, confirmed.clone(), move || {
+            Textarea::new(&input).into_any_element()
+        });
+        cx.update(|window, cx| state.update(cx, |s, cx| s.focus(window, cx)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_input("draft");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(
+            confirmed.get(),
+            1,
+            "enter in the textarea confirms the dialog"
+        );
+        assert_eq!(cx.update(|_, cx| state.read(cx).value()), "draft");
+    }
+
+    /// A plain Textarea inserts a newline on Enter and keeps the dialog open.
+    #[gpui::test]
+    fn enter_in_a_textarea_inserts_a_newline_without_confirming(cx: &mut TestAppContext) {
+        use crate::input::{Textarea, TextareaState};
+        let cx = window(cx, size(px(1000.), px(800.)));
+        let confirmed = Rc::new(Cell::new(0usize));
+        let state = cx.update(|window, cx| cx.new(|cx| TextareaState::new(window, cx)));
+        let input = state.clone();
+        open_with_child(cx, confirmed.clone(), move || {
+            Textarea::new(&input).into_any_element()
+        });
+        cx.update(|window, cx| state.update(cx, |s, cx| s.focus(window, cx)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.simulate_input("draft");
+        cx.simulate_keystrokes("enter");
+        assert_eq!(confirmed.get(), 0, "enter does not confirm the dialog");
+        assert_eq!(cx.update(|_, cx| state.read(cx).value()), "draft\n");
     }
 }

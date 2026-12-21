@@ -589,7 +589,7 @@ impl RenderOnce for Tooltip {
                     this.absolute()
                         .opacity(progress)
                         .when(min_w_unset, |c| c.min_w(px(150.)))
-                        .popover_style(window, cx)
+                        .popover_style(cx)
                         .p_2()
                         .map(|c| {
                             if cursor.x < within.width * 0.5 {
