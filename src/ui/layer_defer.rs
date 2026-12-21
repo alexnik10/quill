@@ -55,6 +55,11 @@ pub(in crate::ui) fn deferred_in_layer_or(
     .into_any_element()
 }
 
+const _: () = assert!(
+    crate::ui::agent_takeover::TAKEOVER_PRIORITY > gpui_base::TOP_PRIORITY,
+    "agent takeover must stay above TOP_PRIORITY notifications and tooltips"
+);
+
 #[cfg(test)]
 mod tests {
     #[cfg(feature = "demo-capture")]
@@ -145,17 +150,11 @@ mod tests {
         assert_eq!(win, Some(gpui_base::POPUP_PRIORITY));
         assert_eq!(d0, Some(1000 + gpui_base::POPUP_PRIORITY));
         assert_eq!(d1, Some(2000 + gpui_base::POPUP_PRIORITY));
-        assert!(
-            2000 + gpui_base::POPUP_PRIORITY < gpui_base::TOP_PRIORITY,
-            "dialog popups must stay below TOP_PRIORITY"
-        );
-    }
-
-    #[test]
-    fn takeover_priority_sits_above_kit_top_priority() {
-        assert!(
-            crate::ui::agent_takeover::TAKEOVER_PRIORITY > gpui_base::TOP_PRIORITY,
-            "agent takeover must stay above TOP_PRIORITY notifications and tooltips"
-        );
+        const {
+            assert!(
+                2000 + gpui_base::POPUP_PRIORITY < gpui_base::TOP_PRIORITY,
+                "dialog popups must stay below TOP_PRIORITY"
+            );
+        }
     }
 }
