@@ -458,8 +458,9 @@ mod ui {
                 image::RgbaImage::new(16, 9),
             )])));
             let clamp = PreviewClampBounds {
-                panel_left: 0.0,
-                panel_width: 380.0,
+                // The viewer insets its controller 24px on each side.
+                panel_left: 24.0,
+                panel_width: 332.0,
                 safe_left: 0.0,
                 safe_top: 0.0,
                 safe_right: 380.0,
@@ -482,13 +483,13 @@ mod ui {
                 .debug_bounds("viewer-seek-preview")
                 .expect("preview visible at 380px left edge");
             assert!(
-                f32::from(left_bounds.left()) >= 8.0 - 1.0,
-                "380px left edge must stay within safe margin: {:?}",
+                f32::from(left_bounds.left()) >= 24.0 - 1.0,
+                "380px left edge must stay within the panel: {:?}",
                 left_bounds
             );
             assert!(
-                f32::from(left_bounds.right()) <= 372.0 + 1.0,
-                "380px left edge must stay inside right safe margin: {:?}",
+                f32::from(left_bounds.right()) <= 356.0 + 1.0,
+                "380px left edge must stay inside the panel: {:?}",
                 left_bounds
             );
 
@@ -501,13 +502,13 @@ mod ui {
                 .debug_bounds("viewer-seek-preview")
                 .expect("preview visible at 380px right edge");
             assert!(
-                f32::from(right_bounds.left()) >= 8.0 - 1.0,
-                "380px right edge must stay inside left safe margin: {:?}",
+                f32::from(right_bounds.left()) >= 24.0 - 1.0,
+                "380px right edge must stay inside the panel: {:?}",
                 right_bounds
             );
             assert!(
-                f32::from(right_bounds.right()) <= 372.0 + 1.0,
-                "380px right edge must stay within right safe margin: {:?}",
+                f32::from(right_bounds.right()) <= 356.0 + 1.0,
+                "380px right edge must stay within the panel: {:?}",
                 right_bounds
             );
             assert!(
