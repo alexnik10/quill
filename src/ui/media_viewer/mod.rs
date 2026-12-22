@@ -47,6 +47,9 @@ mod caption;
 mod chrome;
 mod controller;
 mod controller_drag;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod controller_layout_tests;
 mod cover;
 mod files;
 mod files_demo;

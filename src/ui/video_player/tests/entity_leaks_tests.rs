@@ -3,10 +3,12 @@
 use super::{Script, queue_backend};
 use crate::ui::esc_stack::entity_leaks_tests::{Harness, Surface, check, new_app};
 use gpui_kit::TestAppContext;
+use quill::clock::Instant;
 use quill::ids::{ChatId, MessageId};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 /// The demo's clip in chat A.
 const CLIP: MessageId = MessageId(204);
@@ -34,6 +36,14 @@ fn closing_a_playing_clip_lets_go_of_what_it_made(cx: &mut TestAppContext) {
                 &app.demo_ui.seq,
             );
         }
+        // No clip autoplays in the chat behind: its tile starts again when
+        // the viewer closes and, while it plays, holds a sleep or a frame
+        // request as the wall clock has it, which is not something the
+        // surface kept. Off before the first draw, so no tile opens a real
+        // decoder, whose thread would wake into the test scheduler.
+        if let Some(session) = app.demo_session.as_mut() {
+            session.settings.media_prefs.autoplay_videos = false;
+        }
         cx.notify();
     });
     h.settle();
@@ -57,4 +67,79 @@ fn closing_a_playing_clip_lets_go_of_what_it_made(cx: &mut TestAppContext) {
         ],
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A clip whose next picture is an hour away: its frame request stays a
+/// pending sleep for as long as the clip is shown.
+fn queue_sleeping_clip() {
+    queue_backend(&Rc::new(RefCell::new(Script {
+        ready: true,
+        picture: true,
+        next_due: Instant::now().checked_add(Duration::from_secs(3600)),
+        ..Script::default()
+    })));
+}
+
+fn queue_idle_clip() {
+    queue_backend(&Rc::new(RefCell::new(Script::default())));
+}
+
+/// The frame sleeps still running (`frame_clock::request_video_frame`).
+fn pending_sleeps(h: &mut Harness) -> usize {
+    h.vcx.update(|_, cx| {
+        cx.foreground_executor()
+            .live_tasks()
+            .into_iter()
+            .filter(|(at, _)| at.file().ends_with("frame_clips.rs"))
+            .map(|(_, n)| n)
+            .sum()
+    })
+}
+
+/// Closing a clip cancels its pending sleep at once, not when it wakes:
+/// in the chat (whose tile stops when the viewer opens over it), in the
+/// media viewer and in Picture-in-Picture.
+#[gpui_kit::test]
+fn closing_a_clip_cancels_its_pending_sleep(cx: &mut TestAppContext) {
+    let mut h = new_app(cx, "ready-privacy");
+    // Applying the fixture draws the chat's tile for the clip.
+    queue_sleeping_clip();
+    h.act(|app, window, cx| {
+        window.activate_window();
+        if let Some(session) = app.demo_session.as_mut() {
+            app.demo_ui.seq.store(session.last_seq, Ordering::SeqCst);
+            crate::ui::demos::video_fixtures::apply_ready_video_viewer(
+                session,
+                &app.demo_ui.sink,
+                &app.demo_ui.seq,
+            );
+        }
+        cx.notify();
+    });
+    h.settle();
+    assert_eq!(pending_sleeps(&mut h), 1, "the chat's tile sleeps");
+
+    queue_sleeping_clip();
+    h.act(|app, _, cx| app.open_media_viewer(ChatId(11), CLIP, cx));
+    h.settle();
+    assert_eq!(pending_sleeps(&mut h), 1, "only the viewer's clip sleeps");
+
+    // The tile made behind a closing viewer never gets ready, so it asks
+    // for no frames.
+    queue_idle_clip();
+    h.act(|app, _, cx| app.close_media_viewer(cx));
+    h.settle();
+    assert_eq!(pending_sleeps(&mut h), 0, "media viewer");
+
+    queue_sleeping_clip();
+    h.act(|app, _, cx| app.open_media_viewer(ChatId(11), CLIP, cx));
+    h.settle();
+    // Picture-in-Picture takes the viewer's player; the tile comes back.
+    queue_idle_clip();
+    h.act(|app, _, cx| app.open_video_pip(cx));
+    h.settle();
+    assert_eq!(pending_sleeps(&mut h), 1, "Picture-in-Picture sleeps");
+    h.act(|app, _, cx| app.close_video_pip(cx));
+    h.settle();
+    assert_eq!(pending_sleeps(&mut h), 0, "Picture-in-Picture");
 }

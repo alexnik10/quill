@@ -44,6 +44,9 @@ pub(crate) const VOLUME_LEFT: Pixels = px(6.);
 pub(crate) const VOLUME_SKIP: Pixels = px(3.);
 /// `mediaviewVolumeWidth`.
 pub(crate) const VOLUME_WIDTH: Pixels = px(75.);
+/// The volume slider's width in the narrowest panel (Quill: tdesktop's
+/// viewer is never narrower than 480 px, `mediaviewMinWidth`).
+pub(crate) const VOLUME_MIN_WIDTH: Pixels = px(20.);
 
 /// `mediaviewPlayProgressLeft` + `mediaviewPlayProgressSkip`: the time
 /// labels' inset from the panel edge (4 + 10).

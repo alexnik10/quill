@@ -58,7 +58,8 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use metrics::{
     BUTTON_ROW_TOP, BUTTONS_RIGHT, BUTTONS_SKIP, PANEL_OPACITY, PLAY_BUTTON, PROGRESS_INSET,
-    PROGRESS_SKIP, SCRUBBER_ROW_TOP, SIDE_BUTTON, VOLUME_LEFT, VOLUME_SKIP, VOLUME_WIDTH,
+    PROGRESS_SKIP, SCRUBBER_ROW_TOP, SIDE_BUTTON, VOLUME_LEFT, VOLUME_MIN_WIDTH, VOLUME_SKIP,
+    VOLUME_WIDTH,
 };
 pub(crate) use metrics::{PANEL_HEIGHT, PANEL_WIDTH};
 use quill::lang::{keys, tr};
@@ -242,6 +243,7 @@ pub(crate) struct VideoController {
     press: Option<PanelPress>,
     grabbed: bool,
     bare: bool,
+    width: Pixels,
     snap_back: Option<Handler>,
 }
 
@@ -271,6 +273,7 @@ impl VideoController {
             press: None,
             grabbed: false,
             bare: false,
+            width: PANEL_WIDTH,
             snap_back: None,
         }
     }
@@ -323,6 +326,13 @@ impl VideoController {
     /// while it is there.
     pub(crate) fn snap_back(mut self, snap_back: Option<Handler>) -> Self {
         self.snap_back = snap_back;
+        self
+    }
+
+    /// The panel's width in a window too narrow for [`PANEL_WIDTH`]
+    /// (the viewer's `controller_width`).
+    pub(crate) fn width(mut self, width: Pixels) -> Self {
+        self.width = width;
         self
     }
 
@@ -401,9 +411,18 @@ impl RenderOnce for VideoController {
             .flex()
             .items_center()
             .gap(PROGRESS_SKIP)
-            .child(time(elapsed_label(elapsed)))
-            .child(div().flex_1().min_w_0().flex().children(scrubber))
-            .child(time(remaining_label(elapsed, total)));
+            .child(time(elapsed_label(elapsed)).debug_selector(|| "viewer-elapsed".into()))
+            .child(
+                div()
+                    .debug_selector(|| "viewer-timeline".into())
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .children(scrubber),
+            )
+            .child(
+                time(remaining_label(elapsed, total)).debug_selector(|| "viewer-remaining".into()),
+            );
 
         let toggle_play = actions.toggle_play.clone();
         let (play_icon, play_label) = if playing {
@@ -430,7 +449,10 @@ impl RenderOnce for VideoController {
         } else {
             tr(keys::GROUP_CALL_CONTEXT_MUTE)
         };
+        // The slider is what gives way in a narrow panel.
         let volume = div()
+            .w_full()
+            .pl(VOLUME_LEFT)
             .flex()
             .items_center()
             .gap(VOLUME_SKIP)
@@ -439,17 +461,23 @@ impl RenderOnce for VideoController {
                     .icon(volume_icon(self.level))
                     .custom(variant)
                     .with_size(SIDE_BUTTON)
+                    .flex_none()
                     .tooltip(mute_label)
                     .accessibility_label(mute_label)
                     .on_click(move |_, window, cx| toggle_mute(window, cx)),
             )
             .when_some(self.volume, |this, slider| {
                 this.child(
-                    keep_press(div()).w(VOLUME_WIDTH).child(
-                        Slider::new(&slider)
-                            .bg(crate::ui::chat_theme::accent())
-                            .text_color(crate::ui::chat_theme::text_on_fill()),
-                    ),
+                    keep_press(div())
+                        .debug_selector(|| "viewer-volume-slider".into())
+                        .flex_1()
+                        .min_w_0()
+                        .max_w(VOLUME_WIDTH)
+                        .child(
+                            Slider::new(&slider)
+                                .bg(crate::ui::chat_theme::accent())
+                                .text_color(crate::ui::chat_theme::text_on_fill()),
+                        ),
                 )
             });
 
@@ -483,6 +511,8 @@ impl RenderOnce for VideoController {
                 .on_click(move |_, window, cx| snap_back(window, cx))
         });
         let right = div()
+            .flex_none()
+            .mr(BUTTONS_RIGHT)
             .flex()
             .items_center()
             .gap(BUTTONS_SKIP)
@@ -503,50 +533,32 @@ impl RenderOnce for VideoController {
                             .on_click(move |_, window, cx| fullscreen(window, cx)),
                     ),
             );
+        // Play sits in the middle while both sides fit in half the panel
+        // each (the sides carry no padding, which would count against the
+        // other). A wider side takes what it needs: play moves over and the
+        // volume slider shrinks, so nothing overlaps.
+        let side = || div().flex_1().flex().items_center();
         let button_row = div()
             .absolute()
             .top(BUTTON_ROW_TOP)
             .left_0()
             .right_0()
             .h(PLAY_BUTTON)
+            .flex()
             .child(
-                div()
-                    .absolute()
-                    .left(VOLUME_LEFT)
-                    .top_0()
-                    .bottom_0()
-                    .flex()
-                    .items_center()
+                side()
+                    .min_w(VOLUME_LEFT + SIDE_BUTTON + VOLUME_SKIP + VOLUME_MIN_WIDTH)
                     .child(volume),
             )
-            .child(
-                div()
-                    .absolute()
-                    .left_0()
-                    .right_0()
-                    .top_0()
-                    .bottom_0()
-                    .flex()
-                    .justify_center()
-                    .child(play),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .right(BUTTONS_RIGHT)
-                    .top_0()
-                    .bottom_0()
-                    .flex()
-                    .items_center()
-                    .child(right),
-            );
+            .child(div().flex_none().flex().child(play))
+            .child(side().justify_end().child(right));
         div()
             .id(("media-viewer-player", row_id))
             .test_support()
             .role(Role::Group)
             .aria_label(tr(keys::Q_AV_VIDEO_CONTROLS))
             .relative()
-            .w(PANEL_WIDTH)
+            .w(self.width)
             .max_w_full()
             .h(PANEL_HEIGHT)
             .when(!self.bare, |panel| {

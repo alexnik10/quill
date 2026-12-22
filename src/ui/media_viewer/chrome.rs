@@ -9,7 +9,7 @@ use super::layer::ViewerGeometry;
 use super::*;
 use crate::ui::glass::{GlassRole, GlassSurface as _};
 use crate::ui::pressable::PressableDiv;
-use crate::ui::video_player::controls::{PANEL_WIDTH, hide_cursor, panel_background};
+use crate::ui::video_player::controls::{hide_cursor, panel_background};
 use quill::album_pin::AlbumPin;
 use quill::lang::{keys, tr};
 use quill::media_viewer::ViewerTtl;
@@ -525,7 +525,7 @@ impl QuillApp {
                 let press = self.viewer_controller_press(geometry.controller, cx);
                 let bar = div()
                     .id(("media-viewer-docked-bar", row_id))
-                    .w(PANEL_WIDTH)
+                    .w(px(geometry.controller.home.w))
                     .max_w_full()
                     .flex()
                     .flex_col()

@@ -36,6 +36,32 @@ pub(crate) struct VideoFrameAsk {
     pub(crate) requested: FrameRequested,
 }
 
+/// A player's clip frame request, owned by the player: the request in
+/// flight and, while it sleeps until its picture is nearly due, the timer.
+/// The player going away drops both, so a closed clip leaves no timer
+/// behind.
+#[derive(Default)]
+pub(crate) struct FrameSlot {
+    /// The view the request redraws and when it counts as lost.
+    requested: Cell<Option<(EntityId, Instant)>>,
+    /// The wake-up timer of a sleeping request.
+    sleep: Cell<Option<Task<()>>>,
+}
+
+impl FrameSlot {
+    pub(crate) fn get(&self) -> Option<(EntityId, Instant)> {
+        self.requested.get()
+    }
+
+    pub(crate) fn set(&self, requested: Option<(EntityId, Instant)>) {
+        self.requested.set(requested);
+    }
+
+    fn cancel_sleep(&self) {
+        drop(self.sleep.take());
+    }
+}
+
 /// A request not answered this long after its frame was due is treated as
 /// lost (the window closed or the frame never came) and asked again.
 const VIDEO_REQUEST_LOST: Duration = Duration::from_millis(250);
@@ -81,14 +107,22 @@ pub(in crate::ui) fn video_request(
         ),
     };
     requested.set(Some((target, now.checked_add(lost_after).unwrap_or(now))));
+    // A replaced request's timer goes with it.
+    requested.cancel_sleep();
     with_asks(|asks| {
-        asks.retain(|ask| !ask.asked_by(requested) && ask.live(now));
+        asks.retain(|ask| {
+            let keep = !ask.asked_by(requested) && ask.live(now);
+            if !keep && let Some(slot) = ask.requested.upgrade().filter(|_| !ask.live(now)) {
+                // Lost: its timer is of no more use.
+                slot.cancel_sleep();
+            }
+            keep
+        });
         asks.push(VideoAsk {
             requested: Rc::downgrade(requested),
             display,
             due: next_due.unwrap_or(now),
             even_spacing,
-            sleep: None,
         });
     });
     Some(request)
@@ -110,23 +144,13 @@ fn with_answered<R>(f: impl FnOnce(&mut Vec<Answered>) -> R) -> Option<R> {
     })
 }
 
-/// Hand the sleeping timer of `requested`'s ask to the ask, which then owns
-/// it: a replaced, lost or forgotten ask drops (and so cancels) its timer.
-fn keep_sleep(requested: &FrameRequested, sleep: Task<()>) {
-    with_asks(|asks| {
-        if let Some(ask) = asks.iter_mut().find(|ask| ask.asked_by(requested)) {
-            ask.sleep = Some(sleep);
-        }
-    });
-}
-
 thread_local! {
     static VIDEO_ASKS: RefCell<Vec<VideoAsk>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A player's clip frame request ([`video_request`]).
 struct VideoAsk {
-    requested: Weak<Cell<Option<(EntityId, Instant)>>>,
+    requested: Weak<FrameSlot>,
     /// The display it shows on.
     display: Option<u64>,
     /// When the picture it asked for is due.
@@ -134,9 +158,6 @@ struct VideoAsk {
     /// Its pictures' spacing, once they come a whole number of grid
     /// vsyncs apart.
     even_spacing: Option<Duration>,
-    /// The wake-up timer of a sleeping request, owned here so it ends with
-    /// the ask.
-    sleep: Option<Task<()>>,
 }
 
 impl VideoAsk {
@@ -193,7 +214,11 @@ thread_local! {
 /// a real `Instant`, which an earlier simulation on this thread ran past.
 #[cfg(test)]
 pub(in crate::ui) fn forget_video_requests() {
-    with_asks(Vec::clear);
+    with_asks(|asks| {
+        for slot in asks.drain(..).filter_map(|ask| ask.requested.upgrade()) {
+            slot.cancel_sleep();
+        }
+    });
     with_answered(Vec::clear);
 }
 
@@ -376,9 +401,14 @@ pub(crate) fn request_video_frame(
         FrameRequest::SleepUntil(wake) => {
             let sleep = wake.saturating_duration_since(now);
             let handle = window.window_handle();
-            let ask = requested.clone();
+            // The player owns the task, so the task must not own the player's
+            // slot.
+            let slot = Rc::downgrade(&requested);
             let task = cx.spawn(async move |cx| {
                 cx.background_executor().timer(sleep).await;
+                let Some(requested) = slot.upgrade() else {
+                    return;
+                };
                 let asked = handle.update(cx, |_, window, _| {
                     let requested = requested.clone();
                     window.on_next_frame(move |_, cx| {
@@ -390,7 +420,7 @@ pub(crate) fn request_video_frame(
                     video_request_done(&requested, target);
                 }
             });
-            keep_sleep(&ask, task);
+            requested.sleep.set(Some(task));
         }
     }
 }

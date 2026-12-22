@@ -875,8 +875,6 @@ mod tests {
         use super::{VideoFrameAsk, request_video_frame};
         use crate::ui::video_player::FrameRequested;
         use gpui_kit::{Context, EntityId, IntoElement, ParentElement, Render, Window, div};
-        use std::cell::Cell;
-        use std::rc::Rc;
         use std::time::Duration;
 
         struct Blank;
@@ -898,7 +896,7 @@ mod tests {
         };
         let (view, vcx) = cx.add_window_view(|_, _| Blank);
         let target = view.entity_id();
-        let requested: FrameRequested = Rc::new(Cell::new(None));
+        let requested = FrameRequested::default();
         vcx.update(|window, cx| request_video_frame(target, ask(&requested), window, cx));
         let first = requested.get();
         assert!(first.is_some_and(|(view, _)| view == target));

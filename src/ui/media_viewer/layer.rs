@@ -186,7 +186,7 @@ impl QuillApp {
             None
         } else {
             let width = if caption_docked {
-                crate::ui::video_player::controls::PANEL_WIDTH.as_f32()
+                geometry::controller_width(safe.w)
             } else {
                 geometry::lane_width(safe.w)
             };

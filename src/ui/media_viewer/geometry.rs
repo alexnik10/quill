@@ -117,14 +117,21 @@ pub(super) fn bottom_chrome(frame: ViewerFrame) -> f32 {
     bottom_band(frame) + frame.cover.bottom
 }
 
+/// The video controller's width in a safe area `safe_w` wide: its own, or
+/// what the bar's side gaps leave (tdesktop
+/// `refreshClipControllerGeometry`: `min(480, width - 2 * skip)`).
+pub(super) fn controller_width(safe_w: f32) -> f32 {
+    PANEL_WIDTH
+        .as_f32()
+        .min(safe_w - 2.0 * BAR_SIDE_GAP)
+        .max(0.0)
+}
+
 /// Where the video controller rests before it is dragged: centered at the
 /// bottom of the safe area, over the album strip.
 pub(super) fn controller_home(frame: ViewerFrame) -> ViewRect {
     let safe = frame.safe_area();
-    let width = PANEL_WIDTH
-        .as_f32()
-        .min(safe.w - 2.0 * BAR_SIDE_GAP)
-        .max(0.0);
+    let width = controller_width(safe.w);
     let height = PANEL_HEIGHT.as_f32();
     ViewRect::new(
         safe.x + (safe.w - width) / 2.0,

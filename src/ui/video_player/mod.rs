@@ -247,7 +247,7 @@ struct PlayerCell {
 }
 
 /// Shared with `frame_clock::request_video_frame`.
-pub(crate) type FrameRequested = Rc<Cell<Option<(EntityId, Instant)>>>;
+pub(crate) type FrameRequested = Rc<super::frame_clock::FrameSlot>;
 
 struct Inner {
     id: u64,
@@ -365,7 +365,7 @@ impl VideoPlayer {
                 _waker: None,
             }),
             backend: Cell::new(Some(backend)),
-            requested: Rc::new(Cell::new(None)),
+            requested: FrameRequested::default(),
             shown: Cell::new(0),
             live,
             reported_width: Rc::new(Cell::new(-1.0)),
