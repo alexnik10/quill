@@ -152,7 +152,7 @@ pub(crate) fn to_srgb(pixels: &mut [u8], layout: moxcms::Layout, icc: &[u8]) {
 }
 
 /// The most memory jxl-oxide may use for one picture.
-const JXL_MEMORY_LIMIT: usize = 1024 * 1024 * 1024;
+pub(super) const JXL_MEMORY_LIMIT: usize = 1024 * 1024 * 1024;
 
 /// JPEG XL through jxl-oxide, rendered straight to sRGB (it applies the
 /// file's orientation itself).

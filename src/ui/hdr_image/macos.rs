@@ -8,7 +8,7 @@
 //! macOS 14 symbols, which is Quill's minimum system.
 
 use super::{HDR_MAX_PIXELS, HdrPixels, Headroom};
-use crate::ui::image_decode::{DecodeError, area_allowed};
+use crate::ui::image_decode::{DecodeError, area_allowed, file_cut_short};
 use objc2_core_foundation::{
     CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize,
 };
@@ -81,6 +81,10 @@ impl Frame {
 }
 
 fn open(path: &Path) -> Result<CFRetained<CGImageSource>, DecodeError> {
+    // A FIFO or device would block the read forever.
+    if !std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
+        return Err(DecodeError::Unsupported);
+    }
     let url = CFURL::from_file_path(path).ok_or(DecodeError::Unsupported)?;
     // SAFETY: `url` is a live file URL; no options dictionary is passed.
     let source = unsafe { CGImageSource::with_url(&url, None) }.ok_or(DecodeError::Unsupported)?;
@@ -93,8 +97,15 @@ fn open(path: &Path) -> Result<CFRetained<CGImageSource>, DecodeError> {
 
 /// Whether the file carries HDR data: a gain map (Apple's or ISO 21496-1)
 /// or a PQ / HLG colour space. Reads metadata only; no pixels decode.
-/// `None` when the file can't be opened as a picture.
+/// `None` when the file can't be opened as a picture, or is one with HDR
+/// data that ends early (it may still be being written).
 pub(crate) fn probe(path: &Path) -> Option<bool> {
+    let hdr = probe_metadata(path)?;
+    // Only a file that claims HDR is read through: the rest stay cheap.
+    (!hdr || !file_cut_short(path)).then_some(hdr)
+}
+
+fn probe_metadata(path: &Path) -> Option<bool> {
     let source = open(path).ok()?;
     // SAFETY: `source` is a live image source.
     let index = unsafe { source.primary_image_index() };
@@ -126,6 +137,10 @@ pub(crate) fn probe(path: &Path) -> Option<bool> {
 /// `long_edge` pixels (and at most `HDR_MAX_PIXELS` in all). `Ok(None)`
 /// when the picture has nothing above SDR white.
 pub(crate) fn decode(path: &Path, long_edge: u32) -> Result<Option<HdrPixels>, DecodeError> {
+    // ImageIO calls a cut file complete and draws it transparent.
+    if file_cut_short(path) {
+        return Err(DecodeError::Failed("the file is cut short".into()));
+    }
     let source = open(path)?;
     // SAFETY: `source` is a live image source.
     let index = unsafe { source.primary_image_index() };

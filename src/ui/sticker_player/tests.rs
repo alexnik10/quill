@@ -680,6 +680,8 @@ fn an_open_nobody_answers_stops_asking_for_ticks_after_the_give_up() {
         window: None,
     };
     let draw = TickDraw::Within(ms(8));
+    // Only `skip` moves the clock, so the two sides of the limit are exact.
+    view.player.freeze();
     view.player
         .prepare(&other, EDGE, Place::of(view.head, None));
     assert_eq!(

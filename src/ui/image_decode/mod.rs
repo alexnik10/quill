@@ -20,6 +20,9 @@
 //! - Anything else ImageIO reads (DNG and other camera RAW, PSD, ICNS…) on
 //!   macOS.
 //!
+//! A JPEG XL, HEIC or AVIF file that ends early is refused before any of
+//! these sees it (`complete`).
+//!
 //! When no decoder can read a file the caller shows the document's
 //! thumbnail and offers to open it in another app (tdesktop does the same
 //! when `QImageReader` cannot read it).
@@ -30,7 +33,10 @@
 
 use std::path::Path;
 
+mod complete;
 mod rust_codecs;
+#[cfg(target_os = "macos")]
+pub(crate) use complete::file_cut_short;
 #[cfg(target_arch = "wasm32")]
 mod wasm_fixtures;
 #[cfg(any(windows, test))]
@@ -60,6 +66,9 @@ mod wic;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod cut_tests;
 
 #[cfg(test)]
 mod damaged_tests;
@@ -230,6 +239,9 @@ pub(crate) fn decode_image(
     size: DecodeSize,
 ) -> Result<image::RgbaImage, DecodeError> {
     let sniffed = sniff(bytes, name);
+    if complete::cut_short(bytes, sniffed) {
+        return Err(DecodeError::Failed("the file is cut short".into()));
+    }
     let rust = || -> Result<image::RgbaImage, DecodeError> {
         match sniffed {
             Sniffed::Raster(format) => rust_codecs::decode_raster(bytes, format, size),

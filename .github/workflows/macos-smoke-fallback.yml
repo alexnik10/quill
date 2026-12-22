@@ -15,10 +15,13 @@ on:
         type: string
 permissions:
   contents: read
+env:
+  # As package-macos.yml: the app's minimum macOS, read by CMake and rustc.
+  MACOSX_DEPLOYMENT_TARGET: '14.0'
 jobs:
   macos-smoke:
     name: macos-ui-build
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7, SHA-pinned
         with:
@@ -32,5 +35,60 @@ jobs:
         run: cargo build --features ui --locked
       - name: compile release ui
         run: cargo build --features ui --release --locked
+      # The package step needs the libraries Quill.app ships, built as
+      # package-macos.yml (OpenSSL, TDLib) and quill-calls.yml (FFmpeg,
+      # libquill_calls) build them, under the same cache keys.
+      - name: build tools
+        run: |
+          brew list gperf >/dev/null 2>&1 || brew install gperf
+          brew list meson >/dev/null 2>&1 || brew install meson
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          brew list nasm >/dev/null 2>&1 || brew install nasm
+      - name: restore OpenSSL build
+        id: openssl-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, SHA-pinned
+        with:
+          path: native/openssl/prefix
+          key: openssl-macos-${{ runner.arch }}-${{ hashFiles('scripts/build-openssl.sh') }}
+      - name: build OpenSSL
+        if: steps.openssl-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-openssl.sh
+      - name: use the built OpenSSL
+        run: echo "OPENSSL_ROOT_DIR=$PWD/native/openssl/prefix" >> "$GITHUB_ENV"
+      - name: restore TDLib build
+        id: tdlib-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, SHA-pinned
+        with:
+          path: native/prefix
+          key: tdlib-macos-${{ runner.arch }}-${{ hashFiles('src/pins.rs', 'scripts/build-tdlib.sh', 'scripts/build-openssl.sh', 'native/patches/*') }}
+      - name: build TDLib
+        if: steps.tdlib-cache.outputs.cache-hit != 'true'
+        env:
+          TDLIB_BUILD_TARGET: tdjson tdjson_static
+          # One job per core runs clang out of memory on a cold build.
+          JOBS: '2'
+        run: bash scripts/build-tdlib.sh
+      - name: restore FFmpeg build
+        id: ffmpeg-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, SHA-pinned
+        with:
+          path: vendor/ffmpeg/prefix
+          key: ffmpeg-macos-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+      - name: build FFmpeg
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-ffmpeg.sh
+      - name: restore tg_owt and codecs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, SHA-pinned
+        with:
+          path: vendor/quill-calls/work/deps
+          key: quill-calls-deps-macos-arm64-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'native/quill-calls/patches/libvpx-*', 'native/quill-calls/patches/opus-*', 'native/quill-calls/patches/tg_owt-*') }}
+      - name: build libquill_calls
+        run: bash scripts/build-tgcalls.sh
       - name: package smoke
-        run: bash scripts/macos-package-smoke.sh
+        env:
+          QUILL_TDJSON_PATH: ${{ github.workspace }}/native/prefix/lib/libtdjson.dylib
+        run: |
+          bash scripts/macos-package-smoke.sh
+          for lib in libtdjson.dylib libquill_calls.dylib libssl.3.dylib libcrypto.3.dylib; do
+            test -f "dist/Quill.app/Contents/Frameworks/$lib" || { echo "missing Frameworks/$lib" >&2; exit 1; }
+          done

@@ -1,5 +1,6 @@
 use super::macos::{capped_long_edge, peak_channel};
 use super::{HDR_MAX_PIXELS, decode, probe, probe_file};
+use crate::ui::image_decode::DecodeError;
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> PathBuf {
@@ -91,4 +92,54 @@ fn peak_ignores_negative_and_non_finite_values() {
     // -8.0, +inf, NaN, then 1.5.
     let row = [0xc800, 0x7c00, 0x7e00, 0x3c00, 0x3e00, 0, 0, 0x3c00];
     assert_eq!(peak_channel(&row, 8, 2), 1.5);
+}
+
+/// A cut copy of an HDR fixture, at the lengths `image_decode`'s cut tests
+/// use.
+fn cut_copies(name: &str) -> Vec<(usize, PathBuf)> {
+    let bytes = std::fs::read(fixture(name)).unwrap();
+    let len = bytes.len();
+    let dir = quill::scratch::process_dir("quill-cut-hdr");
+    std::fs::create_dir_all(&dir).unwrap();
+    [len / 4, len / 2, len * 3 / 4, len * 95 / 100]
+        .into_iter()
+        .chain([64, 16, 4, 1].map(|short| len - short))
+        .map(|cut| {
+            let path = dir.join(format!("{cut}-{name}"));
+            std::fs::write(&path, &bytes[..cut]).unwrap();
+            (cut, path)
+        })
+        .collect()
+}
+
+/// ImageIO calls a cut file complete and draws it transparent, so the HDR
+/// path refuses it itself: no tag, and no frame over the damaged picture.
+#[test]
+fn a_cut_hdr_picture_is_neither_tagged_nor_decoded() {
+    let mut names = vec!["pq.heic", "pq.jxl"];
+    if reads_iso_gain_maps() {
+        names.push("gainmap.heic");
+    }
+    let mut wrong = Vec::new();
+    for name in names {
+        assert!(probe(&fixture(name)), "{name}: whole file");
+        assert!(
+            matches!(decode(&fixture(name), 4096), Ok(Some(_))),
+            "{name}: whole file"
+        );
+        for (cut, path) in cut_copies(name) {
+            if probe(&path) {
+                wrong.push(format!("{name} cut to {cut}: tagged HDR"));
+            }
+            match decode(&path, 4096) {
+                Err(DecodeError::Failed(_)) => {}
+                Err(err) => wrong.push(format!("{name} cut to {cut}: {err}")),
+                Ok(frame) => wrong.push(format!(
+                    "{name} cut to {cut}: decoded, frame {}",
+                    frame.is_some()
+                )),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
