@@ -167,12 +167,7 @@ pub(super) fn decode_jxl(
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn decode_jxl(bytes: &[u8], size: DecodeSize) -> Result<image::RgbaImage, DecodeError> {
     contained(|| {
-        // jxl-oxide works in f32 planes: cap its memory so a huge file fails
-        // instead of aborting on allocation.
-        let mut image = jxl_oxide::JxlImage::builder()
-            .alloc_tracker(jxl_oxide::AllocTracker::with_limit(JXL_MEMORY_LIMIT))
-            .read(Cursor::new(bytes))
-            .map_err(failed)?;
+        let mut image = read_jxl(bytes)?;
         area_allowed(image.width(), image.height())?;
         image.set_cms(jxl_oxide::Moxcms);
         image.request_color_encoding(jxl_oxide::EnumColourEncoding::srgb(
@@ -198,6 +193,34 @@ pub(super) fn decode_jxl(bytes: &[u8], size: DecodeSize) -> Result<image::RgbaIm
         .ok_or_else(|| failed("unexpected JPEG XL channel layout"))?;
         Ok(finish(image, None, Orientation::NoTransforms, size))
     })
+}
+
+/// The picture in `bytes`, ready to render.
+///
+/// The file is fed in one piece and the header initialised once, as in
+/// `complete::jxl_cut_short`: `JxlImageBuilder::read` feeds 4 KB at a time and
+/// parses the header and the whole ICC profile again after each piece.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_jxl(bytes: &[u8]) -> Result<jxl_oxide::JxlImage, DecodeError> {
+    // jxl-oxide works in f32 planes: cap its memory so a huge file fails
+    // instead of aborting on allocation.
+    let mut image = jxl_oxide::JxlImage::builder()
+        .alloc_tracker(jxl_oxide::AllocTracker::with_limit(JXL_MEMORY_LIMIT))
+        .build_uninit();
+    // Held back: an error past the end of the picture does not matter.
+    let fed = image.feed_bytes(bytes);
+    let mut image = match image.try_init().map_err(failed)? {
+        jxl_oxide::InitializeResult::Initialized(image) => image,
+        jxl_oxide::InitializeResult::NeedMoreData(_) => {
+            fed.map_err(failed)?;
+            return Err(failed("the file ends inside the image header"));
+        }
+    };
+    if !image.is_loading_done() {
+        fed.map_err(failed)?;
+        image.finalize().map_err(failed)?;
+    }
+    Ok(image)
 }
 
 /// SVG through resvg, at its own size (scaled to the request), without

@@ -71,6 +71,9 @@ mod tests;
 mod cut_tests;
 
 #[cfg(test)]
+mod jxl_tests;
+
+#[cfg(test)]
 mod damaged_tests;
 
 #[cfg(test)]

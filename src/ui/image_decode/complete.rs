@@ -69,9 +69,9 @@ fn jxl_cut_short(bytes: &[u8]) -> bool {
             return Ok(false);
         }
         Ok(match image.try_init() {
-            Ok(jxl_oxide::InitializeResult::Initialized(mut image)) => {
-                image.finalize().is_ok() && !image.is_loading_done()
-            }
+            // Not `finalize` first: it fails for a file cut inside a `brob`
+            // or `jbrd` box, which may stand before the picture's last piece.
+            Ok(jxl_oxide::InitializeResult::Initialized(image)) => !image.is_loading_done(),
             // The file ends inside the image header.
             Ok(jxl_oxide::InitializeResult::NeedMoreData(_)) => true,
             Err(_) => false,

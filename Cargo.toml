@@ -312,6 +312,8 @@ objc2-media-player = { version = "0.3.2", optional = true, default-features = fa
 [dev-dependencies]
 futures-lite = "2"
 pretty_assertions = "1"
+# Counts the decoders' own log events in tests.
+tracing = "0.1"
 unicode-bidi-mirroring = "0.4"
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 # Turns on the test-only branches of the library (private media-cache root) for

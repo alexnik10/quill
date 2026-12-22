@@ -60,6 +60,7 @@ fn a_cut_jpeg_xl_is_refused() {
         "anim.jxl",
         "progressive.jxl",
         "boxed.jxl",
+        "icc.jxl",
     ]);
 }
 
@@ -106,6 +107,7 @@ fn whole_files_are_not_taken_for_cut_ones() {
         "anim.jxl",
         "progressive.jxl",
         "boxed.jxl",
+        "icc.jxl",
     ] {
         let mut bytes = cut_fixture(name);
         let sniffed = sniff(&bytes, None);

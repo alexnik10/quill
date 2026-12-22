@@ -7349,6 +7349,7 @@ dependencies = [
  "tar",
  "thiserror 2.0.21",
  "tiny-skia",
+ "tracing",
  "tray-icon",
  "tungstenite",
  "unicode-bidi",
