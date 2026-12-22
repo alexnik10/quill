@@ -120,7 +120,9 @@ h1 .accent { color: var(--accent); }
 /* Widths that hold the longest label and the star count, so neither arriving
    late moves a button; on phones the release line keeps room for two lines. */
 #hero-download { min-width: 214px; justify-content: center; }
-.btn.star { min-width: 230px; justify-content: center; }
+/* The narrow padding leaves room for the count to gain digits without
+   the button changing size. */
+.btn.star { min-width: 236px; padding-inline: 8px; justify-content: center; }
 .star-count { padding-left: 9px; border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; color: var(--muted); }
 .star-count[hidden] { display: none; }
 @media (max-width: 600px) { .fine { min-height: 3.2em; } }

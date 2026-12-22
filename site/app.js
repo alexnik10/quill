@@ -52,13 +52,28 @@ async function loadJSON(path) {
   return res.json();
 }
 
-// The GitHub star count, read when the site was built
-// (scripts/site-release-data.py). Without one the button has no number.
-function showStars(stars) {
+// The GitHub star count on the home page's button. The visitor's browser asks
+// GitHub for it; the number read when the site was built
+// (scripts/site-release-data.py) is the fallback, and never replaces a live
+// one. With neither, the button has no number.
+function showStars(stars, live = false) {
   const count = document.getElementById("hero-star-count");
   if (!count || !Number.isInteger(stars) || stars < 0) return;
+  if (!live && count.dataset.live) return;
+  if (live) count.dataset.live = "true";
   count.textContent = stars.toLocaleString("en-US");
   count.hidden = false;
+}
+
+async function fetchStars() {
+  // The subpages have no star button.
+  if (!document.getElementById("hero-star-count")) return;
+  try {
+    const res = await fetch("https://api.github.com/repos/shinycake/quill");
+    if (res.ok) showStars((await res.json()).stargazers_count, true);
+  } catch {
+    // Blocked, offline or not JSON: the built number stays.
+  }
 }
 
 async function renderRelease() {
@@ -317,6 +332,7 @@ setupOsTabs(document.getElementById("agents"));
 setupHeroVideo();
 setupGallery();
 setupLooks();
+fetchStars();
 // The release cards and notes arrive late and push the install
 // panels down, so a link straight to one scrolls again once they're in,
 // unless the visitor has started scrolling on their own.

@@ -29,7 +29,7 @@ Visitors compare Quill to the official Telegram Desktop app and to other unoffic
 - Messaging, media, voice and video messages with transcription, calls with screen sharing, group voice chats, groups and channels with admin tools and statistics, bots, secret chats, passcode lock, themes, accent colors, wallpapers, multiple accounts.
 - Early, experimental software. No warranty. Users should keep an official Telegram app installed.
 - The Mac app is signed with a Developer ID and notarized by Apple. The Windows build is not signed with a paid certificate, so a browser download needs a one-time first-launch confirmation.
-- No analytics in the app. The website counts visits with GoatCounter (cookieless) and says so. Besides Telegram, the app only contacts GitHub to check for updates, and that can be switched off.
+- No analytics in the app. The website counts visits with GoatCounter (cookieless) and says so. Its home page also asks GitHub for the star count. Besides Telegram, the app only contacts GitHub to check for updates, and that can be switched off.
 - Release data (version, assets, notes) is injected at deploy time from GitHub Releases into `site/data/release.json`.
 - Hosted on GitHub Pages at https://shinycake.github.io/quill/ (static files only, no server).
 
