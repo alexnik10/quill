@@ -22,12 +22,13 @@
   <link rel="icon" href="img/favicon-64.png" sizes="64x64">
   <link rel="stylesheet" href="styles.css">
   <link rel="preload" href="fonts/headline.woff2" as="font" type="font/woff2" crossorigin>
-  <!-- The feather flies into the logo on load, so the logo starts as a ring.
-       If the script never runs, the full logo shows after a moment anyway. -->
+  <link rel="preload" href="fonts/hand.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- Hide the headline before first paint so the quill can write it. If the
+       writing script never runs, the headline shows after a moment anyway. -->
   <script>
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      document.documentElement.classList.add("quill-awaiting");
-      setTimeout(() => { if (!window.quillWrite) document.documentElement.classList.remove("quill-awaiting"); }, 3000);
+      document.documentElement.classList.add("quill-writing", "quill-awaiting");
+      setTimeout(() => { if (!window.quillWrite) document.documentElement.classList.remove("quill-writing", "quill-awaiting"); }, 3000);
     }
   </script>
   <script src="app.js" defer></script>
@@ -156,17 +157,15 @@
         <p class="fine" id="hero-meta">Unofficial. Not affiliated with Telegram.</p>
         <figure class="laptop" aria-label="Quill running on a laptop">
           <div class="laptop-lid">
-            <div class="laptop-screen" id="hero-laptop-screen">
-              <img id="hero-poster" class="laptop-poster" src="img/hero-poster.webp" width="1920" height="1080" fetchpriority="high" alt="Quill running in the dark theme: the chat list, a group chat and the composer">
-              <iframe id="hero-demo-frame" class="laptop-demo-frame" title="Interactive Quill demo — click, scroll or type inside" allow="clipboard-read; clipboard-write" hidden></iframe>
+            <div class="laptop-screen">
+              <video id="hero-video" autoplay muted loop playsinline preload="auto" width="1920" height="1080" poster="img/hero-poster.webp" aria-label="Quill in action: scrolling a group chat, replying to a friend, browsing polls, searching for a channel and opening its photos">
+                <source src="media/hero-1280.mp4" type="video/mp4" media="(max-width: 760px)">
+                <source src="media/hero-1920.mp4" type="video/mp4">
+              </video>
             </div>
             <span class="laptop-notch" aria-hidden="true"></span>
           </div>
           <div class="laptop-base" aria-hidden="true"><span class="laptop-groove"></span></div>
-          <div class="demo-bar" id="hero-demo-bar" hidden>
-            <span class="demo-pill" id="hero-demo-status"><span class="demo-dot" aria-hidden="true"></span><span id="hero-demo-caption">Loading live Rust demo…</span></span>
-            <button type="button" class="demo-toggle" id="hero-demo-toggle" hidden>Pause tour</button>
-          </div>
         </figure>
       </div>
     </section>
