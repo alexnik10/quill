@@ -173,11 +173,7 @@ impl QuillApp {
         if session.chat_has_protected_content(chat_id) {
             return None;
         }
-        let message = session
-            .histories
-            .get(&chat_id.0)?
-            .messages
-            .get(&message_id.0)?;
+        let message = session.loaded_message(chat_id, message_id)?;
         // Per-message protection (a bot's `protect_content`), when the
         // message's properties are known, as Save As reads them.
         let unsavable = session
@@ -220,6 +216,8 @@ impl QuillApp {
         let picker = cx.prompt_for_new_path(&dir, Some(&suggested));
         // screen-scope: the dialog belongs to the account on screen, and
         // its answer to no chat window.
+        // window-scope: the download looks the file's message up in every
+        // window's rows (`all_loaded_messages`).
         let task = self.spawn_screen(cx, async move |this, cx| {
             // No dialog at all (a Linux desktop without a file chooser
             // portal): download to the cache, so the click is not lost.

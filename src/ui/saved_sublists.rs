@@ -21,7 +21,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use quill::ids::ChatId;
+use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr, tr_with, trn};
 use quill::local_path::sandboxed_display_path;
 use quill::state::{SAVED_TAG_LABEL_MAX, clean_tag_label};
@@ -207,6 +207,18 @@ impl QuillApp {
             return Some(&history.messages);
         }
         session.shown_history(chat)
+    }
+
+    /// The rows holding `id` of `chat`, the shown ones first
+    /// (`Session::history_holding`).
+    pub(super) fn history_holding(
+        &self,
+        chat: ChatId,
+        id: MessageId,
+    ) -> Option<&quill::state::HistoryMessages> {
+        self.shown_history(chat)
+            .filter(|messages| messages.get(&id.0).is_some())
+            .or_else(|| self.session()?.history_holding(chat, id))
     }
 
     /// The history key's last part for the Saved Messages view shown: a

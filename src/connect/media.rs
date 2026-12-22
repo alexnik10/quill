@@ -396,9 +396,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             .filter(|(chat, message)| chat.0 != 0 && *message > 0)
             .or_else(|| {
                 self.session
-                    .histories
-                    .values()
-                    .flat_map(|history| history.messages.values())
+                    .all_loaded_messages()
                     .find(|message| {
                         message.id.0 > 0
                             && match &message.content {

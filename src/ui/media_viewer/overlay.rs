@@ -348,8 +348,7 @@ impl QuillApp {
                 // added to the media (tdesktop "Attached Stickers").
                 let menu_attached = self
                     .session()
-                    .and_then(|s| s.histories.get(&item.chat_id.0))
-                    .and_then(|h| h.messages.get(&item.message_id.0))
+                    .and_then(|s| s.loaded_message(item.chat_id, item.message_id))
                     .is_some_and(|m| match &m.content {
                         quill::telegram::envelope::MessageContent::Photo(p) => p.has_stickers,
                         quill::telegram::envelope::MessageContent::Video(v) => v.has_stickers,

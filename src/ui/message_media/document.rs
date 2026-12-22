@@ -383,17 +383,15 @@ pub(in crate::ui) fn download_display_name(session: &Session, file_id: i32) -> S
     if let Some(name) = session.sync.download_names.get(&file_id) {
         return name.clone();
     }
-    for history in session.histories.values() {
-        for message in history.messages.values() {
-            if let quill::telegram::envelope::MessageContent::Document(doc) = &message.content
-                && doc.file_id.0 == file_id
-            {
-                return if doc.file_name.is_empty() {
-                    tr(keys::ATTACH_DOCUMENT).to_string()
-                } else {
-                    doc.file_name.clone()
-                };
-            }
+    for message in session.all_loaded_messages() {
+        if let quill::telegram::envelope::MessageContent::Document(doc) = &message.content
+            && doc.file_id.0 == file_id
+        {
+            return if doc.file_name.is_empty() {
+                tr(keys::ATTACH_DOCUMENT).to_string()
+            } else {
+                doc.file_name.clone()
+            };
         }
     }
     session

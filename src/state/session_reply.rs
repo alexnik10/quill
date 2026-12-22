@@ -820,40 +820,35 @@ impl Session {
                 )));
             }
         }
-        if let Some(history) = self
-            .open_chat_id()
-            .and_then(|chat| self.histories.get(&chat.0))
-        {
-            for message in history.messages.values() {
-                if let Some(content) = message
-                    .reply_to
-                    .as_ref()
-                    .and_then(|reply| reply.content().as_deref())
-                {
-                    ids.extend(thumb_candidates(content));
-                }
-                // An other-chat original loaded in its own chat's history.
-                if let Some(reply) = message.reply_to.as_ref()
-                    && let (target_chat, Some(found)) = self.reply_original(message, reply)
-                    && target_chat != message.chat_id
-                {
-                    ids.extend(thumb_candidates(effective_content(
-                        &found.content,
-                        found.ephemeral.as_ref(),
-                    )));
-                }
-                if let Some(story) = message
-                    .reply_to
-                    .as_ref()
-                    .filter(|reply| reply.is_story())
-                    .and_then(|reply| {
-                        self.stories
-                            .stories
-                            .get(&(reply.chat_id().0, reply.story_id()))
-                    })
-                {
-                    ids.extend(story_thumb_candidates(story));
-                }
+        for message in self.view_messages() {
+            if let Some(content) = message
+                .reply_to
+                .as_ref()
+                .and_then(|reply| reply.content().as_deref())
+            {
+                ids.extend(thumb_candidates(content));
+            }
+            // An other-chat original loaded in its own chat's history.
+            if let Some(reply) = message.reply_to.as_ref()
+                && let (target_chat, Some(found)) = self.reply_original(message, reply)
+                && target_chat != message.chat_id
+            {
+                ids.extend(thumb_candidates(effective_content(
+                    &found.content,
+                    found.ephemeral.as_ref(),
+                )));
+            }
+            if let Some(story) = message
+                .reply_to
+                .as_ref()
+                .filter(|reply| reply.is_story())
+                .and_then(|reply| {
+                    self.stories
+                        .stories
+                        .get(&(reply.chat_id().0, reply.story_id()))
+                })
+            {
+                ids.extend(story_thumb_candidates(story));
             }
         }
         ids.extend(self.message_story_thumb_ids());

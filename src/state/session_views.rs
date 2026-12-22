@@ -92,8 +92,8 @@ impl Session {
     }
 
     /// Every row a window can draw: the loaded history of each chat on
-    /// screen ([`Self::chats_shown`]) and each view's comment thread and
-    /// Saved Messages rows.
+    /// screen ([`Self::chats_shown`]) and each view's open topic, comment
+    /// thread and Saved Messages rows.
     pub fn shown_messages(&self) -> impl Iterator<Item = &HistoryMessage> {
         let saved_chat = self.my_user_id.map(ChatId);
         let chats = self
@@ -105,7 +105,12 @@ impl Session {
             .views_shown()
             .flat_map(move |view| view.layered_histories(saved_chat))
             .flat_map(|(_, history)| history.messages.values());
-        chats.chain(layered)
+        let topics = self
+            .views_shown()
+            .filter_map(|view| view.open_chat.zip(view.open_topic))
+            .filter_map(|(chat, topic)| self.threads.topic_histories.get(&(chat.0, topic)))
+            .flat_map(|history| history.messages.values());
+        chats.chain(layered).chain(topics)
     }
 
     /// Run `f` once with each view in the session's place: the main
@@ -195,6 +200,24 @@ impl Session {
         {
             *jump = ChatSearchJump::Missing { message_id };
         }
+    }
+
+    /// Every loaded row, wherever it is kept (each chat's history, each
+    /// loaded forum topic, every window's thread and Saved Messages rows),
+    /// for finding the message a file belongs to.
+    pub fn all_loaded_messages(&self) -> impl Iterator<Item = &HistoryMessage> {
+        let chats = self.histories.values().flat_map(|h| h.messages.values());
+        let topics = self
+            .threads
+            .topic_histories
+            .values()
+            .flat_map(|h| h.messages.values());
+        let saved_chat = self.my_user_id.map(ChatId);
+        let layered = self
+            .views_shown()
+            .flat_map(move |view| view.layered_histories(saved_chat))
+            .flat_map(|(_, history)| history.messages.values());
+        chats.chain(topics).chain(layered)
     }
 
     /// The loaded row of `message_id` in `chat_id`, wherever it is kept:

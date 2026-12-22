@@ -143,6 +143,10 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(ConnectSendError::InvalidRequest);
         }
         self.session.select_topic(chat_id, forum_topic_id);
+        // Rows still loaded from an earlier visit send no page to answer, so
+        // what they miss is asked for here.
+        self.maybe_download_open_thumbs()?;
+        self.maybe_download_open_chat_media()?;
         self.fetch_topic_history()
     }
 

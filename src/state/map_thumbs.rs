@@ -152,11 +152,8 @@ impl Session {
         let Some(chat_id) = self.open_chat_id() else {
             return Vec::new();
         };
-        let Some(history) = self.histories.get(&chat_id.0) else {
-            return Vec::new();
-        };
         let mut wanted: Vec<MapKey> = Vec::new();
-        for message in history.messages.values() {
+        for message in self.view_messages() {
             for location in message_locations(&message.content) {
                 let key = MapKey::of(&location);
                 if !self.media.map_thumbs.has_asked(&key) && !wanted.contains(&key) {
@@ -169,14 +166,8 @@ impl Session {
 
     /// Tile files of the open chat that still need downloading.
     pub(crate) fn map_thumb_file_ids_to_download(&self) -> Vec<FileId> {
-        let Some(history) = self
-            .open_chat_id()
-            .and_then(|chat_id| self.histories.get(&chat_id.0))
-        else {
-            return Vec::new();
-        };
         let mut ids = Vec::new();
-        for message in history.messages.values() {
+        for message in self.view_messages() {
             for location in message_locations(&message.content) {
                 if let Some(file_id) = self.media.map_thumbs.file_id(&location)
                     && self.should_download(FileId(file_id))

@@ -59,12 +59,12 @@ impl Session {
         // view-in-place: the main window's frame reports its own rows.
         let history = self
             .open_chat_id()
-            .and_then(|chat| self.histories.get(&chat.0));
+            .and_then(|chat| self.shown_history(chat));
         self.messages.rows_on_screen = messages.map(|messages| RowsOnScreen {
             messages: messages.iter().copied().collect(),
             auto_download_files: messages
                 .iter()
-                .filter_map(|id| history?.messages.get(&id.0))
+                .filter_map(|id| history?.get(&id.0))
                 .filter_map(|message| super::session_files::auto_download_target(&message.content))
                 .map(|(_, file)| file.0)
                 .collect(),

@@ -290,8 +290,7 @@ impl QuillApp {
         self.session().is_some_and(|session| {
             session
                 .open_chat_id()
-                .and_then(|chat| session.histories.get(&chat.0))
-                .and_then(|history| history.messages.get(&message_id.0))
+                .and_then(|chat| session.loaded_message(chat, message_id))
                 .is_some_and(|message| matches!(message.content, MessageContent::Animation(_)))
         })
     }
@@ -302,7 +301,7 @@ impl QuillApp {
         let scale = self.players.inline_videos.scale();
         let message = self.session().and_then(|session| {
             let chat = session.open_chat_id()?;
-            session.histories.get(&chat.0)?.messages.get(&message_id.0)
+            session.loaded_message(chat, message_id)
         });
         let (width, height, caption) = match message {
             Some(message) => match &message.content {

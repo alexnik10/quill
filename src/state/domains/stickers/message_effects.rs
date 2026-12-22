@@ -56,10 +56,7 @@ impl Session {
     /// main window's and the chat windows') that were never looked up (the
     /// badge needs each one's icon).
     pub fn message_effect_ids_in_view(&self) -> Vec<i64> {
-        self.chats_shown()
-            .into_iter()
-            .filter_map(|chat| self.histories.get(&chat.0))
-            .flat_map(|history| history.messages.values())
+        self.shown_messages()
             .map(|message| message.extras.effect_id)
             .filter(|id| *id != 0)
             .collect()

@@ -104,13 +104,9 @@ impl QuillApp {
         id: MessageId,
         kind: PlaybackKind,
     ) -> TrackMeta {
-        let message = self.session().and_then(|session| {
-            session
-                .histories
-                .get(&chat.0)
-                .and_then(|h| h.ordered().into_iter().find(|m| m.id == id))
-                .map(|m| (session, m))
-        });
+        let message = self
+            .session()
+            .and_then(|session| session.loaded_message(chat, id).map(|m| (session, m)));
         // A saved-music track has no message: its id is the negated file id.
         if id.0 < 0
             && let Some(track) = self.session().and_then(|session| {
@@ -229,32 +225,38 @@ impl QuillApp {
         slider
     }
 
+    /// The rows the playlist steps through: the chat's history, or the
+    /// forum topic holding the playing track when the history does not.
+    fn playlist_messages(&self, chat: ChatId) -> Option<&quill::state::HistoryMessages> {
+        let session = self.session()?;
+        self.active_playback_key()
+            .filter(|key| key.chat == chat)
+            .and_then(|key| session.loaded_history_holding(chat, key.message))
+            .or_else(|| session.histories.get(&chat.0).map(|h| &h.messages))
+    }
+
     /// The chat's playable messages, oldest first.
     fn playlist_audio_ids(&self, chat: ChatId) -> std::rc::Rc<[i64]> {
-        let history = self.session().and_then(|s| s.histories.get(&chat.0));
-        self.playback.player.playlist.ids(
-            chat.0,
-            history.map_or(0, |h| h.messages.revision()),
-            || {
+        let history = self.playlist_messages(chat);
+        self.playback
+            .player
+            .playlist
+            .ids(chat.0, history.map_or(0, |h| h.revision()), || {
                 history
                     .map(|h| {
-                        h.ordered()
-                            .into_iter()
+                        h.values()
                             .filter(|m| matches!(m.content, MessageContent::Audio(_)))
                             .map(|m| m.id.0)
                             .collect()
                     })
                     .unwrap_or_default()
-            },
-        )
+            })
     }
 
     fn playlist_voice_entries(&self, chat: ChatId) -> Vec<VoiceEntry> {
-        self.session()
-            .and_then(|s| s.histories.get(&chat.0))
+        self.playlist_messages(chat)
             .map(|h| {
-                h.ordered()
-                    .into_iter()
+                h.values()
                     .filter_map(|m| match &m.content {
                         MessageContent::VoiceNote(v) => Some(VoiceEntry {
                             id: m.id.0,
@@ -335,12 +337,9 @@ impl QuillApp {
     /// Start a voice note or music file by message id, as a row's play
     /// button would.
     pub(super) fn play_message(&mut self, chat: ChatId, id: MessageId, cx: &mut Context<Self>) {
-        let content = self.session().and_then(|s| {
-            s.histories
-                .get(&chat.0)
-                .and_then(|h| h.ordered().into_iter().find(|m| m.id == id))
-                .map(|m| m.content.clone())
-        });
+        let content = self
+            .session()
+            .and_then(|s| s.loaded_message(chat, id).map(|m| m.content.clone()));
         match content {
             Some(MessageContent::VoiceNote(v)) => self.toggle_voice_playback(
                 chat,

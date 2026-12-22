@@ -27,10 +27,7 @@ impl QuillApp {
         }
         let item = self.viewer.state.current()?;
         self.session()?
-            .histories
-            .get(&item.chat_id.0)?
-            .messages
-            .get(&item.message_id.0)?
+            .loaded_message(item.chat_id, item.message_id)?
             .self_destruct
     }
 
@@ -96,7 +93,7 @@ impl QuillApp {
     pub(super) fn mark_timed_media_read(&mut self, chat_id: ChatId, message_id: MessageId) {
         let start = self
             .session()
-            .and_then(|s| s.histories.get(&chat_id.0)?.messages.get(&message_id.0))
+            .and_then(|s| s.loaded_message(chat_id, message_id))
             .is_some_and(|m| !m.is_outgoing && m.self_destruct.is_some_and(|sd| !sd.is_counting()));
         if !start {
             return;

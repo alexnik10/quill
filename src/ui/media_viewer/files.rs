@@ -29,7 +29,7 @@ impl QuillApp {
         };
         let picture = self
             .session()
-            .and_then(|s| s.histories.get(&chat_id.0)?.messages.get(&message_id.0))
+            .and_then(|s| s.loaded_message(chat_id, message_id))
             .is_some_and(|message| match &message.content {
                 MessageContent::Document(doc) => picture_opens_in_app(&path, doc),
                 _ => false,
@@ -50,11 +50,8 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> bool {
         let items = self
-            .session()
-            .and_then(|session| session.histories.get(&chat_id.0))
-            .map(|history| {
-                collect_file_items(&history.ordered().into_iter().cloned().collect::<Vec<_>>())
-            })
+            .history_holding(chat_id, message_id)
+            .map(|messages| collect_file_items(&messages.values().cloned().collect::<Vec<_>>()))
             .unwrap_or_default();
         let Some(index) = items.iter().position(|item| item.message_id == message_id) else {
             return false;

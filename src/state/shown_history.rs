@@ -29,6 +29,69 @@ impl Session {
         self.histories.get(&chat_id.0).map(|h| &h.messages)
     }
 
+    /// The rows whose files the view in place needs: the open chat's main
+    /// history, plus the rows it draws from somewhere else (an open forum or
+    /// bot topic, a reply thread, a Saved Messages sublist or tag filter).
+    /// The download passes read this; the main history alone leaves those
+    /// views on their previews.
+    pub fn view_messages(&self) -> impl Iterator<Item = &HistoryMessage> {
+        let chat = self.open_chat_id();
+        let main = chat
+            .and_then(|chat| self.histories.get(&chat.0))
+            .map(|history| &history.messages);
+        let topic = chat
+            .zip(self.open_forum_topic())
+            .and_then(|(chat, topic)| self.threads.topic_histories.get(&(chat.0, topic)))
+            .map(|history| &history.messages);
+        let thread = chat
+            .and_then(|chat| self.thread_for_chat(chat))
+            .map(|thread| &thread.history.messages);
+        let saved = chat.is_some_and(|chat| self.is_saved_messages(chat));
+        let sublist = self.threads.saved.sublist.as_ref();
+        let tags = self.threads.saved.tag_search.as_ref();
+        let saved_rows = sublist
+            .map(|view| &view.history.messages)
+            .into_iter()
+            .chain(tags.map(|search| &search.history.messages))
+            .filter(move |_| saved);
+        main.into_iter()
+            .chain(topic)
+            .chain(thread)
+            .chain(saved_rows)
+            .flat_map(|messages| messages.values())
+    }
+
+    /// The loaded rows of `chat_id` that hold `id`: the view's own first,
+    /// then [`Self::loaded_history_holding`]. What steps between
+    /// neighbouring messages (the media viewer) pages over these.
+    pub fn history_holding(&self, chat_id: ChatId, id: MessageId) -> Option<&HistoryMessages> {
+        self.shown_history(chat_id)
+            .filter(|messages| messages.get(&id.0).is_some())
+            .or_else(|| self.loaded_history_holding(chat_id, id))
+    }
+
+    /// The chat's main history if it holds `id`, else a loaded forum topic
+    /// that does: the same answer whichever window asks, for the player,
+    /// which outlives the view its track started in.
+    pub fn loaded_history_holding(
+        &self,
+        chat_id: ChatId,
+        id: MessageId,
+    ) -> Option<&HistoryMessages> {
+        let holds = |messages: &&HistoryMessages| messages.get(&id.0).is_some();
+        let main = self.histories.get(&chat_id.0);
+        main.map(|history| &history.messages)
+            .filter(holds)
+            .or_else(|| {
+                self.threads
+                    .topic_histories
+                    .iter()
+                    .filter(|((chat, _), _)| *chat == chat_id.0)
+                    .map(|(_, topic)| &topic.messages)
+                    .find(holds)
+            })
+    }
+
     /// One message of `chat_id` as the view draws it.
     pub fn shown_message(&self, chat_id: ChatId, id: MessageId) -> Option<&HistoryMessage> {
         self.shown_history(chat_id)?.get(&id.0)

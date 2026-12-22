@@ -93,7 +93,7 @@ impl QuillApp {
                     .chats
                     .get(&item.chat_id.0)
                     .is_some_and(|chat| chat.can_pin_messages());
-                let history = &session.histories.get(&item.chat_id.0)?.messages;
+                let history = session.history_holding(item.chat_id, item.message_id)?;
                 match self.screen.viewer.album_pin.action(
                     item.chat_id.0,
                     album_id,

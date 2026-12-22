@@ -353,31 +353,10 @@ impl Session {
         ids
     }
 
-    /// Photo thumbs in the open chat that are not secret/spoiler and still need a download.
+    /// Photo thumbs in the open view that are not secret/spoiler and still need a download.
     pub fn thumb_file_ids_to_download(&self) -> Vec<FileId> {
         let mut ids = Vec::new();
-        // The open Saved Messages sublist / tag filter keeps its own rows.
-        let saved_rows = self
-            .threads
-            .saved
-            .sublist
-            .iter()
-            .map(|view| &view.history)
-            .chain(
-                self.threads
-                    .saved
-                    .tag_search
-                    .iter()
-                    .map(|search| &search.history),
-            )
-            .flat_map(|history| history.messages.values());
-        for message in self
-            .open_chat_id()
-            .and_then(|id| self.histories.get(&id.0))
-            .into_iter()
-            .flat_map(|history| history.messages.values())
-            .chain(saved_rows)
-        {
+        for message in self.view_messages() {
             // The effect badge on a message sent with an effect, and the
             // effect itself, ready to play when the message shows
             // (tdesktop `preloadEffectImageFor` and `preloadEffect`).
@@ -621,7 +600,7 @@ impl Session {
         ids
     }
 
-    /// Full media files in the open chat that download by themselves under
+    /// Full media files in the open view that download by themselves under
     /// the automatic media download settings (`auto_download_allowed`).
     /// Unlike the thumbnail pass, each media kind has its own size limit;
     /// secret and spoiler content is never downloaded by itself (same
@@ -633,11 +612,8 @@ impl Session {
         if self.settings.media_prefs.data_saver {
             return Vec::new();
         }
-        let Some(history) = self.histories.get(&chat_id.0) else {
-            return Vec::new();
-        };
         let mut ids = Vec::new();
-        for message in history.messages.values() {
+        for message in self.view_messages() {
             if let Some((kind, file_id)) = auto_download_target(&message.content)
                 && self.auto_download_file_allowed(chat_id, kind, file_id)
                 && self.should_download(file_id)

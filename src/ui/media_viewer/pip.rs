@@ -346,11 +346,8 @@ impl QuillApp {
         };
         let (clip, item, return_to) = (link.clip, link.item.clone(), link.return_to);
         let items = self
-            .session()
-            .and_then(|session| session.histories.get(&item.chat_id.0))
-            .map(|history| {
-                collect_media_items(&history.ordered().into_iter().cloned().collect::<Vec<_>>())
-            })
+            .history_holding(item.chat_id, item.message_id)
+            .map(|messages| collect_media_items(&messages.values().cloned().collect::<Vec<_>>()))
             .unwrap_or_default();
         self.viewer.state = match reopen_index(&items, &clip) {
             Some(index) => MediaViewer::open(items, index),

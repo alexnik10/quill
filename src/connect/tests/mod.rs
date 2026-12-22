@@ -186,6 +186,7 @@ mod threads;
 mod ton_wallet;
 mod ton_wallet_own;
 mod tone_upload;
+mod topic_media;
 mod translate;
 mod update_batch;
 mod voice_restricted;

@@ -214,6 +214,9 @@ impl<S: JsonSender> ConnectDriver<S> {
             || matches!(
                 owned.envelope.payload,
                 EnvelopePayload::Messages(MessagesPayload::Messages { .. })
+                // A forum or bot topic's page, and a Saved Messages tag
+                // filter's.
+                | EnvelopePayload::Search(SearchPayload::FoundChatMessages { .. })
                 | EnvelopePayload::Media(MediaPayload::UpdateFile(_))
                 | EnvelopePayload::Media(MediaPayload::File(_))
                 // The results panel's images: nothing else asks for them,

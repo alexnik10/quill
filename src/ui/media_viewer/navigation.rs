@@ -33,13 +33,7 @@ impl QuillApp {
         // starts its timer (tdesktop `markTimedMediaRead`).
         let timed = self
             .session()
-            .and_then(|session| {
-                session
-                    .histories
-                    .get(&chat_id.0)?
-                    .messages
-                    .get(&message_id.0)
-            })
+            .and_then(|session| session.loaded_message(chat_id, message_id))
             .and_then(quill::media_viewer::timed_viewer_item);
         if let Some(item) = timed {
             self.viewer.state = MediaViewer::open(vec![item], 0);
@@ -50,11 +44,8 @@ impl QuillApp {
             return;
         }
         let items = self
-            .session()
-            .and_then(|session| session.histories.get(&chat_id.0))
-            .map(|history| {
-                collect_media_items(&history.ordered().into_iter().cloned().collect::<Vec<_>>())
-            })
+            .history_holding(chat_id, message_id)
+            .map(|messages| collect_media_items(&messages.values().cloned().collect::<Vec<_>>()))
             .unwrap_or_default();
         if items.is_empty() {
             return;
@@ -280,12 +271,7 @@ impl QuillApp {
             let now_ms = quill::state::unix_ms_now();
             let should_expire = self
                 .session()
-                .and_then(|s| {
-                    s.histories
-                        .get(&item.chat_id.0)?
-                        .messages
-                        .get(&item.message_id.0)
-                })
+                .and_then(|s| s.loaded_message(item.chat_id, item.message_id))
                 .is_some_and(|m| {
                     !m.is_outgoing
                         && m.self_destruct.is_some_and(|sd| {
@@ -304,15 +290,27 @@ impl QuillApp {
                     _ => quill::telegram::envelope::ExpiredKind::Photo,
                 };
                 let expire = |session: &mut quill::state::Session| {
-                    if let Some(msg) = session
-                        .histories
-                        .get_mut(&item.chat_id.0)
-                        .and_then(|h| h.messages.get_mut(&item.message_id.0))
-                    {
-                        msg.content = quill::telegram::envelope::MessageContent::Action(Box::new(
-                            quill::telegram::envelope::ServiceAction::Expired(expired_kind),
-                        ));
-                        msg.self_destruct = None;
+                    // Every loaded copy: a topic keeps its own rows.
+                    let chat = item.chat_id.0;
+                    let topics = session
+                        .threads
+                        .topic_histories
+                        .iter_mut()
+                        .filter(|((topic_chat, _), _)| *topic_chat == chat)
+                        .map(|(_, topic)| &mut topic.messages);
+                    let main = session.histories.get_mut(&chat).map(|h| &mut h.messages);
+                    let mut expired = false;
+                    for rows in main.into_iter().chain(topics) {
+                        if let Some(msg) = rows.get_mut(&item.message_id.0) {
+                            msg.content =
+                                quill::telegram::envelope::MessageContent::Action(Box::new(
+                                    quill::telegram::envelope::ServiceAction::Expired(expired_kind),
+                                ));
+                            msg.self_destruct = None;
+                            expired = true;
+                        }
+                    }
+                    if expired {
                         session.revision = session.revision.saturating_add(1);
                     }
                 };
@@ -618,9 +616,7 @@ impl QuillApp {
             return Some(path.to_path_buf());
         }
         let outgoing = session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|message| message.is_outgoing);
         outgoing
             .then(|| std::fs::canonicalize(path).ok())
@@ -661,3 +657,8 @@ mod zoom_ui_tests;
 #[cfg(feature = "demo-capture")]
 #[path = "viewer_download_tests.rs"]
 mod viewer_download_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "topic_viewer_tests.rs"]
+mod topic_viewer_tests;
