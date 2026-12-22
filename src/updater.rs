@@ -228,6 +228,24 @@ pub enum UpdateState {
 }
 
 impl UpdateState {
+    /// The newer release a check found, while the state still names it.
+    pub fn found_release(&self) -> Option<&ReleaseInfo> {
+        match self {
+            Self::Available(release)
+            | Self::Downloading(release, ..)
+            | Self::Installing(release, _)
+            | Self::DownloadFailed(release, _)
+            | Self::InstallFailed(release, _)
+            | Self::Staged(release, _) => Some(release),
+            Self::Idle
+            | Self::Checking(_)
+            | Self::Installed(..)
+            | Self::UpToDate
+            | Self::NoRelease
+            | Self::Failed(_) => None,
+        }
+    }
+
     pub fn label(&self) -> String {
         match self {
             Self::Idle => format!("Quill {}", crate::version::APP),
@@ -409,7 +427,7 @@ pub fn check_latest_release() -> UpdateState {
 // Fetching is part of the UI build only.
 #[cfg_attr(not(feature = "ui"), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Fetch {
+pub enum Fetch {
     Unreachable,
     Unreadable,
 }

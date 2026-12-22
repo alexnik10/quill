@@ -90,47 +90,76 @@ impl Fetched {
     }
 }
 
+/// What a request for a page of the list got: status and body.
+pub type Answer = Result<(u16, Vec<u8>), Fetch>;
+
 #[cfg(feature = "ui")]
-/// The newest releases (`RELEASES_API_URL`, or the update fixture's
-/// `releases.json`). Blocking and bounded; run it off the UI thread.
-pub fn fetch() -> Result<Fetched, NotesError> {
-    collect(fetch_release_json)
+/// One page of the releases list (`RELEASES_API_URL`, or the update
+/// fixture's `releases.json`). Blocking and bounded; run it off the UI thread.
+pub fn request(url: &str) -> Answer {
+    fetch_release_json(url)
 }
 
-/// The notes from the answers `get` has for the list's pages, asking for
-/// the next only after a full one.
-#[cfg_attr(not(feature = "ui"), allow(dead_code))]
-fn collect(
-    mut get: impl FnMut(&str) -> Result<(u16, Vec<u8>), Fetch>,
-) -> Result<Fetched, NotesError> {
-    let mut listed = Vec::new();
-    for page in 1..=PAGES {
-        let url = format!("{RELEASES_API_URL}?per_page={PER_PAGE}&page={page}");
-        let answer = get(&url)
+/// One load of the list, a page at a time: ask for `url`, hand the answer
+/// to `take`, and go on while it says there is more.
+#[derive(Debug, Default)]
+pub struct Pages {
+    /// Full pages taken so far.
+    taken: usize,
+    notes: Vec<ReleaseNote>,
+}
+
+/// Where a load stands after an answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// The notes so far; another page is to be asked for.
+    More(Vec<ReleaseNote>),
+    Done(Result<Fetched, NotesError>),
+}
+
+impl Pages {
+    /// The page to ask for next.
+    pub fn url(&self) -> String {
+        format!(
+            "{RELEASES_API_URL}?per_page={PER_PAGE}&page={}",
+            self.taken.saturating_add(1)
+        )
+    }
+
+    /// Takes the answer for `url`.
+    pub fn take(&mut self, answer: Answer) -> Step {
+        let releases = answer
             .map_err(|error| match error {
                 Fetch::Unreachable => NotesError::Unreachable,
                 Fetch::Unreadable => NotesError::Invalid,
             })
             .and_then(|(status, body)| parse_page(status, &body));
-        match answer {
-            Ok(releases) => {
-                let last = releases.len() < PER_PAGE;
-                listed.extend(releases);
-                if last {
-                    break;
-                }
-            }
-            Err(error) => {
-                let notes = notes_of(listed);
-                return if notes.is_empty() {
-                    Err(error)
-                } else {
-                    Ok(Fetched::Partial(notes))
-                };
-            }
+        let releases = match releases {
+            Ok(releases) => releases,
+            Err(error) if self.notes.is_empty() => return Step::Done(Err(error)),
+            Err(_) => return Step::Done(Ok(Fetched::Partial(std::mem::take(&mut self.notes)))),
+        };
+        let last = releases.len() < PER_PAGE;
+        self.taken = self.taken.saturating_add(1);
+        self.notes.extend(notes_of(releases));
+        newest_first(&mut self.notes);
+        if last || self.taken >= PAGES {
+            Step::Done(Ok(Fetched::All(std::mem::take(&mut self.notes))))
+        } else {
+            Step::More(self.notes.clone())
         }
     }
-    Ok(Fetched::All(notes_of(listed)))
+}
+
+/// Newest version first, each once: a release published between two
+/// requests shifts the pages by one.
+fn newest_first(notes: &mut Vec<ReleaseNote>) {
+    let version = |note: &ReleaseNote| Version::parse(&note.version).ok();
+    notes.sort_by(|a, b| match (version(a), version(b)) {
+        (Some(a), Some(b)) => b.cmp_precedence(&a),
+        (a, b) => b.cmp(&a),
+    });
+    notes.dedup_by(|a, b| a.version == b.version);
 }
 
 /// One answer of the list, refused when it is over `MAX_RESPONSE_BYTES`.
@@ -146,7 +175,7 @@ fn parse_page(status: u16, body: &[u8]) -> Result<Vec<GithubRelease>, NotesError
 
 /// The releases that are Quill versions, newest first.
 fn notes_of(releases: Vec<GithubRelease>) -> Vec<ReleaseNote> {
-    let mut notes: Vec<(Version, ReleaseNote)> = releases
+    let mut notes: Vec<ReleaseNote> = releases
         .into_iter()
         .filter(|release| !release.draft)
         .filter(|release| {
@@ -156,20 +185,17 @@ fn notes_of(releases: Vec<GithubRelease>) -> Vec<ReleaseNote> {
         })
         .filter_map(|release| {
             let version = release_version(&release.tag_name)?;
-            let note = ReleaseNote {
+            Some(ReleaseNote {
                 version: version.to_string(),
                 notes: release.body.unwrap_or_default().trim().to_string(),
                 url: release.html_url,
                 prerelease: release.prerelease,
                 published: release.published_at.as_deref().and_then(parse_timestamp),
-            };
-            Some((version, note))
+            })
         })
         .collect();
-    notes.sort_by(|(a, _), (b, _)| b.cmp_precedence(a));
-    // A release published between two requests shifts the pages by one.
-    notes.dedup_by(|(_, a), (_, b)| a.version == b.version);
-    notes.into_iter().map(|(_, note)| note).collect()
+    newest_first(&mut notes);
+    notes
 }
 
 /// GitHub's `2026-10-21T00:42:52Z` as Unix seconds.
@@ -204,6 +230,16 @@ mod tests {
             "prerelease": prerelease,
             "published_at": "2026-10-21T00:42:52Z",
         })
+    }
+
+    /// A whole load, answered by `get`.
+    fn collect(mut get: impl FnMut(&str) -> Answer) -> Result<Fetched, NotesError> {
+        let mut pages = Pages::default();
+        loop {
+            if let Step::Done(result) = pages.take(get(&pages.url())) {
+                return result;
+            }
+        }
     }
 
     fn parse(status: u16, body: &[u8]) -> Result<Vec<ReleaseNote>, NotesError> {
