@@ -95,6 +95,7 @@
 "qll_whats_new_beta" = "Бета";
 "qll_whats_new_loading" = "Загрузка списка изменений…";
 "qll_whats_new_failed" = "Не удалось загрузить список изменений. Проверьте соединение и повторите попытку.";
+"qll_whats_new_unavailable" = "Не удалось загрузить список изменений. Повторите попытку позже.";
 "qll_whats_new_retry" = "Повторить попытку";
 "qll_whats_new_all_releases" = "Все релизы на GitHub";
 "qll_settings_privacy_security" = "Безопасность";

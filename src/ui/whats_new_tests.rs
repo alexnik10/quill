@@ -90,6 +90,7 @@ fn loaded_versions(app: &QuillApp) -> Option<Vec<String>> {
 #[gpui_kit::test]
 fn a_refresh_replaces_the_notes_and_a_failed_one_keeps_them(cx: &mut TestAppContext) {
     use crate::ui::whats_new::Notes;
+    use quill::release_notes::{Fetched, NotesError};
     let (app, mut vcx) = new_app(cx);
     let vcx = &mut vcx;
     app.update(vcx, |app, cx| {
@@ -103,24 +104,27 @@ fn a_refresh_replaces_the_notes_and_a_failed_one_keeps_them(cx: &mut TestAppCont
             stale: Some(shown.clone()),
             _fetch: gpui_kit::Task::ready(()),
         };
-        app.finish_release_notes(None, cx);
+        app.finish_release_notes(Err(NotesError::Unreachable), cx);
         assert_eq!(loaded_versions(app).map(|v| v.len()), Some(before));
         // One that lands replaces them.
         app.preferences.whats_new.notes = Notes::Loading {
             stale: Some(shown),
             _fetch: gpui_kit::Task::ready(()),
         };
-        app.finish_release_notes(Some(Vec::new()), cx);
+        app.finish_release_notes(Ok(Fetched::All(Vec::new())), cx);
         assert_eq!(loaded_versions(app), Some(Vec::new()));
         // A first load that fails is a failure with Retry.
         app.preferences.whats_new.notes = Notes::Loading {
             stale: None,
             _fetch: gpui_kit::Task::ready(()),
         };
-        app.finish_release_notes(None, cx);
-        assert!(matches!(app.preferences.whats_new.notes, Notes::Failed));
+        app.finish_release_notes(Err(NotesError::Unavailable), cx);
+        assert!(matches!(
+            app.preferences.whats_new.notes,
+            Notes::Failed(NotesError::Unavailable)
+        ));
         // An answer with nothing loading is dropped.
-        app.finish_release_notes(Some(Vec::new()), cx);
-        assert!(matches!(app.preferences.whats_new.notes, Notes::Failed));
+        app.finish_release_notes(Ok(Fetched::All(Vec::new())), cx);
+        assert!(matches!(app.preferences.whats_new.notes, Notes::Failed(_)));
     });
 }

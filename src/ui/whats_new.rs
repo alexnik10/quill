@@ -14,7 +14,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::lang::{keys, tr, tr_with};
-use quill::release_notes::{ReleaseNote, Standing};
+use quill::release_notes::{Fetched, NotesError, ReleaseNote, Standing};
 use std::rc::Rc;
 
 #[cfg(feature = "demo-capture")]
@@ -40,7 +40,7 @@ pub(crate) enum Notes {
         _fetch: Task<()>,
     },
     Loaded(Rc<Vec<ReleaseNote>>),
-    Failed,
+    Failed(NotesError),
 }
 
 /// The window: not open, being opened (deferred), or open. The deferred
@@ -106,14 +106,14 @@ impl QuillApp {
         let stale = match std::mem::take(&mut self.preferences.whats_new.notes) {
             Notes::Loaded(notes) => Some(notes),
             Notes::Loading { stale, .. } => stale,
-            Notes::Idle | Notes::Failed => None,
+            Notes::Idle | Notes::Failed(_) => None,
         };
         let fetch = cx
             .background_executor()
             .spawn(async move { quill::release_notes::fetch() });
         let task = cx.spawn(async move |this, cx| {
             let result = fetch.await;
-            let _ = this.update(cx, |app, cx| app.finish_release_notes(result.ok(), cx));
+            let _ = this.update(cx, |app, cx| app.finish_release_notes(result, cx));
         });
         self.preferences.whats_new.notes = Notes::Loading {
             stale,
@@ -122,9 +122,13 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// The fetch answered (`None` when it failed): the new notes, or the
-    /// ones shown before, or the failure when there were none.
-    fn finish_release_notes(&mut self, fetched: Option<Vec<ReleaseNote>>, cx: &mut Context<Self>) {
+    /// The fetch answered: the new notes, or the ones shown before, or the
+    /// failure when there were none.
+    fn finish_release_notes(
+        &mut self,
+        fetched: Result<Fetched, NotesError>,
+        cx: &mut Context<Self>,
+    ) {
         if !matches!(self.preferences.whats_new.notes, Notes::Loading { .. }) {
             return;
         }
@@ -133,9 +137,11 @@ impl QuillApp {
             return;
         };
         self.preferences.whats_new.notes = match (fetched, stale) {
-            (Some(notes), _) => Notes::Loaded(Rc::new(notes)),
-            (None, Some(stale)) => Notes::Loaded(stale),
-            (None, None) => Notes::Failed,
+            (Ok(fetched), stale) => Notes::Loaded(Rc::new(
+                fetched.over(stale.as_deref().map_or(&[], Vec::as_slice)),
+            )),
+            (Err(_), Some(stale)) => Notes::Loaded(stale),
+            (Err(error), None) => Notes::Failed(error),
         };
         cx.notify();
     }
@@ -260,7 +266,7 @@ impl QuillApp {
             | Notes::Loading {
                 stale: Some(notes), ..
             } => Some(notes.clone()),
-            Notes::Idle | Notes::Loading { stale: None, .. } | Notes::Failed => None,
+            Notes::Idle | Notes::Loading { stale: None, .. } | Notes::Failed(_) => None,
         };
         let content = match (&self.preferences.whats_new.notes, notes) {
             (_, Some(notes)) => div()
@@ -280,19 +286,17 @@ impl QuillApp {
                 .child(Spinner::new().small())
                 .child(tr(keys::Q_WHATS_NEW_LOADING))
                 .into_any_element(),
-            (Notes::Failed, None) => div()
+            (Notes::Failed(error), None) => div()
                 .id("whats-new-failed")
                 .flex()
                 .flex_col()
                 .items_start()
                 .gap_3()
                 .py_8()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(tr(keys::Q_WHATS_NEW_FAILED)),
-                )
+                .child(div().text_sm().text_color(muted).child(tr(match error {
+                    NotesError::Unreachable => keys::Q_WHATS_NEW_FAILED,
+                    NotesError::Unavailable | NotesError::Invalid => keys::Q_WHATS_NEW_UNAVAILABLE,
+                })))
                 .child(
                     Button::new("whats-new-retry")
                         .label(tr(keys::Q_WHATS_NEW_RETRY))

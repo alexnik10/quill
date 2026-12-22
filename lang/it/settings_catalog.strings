@@ -95,6 +95,7 @@
 "qll_whats_new_beta" = "Beta";
 "qll_whats_new_loading" = "Caricamento delle note di rilascio…";
 "qll_whats_new_failed" = "Impossibile caricare le note di rilascio. Controlla la connessione e riprova.";
+"qll_whats_new_unavailable" = "Impossibile caricare le note di rilascio. Riprova più tardi.";
 "qll_whats_new_retry" = "Riprova";
 "qll_whats_new_all_releases" = "Tutte le versioni su GitHub";
 "qll_settings_privacy_security" = "Sicurezza";

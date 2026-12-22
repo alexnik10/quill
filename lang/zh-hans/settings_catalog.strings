@@ -96,6 +96,7 @@
 "qll_whats_new_beta" = "测试版";
 "qll_whats_new_loading" = "正在加载更新说明…";
 "qll_whats_new_failed" = "没能加载更新说明。检查网络后重试。";
+"qll_whats_new_unavailable" = "没能加载更新说明。请稍后再试。";
 "qll_whats_new_retry" = "重试";
 "qll_whats_new_all_releases" = "GitHub 上的全部版本";
 "qll_settings_privacy_security" = "安全";

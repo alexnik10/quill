@@ -95,6 +95,7 @@
 "qll_whats_new_beta" = "測試版";
 "qll_whats_new_loading" = "正在載入版本說明…";
 "qll_whats_new_failed" = "版本說明載入不了。檢查一下網路，再試一次。";
+"qll_whats_new_unavailable" = "版本說明載入不了。請稍後再試。";
 "qll_whats_new_retry" = "再試一次";
 "qll_whats_new_all_releases" = "GitHub 上的所有版本";
 "qll_settings_privacy_security" = "安全";

@@ -8,9 +8,9 @@ pub use control::UpdateControl;
 
 pub const RELEASES_URL: &str = "https://github.com/shinycake/quill/releases";
 pub const LATEST_API_URL: &str = "https://api.github.com/repos/shinycake/quill/releases/latest";
-/// The newest releases, pre-releases included (What's new reads them).
-pub const RELEASES_API_URL: &str =
-    "https://api.github.com/repos/shinycake/quill/releases?per_page=30";
+/// The releases list, newest first, pre-releases included (What's new reads
+/// it, a page at a time).
+pub const RELEASES_API_URL: &str = "https://api.github.com/repos/shinycake/quill/releases";
 pub(crate) const MAX_RESPONSE_BYTES: u64 = 1_048_576;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -341,21 +341,20 @@ fn release_state(release: GithubRelease, version: Version, current: &Version) ->
     })
 }
 
-/// The release list or latest-release endpoint, and whether only HTTPS is
-/// allowed: GitHub's API, or the test fixture's `releases.json` /
-/// `latest.json`.
+/// Where to ask for `url` (the latest release or a page of the list), and
+/// whether only HTTPS is allowed: GitHub's API, or the test fixture's
+/// `latest.json` / `releases.json`.
 #[cfg(feature = "ui")]
-fn check_endpoint(list: bool) -> (String, bool) {
+fn check_endpoint(url: &str) -> (String, bool) {
     #[cfg(feature = "demo-capture")]
     if let Some(base) = fixture_base() {
-        let file = if list { "releases.json" } else { "latest.json" };
+        let file = if url == LATEST_API_URL {
+            "latest.json"
+        } else {
+            "releases.json"
+        };
         return (format!("{base}/{file}"), false);
     }
-    let url = if list {
-        RELEASES_API_URL
-    } else {
-        LATEST_API_URL
-    };
     (url.to_string(), true)
 }
 
@@ -395,7 +394,7 @@ pub fn check_latest_release() -> UpdateState {
     if let Some(message) = FORCED_FAILURE.lock().ok().and_then(|forced| *forced) {
         return UpdateState::Failed(message);
     }
-    match fetch_release_json(false) {
+    match fetch_release_json(LATEST_API_URL) {
         Ok((status, body)) => interpret_release(status, &body, crate::version::APP),
         Err(Fetch::Unreachable) => UpdateState::Failed(
             "Could not reach the release server. Check your connection and retry.",
@@ -406,8 +405,9 @@ pub fn check_latest_release() -> UpdateState {
     }
 }
 
-#[cfg(feature = "ui")]
 /// Why [`fetch_release_json`] got no answer.
+// Fetching is part of the UI build only.
+#[cfg_attr(not(feature = "ui"), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fetch {
     Unreachable,
@@ -415,15 +415,15 @@ pub(crate) enum Fetch {
 }
 
 #[cfg(all(feature = "ui", target_arch = "wasm32"))]
-pub(crate) fn fetch_release_json(_list: bool) -> Result<(u16, Vec<u8>), Fetch> {
+pub(crate) fn fetch_release_json(_url: &str) -> Result<(u16, Vec<u8>), Fetch> {
     Err(Fetch::Unreachable)
 }
 
 #[cfg(all(feature = "ui", not(target_arch = "wasm32")))]
-/// The latest release (`list == false`) or the releases list, as status and
+/// The latest release or one page of the releases list, as status and
 /// body; the body is empty unless the status is 200. Blocking and bounded.
-pub(crate) fn fetch_release_json(list: bool) -> Result<(u16, Vec<u8>), Fetch> {
-    let (url, https_only) = check_endpoint(list);
+pub(crate) fn fetch_release_json(url: &str) -> Result<(u16, Vec<u8>), Fetch> {
+    let (url, https_only) = check_endpoint(url);
     let agent = crate::https::agent_config()
         .https_only(https_only)
         .max_redirects(0)
@@ -446,7 +446,11 @@ pub(crate) fn fetch_release_json(list: bool) -> Result<(u16, Vec<u8>), Fetch> {
         .with_config()
         .limit(MAX_RESPONSE_BYTES)
         .read_to_vec()
-        .map_err(|_| Fetch::Unreadable)?;
+        .map_err(|error| match error {
+            // The connection went while the answer was still coming.
+            ureq::Error::Io(_) | ureq::Error::Timeout(_) => Fetch::Unreachable,
+            _ => Fetch::Unreadable,
+        })?;
     Ok((status, body))
 }
 
