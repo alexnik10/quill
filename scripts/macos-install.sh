@@ -2,12 +2,10 @@
 # Install or update Quill on macOS from the latest GitHub release:
 #   curl -fsSL https://raw.githubusercontent.com/shinycake/quill/main/scripts/macos-install.sh | bash
 #
-# Quill has no Apple Developer ID, so the app is only ad-hoc signed and not
-# notarized. Gatekeeper checks only files that carry the com.apple.quarantine
-# attribute, which browsers add to downloads and curl does not. Downloading
-# here with curl, and clearing the attribute in case something added it, lets
-# Quill open without the "move to Bin" warning. The archive is checked against
-# the release's SHA-256 and its code signature is verified before install.
+# Quill for Mac is signed with a Developer ID and notarized by Apple. The
+# script still clears the com.apple.quarantine attribute, in case something
+# added it. The archive is checked against the release's SHA-256 and its code
+# signature is verified before install.
 #
 # Environment:
 #   QUILL_INSTALL_DIR  folder to install into (default /Applications, else ~/Applications)

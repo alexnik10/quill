@@ -12,6 +12,8 @@ signed release the page falls back to "latest" and writes neither file.
 Run in the Pages workflow with GH_TOKEN set. The release body is rendered
 by GitHub's Markdown API (which sanitizes it), so the page can insert the
 HTML as is. With no published release the file says {"release": null}.
+The repository's star count goes in beside it as "stars", when GitHub gives
+it, so the page never asks GitHub from the visitor's browser.
 """
 import json
 import os
@@ -30,6 +32,18 @@ def gh(*args, stdin=None):
     return subprocess.run(
         ["gh", "api", *args], input=stdin, capture_output=True, text=True
     )
+
+
+def star_count():
+    """The repository's star count, or None when GitHub doesn't give one."""
+    res = gh(f"repos/{REPO}")
+    if res.returncode != 0:
+        return None
+    try:
+        stars = json.loads(res.stdout)["stargazers_count"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return stars if isinstance(stars, int) else None
 
 
 def main():
@@ -92,8 +106,12 @@ def main():
             f"{a['digest'].removeprefix('sha256:')}  {a['name']}\n"
             for a in r.get("assets", []) if not a["name"].endswith(".sig")
         ))
+    data = {"release": release}
+    stars = star_count()
+    if stars is not None:
+        data["stars"] = stars
     with open(OUT, "w") as f:
-        json.dump({"release": release}, f, indent=2)
+        json.dump(data, f, indent=2)
         f.write("\n")
     print(f"wrote {OUT}: {release['tag'] if release else 'no release'}")
 

@@ -4,33 +4,13 @@
 ![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-Quill is a free, open-source Telegram desktop client written from scratch in Rust. You sign in with your normal Telegram account and get your real chats, groups, channels and calls. It talks to Telegram through [TDLib](https://core.telegram.org/tdlib), Telegram's own client library, and draws its whole interface on the GPU with [GPUI](https://www.gpui.rs), the UI framework from the Zed editor. There's no browser engine or web view inside.
+Quill is a free, open-source Telegram desktop client written in Rust, with your own account, chats and calls in a window drawn on the GPU.
 
-On the same Mac, Quill used about a third of Telegram Desktop's memory and put its window on screen about four times faster on a warm launch ([numbers below](#how-it-compares-with-telegram-desktop)).
-
-**Website and install:** [shinycake.github.io/quill](https://shinycake.github.io/quill/)
-
-If you like Quill, starring the repository helps more people find it. At 50 stars it can be listed in awesome-rust; Homebrew's main cask list accepts a community submission at 75 stars and a maintainer self-submission at 225 stars, so `brew install` works without the tap.
-
-> [!WARNING]
-> Quill is an independent project. It isn't affiliated with, endorsed by, or sponsored by Telegram (Telegram FZ-LLC or Telegram Messenger Inc.). "Telegram" is a trademark of its owner, and Quill uses the name only to say which service it works with.
->
-> Quill is early, experimental software. It is made and tested day to day on a Mac; the Windows and Linux builds pass automated tests but have had little use on real computers so far. Use it at your own risk. It comes with no warranty, as the [MIT license](LICENSE) states, and the maintainers are not responsible for lost data, account restrictions or bans, missed messages, or any other damage. Keep an official Telegram app installed.
+Quill is unofficial and not affiliated with Telegram. It is early software, so keep an official Telegram app installed ([full disclaimer](#disclaimer)).
 
 <p align="center"><img src="docs/screenshots/demo.gif" width="880" alt="A short recording of Quill opening chats and typing a reply in the dark theme"/></p>
 
-<table>
-  <tr>
-    <td><img src="site/img/shot-chat-dark.webp" alt="Quill showing a group chat in the dark theme, with the chat list, a link preview and replies"/></td>
-    <td><img src="site/img/shot-channel-light.webp" alt="Quill showing a photography channel in the light theme, with photo posts, reactions and view counts"/></td>
-  </tr>
-  <tr>
-    <td><img src="site/img/shot-reactions-light.webp" alt="Quill's reaction picker above a message's context menu"/></td>
-    <td><img src="site/img/shot-viewer-dark.webp" alt="Quill's fullscreen media viewer with zoom, forward and download actions"/></td>
-  </tr>
-</table>
-
-Captured from a real Quill window signed in to a demo account.
+On the same Mac, Quill used about a third of Telegram Desktop's memory and put its window on screen about four times faster on a warm launch ([numbers](#how-it-compares-with-telegram-desktop)). Windows and Linux aren't measured yet.
 
 ## Install
 
@@ -58,7 +38,26 @@ Quill for Mac is signed with a Developer ID and notarized by Apple, so it opens 
 
 Prefer a package manager? On a Mac, `brew install --cask shinycake/tap/quill-app`. On Windows, `choco install quill` from Chocolatey. On Linux, `flatpak install --user https://shinycake.github.io/quill/flatpak/quill.flatpakref` installs from Quill's own Flatpak repository.
 
+If Quill is useful to you, a [star on GitHub](https://github.com/shinycake/quill) helps other people find it. The [website](https://shinycake.github.io/quill/) has install pages for [Mac](https://shinycake.github.io/quill/mac.html), [Windows](https://shinycake.github.io/quill/windows.html) and [Linux](https://shinycake.github.io/quill/linux.html).
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="site/img/shot-chat-dark.webp" alt="Quill showing a group chat in the dark theme, with the chat list, a link preview and replies"/></td>
+    <td><img src="site/img/shot-channel-light.webp" alt="Quill showing a photography channel in the light theme, with photo posts, reactions and view counts"/></td>
+  </tr>
+  <tr>
+    <td><img src="site/img/shot-reactions-light.webp" alt="Quill's reaction picker above a message's context menu"/></td>
+    <td><img src="site/img/shot-viewer-dark.webp" alt="Quill's fullscreen media viewer with zoom, forward and download actions"/></td>
+  </tr>
+</table>
+
+Captured from a real Quill window signed in to a demo account.
+
 ## Features
+
+Quill is written from scratch in Rust. You sign in with your normal Telegram account and get your real chats, groups, channels and calls. It talks to Telegram through [TDLib](https://core.telegram.org/tdlib), Telegram's own client library, and draws its interface on the GPU with [GPUI](https://www.gpui.rs), the UI framework from the Zed editor. The main window has no browser engine or web view; bot mini apps open in a separate web view helper.
 
 - **Messages:** bold, italic, code, spoilers, quotes and links. Replies and quote-replies, forwarding, scheduled and silent messages, cloud drafts, search inside a chat, a full-pane pinned messages view, reactions and polls.
 - **Media:** photos, videos, albums, GIFs and stickers. Voice and video messages recorded in the app, with transcription. A fullscreen media viewer, an audio player bar, link previews and a downloads list.
@@ -88,7 +87,7 @@ The machine was an Apple M1 Pro with 16 GB running macOS 27.0.1.
 - **Memory:** physical footprint from macOS `footprint`, which includes GPU memory. Each comparison uses the median of three runs per app. Measured on 8 October 2026 against Telegram Desktop 7.2.9.
 - **Launch:** the time until the window is on screen. A cold launch empties the file cache first. Measured on 18 October 2026 against Telegram Desktop 7.3.1.
 
-Windows and Linux haven't been measured yet.
+Windows and Linux haven't been measured yet. The [comparison page](https://shinycake.github.io/quill/quill-vs-telegram-desktop.html) also says where Telegram Desktop is ahead.
 
 ## Privacy
 
@@ -96,44 +95,7 @@ Quill runs on your computer and keeps its data there. The local database is encr
 
 ## Use Quill with an AI agent
 
-Agent access lets an AI agent on your computer, such as Claude Code, Codex, Claude Desktop or Cursor, use your Telegram account through the Quill that is already running. It's off by default, and while it's off the only trace is one switch in Settings > Advanced. Turn it on in Settings > Advanced > Agent access. That page shows setup commands with the path of your installed Quill, a setup prompt you can paste into any agent, and a Terminal command row that installs the `quill` command. The lines below assume Quill is where the one-line installer puts it. On a Mac where /Applications isn't writable, the installer uses ~/Applications instead.
-
-**First, install the `quill` command** so a terminal can find it. Without it, `quill agent --help` says "command not found", because Quill's executable lives inside its app folder. Click Install under Settings > Agent access > Terminal command, or run the first line for your system below. On macOS it adds a link at `/usr/local/bin/quill` and asks for your password (Homebrew installs already have it). On Windows (experimental) it adds Quill's folder to your PATH for `quill-cli`, and the setup installer does that too. On Linux (experimental) the one-line installer already puts `quill` on your PATH. Then open a new terminal and run `quill agent --help` (`quill-cli agent --help` on Windows).
-
-macOS (Terminal):
-
-```sh
-/Applications/Quill.app/Contents/MacOS/quill agent install-command                     # the quill command, first
-claude mcp add --scope user quill -- /Applications/Quill.app/Contents/MacOS/quill mcp   # Claude Code
-codex mcp add quill -- /Applications/Quill.app/Contents/MacOS/quill mcp                 # Codex
-/Applications/Quill.app/Contents/MacOS/quill agent connect claude-desktop --yes         # or cursor
-/Applications/Quill.app/Contents/MacOS/quill agent install-skill                        # Quill skill for Claude Code
-```
-
-Windows (PowerShell, experimental):
-
-```powershell
-& "$env:LOCALAPPDATA\Programs\Quill\quill-cli.exe" agent install-command              # quill-cli on PATH, first
-claude mcp add --scope user quill -- "$env:LOCALAPPDATA\Programs\Quill\quill.exe" mcp   # Claude Code
-codex mcp add quill -- "$env:LOCALAPPDATA\Programs\Quill\quill.exe" mcp                 # Codex
-& "$env:LOCALAPPDATA\Programs\Quill\quill-cli.exe" agent connect claude-desktop --yes   # or cursor
-& "$env:LOCALAPPDATA\Programs\Quill\quill-cli.exe" agent install-skill                  # Quill skill for Claude Code
-```
-
-Linux (experimental):
-
-```sh
-claude mcp add --scope user quill -- ~/.local/bin/quill mcp   # Claude Code
-codex mcp add quill -- ~/.local/bin/quill mcp                 # Codex
-~/.local/bin/quill agent connect claude-desktop --yes         # or cursor; Claude Desktop has no official Linux build
-~/.local/bin/quill agent install-skill                        # Quill skill for Claude Code
-```
-
-`agent connect` merges Quill into the app's MCP config after a backup. Any other MCP app can run Quill as a stdio server: the executable, with the argument `mcp`. Scripts and agents that don't speak MCP use the same tools from the command line: `quill agent status`, `quill agent read --chat saved`, `quill agent send --chat @some_bot --text /start`, or `quill agent call <tool> --json '{…}'` for any tool. `quill agent --help` lists every command and exit code. On Windows, run these with `quill-cli` instead of `quill.exe`. `quill.exe` is a windowed program, so a terminal doesn't wait for it or get its exit code, and `quill-cli.exe` does both.
-
-Agents can read the chats you grant (by default Saved Messages, bots and your own channels), search them, send and edit messages, react, and manage drafts and folders. They can also make raw TDLib calls under the same grants and, if you turn on a second switch, click and type in Quill's window. Quill asks you before an agent goes outside its grants. Every send shows in an activity log, can wait for your click, and is paced to stay inside Telegram's limits.
-
-Some limits hold whatever the agent asks. Quill never sends your data to an AI service itself; the agent you run asks Quill for it. There's no network listener, only a local socket with a per-launch token. Read receipts, online status and typing are never hidden, there's no bulk export, and Telegram's terms don't allow training AI models on your chats. The [agent guide](src/agent/guide.md) has the tools, recipes and errors.
+Agent access lets an AI agent on your computer, such as Claude Code, Codex, Claude Desktop or Cursor, use your Telegram account through the Quill that is already running, and it's off until you turn it on in Settings > Advanced > Agent access. [Use Quill with an AI agent](docs/agent-access.md) has the setup commands for each system, what an agent can do and the limits that always hold.
 
 ## Build from source
 
@@ -149,7 +111,7 @@ Without credentials, `cargo run --features ui` opens a synthetic demo chat. To s
 
 On Linux, building the UI also needs the GTK 3 and ALSA development packages (`libgtk-3-dev` and `libasound2-dev` on Debian and Ubuntu).
 
-Toolchain: Rust 1.100.1, pinned in `rust-toolchain.toml` (also the minimum supported version). UI: gpui-kit 1.0.0 on the standalone gpui 0.3.0 crates. TDLib: 1.8.72 (commit `ba53e6ae`), pinned in `src/pins.rs`.
+Toolchain: Rust 1.100.1, pinned in `rust-toolchain.toml` (also the minimum supported version). UI: gpui-kit 1.1.0 on the standalone gpui 0.3.0 crates. TDLib: 1.8.72 (commit `ba53e6ae`), pinned in `src/pins.rs`.
 
 ## Questions
 
@@ -161,9 +123,15 @@ Toolchain: Rust 1.100.1, pinned in `rust-toolchain.toml` (also the minimum suppo
 
 **Which systems does it run on?** macOS 14 or later on Apple Silicon, Windows 10 or later on x64, and Linux on x86_64 or arm64 with glibc, a Vulkan driver and GTK 3.
 
+## Disclaimer
+
+Quill is an independent project. It isn't affiliated with, endorsed by, or sponsored by Telegram (Telegram FZ-LLC or Telegram Messenger Inc.). "Telegram" is a trademark of its owner, and Quill uses the name only to say which service it works with.
+
+Quill is early, experimental software. It is made and tested day to day on a Mac; the Windows and Linux builds pass automated tests but have had little use on real computers so far. Use it at your own risk. It comes with no warranty, as the [MIT license](LICENSE) states, and the maintainers are not responsible for lost data, account restrictions or bans, missed messages, or any other damage. Keep an official Telegram app installed.
+
 ## License
 
-Quill is released under the [MIT License](LICENSE). The packages also contain third-party components under their own licenses, among them TDLib (BSL-1.0), OpenSSL (Apache-2.0), FFmpeg (LGPL-2.1 or later, Linux and Windows only), Telegram's tgcalls call engine (LGPL-3.0) and the ThorVG sticker renderer (MIT). [THIRD_PARTY.md](THIRD_PARTY.md) lists every component. The license texts are in [licenses/](licenses), and the licenses of the Rust crates are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). In the app, Settings → Appearance → About Quill → Open-source licenses opens the same list.
+Quill is released under the [MIT License](LICENSE). The packages also contain third-party components under their own licenses, among them TDLib (BSL-1.0), OpenSSL (Apache-2.0), FFmpeg (LGPL-2.1 or later; the Mac app ships only the libraries calls need), Telegram's tgcalls call engine (LGPL-3.0) and the ThorVG sticker renderer (MIT). [THIRD_PARTY.md](THIRD_PARTY.md) lists every component. The license texts are in [licenses/](licenses), and the licenses of the Rust crates are in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). In the app, Settings → Appearance → About Quill → Open-source licenses opens the same list.
 
 ## Contributing
 

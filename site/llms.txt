@@ -13,7 +13,7 @@ Key facts:
   - Homebrew (macOS): `brew install --cask shinycake/tap/quill-app`
   - Chocolatey (Windows): `choco install quill`
   - Flatpak (Linux): `flatpak install --user https://shinycake.github.io/quill/flatpak/quill.flatpakref`
-- Memory: on an Apple M1 Pro Mac (macOS 27.0.1, 8 October 2026), Quill used about a third of the memory of Telegram Desktop 7.2.9 a minute after launch, and about 40% as much after opening five chats. Physical footprint from macOS `footprint`, median of three runs.
+- Memory: on an Apple M1 Pro Mac (macOS 27.0.1, 8 October 2026), Quill used about a third of the memory of Telegram Desktop 7.2.9 a minute after launch, and about 40% as much after opening five chats. Physical footprint from macOS `footprint`, median of three runs. Windows and Linux have not been measured.
 - Launch: on the same Mac (18 October 2026), Quill's window was on screen about four times faster than Telegram Desktop 7.3.1's on a warm launch, and about twice as fast on a cold launch. Windows and Linux have not been measured.
 - HDR photos: photos sent as files are shown in high dynamic range. On macOS with an XDR or HDR screen: iPhone HEIC with a gain map, and AVIF or HEIC in PQ or HLG. On Windows with HDR on: Ultra HDR and gain-map JPEG, and HDR JPEG XL. Linux shows the standard-range picture.
 - Features: formatted messages, replies, forwarding, scheduled and silent messages, cloud drafts, a full-pane pinned messages view, reactions, polls; photos, videos, albums, GIFs, stickers, voice and video messages with transcription; one-to-one audio and video calls with screen sharing, and group voice and video chats with Opus 1.6.1 DRED packet recovery; Newsfeed (the channel feed, with For You and Channels tabs, a Navigator sidebar with post search and folders as feeds, and Collapsed or Expanded post views); group, channel and community admin tools, forum topics, comments, statistics; bots, mini apps, and message and bot profile widgets that stay off until the user turns them on; secret chats, passcode lock, active sessions, two-step verification; the Classic or Floating layout, Compact mode and experimental Glass effects; themes, accent colors, wallpapers and multiple accounts.
@@ -34,10 +34,15 @@ Key facts:
 - Guardrails: Quill never sends data to any AI service itself. There is no network listener, only a local socket with a per-launch token. Read receipts, online status and typing are never suppressed. No bulk export. Telegram's terms do not allow training AI models on the data.
 - [Agent guide](https://github.com/shinycake/quill/blob/main/src/agent/guide.md): tools, grants, recipes and errors.
 - [Agents section](https://shinycake.github.io/quill/#agents)
+- [Agent setup](https://github.com/shinycake/quill/blob/main/docs/agent-access.md): the setup commands for each system.
 
 ## Pages
 
 - [Product page](https://shinycake.github.io/quill/): features, screenshots, measurements and install steps
+- [Quill vs Telegram Desktop](https://shinycake.github.io/quill/quill-vs-telegram-desktop.html): memory and launch time (measured on a Mac only), and where Telegram Desktop is ahead
+- [Quill for Mac](https://shinycake.github.io/quill/mac.html): requirements, install steps and limits
+- [Quill for Windows](https://shinycake.github.io/quill/windows.html): requirements, install steps and what is untested
+- [Quill for Linux](https://shinycake.github.io/quill/linux.html): requirements, install steps and what is untested
 - [How the numbers were measured](https://shinycake.github.io/quill/#measured)
 - [Highly customizable UI](https://shinycake.github.io/quill/#looks)
 - [Install instructions](https://shinycake.github.io/quill/#install)

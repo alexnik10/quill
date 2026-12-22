@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Quill: a lighter Telegram client for Mac, Windows and Linux</title>
-  <meta name="description" content="Quill is a free, open-source Telegram client for macOS, Windows and Linux, written in Rust. On a Mac it used about a third of Telegram Desktop's memory and opened its window about four times faster.">
+  <meta name="description" content="Quill is a free, open-source Telegram client for macOS, Windows and Linux, written in Rust. On a Mac it used about a third of Telegram Desktop's memory and opened its window about four times faster on a warm launch. Windows and Linux are not measured yet.">
   <link rel="canonical" href="https://shinycake.github.io/quill/">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
@@ -13,7 +13,7 @@
   <meta property="og:site_name" content="Quill">
   <meta property="og:url" content="https://shinycake.github.io/quill/">
   <meta property="og:title" content="Quill: a lighter Telegram client for your desktop">
-  <meta property="og:description" content="Free and open source, written in Rust, for macOS, Windows and Linux. On a Mac it used about a third of Telegram Desktop's memory and opened its window about four times faster.">
+  <meta property="og:description" content="Free and open source, written in Rust, for macOS, Windows and Linux. On a Mac it used about a third of Telegram Desktop's memory and opened its window about four times faster. Windows and Linux are not measured yet.">
   <meta property="og:image" content="https://shinycake.github.io/quill/img/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -22,13 +22,12 @@
   <link rel="icon" href="img/favicon-64.png" sizes="64x64">
   <link rel="stylesheet" href="styles.css">
   <link rel="preload" href="fonts/headline.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="fonts/hand.woff2" as="font" type="font/woff2" crossorigin>
-  <!-- Hide the headline before first paint so the quill can write it. If the
-       writing script never runs, the headline shows after a moment anyway. -->
+  <!-- The feather flies into the logo on load, so the logo starts as a ring.
+       If the script never runs, the full logo shows after a moment anyway. -->
   <script>
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      document.documentElement.classList.add("quill-writing", "quill-awaiting");
-      setTimeout(() => { if (!window.quillWrite) document.documentElement.classList.remove("quill-writing", "quill-awaiting"); }, 3000);
+      document.documentElement.classList.add("quill-awaiting");
+      setTimeout(() => { if (!window.quillWrite) document.documentElement.classList.remove("quill-awaiting"); }, 3000);
     }
   </script>
   <script src="app.js" defer></script>
@@ -141,15 +140,19 @@
           <path data-part="groove" stroke="#8aa1b6" stroke-opacity=".7" stroke-width=".5" fill="none"/>
           <path data-part="nib" fill="#0b2a44"/>
         </svg>
-        <p class="lede">Quill is a Telegram client for macOS, Windows and Linux, written from scratch in Rust, with its whole interface drawn on the GPU. It signs in to your own Telegram account through TDLib, Telegram's own client library. It's free and open source.</p>
+        <p class="lede">A free, open-source Telegram client for macOS, Windows and Linux, written in Rust. Sign in with your own Telegram account.</p>
         <div class="cta">
           <a class="btn primary" id="hero-download" href="#download">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
             <span id="hero-download-label">Download</span>
           </a>
-          <a class="btn ghost" href="https://github.com/shinycake/quill">View source</a>
+          <a class="btn ghost star" id="hero-star" href="https://github.com/shinycake/quill">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></svg>
+            <span>Star on GitHub</span>
+            <span class="star-count" id="hero-star-count" hidden></span>
+          </a>
         </div>
-        <p class="proof"><a href="#measured">On the same Mac, Quill used <strong>about a third</strong> of Telegram Desktop's memory and opened its window <strong>about 4× faster</strong>.</a></p>
+        <p class="proof"><a href="#measured">On the same Mac, Quill used <strong>about a third</strong> of Telegram Desktop's memory and opened its window <strong>about 4× faster</strong> on a warm launch.</a> Windows and Linux are not measured yet.</p>
         <p class="fine" id="hero-meta">Unofficial. Not affiliated with Telegram.</p>
         <figure class="laptop" aria-label="Quill running on a laptop">
           <div class="laptop-lid">
@@ -249,7 +252,7 @@
           </tbody>
         </table>
       </div>
-      <p class="method">Apple M1 Pro, 16 GB, macOS 27.0.1. Memory is the physical footprint from <code>footprint</code>, which includes GPU memory, compared as the median of three runs per app, measured on 8 October 2026 against Telegram Desktop 7.2.9. Launch is the time until the window is on screen, measured on 18 October 2026 against Telegram Desktop 7.3.1; a cold launch empties the file cache first. We haven't measured Windows or Linux yet.</p>
+      <p class="method">Apple M1 Pro, 16 GB, macOS 27.0.1. Memory is the physical footprint from <code>footprint</code>, which includes GPU memory, compared as the median of three runs per app, measured on 8 October 2026 against Telegram Desktop 7.2.9. Launch is the time until the window is on screen, measured on 18 October 2026 against Telegram Desktop 7.3.1; a cold launch empties the file cache first. We haven't measured Windows or Linux yet. See the full <a href="quill-vs-telegram-desktop.html">Quill vs Telegram Desktop</a> comparison.</p>
     </section>
 
     <section class="looks wrap" id="looks" aria-labelledby="looks-title">
@@ -494,6 +497,7 @@
         </div>
       </div>
       <div class="platforms" id="platforms" hidden></div>
+      <p class="guides">Requirements and what is untested, by system: <a href="mac.html">Quill for Mac</a>, <a href="windows.html">Quill for Windows</a>, <a href="linux.html">Quill for Linux</a>.</p>
       <section class="install" id="install" aria-labelledby="install-title">
         <h3 class="inst-title" id="install-title">Installing Quill</h3>
         <div class="os-tabs" role="tablist" aria-label="Install instructions by system" hidden>
@@ -700,7 +704,7 @@
               <li>Unpack it: <code class="inline">tar -xzf quill-linux-*-bundle.tar.gz</code></li>
               <li>Run <code class="inline">quill-linux-*/install.sh</code> to add Quill to your applications menu, or start <code class="inline">quill-linux-*/quill</code> where it is.</li>
             </ol>
-            <p class="why-note">Quill needs a glibc-based distribution on x86_64 or arm64, a Vulkan driver and GTK 3. Mainstream desktops have them. On a minimal Debian or Ubuntu system, install them with <code>sudo apt install libgtk-3-0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers libfontconfig1 libasound2</code>. Bot mini apps also need WebKitGTK 4.1, and Quill tells you what to install the first time you open one.</p>
+            <p class="why-note">Quill needs a distribution with glibc 2.35 or later on x86_64 or arm64, a Vulkan driver and GTK 3. Mainstream desktops have the driver and GTK. On a minimal system, install them with <code>sudo apt install libgtk-3-0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers libfontconfig1 libasound2</code> on Ubuntu 22.04 or Debian 12, or <code>sudo apt install libgtk-3-0t64 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers libfontconfig1 libasound2t64</code> on Ubuntu 24.04 or later and Debian 13 or later. Bot mini apps also need WebKitGTK 4.1, and Quill tells you what to install the first time you open one.</p>
           </div>
         </div>
       </section>
@@ -709,7 +713,7 @@
         <div class="notes" id="whatsnew-body"></div>
         <a class="more" id="whatsnew-link" href="https://github.com/shinycake/quill/releases">All releases</a>
       </div>
-      <p class="reqs">macOS 14 or later on Apple Silicon · Windows 10 or later (x64) · Linux x86_64 or arm64 with glibc. The macOS build is notarized by Apple. The Windows build isn't signed with a paid certificate yet, so a zip from the browser asks you to confirm the first launch. The one-line installer doesn't.</p>
+      <p class="reqs">macOS 14 or later on Apple Silicon · Windows 10 or later (x64) · Linux x86_64 or arm64 (the tarball and one-line installer need glibc 2.35 or later). The macOS build is notarized by Apple. The Windows build isn't signed with a paid certificate yet, so a zip from the browser asks you to confirm the first launch. The one-line installer doesn't.</p>
     </section>
 
     <section class="faq wrap" id="faq" aria-labelledby="faq-title">
@@ -744,7 +748,7 @@
       </details>
       <details>
         <summary>How can I help?</summary>
-        <p>Try it, and <a href="https://github.com/shinycake/quill/issues">open an issue</a> when something breaks or feels off. Pull requests are welcome too. A <a href="https://github.com/shinycake/quill">star on GitHub</a> also helps: it's how lists like Homebrew's decide what to include.</p>
+        <p>Try it, and <a href="https://github.com/shinycake/quill/issues">open an issue</a> when something breaks or feels off. Pull requests are welcome too. A <a href="https://github.com/shinycake/quill">star on GitHub</a> also helps other people find Quill.</p>
       </details>
     </section>
   </main>
@@ -755,6 +759,12 @@
         <img src="img/icon-256.webp" alt="" width="24" height="24">
         <span>Quill</span>
       </div>
+      <nav class="foot-nav" aria-label="Pages">
+        <a href="mac.html">Quill for Mac</a>
+        <a href="windows.html">Quill for Windows</a>
+        <a href="linux.html">Quill for Linux</a>
+        <a href="quill-vs-telegram-desktop.html">Quill vs Telegram Desktop</a>
+      </nav>
       <p>Quill is free software under the <a href="https://github.com/shinycake/quill/blob/main/LICENSE">MIT License</a>. Third-party components and their licenses are listed in <a href="https://github.com/shinycake/quill/blob/main/THIRD_PARTY.md">THIRD_PARTY.md</a>.</p>
       <p>Quill is not affiliated with, endorsed by, or sponsored by Telegram FZ-LLC or Telegram Messenger Inc. "Telegram" is a trademark of its owner and is used here only to describe what Quill works with.</p>
       <p class="foot-small">Emoji sets: Quill downloads them when you pick one in Settings → Chat → Choose emoji set. If it can't, download <a href="https://github.com/shinycake/quill/releases/download/emoji-sets-v1/emoji-set-noto.zip">Noto</a> (4.2 MB) or <a href="https://github.com/shinycake/quill/releases/download/emoji-sets-v1/emoji-set-twemoji.zip">Twemoji</a> (2.9 MB) and choose Install from file… in that box.</p>

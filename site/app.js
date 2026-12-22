@@ -52,13 +52,26 @@ async function loadJSON(path) {
   return res.json();
 }
 
+// The GitHub star count, read when the site was built
+// (scripts/site-release-data.py). Without one the button has no number.
+function showStars(stars) {
+  const count = document.getElementById("hero-star-count");
+  if (!count || !Number.isInteger(stars) || stars < 0) return;
+  count.textContent = stars.toLocaleString("en-US");
+  count.hidden = false;
+}
+
 async function renderRelease() {
   let release = null;
   try {
-    release = (await loadJSON("data/release.json")).release;
+    const data = await loadJSON("data/release.json");
+    release = data.release;
+    showStars(data.stars);
   } catch {
     release = null;
   }
+  // The subpages have no release cards.
+  if (!document.getElementById("platforms")) return;
   if (!release || !Array.isArray(release.assets)) return;
 
   const current = detectPlatform();

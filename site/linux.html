@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quill for Linux: an open-source Telegram client (x86_64 and arm64)</title>
+  <meta name="description" content="Install Quill, an unofficial open-source Telegram client, on Linux with a one-line installer, Flatpak or a tarball. Requirements and what is untested.">
+  <link rel="canonical" href="https://shinycake.github.io/quill/linux.html">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Quill">
+  <meta property="og:url" content="https://shinycake.github.io/quill/linux.html">
+  <meta property="og:title" content="Quill for Linux: an open-source Telegram client (x86_64 and arm64)">
+  <meta property="og:description" content="Install Quill, an unofficial open-source Telegram client, on Linux with a one-line installer, Flatpak or a tarball. Requirements and what is untested.">
+  <meta property="og:image" content="https://shinycake.github.io/quill/img/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Quill's chat window in the dark theme">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="img/favicon-64.png" sizes="64x64">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="preload" href="fonts/headline.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="app.js" defer></script>
+  <!-- Visit counts: GoatCounter sets no cookies and stores no personal data. -->
+  <script data-goatcounter="https://quill.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "name": "Quill for Linux: an open-source Telegram client (x86_64 and arm64)",
+      "description": "Install Quill, an unofficial open-source Telegram client, on Linux with a one-line installer, Flatpak or a tarball. Requirements and what is untested.",
+      "url": "https://shinycake.github.io/quill/linux.html",
+      "about": {
+        "@id": "https://shinycake.github.io/quill/#app"
+      },
+      "isPartOf": {
+        "@type": "WebSite",
+        "name": "Quill",
+        "url": "https://shinycake.github.io/quill/"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Quill",
+          "item": "https://shinycake.github.io/quill/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Quill for Linux",
+          "item": "https://shinycake.github.io/quill/linux.html"
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="./" aria-label="Quill home">
+        <span class="brand-mark"><img src="img/icon-256.webp" alt="" width="28" height="28"></span>
+        <span>Quill</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="./#features">Features</a>
+        <a href="./#screens">Screenshots</a>
+        <a href="./#download">Install</a>
+        <a href="./#faq">Questions</a>
+      </nav>
+      <a class="gh" href="https://github.com/shinycake/quill" aria-label="Quill on GitHub">
+        <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap page">
+    <h1>Quill for Linux</h1>
+    <p class="lede">An unofficial, open-source Telegram client for Linux, written in Rust. It has had little use on real Linux desktops so far, so expect rough edges.</p>
+    <figure class="shot"><img src="img/shot-chat-light.webp" width="2000" height="1286" fetchpriority="high" alt="Quill showing a group chat in the light theme, with the chat list and replies"></figure>
+      <p class="method">A screenshot of Quill's demo, taken on a Mac. On Linux the window frame looks different.</p>
+
+    <h2 id="requirements">Requirements</h2>
+    <ul>
+      <li>x86_64 or arm64.</li>
+      <li>A Vulkan driver.</li>
+      <li>For the tarball and the one-line installer: glibc 2.35 or later and GTK 3. They don't support musl systems such as Alpine. The Flatpak brings its own runtime.</li>
+      <li>A Telegram account.</li>
+    </ul>
+    <p>For the tarball or installer on a minimal system, on Ubuntu 22.04 or Debian 12:</p>
+      <div class="cmd">
+        <code id="linux-deps">sudo apt install libgtk-3-0 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers libfontconfig1 libasound2</code>
+        <button type="button" class="copy" aria-describedby="linux-deps">Copy</button>
+      </div>
+    <p>On Ubuntu 24.04 or later, or Debian 13 or later:</p>
+      <div class="cmd">
+        <code id="linux-deps-t64">sudo apt install libgtk-3-0t64 libxkbcommon-x11-0 libvulkan1 mesa-vulkan-drivers libfontconfig1 libasound2t64</code>
+        <button type="button" class="copy" aria-describedby="linux-deps-t64">Copy</button>
+      </div>
+
+    <h2 id="install">Install</h2>
+    <p>Paste this into a terminal. Run it again later to update.</p>
+      <div class="cmd">
+        <code id="linux-cmd">curl -fsSL https://raw.githubusercontent.com/shinycake/quill/main/scripts/linux-web-install.sh | bash</code>
+        <button type="button" class="copy" aria-describedby="linux-cmd">Copy</button>
+      </div>
+    <p><a href="https://github.com/shinycake/quill/blob/main/scripts/linux-web-install.sh">The script</a> downloads Quill from its GitHub releases, checks the SHA-256 checksum and stops if it is wrong. It needs no root password. Quill goes in <code>~/.local/opt/quill</code>. Remove it with <code>~/.local/opt/quill/install.sh --uninstall</code>.</p>
+    <p>With Flatpak, from Quill's own repository:</p>
+      <div class="cmd">
+        <code id="linux-flatpak">flatpak install --user https://shinycake.github.io/quill/flatpak/quill.flatpakref</code>
+        <button type="button" class="copy" aria-describedby="linux-flatpak">Copy</button>
+      </div>
+    <p>Or download a tarball for <a href="https://github.com/shinycake/quill/releases/latest/download/quill-linux-x86_64-bundle.tar.gz">x86_64</a> or <a href="https://github.com/shinycake/quill/releases/latest/download/quill-linux-aarch64-bundle.tar.gz">arm64</a>, unpack it and run <code>install.sh</code>, or start <code>quill</code> where it is.</p>
+
+    <h2 id="works">What is built for Linux</h2>
+    <p>Messages, media, calls with screen sharing, group voice chats, secret chats, groups, channels and several accounts are part of the Linux build, which passes automated tests. <a href="https://github.com/shinycake/quill/blob/main/STATUS.md">STATUS.md</a> lists every feature.</p>
+    <ul>
+      <li>Screen sharing works on X11 with Quill's own source chooser. On Wayland your desktop's screen cast portal picks the source.</li>
+      <li>The tray icon uses StatusNotifierItem. Stock GNOME needs the AppIndicator extension for it.</li>
+      <li>Notifications show the sender's picture.</li>
+      <li>The local database is encrypted with a key in a file only your user can read.</li>
+    </ul>
+
+    <h2 id="untested">Limits and what is untested</h2>
+    <ul>
+      <li>Little use on real computers so far.</li>
+      <li>Speed and memory are not measured on Linux. The published numbers come from a Mac.</li>
+      <li>HDR photos are shown as the standard-range picture.</li>
+      <li>Secret chats can't block screen capture. Linux has no system API for it.</li>
+      <li>The tarball has no H.264 or VP9 encoder. To edit and send videos or make video stickers, also install your distribution's ffmpeg package.</li>
+      <li>With the tarball and installer, bot mini apps need WebKitGTK 4.1.</li>
+      <li>Agent access is experimental and has not been tested on a real Linux desktop.</li>
+      <li>Glass effects have not run on a real Linux GPU.</li>
+      <li>Screen sharing and live video in group calls have not been verified in a real group call.</li>
+    </ul>
+    <p>If something breaks, please <a href="https://github.com/shinycake/quill/issues">open an issue</a>.</p>
+
+    <h2>More</h2>
+    <p><a href="quill-vs-telegram-desktop.html">Quill vs Telegram Desktop</a> · <a href="mac.html">Quill for Mac</a> · <a href="windows.html">Quill for Windows</a> · <a href="./">Home</a></p>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-inner">
+      <div class="foot-brand">
+        <img src="img/icon-256.webp" alt="" width="24" height="24">
+        <span>Quill</span>
+      </div>
+      <nav class="foot-nav" aria-label="Pages">
+        <a href="./">Home</a>
+        <a href="mac.html">Quill for Mac</a>
+        <a href="windows.html">Quill for Windows</a>
+        <a href="linux.html" aria-current="page">Quill for Linux</a>
+        <a href="quill-vs-telegram-desktop.html">Quill vs Telegram Desktop</a>
+      </nav>
+      <p>Quill is free software under the <a href="https://github.com/shinycake/quill/blob/main/LICENSE">MIT License</a>. It is early, experimental software with no warranty. Keep an official Telegram app installed.</p>
+      <p>Quill is not affiliated with, endorsed by, or sponsored by Telegram FZ-LLC or Telegram Messenger Inc. "Telegram" is a trademark of its owner and is used here only to describe what Quill works with.</p>
+    </div>
+  </footer>
+</body>
+</html>

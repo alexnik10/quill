@@ -73,6 +73,8 @@ jobs:
       # The release guard, AUR and Chocolatey trust releases through this script.
       - name: release verify tests
         run: python3 -m unittest discover -s scripts -p 'test_release_verify.py'
+      - name: site release data tests
+        run: python3 -m unittest discover -s scripts -p 'test_site_release_data.py'
       # src/ui/dismiss_layer.rs: click-to-dismiss layers never pass clicks through.
       - name: click through
         run: python3 scripts/check-click-through.py

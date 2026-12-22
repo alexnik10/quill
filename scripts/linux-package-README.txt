@@ -20,8 +20,12 @@ capable GPU driver, and these libraries, present on any mainstream desktop:
 libgtk-3, libxkbcommon, X11 or Wayland client libraries, fontconfig, freetype,
 ALSA (libasound), PulseAudio client (libpulse), zlib.
 
-  Debian/Ubuntu: sudo apt install libgtk-3-0 libxkbcommon-x11-0 libvulkan1 \
-                     libfontconfig1 libasound2 mesa-vulkan-drivers
+  Ubuntu 22.04, Debian 12:
+    sudo apt install libgtk-3-0 libxkbcommon-x11-0 libvulkan1 \
+        libfontconfig1 libasound2 mesa-vulkan-drivers
+  Ubuntu 24.04 or later, Debian 13 or later:
+    sudo apt install libgtk-3-0t64 libxkbcommon-x11-0 libvulkan1 \
+        libfontconfig1 libasound2t64 mesa-vulkan-drivers
 
 Optional: mini apps (bot web apps) open in the quill-webview helper, which
 needs WebKitGTK 4.1 and libsoup 3. Quill runs without them and tells you what

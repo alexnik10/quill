@@ -1714,7 +1714,8 @@ people do.
 
 ### Docs
 
-The README has a "Use Quill with an AI agent" section, the product site
+The README had a "Use Quill with an AI agent" section, since moved to
+`docs/agent-access.md` (the README links to it); the product site has
 an Agents section (`#agents`, linked from the nav), and `llms.txt` an
 Agent access block. The MCP instructions and the guide mention the CLI
 and install-skill.

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quill vs Telegram Desktop: memory and launch time compared</title>
+  <meta name="description" content="Quill compared with Telegram Desktop: memory and launch time measured on a Mac (Windows and Linux not measured yet), and where Telegram Desktop is ahead.">
+  <link rel="canonical" href="https://shinycake.github.io/quill/quill-vs-telegram-desktop.html">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Quill">
+  <meta property="og:url" content="https://shinycake.github.io/quill/quill-vs-telegram-desktop.html">
+  <meta property="og:title" content="Quill vs Telegram Desktop: memory and launch time compared">
+  <meta property="og:description" content="Quill compared with Telegram Desktop: memory and launch time measured on a Mac (Windows and Linux not measured yet), and where Telegram Desktop is ahead.">
+  <meta property="og:image" content="https://shinycake.github.io/quill/img/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Quill's chat window in the dark theme">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="img/favicon-64.png" sizes="64x64">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="preload" href="fonts/headline.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="app.js" defer></script>
+  <!-- Visit counts: GoatCounter sets no cookies and stores no personal data. -->
+  <script data-goatcounter="https://quill.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "name": "Quill vs Telegram Desktop: memory and launch time compared",
+      "description": "Quill compared with Telegram Desktop: memory and launch time measured on a Mac (Windows and Linux not measured yet), and where Telegram Desktop is ahead.",
+      "url": "https://shinycake.github.io/quill/quill-vs-telegram-desktop.html",
+      "about": {
+        "@id": "https://shinycake.github.io/quill/#app"
+      },
+      "isPartOf": {
+        "@type": "WebSite",
+        "name": "Quill",
+        "url": "https://shinycake.github.io/quill/"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Quill",
+          "item": "https://shinycake.github.io/quill/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Quill vs Telegram Desktop",
+          "item": "https://shinycake.github.io/quill/quill-vs-telegram-desktop.html"
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="./" aria-label="Quill home">
+        <span class="brand-mark"><img src="img/icon-256.webp" alt="" width="28" height="28"></span>
+        <span>Quill</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="./#features">Features</a>
+        <a href="./#screens">Screenshots</a>
+        <a href="./#download">Install</a>
+        <a href="./#faq">Questions</a>
+      </nav>
+      <a class="gh" href="https://github.com/shinycake/quill" aria-label="Quill on GitHub">
+        <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap page">
+    <h1>Quill vs Telegram Desktop</h1>
+    <p class="lede">Telegram Desktop is Telegram's official app. Quill is an unofficial, open-source client written from scratch in Rust. Both sign in to the same Telegram account.</p>
+
+    <h2 id="choose">Which to use</h2>
+    <p>Use Telegram Desktop if you want the official app or need a feature Quill does not have yet. Try Quill if memory use and launch time matter to you, and keep an official Telegram app installed, because Quill is early, experimental software.</p>
+
+    <h2 id="measured">Memory and launch time, measured on a Mac</h2>
+    <p>Both apps ran on the same Mac, signed in to the same Telegram account, each with its own local cache. Windows and Linux are not measured yet.</p>
+    <div class="table-card">
+      <table class="report">
+        <caption class="visually-hidden">Quill compared with Telegram Desktop on an Apple M1 Pro Mac</caption>
+        <thead><tr><th scope="col">Measurement</th><th scope="col">Quill compared with Telegram Desktop</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Memory a minute after launch</th><td>About a third as much</td></tr>
+          <tr><th scope="row">Memory after opening five chats</th><td>About 40% as much</td></tr>
+          <tr><th scope="row">Window on screen, warm launch</th><td>About 4× faster</td></tr>
+          <tr><th scope="row">Window on screen, cold launch</th><td>About 2× faster</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="method">Apple M1 Pro, 16 GB, macOS 27.0.1. Memory is the physical footprint from <code>footprint</code>, which includes GPU memory, compared as the median of three runs per app, measured on 8 October 2026 against Telegram Desktop 7.2.9. Launch is the time until the window is on screen, measured on 18 October 2026 against Telegram Desktop 7.3.1; a cold launch empties the file cache first.</p>
+
+    <h2 id="better">Where Telegram Desktop is ahead</h2>
+    <ul>
+      <li>It is the official app. Telegram decides what third-party apps may do, and nobody can promise how it treats accounts that use one.</li>
+      <li>Quill is early software. Its Windows and Linux builds have had little use on real computers.</li>
+      <li>Quill for Mac needs Apple Silicon and macOS 14 or later. There is no Intel build.</li>
+    </ul>
+
+    <p>Quill does not have every feature yet. <a href="https://github.com/shinycake/quill/blob/main/STATUS.md">STATUS.md</a> lists each one.</p>
+
+    <h2 id="different">What Quill does differently</h2>
+    <ul>
+      <li>GPUI, the framework from the Zed editor, draws its interface on the GPU. The main window has no browser engine or web view.</li>
+      <li><a href="./#agents">Agent access</a> lets an AI agent on your computer use your account through Quill. It is off until you turn it on.</li>
+      <li>HDR photos sent as files are shown in high dynamic range on <a href="mac.html">macOS</a> and <a href="windows.html">Windows</a>.</li>
+    </ul>
+
+    <h2>More</h2>
+    <p><a href="mac.html">Quill for Mac</a> · <a href="windows.html">Quill for Windows</a> · <a href="linux.html">Quill for Linux</a> · <a href="./#download">Install</a></p>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-inner">
+      <div class="foot-brand">
+        <img src="img/icon-256.webp" alt="" width="24" height="24">
+        <span>Quill</span>
+      </div>
+      <nav class="foot-nav" aria-label="Pages">
+        <a href="./">Home</a>
+        <a href="mac.html">Quill for Mac</a>
+        <a href="windows.html">Quill for Windows</a>
+        <a href="linux.html">Quill for Linux</a>
+        <a href="quill-vs-telegram-desktop.html" aria-current="page">Quill vs Telegram Desktop</a>
+      </nav>
+      <p>Quill is free software under the <a href="https://github.com/shinycake/quill/blob/main/LICENSE">MIT License</a>. It is early, experimental software with no warranty. Keep an official Telegram app installed.</p>
+      <p>Quill is not affiliated with, endorsed by, or sponsored by Telegram FZ-LLC or Telegram Messenger Inc. "Telegram" is a trademark of its owner and is used here only to describe what Quill works with.</p>
+    </div>
+  </footer>
+</body>
+</html>

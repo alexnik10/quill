@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quill for Mac: a Telegram client for macOS on Apple Silicon</title>
+  <meta name="description" content="Install Quill, an unofficial open-source Telegram client, on a Mac with Apple Silicon and macOS 14 or later. One command, a disk image or Homebrew.">
+  <link rel="canonical" href="https://shinycake.github.io/quill/mac.html">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Quill">
+  <meta property="og:url" content="https://shinycake.github.io/quill/mac.html">
+  <meta property="og:title" content="Quill for Mac: a Telegram client for macOS on Apple Silicon">
+  <meta property="og:description" content="Install Quill, an unofficial open-source Telegram client, on a Mac with Apple Silicon and macOS 14 or later. One command, a disk image or Homebrew.">
+  <meta property="og:image" content="https://shinycake.github.io/quill/img/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Quill's chat window in the dark theme">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="img/favicon-64.png" sizes="64x64">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="preload" href="fonts/headline.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="app.js" defer></script>
+  <!-- Visit counts: GoatCounter sets no cookies and stores no personal data. -->
+  <script data-goatcounter="https://quill.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "name": "Quill for Mac: a Telegram client for macOS on Apple Silicon",
+      "description": "Install Quill, an unofficial open-source Telegram client, on a Mac with Apple Silicon and macOS 14 or later. One command, a disk image or Homebrew.",
+      "url": "https://shinycake.github.io/quill/mac.html",
+      "about": {
+        "@id": "https://shinycake.github.io/quill/#app"
+      },
+      "isPartOf": {
+        "@type": "WebSite",
+        "name": "Quill",
+        "url": "https://shinycake.github.io/quill/"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Quill",
+          "item": "https://shinycake.github.io/quill/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Quill for Mac",
+          "item": "https://shinycake.github.io/quill/mac.html"
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="./" aria-label="Quill home">
+        <span class="brand-mark"><img src="img/icon-256.webp" alt="" width="28" height="28"></span>
+        <span>Quill</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="./#features">Features</a>
+        <a href="./#screens">Screenshots</a>
+        <a href="./#download">Install</a>
+        <a href="./#faq">Questions</a>
+      </nav>
+      <a class="gh" href="https://github.com/shinycake/quill" aria-label="Quill on GitHub">
+        <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap page">
+    <h1>Quill for Mac</h1>
+    <p class="lede">An unofficial, open-source Telegram client for macOS. It signs in to your own Telegram account and draws its window on the GPU.</p>
+    <figure class="shot"><img src="img/shot-chat-dark.webp" width="2000" height="1286" fetchpriority="high" alt="Quill showing a group chat in the dark theme, with the chat list, a link preview and replies"></figure>
+      <p class="method">A screenshot of the Quill window, signed in to a demo account.</p>
+
+    <h2 id="requirements">Requirements</h2>
+    <ul>
+      <li>macOS 14 or later.</li>
+      <li>A Mac with Apple Silicon. There is no Intel build.</li>
+      <li>A Telegram account.</li>
+    </ul>
+
+    <h2 id="install">Install</h2>
+    <p>Open Terminal, paste this and press Return. Run it again later to update.</p>
+      <div class="cmd">
+        <code id="mac-cmd">curl -fsSL https://raw.githubusercontent.com/shinycake/quill/main/scripts/macos-install.sh | bash</code>
+        <button type="button" class="copy" aria-describedby="mac-cmd">Copy</button>
+      </div>
+    <p><a href="https://github.com/shinycake/quill/blob/main/scripts/macos-install.sh">The script</a> downloads Quill from its GitHub releases, checks the SHA-256 checksum and the code signature, and stops if either is wrong. It needs no administrator password. It puts Quill in <code>/Applications</code>, or in <code>~/Applications</code> if it can't write there.</p>
+    <p>With Homebrew:</p>
+      <div class="cmd">
+        <code id="mac-brew">brew install --cask shinycake/tap/quill-app</code>
+        <button type="button" class="copy" aria-describedby="mac-brew">Copy</button>
+      </div>
+    <p>Or download the <a href="https://github.com/shinycake/quill/releases/latest/download/quill-macos-aarch64.dmg">disk image</a> or the <a href="https://github.com/shinycake/quill/releases/latest/download/quill-macos-aarch64.zip">zip</a> and drag Quill into Applications.</p>
+    <p>Quill for Mac is signed with a Developer ID and notarized by Apple, so it opens without a warning. A copy installed before 3 November 2026 can't update to the notarized version by itself. Install it once with the command above.</p>
+
+    <h2 id="works">What works on a Mac</h2>
+    <p>Quill is made and tested day to day on a Mac. Messages, media, calls with screen sharing, group voice chats, secret chats, groups, channels and several accounts work. <a href="https://github.com/shinycake/quill/blob/main/STATUS.md">STATUS.md</a> lists every feature.</p>
+    <ul>
+      <li>HDR photos sent as files are shown in high dynamic range on XDR and HDR screens: iPhone HEIC with a gain map, and AVIF or HEIC in PQ or HLG.</li>
+      <li>The local database is encrypted with a key held in the macOS keychain.</li>
+      <li>Screen capture is blocked in secret chats.</li>
+    </ul>
+    <p>On the same Mac, Quill used about a third of Telegram Desktop's memory and put its window on screen about four times faster on a warm launch. Windows and Linux are not measured yet. <a href="./#measured">How we measured.</a></p>
+
+    <h2 id="untested">Limits and what is untested</h2>
+    <ul>
+      <li>Glass effects are experimental.</li>
+      <li>VoiceOver support is partial. Spoken navigation through every screen has not been checked.</li>
+      <li>Notifications don't show the sender's picture.</li>
+      <li>Screen sharing and live video in group calls have not been verified in a real group call. This applies to every system.</li>
+    </ul>
+
+    <h2>More</h2>
+    <p><a href="quill-vs-telegram-desktop.html">Quill vs Telegram Desktop</a> · <a href="windows.html">Quill for Windows</a> · <a href="linux.html">Quill for Linux</a> · <a href="./">Home</a></p>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-inner">
+      <div class="foot-brand">
+        <img src="img/icon-256.webp" alt="" width="24" height="24">
+        <span>Quill</span>
+      </div>
+      <nav class="foot-nav" aria-label="Pages">
+        <a href="./">Home</a>
+        <a href="mac.html" aria-current="page">Quill for Mac</a>
+        <a href="windows.html">Quill for Windows</a>
+        <a href="linux.html">Quill for Linux</a>
+        <a href="quill-vs-telegram-desktop.html">Quill vs Telegram Desktop</a>
+      </nav>
+      <p>Quill is free software under the <a href="https://github.com/shinycake/quill/blob/main/LICENSE">MIT License</a>. It is early, experimental software with no warranty. Keep an official Telegram app installed.</p>
+      <p>Quill is not affiliated with, endorsed by, or sponsored by Telegram FZ-LLC or Telegram Messenger Inc. "Telegram" is a trademark of its owner and is used here only to describe what Quill works with.</p>
+    </div>
+  </footer>
+</body>
+</html>

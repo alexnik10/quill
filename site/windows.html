@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quill for Windows: an open-source Telegram client for PC</title>
+  <meta name="description" content="Install Quill, an unofficial open-source Telegram client, on Windows 10 or later (x64). Requirements, install steps and what is still untested.">
+  <link rel="canonical" href="https://shinycake.github.io/quill/windows.html">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#0b0f17" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f7f9fc" media="(prefers-color-scheme: light)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Quill">
+  <meta property="og:url" content="https://shinycake.github.io/quill/windows.html">
+  <meta property="og:title" content="Quill for Windows: an open-source Telegram client for PC">
+  <meta property="og:description" content="Install Quill, an unofficial open-source Telegram client, on Windows 10 or later (x64). Requirements, install steps and what is still untested.">
+  <meta property="og:image" content="https://shinycake.github.io/quill/img/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Quill's chat window in the dark theme">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="img/favicon-64.png" sizes="64x64">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="preload" href="fonts/headline.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="app.js" defer></script>
+  <!-- Visit counts: GoatCounter sets no cookies and stores no personal data. -->
+  <script data-goatcounter="https://quill.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "name": "Quill for Windows: an open-source Telegram client for PC",
+      "description": "Install Quill, an unofficial open-source Telegram client, on Windows 10 or later (x64). Requirements, install steps and what is still untested.",
+      "url": "https://shinycake.github.io/quill/windows.html",
+      "about": {
+        "@id": "https://shinycake.github.io/quill/#app"
+      },
+      "isPartOf": {
+        "@type": "WebSite",
+        "name": "Quill",
+        "url": "https://shinycake.github.io/quill/"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Quill",
+          "item": "https://shinycake.github.io/quill/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Quill for Windows",
+          "item": "https://shinycake.github.io/quill/windows.html"
+        }
+      ]
+    }
+  ]
+}
+  </script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="./" aria-label="Quill home">
+        <span class="brand-mark"><img src="img/icon-256.webp" alt="" width="28" height="28"></span>
+        <span>Quill</span>
+      </a>
+      <nav aria-label="Sections">
+        <a href="./#features">Features</a>
+        <a href="./#screens">Screenshots</a>
+        <a href="./#download">Install</a>
+        <a href="./#faq">Questions</a>
+      </nav>
+      <a class="gh" href="https://github.com/shinycake/quill" aria-label="Quill on GitHub">
+        <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="main" class="wrap page">
+    <h1>Quill for Windows</h1>
+    <p class="lede">An unofficial, open-source Telegram client for Windows, written in Rust. It has had little use on real Windows computers so far, so expect rough edges.</p>
+    <figure class="shot"><img src="img/shot-channel-light.webp" width="2000" height="1286" fetchpriority="high" alt="Quill showing a photography channel in the light theme, with photo posts, reactions and view counts"></figure>
+      <p class="method">A screenshot of Quill's demo, taken on a Mac. On Windows the window frame looks different.</p>
+
+    <h2 id="requirements">Requirements</h2>
+    <ul>
+      <li>Windows 10 or later, 64-bit (x64). On Arm, Windows 11 runs the x64 build through its emulation.</li>
+      <li>No Visual C++ Redistributable or other runtime.</li>
+      <li>On Windows N editions, sending and editing videos needs the Media Feature Pack.</li>
+      <li>A Telegram account.</li>
+    </ul>
+
+    <h2 id="install">Install</h2>
+    <p>Open PowerShell, paste this and press Enter. Run it again later to update.</p>
+      <div class="cmd">
+        <code id="win-cmd">irm https://raw.githubusercontent.com/shinycake/quill/main/scripts/windows-install.ps1 | iex</code>
+        <button type="button" class="copy" aria-describedby="win-cmd">Copy</button>
+      </div>
+    <p><a href="https://github.com/shinycake/quill/blob/main/scripts/windows-install.ps1">The script</a> downloads Quill from its GitHub releases, checks the SHA-256 checksum and stops if it is wrong. It needs no administrator rights. Quill goes in <code>%LOCALAPPDATA%\Programs\Quill</code>, with a Start menu shortcut and an entry in Settings → Apps for removing it.</p>
+    <p>With Chocolatey:</p>
+      <div class="cmd">
+        <code id="win-choco">choco install quill</code>
+        <button type="button" class="copy" aria-describedby="win-choco">Copy</button>
+      </div>
+    <p>Or download the <a href="https://github.com/shinycake/quill/releases/latest/download/quill-windows-x86_64-setup.exe">installer</a> or the <a href="https://github.com/shinycake/quill/releases/latest/download/quill-windows-x86_64.zip">zip</a>.</p>
+    <h3>The first launch of a downloaded file</h3>
+    <p>The Windows build isn't signed with a paid certificate yet. A file downloaded in a browser shows "Windows protected your PC" once. Click <strong>More info</strong>, then <strong>Run anyway</strong>. The PowerShell command above doesn't trigger this. If you turned on Smart App Control in Windows 11, it may still block Quill.</p>
+
+    <h2 id="works">What is built for Windows</h2>
+    <p>Messages, media, calls with screen sharing, group voice chats, secret chats, groups, channels and several accounts are part of the Windows build, which passes automated tests. <a href="https://github.com/shinycake/quill/blob/main/STATUS.md">STATUS.md</a> lists every feature.</p>
+    <ul>
+      <li>With Windows HDR turned on, Ultra HDR and gain-map JPEG from Android phones and HDR JPEG XL sent as files are shown in high dynamic range.</li>
+      <li>Screen sharing can include system audio.</li>
+      <li>Quill closes to the tray by default. It can also join the Windows "Send to" menu, from Settings → Advanced.</li>
+      <li>The local database is encrypted with a key sealed with Windows DPAPI.</li>
+      <li>Screen capture is blocked in secret chats on Windows 10 version 2004 or later.</li>
+    </ul>
+
+    <h2 id="untested">Limits and what is untested</h2>
+    <ul>
+      <li>Little use on real computers so far.</li>
+      <li>Speed and memory are not measured on Windows. The published numbers come from a Mac.</li>
+      <li>Agent access is experimental and has not been tested on a real PC.</li>
+      <li>Glass effects have not run on a real Windows GPU.</li>
+      <li>Notifications don't show the sender's picture.</li>
+      <li>Screen sharing and live video in group calls have not been verified in a real group call.</li>
+    </ul>
+    <p>If something breaks, please <a href="https://github.com/shinycake/quill/issues">open an issue</a>.</p>
+
+    <h2>More</h2>
+    <p><a href="quill-vs-telegram-desktop.html">Quill vs Telegram Desktop</a> · <a href="mac.html">Quill for Mac</a> · <a href="linux.html">Quill for Linux</a> · <a href="./">Home</a></p>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-inner">
+      <div class="foot-brand">
+        <img src="img/icon-256.webp" alt="" width="24" height="24">
+        <span>Quill</span>
+      </div>
+      <nav class="foot-nav" aria-label="Pages">
+        <a href="./">Home</a>
+        <a href="mac.html">Quill for Mac</a>
+        <a href="windows.html" aria-current="page">Quill for Windows</a>
+        <a href="linux.html">Quill for Linux</a>
+        <a href="quill-vs-telegram-desktop.html">Quill vs Telegram Desktop</a>
+      </nav>
+      <p>Quill is free software under the <a href="https://github.com/shinycake/quill/blob/main/LICENSE">MIT License</a>. It is early, experimental software with no warranty. Keep an official Telegram app installed.</p>
+      <p>Quill is not affiliated with, endorsed by, or sponsored by Telegram FZ-LLC or Telegram Messenger Inc. "Telegram" is a trademark of its owner and is used here only to describe what Quill works with.</p>
+    </div>
+  </footer>
+</body>
+</html>

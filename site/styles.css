@@ -82,7 +82,7 @@ a:hover { text-decoration: underline; }
 @media (max-width: 900px) { .nav nav { display: none; } .gh { margin-left: auto; } }
 
 /* Hero */
-.hero { position: relative; padding: 88px 0 40px; text-align: center; overflow: hidden; }
+.hero { position: relative; padding: 40px 0 40px; text-align: center; overflow: hidden; }
 .glow {
   position: absolute; inset: -20% -10% auto; height: 900px; pointer-events: none;
   background:
@@ -92,19 +92,19 @@ a:hover { text-decoration: underline; }
   filter: blur(8px);
 }
 .hero-inner { position: relative; }
-/* The headline's own face: Inter Display at 750, the weight the quill's
-   strokes are traced from (scripts/site-headline-strokes.py). */
-@font-face { font-family: "Quill Headline"; src: url("fonts/headline.woff2") format("woff2"); font-weight: 750; font-display: swap; }
+/* The headline's own face: Inter Display at 750. `optional` so a late font
+   never moves the page. */
+@font-face { font-family: "Quill Headline"; src: url("fonts/headline.woff2") format("woff2"); font-weight: 750; font-display: optional; }
 
 h1 {
-  margin: 0 auto; max-width: 900px;
-  font-size: clamp(36px, 5.6vw, 64px); line-height: 1.08; letter-spacing: -0.03em; font-weight: 750;
+  margin: 0 auto; max-width: 960px;
+  font-size: clamp(34px, 4.4vw, 56px); line-height: 1.08; letter-spacing: -0.03em; font-weight: 750;
   text-wrap: balance;
 }
 h1 .accent { color: var(--accent); }
 #hero-title { position: relative; font-family: "Quill Headline", var(--font); font-kerning: normal; letter-spacing: -0.018em; }
-.lede { max-width: 680px; margin: 22px auto 0; font-size: clamp(17px, 2vw, 19.5px); color: var(--muted); }
-.cta { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 34px; }
+.lede { max-width: 640px; margin: 16px auto 0; font-size: clamp(16px, 1.6vw, 18px); color: var(--muted); }
+.cta { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
 .btn {
   display: inline-flex; align-items: center; gap: 9px; height: 48px; padding: 0 22px;
   border-radius: 12px; font-weight: 600; font-size: 16px; transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
@@ -116,7 +116,14 @@ h1 .accent { color: var(--accent); }
   box-shadow: 0 8px 20px -10px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255,255,255,.25);
 }
 .btn.ghost { color: var(--text); background: var(--surface); border: 1px solid var(--line); }
-.fine { margin: 14px 0 0; font-size: 13px; color: var(--faint); }
+.fine { margin: 6px 0 0; font-size: 13px; color: var(--faint); }
+/* Widths that hold the longest label and the star count, so neither arriving
+   late moves a button; on phones the release line keeps room for two lines. */
+#hero-download { min-width: 214px; justify-content: center; }
+.btn.star { min-width: 230px; justify-content: center; }
+.star-count { padding-left: 9px; border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; color: var(--muted); }
+.star-count[hidden] { display: none; }
+@media (max-width: 600px) { .fine { min-height: 3.2em; } }
 .br { display: none; }
 @media (min-width: 720px) { .br { display: inline; } }
 
@@ -131,7 +138,7 @@ h1 .accent { color: var(--accent); }
 /* A generic laptop drawn in CSS; the clip plays on its screen. */
 .laptop {
   --lid: #1b1c20; --lid-edge: #3a3c42; --base-top: #4a4d55; --base-bottom: #2a2c31; --groove: #1f2126;
-  margin: 64px auto 0; width: min(1080px, 100%); position: relative;
+  margin: 24px auto 0; width: min(1080px, 100%); position: relative;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) .laptop {
@@ -352,7 +359,7 @@ html { scrollbar-color: color-mix(in srgb, var(--accent) 35%, var(--surface)) va
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* The measured claim under the hero buttons, linked to its method. */
-.proof { max-width: 620px; margin: 22px auto 0; font-size: 15px; color: var(--muted); }
+.proof { max-width: 640px; margin: 16px auto 0; line-height: 1.5; font-size: 15px; color: var(--muted); }
 .proof a { color: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 50%, transparent); text-underline-offset: .25em; }
 .proof strong { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
@@ -403,14 +410,9 @@ html { scrollbar-color: color-mix(in srgb, var(--accent) 35%, var(--surface)) va
 .ico { width: auto; height: auto; background: none; border-radius: 0; }
 .ico svg { width: 22px; height: 22px; }
 
-/* The quill that writes the headline on load (quill-write.js). While it
-   writes, the text is transparent but still there to select and read, and
-   canvases over it show the ink. Without script, or with reduced motion,
-   the headline is simply there. */
+/* The feather that flies into the logo on load (quill-write.js). Without
+   script, or with reduced motion, the logo is simply there. */
 .quill-pen { position: fixed; left: 0; top: 0; z-index: 20; overflow: visible; pointer-events: none; opacity: 0; will-change: transform, filter; }
-.quill-writing #hero-title { -webkit-text-fill-color: transparent; }
-.quill-ink { position: absolute; pointer-events: none; transition: opacity .2s ease-out; }
-.quill-ink.gone { opacity: 0; }
 .brand-mark { position: relative; display: block; width: 28px; height: 28px; }
 .brand-mark img { display: block; }
 .brand-full { transition: opacity .28s ease-out; }
@@ -510,3 +512,22 @@ html { scrollbar-color: color-mix(in srgb, var(--accent) 35%, var(--surface)) va
   .look-card:focus-visible { border-radius: 11px; }
   .look-thumb { border-radius: 6px; }
 }
+
+/* Links to the per-system pages and the comparison. */
+.guides { margin: 18px 0 0; color: var(--muted); font-size: 15px; }
+.foot-nav { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 12px; font-size: 14px; }
+
+/* The per-system and comparison pages. */
+.page { padding-top: 40px; max-width: 800px; }
+.page h1 { margin: 0; max-width: none; font-family: "Quill Headline", var(--font); font-size: clamp(30px, 4vw, 44px); letter-spacing: -0.02em; }
+.page h2 { margin: 48px 0 12px; font-size: clamp(22px, 2.6vw, 28px); letter-spacing: -0.02em; line-height: 1.2; }
+.page h3 { margin: 24px 0 6px; font-size: 17px; }
+.page p, .page li { color: var(--muted); }
+.page li { margin: 6px 0; }
+.page .lede { max-width: none; margin: 14px 0 0; }
+.page .cta { justify-content: flex-start; }
+.page .shot { margin-top: 28px; }
+.page .table-card { margin-top: 16px; }
+.page .report td { white-space: normal; }
+.page p code, .page li code, .page td code { font-family: var(--mono); font-size: 13px; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; overflow-wrap: anywhere; }
+.page .cmd code { user-select: all; }

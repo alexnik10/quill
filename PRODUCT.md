@@ -22,13 +22,13 @@ A native, GPU-drawn desktop client that is not a clone of Telegram Desktop: no b
 
 ## Operating Context
 
-Visitors compare Quill to the official Telegram Desktop app and to other unofficial clients. They worry about account safety (bans), privacy (does this app read my messages), and installing unsigned software. The page serves macOS, Windows and Linux visitors; installation is a one-line terminal command per platform or a manual download with OS-specific first-launch steps.
+Visitors compare Quill to the official Telegram Desktop app and to other unofficial clients. They worry about account safety (bans), privacy (does this app read my messages), and installing software from outside an app store, which is unsigned on Windows. The page serves macOS, Windows and Linux visitors; installation is a one-line terminal command per platform or a manual download with OS-specific first-launch steps.
 
 ## Capabilities and Constraints
 
 - Messaging, media, voice and video messages with transcription, calls with screen sharing, group voice chats, groups and channels with admin tools and statistics, bots, secret chats, passcode lock, themes, accent colors, wallpapers, multiple accounts.
 - Early, experimental software. No warranty. Users should keep an official Telegram app installed.
-- Builds are not signed with paid Apple or Microsoft certificates; browser downloads need a one-time first-launch confirmation.
+- The Mac app is signed with a Developer ID and notarized by Apple. The Windows build is not signed with a paid certificate, so a browser download needs a one-time first-launch confirmation.
 - No analytics in the app. The website counts visits with GoatCounter (cookieless) and says so. Besides Telegram, the app only contacts GitHub to check for updates, and that can be switched off.
 - Release data (version, assets, notes) is injected at deploy time from GitHub Releases into `site/data/release.json`.
 - Hosted on GitHub Pages at https://shinycake.github.io/quill/ (static files only, no server).
@@ -50,7 +50,7 @@ Visitors compare Quill to the official Telegram Desktop app and to other unoffic
 - The open-source repository, MIT license, third-party license list.
 - Memory and launch benchmarks against Telegram Desktop on an Apple M1 Pro (quill-tools/bench/RESULTS.md, 8 October 2026; launch comparison 18 October 2026).
 - HDR photo support for pictures sent as files (docs/decisions/hdr-viewer-macos.md, hdr-viewer-windows.md).
-- No testimonials, user counts, press, stars-as-proof or download numbers. Do not invent any.
+- No testimonials, user counts, press, stars-as-proof or download numbers. The one exception is the GitHub star count on the `Star on GitHub` button. Do not invent any.
 
 ## Product Principles
 
