@@ -38,15 +38,30 @@ impl<S: JsonSender> ConnectDriver<S> {
             EnvelopePayload::ChatList(ChatListPayload::UpdateChatPosition(position)) => {
                 Some(position.chat_id)
             }
+            // TDLib may send these instead of `updateChatPosition` (schema
+            // `updateChatPosition`).
+            EnvelopePayload::ChatList(ChatListPayload::UpdateChatLastMessage {
+                chat_id, ..
+            })
+            | EnvelopePayload::Messages(MessagesPayload::UpdateChatDraftMessage {
+                chat_id, ..
+            }) => Some(*chat_id),
             _ => None,
         }
     }
 
-    /// A supergroup that just turned out to be a forum (`updateSupergroup`):
+    /// A supergroup that just turned out to be a forum (`updateSupergroup`,
+    /// `getSupergroup`):
     /// the chats backed by it are checked after `apply`.
     pub(crate) fn possible_forum_supergroup(payload: &EnvelopePayload) -> Option<i64> {
         match payload {
             EnvelopePayload::Groups(GroupsPayload::UpdateSupergroup {
+                supergroup_id,
+                is_forum: true,
+                ..
+            })
+            // The `getSupergroup` answer for a chat whose flag was unknown.
+            | EnvelopePayload::Groups(GroupsPayload::Supergroup {
                 supergroup_id,
                 is_forum: true,
                 ..
@@ -86,13 +101,18 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// is final (tdesktop does not retry either).
     fn preload_topics(&mut self, chat_id: ChatId) {
         self.maybe_preload_direct_topics(chat_id);
-        // Only chats in a chat list (`history->inChatList()`): forums, and
-        // bots with topics, whose topics also fill their row.
-        let listed = self.session.chats.get(&chat_id.0).is_some_and(|chat| {
+        // Forums, and bots with topics, whose topics also fill their row: the
+        // chats in a chat list (`history->inChatList()`), and the ones a
+        // window shows (a forum not joined yet, or not listed yet).
+        let shown = self.session.chat_is_shown(chat_id);
+        let wanted = self.session.chats.get(&chat_id.0).is_some_and(|chat| {
             (chat.is_forum_chat() || self.session.bot_topics(chat_id).is_some())
-                && (chat.in_main_list() || chat.in_archive() || !chat.folder_positions.is_empty())
+                && (shown
+                    || chat.in_main_list()
+                    || chat.in_archive()
+                    || !chat.folder_positions.is_empty())
         });
-        if !listed || !self.chats_path_active() || self.session.threads.forum_row_asked(chat_id.0) {
+        if !wanted || !self.chats_path_active() || self.session.threads.forum_row_asked(chat_id.0) {
             return;
         }
         let _ = self.maybe_fetch_forum_topics(chat_id);

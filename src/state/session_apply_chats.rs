@@ -269,8 +269,10 @@ impl Session {
             chat.draft = draft;
         }
         self.replace_avatar(old_photo_file_id, photo_file_id);
-        // `updateSupergroup` precedes `updateNewChat`: adopt its status now.
+        // `updateSupergroup` precedes `updateNewChat`: adopt its status and
+        // forum flag now.
         self.adopt_supergroup_status_for_chat(chat_id);
+        self.adopt_supergroup_forum_for_chat(chat_id);
         // A story of this poster that `getStory` refused before the chat was
         // known is asked for again.
         self.stories.poster_chat_known(chat_id.0);
@@ -300,6 +302,7 @@ impl Session {
     ) {
         self.set_supergroup_forum(supergroup_id, is_forum);
         self.set_supergroup_username(supergroup_id, username);
+        self.note_supergroup_joined(supergroup_id, status);
         // Phase A1: own member status drives the slow-mode bypass.
         self.groups
             .supergroup_member_status

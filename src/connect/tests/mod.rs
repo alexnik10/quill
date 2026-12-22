@@ -48,6 +48,7 @@ mod flood_retry;
 mod flood_retry_lost;
 mod folder_followups;
 mod forum_saved;
+mod forum_topic_list;
 mod forum_window;
 mod full_rich_load;
 mod gift_export;

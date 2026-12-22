@@ -131,12 +131,47 @@ impl Session {
     /// supergroup (via `updateSupergroup` or the `getSupergroup` response).
     /// Returns true when a chat was updated.
     pub fn set_supergroup_forum(&mut self, supergroup_id: i64, is_forum: bool) -> bool {
+        self.groups
+            .supergroup_is_forum
+            .insert(supergroup_id, is_forum);
         let Some(chat) = self.supergroup_chat_mut(supergroup_id) else {
             return false;
         };
         let changed = chat.is_forum != Some(is_forum);
         chat.is_forum = Some(is_forum);
         changed
+    }
+
+    /// `updateNewChat`: take on the forum flag `updateSupergroup` sent ahead
+    /// of the chat.
+    pub(crate) fn adopt_supergroup_forum_for_chat(&mut self, chat_id: ChatId) {
+        if let Some(chat) = self.chats.get_mut(&chat_id.0)
+            && let ChatKind::Supergroup { supergroup_id, .. } = chat.kind
+            && let Some(is_forum) = self.groups.supergroup_is_forum.get(&supergroup_id)
+        {
+            chat.is_forum = Some(*is_forum);
+        }
+    }
+
+    /// Before `status` is recorded: the account just became a member, so a
+    /// topic list TDLib refused it before is owed again. Only the change asks:
+    /// a list refused to a member waits, like any failed one.
+    pub(crate) fn note_supergroup_joined(
+        &mut self,
+        supergroup_id: i64,
+        status: ChannelMemberStatus,
+    ) {
+        let was_joined = self
+            .groups
+            .supergroup_member_status
+            .get(&supergroup_id)
+            .is_some_and(|before| before.is_joined());
+        if was_joined || !status.is_joined() {
+            return;
+        }
+        if let Some(chat_id) = self.supergroup_chat_mut(supergroup_id).map(|chat| chat.id) {
+            self.threads.forum_topics.clear_failure(chat_id.0);
+        }
     }
 
     /// Parity slice: cache the first active username for a supergroup
