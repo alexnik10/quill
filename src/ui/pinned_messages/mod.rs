@@ -110,9 +110,25 @@ impl QuillApp {
 
     /// Close the full-pane Pinned Messages view (Back button, Esc, or jump).
     pub(in crate::ui) fn close_pinned_messages_view(&mut self, cx: &mut Context<Self>) {
-        if self.chat_ui.pinned_view.take().is_some() {
+        if self.leave_pinned_view() {
             cx.notify();
         }
+    }
+
+    /// Back to the history, which Telegram Desktop shows anew
+    /// (`showHistory`): a mark set meanwhile goes. Whether the view was open.
+    pub(in crate::ui) fn leave_pinned_view(&mut self) -> bool {
+        let Some(view) = self.chat_ui.pinned_view.take() else {
+            return false;
+        };
+        if self.open_chat_id() == Some(view.chat_id) {
+            if let Some(live) = self.live.as_mut() {
+                live.driver.clear_unread_mark_on_open(view.chat_id);
+            } else if let Some(session) = self.demo_session.as_mut() {
+                session.set_chat_marked_as_unread(view.chat_id, false);
+            }
+        }
+        true
     }
 
     /// Close the Pinned Messages view and jump straight to `message_id` in
@@ -132,7 +148,7 @@ impl QuillApp {
         {
             self.history.pinned_cursor.insert(key, index);
         }
-        self.chat_ui.pinned_view = None;
+        self.leave_pinned_view();
         self.jump_to_pinned_message(message_id, cx);
         cx.notify();
     }

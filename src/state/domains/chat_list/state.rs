@@ -96,6 +96,9 @@ pub struct ChatListState {
     /// Basic groups whose `leaveChat` was answered: the driver now sends
     /// `deleteChatHistory` with `remove_from_chat_list` for each.
     pub delete_after_leave: Vec<ChatId>,
+    /// Views (`None`: the main window's) that still have to leave a chat
+    /// marked as unread while they showed it (`session_unread_mark`).
+    pub marked_while_shown: Vec<(Option<ChatId>, ChatId)>,
     /// Secret chats whose `closeSecretChat` was answered (revoke=false): the
     /// driver now sends `deleteChatHistory(remove_from_chat_list=true,
     /// revoke=false)` for each.
@@ -369,6 +372,7 @@ impl ChatListState {
             folder_paging: HashMap::new(),
             folder_remove_queue: Vec::new(),
             folder_writes: HashMap::new(),
+            marked_while_shown: Vec::new(),
             delete_after_leave: Vec::new(),
             delete_secret_after_close: Vec::new(),
             close_secret_after_revoke: Vec::new(),

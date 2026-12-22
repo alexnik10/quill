@@ -35,7 +35,7 @@ impl QuillApp {
                 || (!loading && session.pinned_list(view.chat_id).is_empty())
         });
         if pinned_view_gone {
-            self.chat_ui.pinned_view = None;
+            self.leave_pinned_view();
         }
         if message_gone {
             self.close_message_menu();

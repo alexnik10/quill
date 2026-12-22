@@ -426,6 +426,9 @@ impl Session {
                     && chat.is_marked_as_unread == shown
                 {
                     chat.is_marked_as_unread = previous;
+                    if !previous {
+                        self.forget_marked_chat(crate::ids::ChatId(chat_id));
+                    }
                 }
             }
             RequestRollback::SupergroupUsername {

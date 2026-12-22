@@ -84,6 +84,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.session.leave_open_chat();
             return Err(err);
         }
+        self.clear_unread_mark_on_open(chat_id);
         self.fetch_open_chat_extras(chat_id)?;
         self.fetch_pinned_messages(chat_id)?;
         match open {
@@ -240,7 +241,33 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !supported {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let extra = self.session.request(purpose, Some(chat_id));
+        self.send_chat_unread_mark(chat_id, marked).map(Some)
+    }
+
+    /// A view now shows a chat that is marked as unread: the mark goes, on
+    /// every device (Telegram Desktop `HistoryWidget::showHistory`, also for
+    /// its restored windows). Sent before anything of the chat is viewed:
+    /// `viewMessages` clears only TDLib's own copy, and the toggle that
+    /// follows it is dropped as unchanged. A forum's row never shows the
+    /// chat's own mark, and opening a forum shows its topics.
+    pub fn clear_unread_mark_on_open(&mut self, chat_id: ChatId) {
+        let marked = self.session.chats.get(&chat_id.0).is_some_and(|chat| {
+            chat.is_marked_as_unread && chat.supported() && !chat.is_forum_chat()
+        });
+        if marked {
+            // Refused or unsent, the chat stays marked and still opens.
+            let _ = self.send_chat_unread_mark(chat_id, false);
+        }
+    }
+
+    fn send_chat_unread_mark(
+        &mut self,
+        chat_id: ChatId,
+        marked: bool,
+    ) -> Result<RequestId, ConnectSendError> {
+        let extra = self
+            .session
+            .request(RequestPurpose::ToggleChatIsMarkedAsUnread, Some(chat_id));
         if let Err(err) = self
             .sender
             .send_json(&toggle_chat_is_marked_as_unread(extra, chat_id.0, marked))
@@ -254,13 +281,13 @@ impl<S: JsonSender> ConnectDriver<S> {
                 previous: chat.is_marked_as_unread,
                 shown: marked,
             };
-            chat.is_marked_as_unread = marked;
+            self.session.set_chat_marked_as_unread(chat_id, marked);
             if let Some(pending) = self.session.requests.pending_mut(extra) {
                 pending.rollback = Some(rollback);
             }
             self.session.touch_unread();
         }
-        Ok(Some(extra))
+        Ok(extra)
     }
 
     /// Slice CL2: `setPinnedChats` (schema 1.8.67, line 13681) — drag

@@ -62,6 +62,9 @@ mod sweep_s4_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod unread_mark_tests;
+#[cfg(test)]
 mod upkeep_tests;
 mod view;
 #[cfg(test)]

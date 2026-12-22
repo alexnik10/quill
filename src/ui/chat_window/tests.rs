@@ -749,7 +749,7 @@ fn voice_notes(h: &Harness, cx: &mut TestAppContext) -> (usize, usize) {
 /// A recording in `chat`'s window (`None`: the main window; a fixture
 /// voice capture, no microphone), started as `begin_voice_capture` or, for
 /// `CaptureFor::StoryReply`, `begin_story_voice_capture` start one there.
-fn record_in_window(
+pub(super) fn record_in_window(
     h: &Harness,
     chat: Option<ChatId>,
     purpose: CaptureFor,

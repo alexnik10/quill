@@ -34,6 +34,8 @@ impl QuillApp {
         // The reply bar's message, when it is not in memory: each window's
         // own bar (the driver asks once per message).
         self.fetch_missing_reply_target();
+        // A chat marked as unread while this window showed it.
+        self.leave_chat_marked_unread(window, cx);
         // What was open for a chat the view no longer shows goes.
         self.sync_chat_ui(cx);
         // A menu whose message or chat is gone closes with it.
@@ -387,5 +389,40 @@ impl QuillApp {
         };
         self.set_composer_markup(&text, window, cx);
         self.set_note(note);
+    }
+
+    /// Leave a chat that was just marked as unread, so the mark stays: the
+    /// main window shows no chat, a chat window closes (Telegram Desktop
+    /// `HistoryWidget::closeCurrent`). Not while leaving would lose something
+    /// the person made here, nor under the pinned messages view, which
+    /// Telegram Desktop keeps.
+    fn leave_chat_marked_unread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let holding = self.holds_the_shown_chat(window, cx);
+        let session = match self.live.as_mut() {
+            Some(live) => Some(&mut live.driver.session),
+            None => self.demo_session.as_deref_mut(),
+        };
+        if !session.is_some_and(|session| session.leave_marked_chat(holding)) {
+            return;
+        }
+        if self.windows.scope.is_some() {
+            window.defer(cx, |window, _| window.remove_window());
+        } else {
+            self.leave_open_chat(window, cx);
+        }
+    }
+
+    /// A recording (Telegram Desktop `preventsClose`), an edit, a box over
+    /// the chat or a photo being edited: what leaving the chat would discard.
+    /// The field's text and the attachment tray are kept per chat.
+    fn holds_the_shown_chat(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.recording_here()
+            || self.recording.opening_origin() == Some(self.windows.scope)
+            || self.chat_ui.is_editing()
+            // Asking a window with no kit `Root` for its boxes panics.
+            || (window.root::<gpui_kit::component::Root>().flatten().is_some()
+                && window.has_active_dialog(cx))
+            || self.viewer.photo_editor.is_some()
+            || self.chat_ui.pinned_view.is_some()
     }
 }

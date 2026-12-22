@@ -34,6 +34,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.session.close_window_chat(chat_id);
             return Err(err);
         }
+        self.clear_unread_mark_on_open(chat_id);
         if in_main {
             return self.fetch_history_for(chat_id);
         }

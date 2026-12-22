@@ -276,6 +276,9 @@ impl Session {
     /// on-screen rows). Older loaded rows are never viewed just for being
     /// loaded.
     pub fn message_ids_to_view(&self, chat_id: ChatId) -> Vec<MessageId> {
+        if self.leaving_marked_chat(chat_id) {
+            return Vec::new();
+        }
         let Some(history) = self.histories.get(&chat_id.0) else {
             return Vec::new();
         };

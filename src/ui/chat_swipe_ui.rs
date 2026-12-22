@@ -281,6 +281,8 @@ impl QuillApp {
     /// The next look at the swipe, `POLL_MS` away. The stage holds it; the
     /// look that finds the gesture over (or the screen gone) arms nothing.
     fn arm_swipe_beat(&mut self, cx: &mut Context<Self>) {
+        // window-scope: marking a chat unread looks for it in every window's
+        // view (`set_chat_marked_as_unread`).
         let beat = self.spawn_screen(cx, async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(POLL_MS))

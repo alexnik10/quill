@@ -189,6 +189,7 @@ mod tone_upload;
 mod topic_actions;
 mod topic_media;
 mod translate;
+mod unread_mark;
 mod update_batch;
 mod voice_restricted;
 mod web_apps;
