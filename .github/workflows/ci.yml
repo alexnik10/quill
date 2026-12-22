@@ -635,12 +635,12 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/package-macos.yml
 
-  # The Metal renderer's tests against the hosted Mac's device. On pushes, and on
-  # PRs that touch the renderer. Not a required check.
-  macos-metal:
-    name: macos-metal
-    runs-on: macos-15
-    timeout-minutes: 30
+  macos-metal-changes:
+    name: macos-metal-changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -651,23 +651,37 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "$EVENT" != pull_request ] || git diff --name-only "$BASE"...HEAD | grep -qE '^third_party/gpui-platform-apple/|^third_party/gpui/|^\.github/workflows/ci\.yml$'; then
+          # The diff is taken outside the pipe: a git error fails the step, which
+          # then has no output and macos-metal runs.
+          changed=
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only "$BASE"...HEAD)
+          fi
+          if [ "$EVENT" != pull_request ] || grep -qE '^third_party/gpui-platform-apple/|^third_party/gpui/|^\.github/workflows/ci\.yml$' <<<"$changed"; then
             echo run=true >> "$GITHUB_OUTPUT"
           else
             echo run=false >> "$GITHUB_OUTPUT"
           fi
+
+  # The Metal renderer's tests against the hosted Mac's device. On pushes, and on
+  # PRs that touch the renderer. Not a required check.
+  macos-metal:
+    name: macos-metal
+    needs: macos-metal-changes
+    # Skipped only on a clear "nothing to test": a failed decision runs it.
+    if: ${{ !cancelled() && needs.macos-metal-changes.outputs.run != 'false' }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
-        if: steps.changed.outputs.run == 'true'
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
-        if: steps.changed.outputs.run == 'true'
       - name: Metal toolchain
-        if: steps.changed.outputs.run == 'true'
         run: bash scripts/ensure-metal-toolchain.sh
       # The guard keeps the metallib test from dropping out of the run unnoticed.
       - name: tests (Metal renderer)
-        if: steps.changed.outputs.run == 'true'
         env:
           QUILL_REQUIRE_METALLIB: '1'
         run: cargo test -p gpui_platform_apple --lib --locked -- metal_renderer::tests text_system::tests::test_kept_fonts text_system::tests::test_adjacent_runs
