@@ -42,6 +42,8 @@ pub(super) struct Track {
     pub(super) id: MessageId,
     /// The chat the track belongs to (may differ from the open chat).
     pub(super) chat: Option<ChatId>,
+    /// The list it was started from: Previous and Next stay there.
+    pub(super) source: super::playlist_source::PlaylistSource,
     /// What the player bar shows about it.
     pub(super) meta: Option<super::player_bar::TrackMeta>,
     /// Length of the loaded track (TDLib's rounded duration).
@@ -60,6 +62,7 @@ impl Track {
         Self {
             id,
             chat: None,
+            source: Default::default(),
             meta: None,
             length: None,
             slider: None,

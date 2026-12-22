@@ -33,9 +33,7 @@ impl<S: JsonSender> ConnectDriver<S> {
                 .map(|m| (m.chat_id, m.id, m.is_outgoing, false, &m.content))
         } else {
             self.session
-                .histories
-                .get(&edit.chat_id.0)
-                .and_then(|history| history.messages.get(&edit.message_id.0))
+                .loaded_message(edit.chat_id, edit.message_id)
                 .map(|m| (m.chat_id, m.id, m.is_outgoing, m.pending(), &m.content))
         };
         let Some((chat_id, message_id, is_outgoing, pending, content)) = owned else {
@@ -279,9 +277,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
         let can_retry = self
             .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|message| message.failed() && message.can_retry());
         if !can_retry {
             return Err(ConnectSendError::InvalidRequest);

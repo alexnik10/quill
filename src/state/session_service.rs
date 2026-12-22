@@ -58,9 +58,7 @@ impl ServiceNames for SessionNames<'_> {
                 });
         let Some(message) = self
             .session
-            .histories
-            .get(&self.chat_id)
-            .and_then(|history| history.messages.get(&message_id))
+            .loaded_message(ChatId(self.chat_id), MessageId(message_id))
             .or(fetched)
         else {
             return PinTarget::NotLoaded;
@@ -76,10 +74,7 @@ impl ServiceNames for SessionNames<'_> {
     fn game_title(&self, message_id: i64) -> Option<String> {
         match &self
             .session
-            .histories
-            .get(&self.chat_id)?
-            .messages
-            .get(&message_id)?
+            .loaded_message(ChatId(self.chat_id), MessageId(message_id))?
             .content
         {
             MessageContent::Game(game) => Some(game.title.clone()),

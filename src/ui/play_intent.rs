@@ -8,6 +8,7 @@
 use super::app::QuillApp;
 use super::chat_ui_state::ChatVisit;
 use super::inline_players::Demand;
+use super::playlist_source::PlaylistSource;
 use gpui_kit::Context;
 use quill::ids::{ChatId, FileId, MessageId};
 
@@ -19,11 +20,13 @@ pub(super) enum PlayTarget {
         message: MessageId,
         listened: bool,
         duration: f64,
+        source: PlaylistSource,
     },
     Audio {
         chat: ChatId,
         message: MessageId,
         duration: f64,
+        source: PlaylistSource,
     },
     /// An `image/gif` file, decoded in process, asked for in `window`
     /// (`None`: the main window).
@@ -259,12 +262,14 @@ impl QuillApp {
                 message,
                 listened,
                 duration,
-            } => self.toggle_voice_playback(chat, message, file, listened, duration, cx),
+                source,
+            } => self.voice_playback_from(source, chat, message, file, listened, duration, cx),
             PlayTarget::Audio {
                 chat,
                 message,
                 duration,
-            } => self.toggle_audio_playback(chat, message, file, duration, cx),
+                source,
+            } => self.audio_playback_from(source, chat, message, file, duration, cx),
             // A window closed meanwhile drops its target (`in_window_scope`).
             PlayTarget::Gif { message, window } => {
                 self.in_window_scope(window, cx, |app, cx| {

@@ -149,9 +149,7 @@ impl QuillApp {
         let amount = DEFAULT_AMOUNT.clamp(1, max);
         // Start on how the account already shows on this message.
         let sender = session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .and_then(|message| message.paid_reactors().iter().find(|r| r.is_me))
             .map_or(PaidSender::Regular, |mine| match mine.sender {
                 _ if mine.is_anonymous => PaidSender::Anonymous,
@@ -327,10 +325,7 @@ impl QuillApp {
                 || tr(keys::Q_MONEY_THIS_CHANNEL).to_string(),
                 |chat| chat.title.clone(),
             );
-            let message = session
-                .histories
-                .get(&boxed.chat_id.0)
-                .and_then(|history| history.messages.get(&boxed.message_id.0));
+            let message = session.loaded_message(boxed.chat_id, boxed.message_id);
             let already = message
                 .map(|m| {
                     m.paid_reactors()

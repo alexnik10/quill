@@ -141,10 +141,7 @@ impl Session {
 
     /// The conversation a loaded message of `chat_id` belongs to.
     pub fn direct_topic_of_message(&self, chat_id: ChatId, message_id: MessageId) -> Option<i64> {
-        self.histories
-            .get(&chat_id.0)?
-            .messages
-            .get(&message_id.0)
+        self.loaded_message(chat_id, message_id)
             .map(|message| message.extras.direct_messages_topic_id())
             .filter(|topic| *topic != 0)
     }

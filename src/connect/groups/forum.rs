@@ -145,8 +145,10 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.session.select_topic(chat_id, forum_topic_id);
         // Rows still loaded from an earlier visit send no page to answer, so
         // what they miss is asked for here.
-        self.maybe_download_open_thumbs()?;
-        self.maybe_download_open_chat_media()?;
+        // A download TDLib would not take waits for the next pass; the
+        // topic's messages are asked for either way.
+        let _ = self.maybe_download_open_thumbs();
+        let _ = self.maybe_download_open_chat_media();
         self.fetch_topic_history()
     }
 

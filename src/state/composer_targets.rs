@@ -122,9 +122,7 @@ impl Session {
     /// chat history, the open thread, the open topic's history, or the copy
     /// fetched for the bar.
     pub fn reply_target(&self, chat_id: ChatId, message_id: MessageId) -> Option<&HistoryMessage> {
-        self.histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+        self.loaded_message(chat_id, message_id)
             .or_else(|| {
                 self.threads
                     .thread

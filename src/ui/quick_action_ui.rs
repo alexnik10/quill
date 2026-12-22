@@ -64,9 +64,7 @@ impl QuillApp {
             return;
         };
         let sent = session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|h| h.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|m| m.can_react());
         match session.settings.media_prefs.quick_action.effect(sent) {
             QuickEffect::Reply => self.begin_reply_from_message(chat_id, message_id, window, cx),

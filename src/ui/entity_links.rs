@@ -254,9 +254,7 @@ impl QuillApp {
             )
         });
         let bot_username = session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .and_then(|message| message.sender)
             .and_then(|sender| match sender {
                 MessageSender::User { user_id } => session.users.get(&user_id),
@@ -323,8 +321,7 @@ impl QuillApp {
         let Some(session) = self.session() else {
             return;
         };
-        let history = session.histories.get(&chat_id.0);
-        let message = |id: i64| history.and_then(|history| history.messages.get(&id));
+        let message = |id: i64| session.loaded_message(chat_id, MessageId(id));
         let own = message(message_id.0);
         let replied = own
             .and_then(|message| message.reply_to.as_ref())

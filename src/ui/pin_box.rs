@@ -35,7 +35,7 @@ impl QuillApp {
     ) {
         let pinned = self
             .session()
-            .and_then(|s| s.histories.get(&chat_id.0)?.messages.get(&message_id.0))
+            .and_then(|s| s.loaded_message(chat_id, message_id))
             .is_some_and(|message| message.is_pinned);
         if pinned {
             self.confirm_unpin(chat_id, vec![message_id], UnpinOrigin::Menu, window, cx);
@@ -204,13 +204,9 @@ impl QuillApp {
         {
             return false;
         }
-        let Some(history) = session.histories.get(&chat_id.0) else {
-            return false;
-        };
         draft.message_ids.iter().all(|id| {
-            history
-                .messages
-                .get(&id.0)
+            session
+                .loaded_message(chat_id, *id)
                 .is_some_and(|m| m.is_pinned && m.can_pin())
         })
     }

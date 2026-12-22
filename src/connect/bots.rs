@@ -654,12 +654,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !supported {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let Some(message) = self
-            .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
-        else {
+        let Some(message) = self.session.loaded_message(chat_id, message_id) else {
             return Err(ConnectSendError::InvalidRequest);
         };
         if message.pending() || message.id.0 <= 0 {

@@ -47,12 +47,7 @@ impl QuillApp {
         else {
             return None;
         };
-        let message = self
-            .session()?
-            .histories
-            .get(&chat_id.0)?
-            .messages
-            .get(&message_id.0)?;
+        let message = self.session()?.loaded_message(chat_id, message_id)?;
         match &message.content {
             MessageContent::Widget(widget) => Some((widget, message.is_outgoing)),
             _ => None,

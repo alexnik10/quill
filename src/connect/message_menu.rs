@@ -127,9 +127,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         );
         let can_react_list = self
             .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|h| h.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .and_then(|m| m.interaction_info.as_ref())
             .and_then(|info| info.reactions.as_ref())
             .is_some_and(|r| r.can_get_added_reactions && !r.reactions.is_empty());
@@ -579,9 +577,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
         let uploading = self
             .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|h| h.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|m| {
                 m.pending() && crate::message_menu::media_target(&m.content).is_some()
             });

@@ -524,12 +524,13 @@ impl<S: JsonSender> ConnectDriver<S> {
         // history. Only `RichMessage` rows are touched — an unrelated
         // response can never clobber a different content kind.
         let full_rich_key = full_rich_answer.as_ref().map(|(chat, id, _)| (*chat, *id));
-        if let Some((chat_id, message_id, rich)) = full_rich_answer
-            && let Some(history) = self.session.histories.get_mut(&chat_id.0)
-            && let Some(message) = history.messages.get_mut(&message_id.0)
-            && let MessageContent::RichMessage(existing) = &mut message.content
-        {
-            *existing = rich;
+        if let Some((chat_id, message_id, rich)) = full_rich_answer {
+            self.session
+                .edit_loaded_message(chat_id, message_id, |message| {
+                    if let MessageContent::RichMessage(existing) = &mut message.content {
+                        *existing = rich.clone();
+                    }
+                });
         }
         if let Some((chat_id, message_id)) = full_rich_key {
             // Only the ask that waits for this answer ends the load.

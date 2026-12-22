@@ -16,10 +16,7 @@ impl QuillApp {
         let Some(session) = self.session() else {
             return Vec::new();
         };
-        let message = session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|h| h.messages.get(&message_id.0));
+        let message = session.loaded_message(chat_id, message_id);
         let Some(target) = message.and_then(|m| {
             media_target(quill::telegram::envelope::effective_content(
                 &m.content,
@@ -341,8 +338,7 @@ impl QuillApp {
         self.open_message_menu(menu, window, cx);
         let several = self
             .session()
-            .and_then(|s| s.histories.get(&menu.chat_id.0))
-            .and_then(|h| h.messages.get(&menu.message_id.0))
+            .and_then(|s| s.loaded_message(menu.chat_id, menu.message_id))
             .is_some_and(|m| m.reaction_chips().len() > 1);
         self.message_ui.menu.show_page(MessageMenuPage::Audience {
             tab: several.then(|| reaction.clone()),

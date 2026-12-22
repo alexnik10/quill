@@ -34,11 +34,7 @@ struct Suggestion {
 impl QuillApp {
     fn suggestion(&self, chat_id: ChatId, message_id: MessageId) -> Option<Suggestion> {
         let session = self.session()?;
-        let message = session
-            .histories
-            .get(&chat_id.0)?
-            .messages
-            .get(&message_id.0)?;
+        let message = session.loaded_message(chat_id, message_id)?;
         Some(Suggestion {
             info: message.extras.suggested_post?,
             admin: session.direct_messages_role(chat_id) == Some(DirectMessagesRole::Admin),
@@ -382,9 +378,7 @@ impl QuillApp {
             return false;
         }
         session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|message| {
                 use quill::telegram::envelope::MessageContent as C;
                 !message.pending()
@@ -410,11 +404,7 @@ impl QuillApp {
         pending: &quill::composer::DeleteConfirm,
     ) -> Option<(&'static str, &'static str)> {
         let session = self.session()?;
-        let message = session
-            .histories
-            .get(&pending.chat_id.0)?
-            .messages
-            .get(&pending.message_id.0)?;
+        let message = session.loaded_message(pending.chat_id, pending.message_id)?;
         let paid = message.extras.paid_suggested_post?;
         let limits = session.payments.suggested_posts.limits;
         limits

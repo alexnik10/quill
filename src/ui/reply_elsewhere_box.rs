@@ -36,11 +36,7 @@ impl QuillApp {
     fn reply_author_chat(&self) -> Option<ChatId> {
         let reply = self.chat_ui.reply()?;
         let session = self.session()?;
-        let message = session
-            .histories
-            .get(&reply.chat_id.0)?
-            .messages
-            .get(&reply.message_id.0)?;
+        let message = session.loaded_message(reply.chat_id, reply.message_id)?;
         let MessageSender::User { user_id } = message.sender? else {
             return None;
         };

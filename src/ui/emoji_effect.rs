@@ -609,18 +609,14 @@ fn shift_for(seed: u64, size: f32) -> (f32, f32) {
 
 fn message_is_outgoing(session: &Session, effect: &EmojiEffect) -> Option<bool> {
     session
-        .histories
-        .get(&effect.chat_id.0)
-        .and_then(|history| history.messages.get(&effect.message_id.0))
+        .loaded_message(effect.chat_id, effect.message_id)
         .map(|message| message.is_outgoing)
 }
 
 /// The emoji the message holds, for the "watching" action.
 fn message_emoji(session: &Session, effect: &EmojiEffect) -> String {
     let text = session
-        .histories
-        .get(&effect.chat_id.0)
-        .and_then(|history| history.messages.get(&effect.message_id.0))
+        .loaded_message(effect.chat_id, effect.message_id)
         .and_then(|message| match &message.content {
             MessageContent::Text(text) => Some(text.text.trim().to_string()),
             _ => None,

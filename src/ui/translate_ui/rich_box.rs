@@ -289,8 +289,7 @@ impl QuillApp {
     ) {
         let source = self
             .session()
-            .and_then(|s| s.histories.get(&chat_id.0))
-            .and_then(|h| h.messages.get(&message_id.0))
+            .and_then(|s| s.loaded_message(chat_id, message_id))
             .and_then(|m| {
                 let effective = effective_content(&m.content, m.ephemeral.as_ref());
                 match effective {

@@ -167,9 +167,7 @@ impl QuillApp {
             let content = live
                 .driver
                 .session
-                .histories
-                .get(&menu.chat_id.0)
-                .and_then(|h| h.messages.get(&menu.message_id.0))
+                .loaded_message(menu.chat_id, menu.message_id)
                 .map(|m| {
                     quill::telegram::envelope::effective_content(&m.content, m.ephemeral.as_ref())
                         .clone()
@@ -251,9 +249,7 @@ impl QuillApp {
             return;
         };
         let can_react = session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|h| h.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|m| session.can_react_to(m));
         if can_react {
             self.toggle_reaction(chat_id, message_id, choice, cx);
@@ -408,8 +404,7 @@ impl QuillApp {
         // change went out.
         let adding = self
             .session()
-            .and_then(|s| s.histories.get(&chat_id.0))
-            .and_then(|h| h.messages.get(&message_id.0))
+            .and_then(|s| s.loaded_message(chat_id, message_id))
             .is_some_and(|m| !m.chosen_reaction(&choice));
         let fly = match &choice {
             ReactionChoice::Emoji(emoji) if adding => Some(super::history_fx::ReactionFly {

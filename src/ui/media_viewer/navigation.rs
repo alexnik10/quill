@@ -662,3 +662,8 @@ mod viewer_download_tests;
 #[cfg(feature = "demo-capture")]
 #[path = "topic_viewer_tests.rs"]
 mod topic_viewer_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "topic_action_tests.rs"]
+mod topic_action_tests;

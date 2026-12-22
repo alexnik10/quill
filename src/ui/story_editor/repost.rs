@@ -80,11 +80,7 @@ impl QuillApp {
         };
         let session = self.session()?;
         let chat = session.chats.get(&draft.from_chat_id.0)?;
-        let message = session
-            .histories
-            .get(&draft.from_chat_id.0)?
-            .messages
-            .get(&id.0)?;
+        let message = session.loaded_message(draft.from_chat_id, *id)?;
         let protected = session.chat_has_protected_content(draft.from_chat_id);
         quill::story_post_repost::can_repost(chat, message, protected)
             .then_some((draft.from_chat_id, *id))
@@ -98,11 +94,7 @@ impl QuillApp {
     ) -> Option<CardSource> {
         let session = self.session()?;
         let chat = session.chats.get(&chat_id.0)?;
-        let message = session
-            .histories
-            .get(&chat_id.0)?
-            .messages
-            .get(&message_id.0)?;
+        let message = session.loaded_message(chat_id, message_id)?;
         let roots = self.media_display_roots();
         let photo = match &message.content {
             MessageContent::Photo(photo) => {

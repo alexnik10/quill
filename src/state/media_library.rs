@@ -519,16 +519,12 @@ impl Session {
         add: bool,
     ) {
         let before = self
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .map(|message| message.interaction_info.clone());
         self.set_own_reaction(chat_id, message_id, reaction, add);
         if let Some(before) = before {
             let after = self
-                .histories
-                .get(&chat_id.0)
-                .and_then(|history| history.messages.get(&message_id.0))
+                .loaded_message(chat_id, message_id)
                 .and_then(|message| message.interaction_info.clone());
             self.messages.reaction_undo.insert(
                 extra,
@@ -584,9 +580,7 @@ impl Session {
             return None;
         }
         let reactions = self
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .and_then(|message| message.interaction_info.as_ref())
             .and_then(|info| info.reactions.as_ref());
         if reactions.is_some_and(|r| r.are_tags) {

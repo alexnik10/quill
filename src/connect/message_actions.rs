@@ -111,9 +111,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     ) -> Result<RequestId, ConnectSendError> {
         let chosen = self
             .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|message| message.chosen_emoji(emoji));
         self.send_message_reaction(chat_id, message_id, emoji, chosen)
     }
@@ -139,12 +137,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !supported {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let Some(message) = self
-            .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
-        else {
+        let Some(message) = self.session.loaded_message(chat_id, message_id) else {
             return Err(ConnectSendError::InvalidRequest);
         };
         if !self.session.can_react_to(message) {
@@ -220,9 +213,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     ) -> Result<RequestId, ConnectSendError> {
         let pinned = self
             .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|message| message.is_pinned);
         self.send_pin_chat_message(chat_id, message_id, pinned, false, false)
     }
@@ -509,9 +500,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         let can_stop = running_share
             || self
                 .session
-                .histories
-                .get(&chat_id.0)
-                .and_then(|history| history.messages.get(&message_id.0))
+                .loaded_message(chat_id, message_id)
                 .filter(|message| !message.pending() && message.id.0 > 0)
                 .is_some_and(|message| match &message.content {
                     crate::telegram::envelope::MessageContent::Location(location) => {
@@ -581,11 +570,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let message = self
-            .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0));
+        let message = self.session.loaded_message(chat_id, message_id);
         let Some(message) = message else {
             return Err(ConnectSendError::InvalidRequest);
         };

@@ -17,11 +17,7 @@ use quill::state::{HistoryMessage, Session};
 /// Whether the message can be forwarded as far as the session knows:
 /// sent, not self-destructing, and not refused by its properties.
 fn forwardable(session: &Session, chat: ChatId, id: MessageId) -> bool {
-    let Some(message) = session
-        .histories
-        .get(&chat.0)
-        .and_then(|history| history.messages.get(&id.0))
-    else {
+    let Some(message) = session.loaded_message(chat, id) else {
         return false;
     };
     !message.pending()
@@ -64,11 +60,9 @@ pub(super) fn drag_for_message(
         Vec::new()
     } else {
         session
-            .histories
-            .get(&message.chat_id.0)
-            .map(|history| {
-                history
-                    .messages
+            .history_holding(message.chat_id, message.id)
+            .map(|messages| {
+                messages
                     .values()
                     .filter(|m| m.media_album_id == message.media_album_id)
                     .map(|m| m.id)

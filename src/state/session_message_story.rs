@@ -167,9 +167,7 @@ impl Session {
             return;
         };
         let paid_media = self
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|message| is_paid_media_content(&message.content));
         if !paid_media {
             return;

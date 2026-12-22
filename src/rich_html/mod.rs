@@ -48,11 +48,7 @@ pub fn selection_target(
     if session.chat_has_protected_content(chat_id) {
         return None;
     }
-    let message = session
-        .histories
-        .get(&chat_id.0)?
-        .messages
-        .get(&message_id.0)?;
+    let message = session.loaded_message(chat_id, *message_id)?;
     let sent = !message.pending() && !message.failed() && message.id.0 > 0;
     let rich = matches!(
         effective_content(&message.content, message.ephemeral.as_ref()),

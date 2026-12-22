@@ -89,7 +89,7 @@ fn media() -> Vec<(i64, i64, String)> {
 
 /// The messages of [`media`] in `chat`, newest first, addressed to `topic`
 /// (a `messageTopic` object).
-fn messages(chat: i64, topic: Option<&str>) -> String {
+pub(super) fn messages(chat: i64, topic: Option<&str>) -> String {
     let topic = topic.map_or(String::new(), |t| format!(r#""topic_id":{t},"#));
     media()
         .iter()
@@ -104,9 +104,9 @@ fn messages(chat: i64, topic: Option<&str>) -> String {
         .join(",")
 }
 
-struct Fixture {
-    driver: ConnectDriver<Arc<RecordingSender>>,
-    recorder: Arc<RecordingSender>,
+pub(super) struct Fixture {
+    pub(super) driver: ConnectDriver<Arc<RecordingSender>>,
+    pub(super) recorder: Arc<RecordingSender>,
     dyn_sink: Arc<dyn DiagnosticSink>,
     seq: AtomicU64,
     dir: std::path::PathBuf,
@@ -121,7 +121,7 @@ impl Drop for Fixture {
 impl Fixture {
     /// Every kind downloads by itself in private chats and groups, so a
     /// missing request is a missing request and not a setting.
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let store = MemorySecretStore::new();
         let (dir, prepared) = prepared_tmp(&store);
         let sink = Arc::new(MemorySink::new());
@@ -147,13 +147,13 @@ impl Fixture {
         }
     }
 
-    fn ingest(&mut self, json: &str) {
+    pub(super) fn ingest(&mut self, json: &str) {
         self.driver
             .ingest(copy_and_parse(json, &self.seq, &self.dyn_sink).unwrap())
             .unwrap();
     }
 
-    fn sent(&self, ty: &str) -> Vec<Value> {
+    pub(super) fn sent(&self, ty: &str) -> Vec<Value> {
         self.recorder
             .snapshot()
             .into_iter()
@@ -162,20 +162,20 @@ impl Fixture {
             .collect()
     }
 
-    fn extra(&self, ty: &str) -> String {
+    pub(super) fn extra(&self, ty: &str) -> String {
         let sent = self.sent(ty);
         let last = sent.last().unwrap_or_else(|| panic!("{ty} was not sent"));
         last["@extra"].as_str().unwrap().to_owned()
     }
 
-    fn downloaded(&self) -> BTreeSet<i64> {
+    pub(super) fn downloaded(&self) -> BTreeSet<i64> {
         self.sent("downloadFile")
             .iter()
             .filter_map(|v| v["file_id"].as_i64())
             .collect()
     }
 
-    fn supergroup(&mut self, id: i64, forum: bool) {
+    pub(super) fn supergroup(&mut self, id: i64, forum: bool) {
         self.ingest(&format!(
             r#"{{"@type":"updateNewChat","chat":{{"id":{id},"title":"G","type":{{"@type":"chatTypeSupergroup","supergroup_id":{id},"is_channel":false}},"unread_count":0}}}}"#
         ));
@@ -185,7 +185,7 @@ impl Fixture {
     }
 
     /// Answer the open topic's page (`searchChatMessages`) with [`media`].
-    fn answer_topic(&mut self, chat: i64) {
+    pub(super) fn answer_topic(&mut self, chat: i64) {
         let extra = self.extra("searchChatMessages");
         let topic = r#"{"@type":"messageTopicForum","forum_topic_id":3}"#;
         self.ingest(&format!(
@@ -194,7 +194,7 @@ impl Fixture {
         ));
     }
 
-    fn forum_topic_open() -> Self {
+    pub(super) fn forum_topic_open() -> Self {
         let mut f = Self::new();
         f.supergroup(16, true);
         f.driver.select_chat(ChatId(16)).unwrap();

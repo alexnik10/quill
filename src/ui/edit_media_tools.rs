@@ -180,10 +180,7 @@ impl QuillApp {
         let target = self.chat_ui.pending_edit().and_then(|edit| {
             let message = self
                 .session()?
-                .histories
-                .get(&edit.chat_id.0)?
-                .messages
-                .get(&edit.message_id.0)?;
+                .loaded_message(edit.chat_id, edit.message_id)?;
             match &message.content {
                 quill::telegram::envelope::MessageContent::Photo(photo) => photo
                     .open_file_id()

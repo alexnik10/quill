@@ -133,6 +133,7 @@ fn a_slider_of_the_previous_track_does_not_seek_the_new_one(cx: &mut TestAppCont
             DEMO_SONG_SECS,
             0.0,
             &song,
+            Default::default(),
             cx,
         );
         app.playback.seek_slider().cloned().expect("its slider")
@@ -188,6 +189,7 @@ fn stopping_the_voice_note_leaves_an_active_music_file(cx: &mut TestAppContext) 
             DEMO_SONG_SECS,
             0.0,
             &song,
+            Default::default(),
             cx,
         );
         app.stop_voice_playback();

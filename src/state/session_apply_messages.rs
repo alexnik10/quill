@@ -400,21 +400,15 @@ impl Session {
         let updated = self.edit_loaded_message(chat_id, message_id, |message| {
             message.ephemeral = ephemeral.clone();
         });
-        if updated
-            && self.is_chat_last_message(chat_id, message_id)
-            && let Some(chat) = self.chats.get_mut(&chat_id.0)
-        {
-            let styled = self
-                .histories
-                .get(&chat_id.0)
-                .and_then(|history| history.messages.get(&message_id.0))
-                .map(|message| {
-                    let content = effective_content(&message.content, message.ephemeral.as_ref());
-                    let preview = content.preview();
-                    let style = preview_style(content, &preview);
-                    (preview, style)
-                });
+        if updated && self.is_chat_last_message(chat_id, message_id) {
+            let styled = self.loaded_message(chat_id, message_id).map(|message| {
+                let content = effective_content(&message.content, message.ephemeral.as_ref());
+                let preview = content.preview();
+                let style = preview_style(content, &preview);
+                (preview, style)
+            });
             if let Some((preview, style)) = styled
+                && let Some(chat) = self.chats.get_mut(&chat_id.0)
                 && let Some(last) = chat.last.as_mut()
             {
                 last.restyle(preview, style);

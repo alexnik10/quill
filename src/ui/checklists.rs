@@ -205,8 +205,7 @@ impl QuillApp {
         message_id: MessageId,
     ) -> Option<quill::telegram::envelope::Checklist> {
         self.session()
-            .and_then(|session| session.histories.get(&chat_id.0))
-            .and_then(|history| history.messages.get(&message_id.0))
+            .and_then(|session| session.loaded_message(chat_id, message_id))
             .and_then(|message| match &message.content {
                 MessageContent::Checklist(content) => Some(content.list.clone()),
                 _ => None,
@@ -725,8 +724,7 @@ impl QuillApp {
         }
         let poll = self
             .session()
-            .and_then(|session| session.histories.get(&chat_id.0))
-            .and_then(|history| history.messages.get(&message_id.0))
+            .and_then(|session| session.loaded_message(chat_id, message_id))
             .and_then(|message| match &message.content {
                 MessageContent::Poll(content) => Some(content.poll.clone()),
                 _ => None,

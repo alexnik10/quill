@@ -288,6 +288,7 @@ impl QuillApp {
                     214.0,
                     87.0,
                     std::path::Path::new("demo-track"),
+                    Default::default(),
                     cx,
                 );
                 self.pause_active_playback();

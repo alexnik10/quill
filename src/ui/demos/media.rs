@@ -168,6 +168,7 @@ impl QuillApp {
             214.0,
             87.0,
             &track,
+            Default::default(),
             cx,
         );
         self.demo_seek_hover();
@@ -188,6 +189,7 @@ impl QuillApp {
             12.0,
             4.8,
             &track,
+            Default::default(),
             cx,
         );
         self.demo_seek_hover();
@@ -219,6 +221,7 @@ impl QuillApp {
                 chat: ChatId(11),
                 message: MessageId(message),
                 duration: 1.,
+                source: Default::default(),
             },
         };
         self.playback.intent = Some(audio(205, 26));

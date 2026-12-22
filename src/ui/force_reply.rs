@@ -62,8 +62,7 @@ impl QuillApp {
         }
         let standalone = self
             .session()
-            .and_then(|session| session.histories.get(&target.chat_id.0))
-            .and_then(|history| history.messages.get(&target.message_id.0))
+            .and_then(|session| session.loaded_message(target.chat_id, target.message_id))
             .and_then(|message| message.reply_markup.as_ref())
             .is_some_and(|markup| matches!(markup, ReplyMarkup::ForceReply { .. }));
         if !standalone {

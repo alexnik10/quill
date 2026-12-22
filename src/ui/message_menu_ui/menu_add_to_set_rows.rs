@@ -13,10 +13,7 @@ impl QuillApp {
         let Some(session) = self.session() else {
             return Vec::new();
         };
-        let message = session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|h| h.messages.get(&message_id.0));
+        let message = session.loaded_message(chat_id, message_id);
         let Some(MessageContent::Sticker(sticker)) = message.map(|m| {
             quill::telegram::envelope::effective_content(&m.content, m.ephemeral.as_ref())
         }) else {

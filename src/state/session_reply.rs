@@ -253,9 +253,7 @@ impl Session {
     ) -> (ChatId, Option<&'a HistoryMessage>) {
         let target_chat = reply.target_chat(message.chat_id);
         let original = self
-            .histories
-            .get(&target_chat.0)
-            .and_then(|history| history.messages.get(&reply.message_id().0))
+            .loaded_message(target_chat, reply.message_id())
             .or_else(|| self.thread_message(target_chat, reply.message_id()))
             .or(
                 match self

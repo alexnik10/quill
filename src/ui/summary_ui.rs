@@ -215,9 +215,7 @@ fn demo_press(session: &mut Session, chat_id: ChatId, message_id: MessageId) -> 
         return press;
     }
     let text = session
-        .histories
-        .get(&chat_id.0)
-        .and_then(|history| history.messages.get(&message_id.0))
+        .loaded_message(chat_id, message_id)
         .and_then(|message| quill::translate::translatable_content(&message.content))
         .map(|(text, _)| demo_summary(text))
         .unwrap_or_default();

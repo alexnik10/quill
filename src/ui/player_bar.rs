@@ -18,6 +18,7 @@ use super::app::QuillApp;
 use super::message_media::{AudioScrubber, ScrubberFace};
 use super::playback::PlaybackKind;
 use super::playback_state::SeekSite;
+use super::playlist_source::PlaylistSource;
 use super::pressable::PressableDiv;
 use super::*;
 use crate::ui::chrome::bars::BarLine;
@@ -225,16 +226,6 @@ impl QuillApp {
         slider
     }
 
-    /// The rows the playlist steps through: the chat's history, or the
-    /// forum topic holding the playing track when the history does not.
-    fn playlist_messages(&self, chat: ChatId) -> Option<&quill::state::HistoryMessages> {
-        let session = self.session()?;
-        self.active_playback_key()
-            .filter(|key| key.chat == chat)
-            .and_then(|key| session.loaded_history_holding(chat, key.message))
-            .or_else(|| session.histories.get(&chat.0).map(|h| &h.messages))
-    }
-
     /// The chat's playable messages, oldest first.
     fn playlist_audio_ids(&self, chat: ChatId) -> std::rc::Rc<[i64]> {
         let history = self.playlist_messages(chat);
@@ -305,8 +296,13 @@ impl QuillApp {
     }
 
     /// The message to play after the active one, per the playlist rules.
-    fn playlist_neighbor(&mut self, step: Step, auto: bool) -> Option<(ChatId, MessageId)> {
+    fn playlist_neighbor(
+        &mut self,
+        step: Step,
+        auto: bool,
+    ) -> Option<(ChatId, MessageId, PlaylistSource)> {
         let chat = self.playback.active.chat()?;
+        let source = self.playback.active.track()?.source;
         let current = self.active_playback_id()?;
         let next = match self.active_playback_kind() {
             PlaybackKind::Voice => {
@@ -331,17 +327,32 @@ impl QuillApp {
                 playlist::next_track(&ids, mv, &mut self.playback.player.shuffle, random_below)
             }
         };
-        next.map(|id| (chat, MessageId(id)))
+        next.map(|id| (chat, MessageId(id), source))
     }
 
     /// Start a voice note or music file by message id, as a row's play
     /// button would.
+    #[cfg(test)]
+    #[cfg(feature = "demo-capture")]
     pub(super) fn play_message(&mut self, chat: ChatId, id: MessageId, cx: &mut Context<Self>) {
+        let source = self.playlist_source_in_view(chat, id);
+        self.play_from(chat, id, source, cx);
+    }
+
+    /// [`Self::play_message`] in the list `source`.
+    pub(super) fn play_from(
+        &mut self,
+        chat: ChatId,
+        id: MessageId,
+        source: PlaylistSource,
+        cx: &mut Context<Self>,
+    ) {
         let content = self
             .session()
             .and_then(|s| s.loaded_message(chat, id).map(|m| m.content.clone()));
         match content {
-            Some(MessageContent::VoiceNote(v)) => self.toggle_voice_playback(
+            Some(MessageContent::VoiceNote(v)) => self.voice_playback_from(
+                source,
                 chat,
                 id,
                 v.file_id,
@@ -350,7 +361,7 @@ impl QuillApp {
                 cx,
             ),
             Some(MessageContent::Audio(a)) => {
-                self.toggle_audio_playback(chat, id, a.file_id, f64::from(a.duration), cx)
+                self.audio_playback_from(source, chat, id, a.file_id, f64::from(a.duration), cx)
             }
             _ => {}
         }
@@ -359,14 +370,14 @@ impl QuillApp {
     /// Previous / next from the bar or the media keys. Does nothing at the
     /// end of the list, as Telegram Desktop.
     pub(super) fn player_step(&mut self, step: Step, cx: &mut Context<Self>) {
-        if let Some((chat, id)) = self.playlist_neighbor(step, false) {
-            self.play_message(chat, id, cx);
+        if let Some((chat, id, source)) = self.playlist_neighbor(step, false) {
+            self.play_from(chat, id, source, cx);
         }
     }
 
     /// What follows a track that played to its end (chosen before the stop
     /// clears the active id).
-    pub(super) fn next_after_finish(&mut self) -> Option<(ChatId, MessageId)> {
+    pub(super) fn next_after_finish(&mut self) -> Option<(ChatId, MessageId, PlaylistSource)> {
         self.playlist_neighbor(Step::Next, true)
     }
 

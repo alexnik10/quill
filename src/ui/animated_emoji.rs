@@ -257,8 +257,7 @@ impl QuillApp {
     pub(in crate::ui) fn replay_lone_emoji(&self, chat_id: ChatId, message_id: MessageId) {
         let Some(file) = self
             .session()
-            .and_then(|s| s.histories.get(&chat_id.0))
-            .and_then(|history| history.messages.get(&message_id.0))
+            .and_then(|s| s.loaded_message(chat_id, message_id))
             .and_then(|message| match &message.content {
                 MessageContent::Text(text) => text.animated.as_ref(),
                 _ => None,

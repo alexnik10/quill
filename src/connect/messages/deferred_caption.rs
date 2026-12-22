@@ -55,9 +55,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
         let pending_media = self
             .session
-            .histories
-            .get(&edit.chat_id.0)
-            .and_then(|history| history.messages.get(&edit.message_id.0))
+            .loaded_message(edit.chat_id, edit.message_id)
             .is_some_and(|m| {
                 m.is_outgoing && m.pending() && !m.failed() && has_editable_caption(&m.content)
             });
@@ -68,9 +66,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.check_caption_length(caption)?;
         let shown = self
             .session
-            .histories
-            .get(&edit.chat_id.0)
-            .and_then(|history| history.messages.get(&edit.message_id.0))
+            .loaded_message(edit.chat_id, edit.message_id)
             .and_then(|message| ComposerEdit::editable_text(&message.content))
             .map(|(_, text)| text)
             .unwrap_or_default();
@@ -88,14 +84,10 @@ impl<S: JsonSender> ConnectDriver<S> {
             caption_above: edit.caption_above,
             previous,
         });
-        if let Some(message) = self
-            .session
-            .histories
-            .get_mut(&edit.chat_id.0)
-            .and_then(|history| history.messages.get_mut(&edit.message_id.0))
-        {
-            set_caption(&mut message.content, caption);
-        }
+        self.session
+            .edit_loaded_message(edit.chat_id, edit.message_id, |message| {
+                set_caption(&mut message.content, caption);
+            });
         Ok(())
     }
 
@@ -112,13 +104,15 @@ impl<S: JsonSender> ConnectDriver<S> {
                 (chat_id, old)
             }
         });
-        let histories = &self.session.histories;
-        self.session.messages.deferred_captions.retain(|d| {
+        let mut deferred = std::mem::take(&mut self.session.messages.deferred_captions);
+        deferred.retain(|d| {
             ended == Some((d.chat_id, d.message_id))
-                || histories
-                    .get(&d.chat_id.0)
-                    .is_some_and(|history| history.messages.contains_key(&d.message_id.0))
+                || self
+                    .session
+                    .loaded_message(d.chat_id, d.message_id)
+                    .is_some()
         });
+        self.session.messages.deferred_captions = deferred;
         let Some(outcome) = outcome else {
             return;
         };
@@ -138,12 +132,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         let SendOutcome::Succeeded { new, .. } = outcome else {
             return;
         };
-        let Some(message) = self
-            .session
-            .histories
-            .get_mut(&chat_id.0)
-            .and_then(|history| history.messages.get_mut(&new.0))
-        else {
+        let Some(message) = self.session.loaded_message(chat_id, new).cloned() else {
             return;
         };
         let Some(mut edit) =
@@ -154,20 +143,17 @@ impl<S: JsonSender> ConnectDriver<S> {
         edit.caption_above = deferred.caption_above;
         let sent_text = ComposerEdit::editable_text(&message.content).map(|(_, text)| text);
         // The row shows the new caption while the edit is on its way.
-        set_caption(&mut message.content, &deferred.text);
+        self.session.edit_loaded_message(chat_id, new, |message| {
+            set_caption(&mut message.content, &deferred.text);
+        });
         if sent_text.as_deref() != Some(deferred.text.as_str())
             && self.edit_snapshot(&edit, &deferred.text).is_err()
         {
             // The server never got the caption: the row shows the one it
             // has, and the user is told.
-            if let Some(message) = self
-                .session
-                .histories
-                .get_mut(&chat_id.0)
-                .and_then(|history| history.messages.get_mut(&new.0))
-            {
+            self.session.edit_loaded_message(chat_id, new, |message| {
                 set_caption(&mut message.content, &deferred.previous);
-            }
+            });
             self.session.messages.message_action_note.push(
                 crate::lang::tr(crate::lang::keys::Q_MEDIA_COULD_NOT_CHANGE_THE_CAPTION).into(),
             );

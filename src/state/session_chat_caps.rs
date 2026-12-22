@@ -527,11 +527,7 @@ impl Session {
         chat_id: ChatId,
         message_id: MessageId,
     ) -> Option<&HistoryMessage> {
-        if let Some(msg) = self
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
-        {
+        if let Some(msg) = self.loaded_message(chat_id, message_id) {
             return Some(msg);
         }
         self.messages

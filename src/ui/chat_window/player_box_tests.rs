@@ -350,6 +350,7 @@ fn the_next_song_downloading_keeps_its_chats_history(cx: &mut TestAppContext) {
                 chat: OTHER,
                 message: OTHER_LAST,
                 duration: 120.0,
+                source: Default::default(),
             },
         });
         app.sync_history_holds();

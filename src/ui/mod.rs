@@ -152,6 +152,7 @@ mod platform_cursor;
 mod play_intent;
 mod playback_state;
 mod players_state;
+mod playlist_source;
 mod presence;
 mod privacy;
 mod privacy_extra;

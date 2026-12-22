@@ -101,15 +101,14 @@ impl QuillApp {
             // else's message is never offered for deletion. One that is
             // not loaded is refused by the delete itself
             // (`ConnectDriver::delete_selected` needs it in the history).
-            let history = session.histories.get(&action.chat_id);
             let alive: Vec<i64> = action
                 .message_ids
                 .iter()
                 .copied()
                 .filter(|id| !session.message_deleted(chat, MessageId(*id)))
                 .filter(|id| {
-                    history
-                        .and_then(|history| history.messages.get(id))
+                    session
+                        .loaded_message(chat, MessageId(*id))
                         .is_none_or(|message| message.is_outgoing)
                 })
                 .collect();
@@ -119,9 +118,7 @@ impl QuillApp {
             let message_id = *action.message_ids.first()?;
             let emoji = action.summary.trim().to_string();
             let chosen = session
-                .histories
-                .get(&action.chat_id)
-                .and_then(|history| history.messages.get(&message_id))
+                .loaded_message(ChatId(action.chat_id), MessageId(message_id))
                 .is_some_and(|message| {
                     message.chosen_reaction(&ReactionChoice::Emoji(emoji.clone()))
                 });

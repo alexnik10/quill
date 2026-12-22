@@ -8,6 +8,7 @@ use super::playback_state::{
     ActiveTrack, ChatMessage, PlaybackTick, Scrub, SeekHover, SeekSite, Track,
 };
 use super::players_state::BuildsWatch;
+use super::playlist_source::PlaylistSource;
 use super::*;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::slider::{SliderEvent, SliderState, SliderValue};
@@ -170,6 +171,7 @@ impl QuillApp {
         duration_secs: f64,
         offset_secs: f64,
         path: &std::path::Path,
+        source: PlaylistSource,
         cx: &mut Context<Self>,
     ) -> bool {
         self.stop_voice_playback();
@@ -202,6 +204,7 @@ impl QuillApp {
         let track = Track {
             id: message_id,
             chat: Some(chat_id),
+            source,
             meta: Some(meta),
             length: Some(duration_secs.max(0.0)),
             slider: Some(slider),
@@ -445,8 +448,8 @@ impl QuillApp {
                                 this.playback.positions.insert(id, 0.0);
                             }
                             this.set_note(StatusNote::silent(tr(keys::Q_AV_PLAYBACK_FINISHED)));
-                            if let Some((chat, id)) = next {
-                                this.play_message(chat, id, cx);
+                            if let Some((chat, id, source)) = next {
+                                this.play_from(chat, id, source, cx);
                             }
                         }
                         this.publish_now_playing();
@@ -624,6 +627,31 @@ impl QuillApp {
         duration_secs: f64,
         cx: &mut Context<Self>,
     ) {
+        let source = self.playlist_source_in_view(chat_id, message_id);
+        self.voice_playback_from(
+            source,
+            chat_id,
+            message_id,
+            file_id,
+            listened,
+            duration_secs,
+            cx,
+        );
+    }
+
+    /// [`Self::toggle_voice_playback`] as a step of, or a press in, the list
+    /// `source`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn voice_playback_from(
+        &mut self,
+        source: PlaylistSource,
+        chat_id: ChatId,
+        message_id: MessageId,
+        file_id: FileId,
+        listened: bool,
+        duration_secs: f64,
+        cx: &mut Context<Self>,
+    ) {
         if self.playback.active.voice() == Some(message_id)
             && self
                 .playback
@@ -661,6 +689,7 @@ impl QuillApp {
                 message: message_id,
                 listened,
                 duration: duration_secs,
+                source,
             };
             self.play_when_ready(file_id, target, cx);
             return;
@@ -685,6 +714,7 @@ impl QuillApp {
             duration_secs,
             offset,
             &safe,
+            source,
             cx,
         );
         if !listened {
@@ -700,6 +730,22 @@ impl QuillApp {
 
     pub(super) fn toggle_audio_playback(
         &mut self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        file_id: FileId,
+        duration_secs: f64,
+        cx: &mut Context<Self>,
+    ) {
+        let source = self.playlist_source_in_view(chat_id, message_id);
+        self.audio_playback_from(source, chat_id, message_id, file_id, duration_secs, cx);
+    }
+
+    /// [`Self::toggle_audio_playback`] as a step of, or a press in, the list
+    /// `source`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn audio_playback_from(
+        &mut self,
+        source: PlaylistSource,
         chat_id: ChatId,
         message_id: MessageId,
         file_id: FileId,
@@ -744,6 +790,7 @@ impl QuillApp {
                 chat: chat_id,
                 message: message_id,
                 duration: duration_secs,
+                source,
             };
             self.play_when_ready(file_id, target, cx);
             return;
@@ -769,6 +816,7 @@ impl QuillApp {
             duration_secs,
             offset,
             &safe,
+            source,
             cx,
         );
         self.set_note(if playing {

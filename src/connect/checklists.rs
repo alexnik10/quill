@@ -33,9 +33,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(ConnectSendError::InvalidRequest);
         }
         self.session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .filter(|message| !message.pending() && message.id.0 > 0)
             .map(|message| &message.content)
             .ok_or(ConnectSendError::InvalidRequest)

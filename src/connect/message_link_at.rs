@@ -22,9 +22,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
         let sent = self
             .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|message| !message.pending() && message.id.0 > 0);
         if !sent {
             return Err(ConnectSendError::InvalidRequest);

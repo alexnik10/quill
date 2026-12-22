@@ -328,10 +328,7 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         let bot_id = self.session().and_then(|session| {
-            let message = session
-                .histories
-                .get(&chat_id.0)
-                .and_then(|history| history.messages.get(&message_id.0))?;
+            let message = session.loaded_message(chat_id, message_id)?;
             match message.sender {
                 Some(MessageSender::User { user_id })
                     if session.users.get(&user_id).is_some_and(|user| user.is_bot) =>

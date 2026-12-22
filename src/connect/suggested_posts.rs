@@ -23,9 +23,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     ) -> Result<RequestId, ConnectSendError> {
         let dated = self
             .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .and_then(|message| message.extras.suggested_post)
             .is_some_and(|info| info.send_date > 0);
         let send_date = if dated { 0 } else { send_date };
@@ -105,9 +103,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         };
         let topic_id = self
             .session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .map_or(0, |message| message.extras.direct_messages_topic_id());
         let result = self.send_suggested(purpose, chat_id, message_id, |extra| {
             send_suggested_change(extra, chat_id, message_id, topic_id, text, is_media, terms)

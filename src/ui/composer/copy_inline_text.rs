@@ -375,9 +375,7 @@ impl QuillApp {
         // A media message still being sent keeps the new caption until
         // it has its real id (tdesktop edits the local item).
         let pending = self.session().is_some_and(|s| {
-            s.histories
-                .get(&edit.chat_id.0)
-                .and_then(|history| history.messages.get(&edit.message_id.0))
+            s.loaded_message(edit.chat_id, edit.message_id)
                 .is_some_and(|m| m.pending())
         });
         if let Some(live) = self.live.as_mut() {

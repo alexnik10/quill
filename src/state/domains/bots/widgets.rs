@@ -97,9 +97,7 @@ impl Session {
     /// (Telegram Desktop's `DeleteMessageStorage`).
     pub(crate) fn forget_deleted_widget(&mut self, chat_id: ChatId, message_id: MessageId) {
         let was_widget = self
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&message_id.0))
+            .loaded_message(chat_id, message_id)
             .is_some_and(|message| {
                 matches!(
                     message.content,

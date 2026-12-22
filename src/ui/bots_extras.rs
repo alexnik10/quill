@@ -68,11 +68,7 @@ impl QuillApp {
         let Some((row, col)) = quill::fast_buttons::locate(&target.row_lens, index) else {
             return false;
         };
-        let Some(message) = session
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&target.message_id.0))
-        else {
+        let Some(message) = session.loaded_message(chat_id, target.message_id) else {
             return false;
         };
         let markup = message
@@ -857,10 +853,7 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         let link = self.session().and_then(|session| {
-            let message = session
-                .histories
-                .get(&chat_id.0)
-                .and_then(|history| history.messages.get(&message_id.0))?;
+            let message = session.loaded_message(chat_id, message_id)?;
             let quill::telegram::envelope::MessageContent::Game(game) = &message.content else {
                 return None;
             };

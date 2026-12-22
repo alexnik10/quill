@@ -228,11 +228,7 @@ impl Session {
     pub fn forward_bar_senders(&self, chat_id: ChatId, ids: &[MessageId]) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         for id in ids {
-            let Some(message) = self
-                .histories
-                .get(&chat_id.0)
-                .and_then(|history| history.messages.get(&id.0))
-            else {
+            let Some(message) = self.loaded_message(chat_id, *id) else {
                 continue;
             };
             let name = match &message.forward_info {
@@ -254,9 +250,7 @@ impl Session {
 
     /// One-line preview of a forwarded message for the forward bar.
     pub fn forward_bar_preview(&self, chat_id: ChatId, id: MessageId) -> String {
-        self.histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&id.0))
+        self.loaded_message(chat_id, id)
             .map(effective_preview)
             .unwrap_or_else(|| "Message".into())
     }

@@ -26,11 +26,7 @@ const BLOCK_MAX_WIDTH: f32 = 236.;
 fn resolve_changes(session: &Session, message: &HistoryMessage) -> Option<Changes> {
     let now = message.extras.suggested_post?.terms();
     let reply = message.reply_to.as_ref()?;
-    let original = session
-        .histories
-        .get(&reply.chat_id().0)?
-        .messages
-        .get(&reply.message_id().0)?;
+    let original = session.loaded_message(reply.chat_id(), reply.message_id())?;
     let was = original.extras.suggested_post?.terms();
     Changes::resolve(Some(was), now, original.content == message.content)
 }

@@ -94,11 +94,7 @@ impl Session {
         } else {
             fallback_chat
         };
-        if let Some(original) = self
-            .histories
-            .get(&chat_id.0)
-            .and_then(|history| history.messages.get(&reply.message_id().0))
-        {
+        if let Some(original) = self.loaded_message(chat_id, reply.message_id()) {
             return effective_preview(original);
         }
         reply

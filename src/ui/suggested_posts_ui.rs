@@ -293,11 +293,7 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         let Some((text, terms)) = self.session().and_then(|session| {
-            let message = session
-                .histories
-                .get(&chat_id.0)?
-                .messages
-                .get(&message_id.0)?;
+            let message = session.loaded_message(chat_id, message_id)?;
             let terms = message.extras.suggested_post?.terms();
             let (text, _) = quill::suggested_posts::edit_source(&message.content)?;
             Some((text, terms))
@@ -334,9 +330,7 @@ impl QuillApp {
             let message_id = bar.edit_of()?;
 
             let is_media = session
-                .histories
-                .get(&chat_id.0)
-                .and_then(|history| history.messages.get(&message_id.0))
+                .loaded_message(chat_id, message_id)
                 .and_then(|message| quill::suggested_posts::edit_source(&message.content))
                 .is_some_and(|(_, media)| media);
             Some((message_id, bar.terms, is_media))
@@ -430,10 +424,7 @@ impl QuillApp {
             } => (
                 self.session().and_then(|session| {
                     session
-                        .histories
-                        .get(&chat_id)?
-                        .messages
-                        .get(&message_id)?
+                        .loaded_message(ChatId(chat_id), MessageId(message_id))?
                         .extras
                         .suggested_post?
                         .price

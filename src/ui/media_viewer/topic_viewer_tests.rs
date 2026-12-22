@@ -30,7 +30,7 @@ fn photo(file: i32) -> MessageContent {
 }
 
 /// Open `TOPIC` holding `rows`, none of them in the chat's main history.
-fn open_topic(
+pub(super) fn open_topic(
     app: &Entity<QuillApp>,
     vcx: &mut VisualTestContext,
     rows: Vec<(i64, MessageContent)>,
@@ -110,7 +110,7 @@ fn a_voice_message_in_a_topic_plays(cx: &mut TestAppContext) {
 }
 
 /// The content TDLib JSON parses to, by way of a row in a chat of its own.
-fn parsed(app: &mut QuillApp, content: &str) -> MessageContent {
+pub(super) fn parsed(app: &mut QuillApp, content: &str) -> MessageContent {
     let seq = &app.demo_ui.seq;
     let sink: std::sync::Arc<dyn quill::diagnostics::DiagnosticSink> = app.demo_ui.sink.clone();
     let session = app.demo_session.as_mut().expect("demo session");
