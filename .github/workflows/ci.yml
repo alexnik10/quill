@@ -346,7 +346,12 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "$EVENT" != pull_request ] || grep -qE '^(crates/webview-host|crates/webview-protocol|src/proxy_carrier)/|^\.github/workflows/ci\.yml$' < <(git diff --name-only "$BASE"...HEAD); then
+          # The diff is taken outside the pipe: a git error fails the step.
+          changed=
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only "$BASE"...HEAD)
+          fi
+          if [ "$EVENT" != pull_request ] || grep -qE '^(crates/webview-host|crates/webview-protocol|src/proxy_carrier)/|^\.github/workflows/ci\.yml$' <<<"$changed"; then
             echo run=true >> "$GITHUB_OUTPUT"
           else
             echo run=false >> "$GITHUB_OUTPUT"
@@ -404,7 +409,12 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "$EVENT" != pull_request ] || grep -qE '^(crates/webview-host|crates/webview-protocol|src/proxy_carrier)/|^\.github/workflows/ci\.yml$' < <(git diff --name-only "$BASE"...HEAD); then
+          # The diff is taken outside the pipe: a git error fails the step.
+          changed=
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only "$BASE"...HEAD)
+          fi
+          if [ "$EVENT" != pull_request ] || grep -qE '^(crates/webview-host|crates/webview-protocol|src/proxy_carrier)/|^\.github/workflows/ci\.yml$' <<<"$changed"; then
             echo run=true >> "$GITHUB_OUTPUT"
           else
             echo run=false >> "$GITHUB_OUTPUT"
@@ -456,7 +466,12 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ "$EVENT" != pull_request ] || grep -qE '^src/(net_watch|system_proxy)/|^src/(clock|locks|thread_guard|wake)\.rs$|^(Cargo\.toml|Cargo\.lock|\.github/workflows/ci\.yml)$' < <(git diff --name-only "$BASE"...HEAD); then
+          # The diff is taken outside the pipe: a git error fails the step.
+          changed=
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only "$BASE"...HEAD)
+          fi
+          if [ "$EVENT" != pull_request ] || grep -qE '^src/(net_watch|system_proxy)/|^src/(clock|locks|thread_guard|wake)\.rs$|^(Cargo\.toml|Cargo\.lock|\.github/workflows/ci\.yml)$' <<<"$changed"; then
             echo run=true >> "$GITHUB_OUTPUT"
           else
             echo run=false >> "$GITHUB_OUTPUT"
