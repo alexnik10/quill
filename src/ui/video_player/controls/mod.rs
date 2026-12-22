@@ -57,11 +57,10 @@ use gpui_kit::component::{ActiveTheme, Sizable as _, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use metrics::{
-    BUTTON_ROW_TOP, BUTTONS_RIGHT, BUTTONS_SKIP, PANEL_OPACITY, PLAY_BUTTON, PROGRESS_INSET,
-    PROGRESS_SKIP, SCRUBBER_ROW_TOP, SIDE_BUTTON, VOLUME_LEFT, VOLUME_MIN_WIDTH, VOLUME_SKIP,
-    VOLUME_WIDTH,
+    BUTTON_ROW_TOP, BUTTONS_SKIP, PANEL_OPACITY, PLAY_BUTTON, PROGRESS_INSET, PROGRESS_SKIP,
+    SCRUBBER_ROW_TOP, SIDE_BUTTON, VOLUME_MIN_WIDTH, VOLUME_SKIP, VOLUME_WIDTH,
 };
-pub(crate) use metrics::{PANEL_HEIGHT, PANEL_WIDTH};
+pub(crate) use metrics::{BUTTONS_RIGHT, PANEL_HEIGHT, PANEL_WIDTH, VOLUME_LEFT};
 use quill::lang::{keys, tr};
 use quill::media_viewer::BoostState;
 use quill::media_viewer::seek_preview::PreviewClampBounds;

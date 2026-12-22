@@ -2,11 +2,13 @@
 //! can have, with every control it shows whole, apart and clickable.
 use crate::ui::esc_stack::entity_leaks_tests::{Harness, new_app};
 use crate::ui::shell_layout::{WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH};
+use crate::ui::video_player::controls::{BUTTONS_RIGHT, VOLUME_LEFT};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
     Bounds, ElementId, Modifiers, MouseButton, Pixels, TestAppContext, point, px, size,
 };
 use quill::ids::{ChatId, FileId, MessageId};
+use quill::media_viewer::current_quality;
 use quill::telegram::envelope::{MessageContent, VideoAlternative};
 use std::sync::atomic::Ordering;
 
@@ -39,9 +41,12 @@ fn open(cx: &mut TestAppContext, qualities: bool) -> Harness {
                 && let MessageContent::Video(video) = &mut message.content
                 && qualities
             {
+                // A 1080p original: its "1080p" is the widest quality
+                // button a real video shows on Auto.
+                (video.width, video.height) = (1920, 1080);
                 video.alternatives.push(VideoAlternative {
                     width: 1280,
-                    height: 2160,
+                    height: 720,
                     codec: "h264".into(),
                     file_id: FileId(9096),
                 });
@@ -122,6 +127,17 @@ fn faults(h: &mut Harness, width: f32, expected: &[&str]) -> Vec<String> {
         faults.push(format!("{width}: panel spans {left}..{right}"));
     }
     let shown = controls(h);
+    // The row's ends keep their insets from the panel's edges.
+    for (name, bounds) in &shown {
+        let inset = match *name {
+            "media-viewer-mute" => bounds.left() - panel.left() - VOLUME_LEFT,
+            "media-viewer-fullscreen" => panel.right() - bounds.right() - BUTTONS_RIGHT,
+            _ => continue,
+        };
+        if inset < px(-0.5) {
+            faults.push(format!("{width}: {name} is {:?} into its inset", -inset));
+        }
+    }
     for name in expected {
         if !shown.iter().any(|(id, _)| id == name) {
             faults.push(format!("{width}: {name} is not shown"));
@@ -187,6 +203,11 @@ fn the_controller_fits_every_window_width(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_fullest_controller_fits_every_window_width(cx: &mut TestAppContext) {
     let mut h = open(cx, true);
+    let quality = h.app.read_with(&h.vcx, |app, _| {
+        let item = app.viewer.state.current();
+        item.and_then(current_quality).map(|option| option.height)
+    });
+    assert_eq!(quality, Some(1080), "the quality button reads 1080p");
     let mut expected = ALWAYS.to_vec();
     expected.extend(["media-viewer-quality-button", "media-viewer-snap-back"]);
     let mut found = Vec::new();

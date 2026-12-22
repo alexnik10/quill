@@ -25,11 +25,20 @@ thread_local! {
     /// A test on this thread queued a scripted backend: clips count as
     /// playable (`supported`) even without the FFmpeg shim.
     static SCRIPTED: Cell<bool> = const { Cell::new(false) };
+    /// Every open on this thread with nothing queued plays a scripted
+    /// clip, so none starts a real decoder.
+    static EVERY_BACKEND_PLAYS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Take the next scripted backend a test installed, if any (`open_backend`).
 pub(super) fn take_scripted_backend() -> Option<Box<dyn Backend>> {
-    NEXT_BACKEND.with(|next| next.borrow_mut().pop_front())
+    NEXT_BACKEND
+        .with(|next| next.borrow_mut().pop_front())
+        .or_else(|| {
+            EVERY_BACKEND_PLAYS
+                .with(Cell::get)
+                .then(|| Box::new(Scripted(playing_script())) as Box<dyn Backend>)
+        })
 }
 
 /// Whether this test (its thread) plays on scripted backends.
@@ -57,6 +66,22 @@ pub(crate) fn queue_scripted_ready() {
         ..Script::default()
     }));
     queue_backend(&script);
+}
+
+/// A ready clip with a picture to show.
+fn playing_script() -> Rc<RefCell<Script>> {
+    Rc::new(RefCell::new(Script {
+        ready: true,
+        picture: true,
+        ..Script::default()
+    }))
+}
+
+/// Play every clip this thread opens on a scripted backend.
+#[cfg(feature = "demo-capture")]
+fn script_every_backend() {
+    SCRIPTED.with(|scripted| scripted.set(true));
+    EVERY_BACKEND_PLAYS.with(|every| every.set(true));
 }
 
 #[derive(Default)]

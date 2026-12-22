@@ -7,7 +7,7 @@
 use super::*;
 use crate::ui::play_intent::PlayTarget;
 use crate::ui::video_player::controls::{
-    ControllerActions, PictureOverlay, PictureState, VideoController, speed_trigger,
+    ControllerActions, PANEL_WIDTH, PictureOverlay, PictureState, VideoController, speed_trigger,
 };
 use crate::ui::video_player::{PlayState, Transport};
 use quill::media_viewer::{BoostPress, BoostRelease, SPEED_BOOST_HOLD_MS, SPEED_BOOST_RATE};
@@ -72,7 +72,8 @@ impl QuillApp {
             cx,
         );
         let speed_dial = self.speed_dial("media-viewer-speed", trigger, MouseButton::Left, cx);
-        let quality = self.viewer_quality_picker(item, row_id, cx);
+        let narrow = place.home.w < PANEL_WIDTH.as_f32();
+        let quality = self.viewer_quality_picker(item, row_id, narrow, cx);
         let view = cx.entity().downgrade();
         let handler = |run: fn(&mut QuillApp, &mut Window, &mut Context<QuillApp>)| {
             let view = view.clone();

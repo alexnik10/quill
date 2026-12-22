@@ -1,7 +1,7 @@
 //! The media viewer playing a clip, and Picture-in-Picture, let go of what
 //! they made when they close (the harness is `ui::esc_stack::entity_leaks_tests`).
-use super::{Script, queue_backend};
-use crate::ui::esc_stack::entity_leaks_tests::{Harness, Surface, check, new_app};
+use super::{Script, queue_backend, script_every_backend};
+use crate::ui::esc_stack::entity_leaks_tests::{Harness, Surface, check, check_ignoring, new_app};
 use gpui_kit::TestAppContext;
 use quill::clock::Instant;
 use quill::ids::{ChatId, MessageId};
@@ -23,8 +23,27 @@ fn open_clip(h: &mut Harness) {
     h.act(|app, _, cx| app.open_media_viewer(ChatId(11), CLIP, cx));
 }
 
-#[gpui_kit::test]
-fn closing_a_playing_clip_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+/// The viewer on the clip and Picture-in-Picture of it.
+const CLIP_SURFACES: &[Surface] = &[
+    Surface {
+        name: "media viewer playing a clip",
+        open: open_clip,
+        close: |h| h.act(|app, _, cx| app.close_media_viewer(cx)),
+    },
+    Surface {
+        name: "Picture-in-Picture",
+        open: |h| {
+            open_clip(h);
+            h.settle();
+            h.act(|app, _, cx| app.open_video_pip(cx));
+        },
+        close: |h| h.act(|app, _, cx| app.close_video_pip(cx)),
+    },
+];
+
+/// The app with the demo's clip in chat A, its tile autoplaying behind the
+/// surfaces or not.
+fn app_with_clip(cx: &mut TestAppContext, autoplay: bool) -> Harness {
     let mut h = new_app(cx, "ready-privacy");
     h.act(|app, window, cx| {
         window.activate_window();
@@ -35,38 +54,44 @@ fn closing_a_playing_clip_lets_go_of_what_it_made(cx: &mut TestAppContext) {
                 &app.demo_ui.sink,
                 &app.demo_ui.seq,
             );
-        }
-        // No clip autoplays in the chat behind: its tile starts again when
-        // the viewer closes and, while it plays, holds a sleep or a frame
-        // request as the wall clock has it, which is not something the
-        // surface kept. Off before the first draw, so no tile opens a real
-        // decoder, whose thread would wake into the test scheduler.
-        if let Some(session) = app.demo_session.as_mut() {
-            session.settings.media_prefs.autoplay_videos = false;
+            // Before the first draw, which makes the tile.
+            session.settings.media_prefs.autoplay_videos = autoplay;
         }
         cx.notify();
     });
     h.settle();
-    let failures = check(
-        &mut h,
-        &[
-            Surface {
-                name: "media viewer playing a clip",
-                open: open_clip,
-                close: |h| h.act(|app, _, cx| app.close_media_viewer(cx)),
-            },
-            Surface {
-                name: "Picture-in-Picture",
-                open: |h| {
-                    open_clip(h);
-                    h.settle();
-                    h.act(|app, _, cx| app.open_video_pip(cx));
-                },
-                close: |h| h.act(|app, _, cx| app.close_video_pip(cx)),
-            },
-        ],
-    );
+    h
+}
+
+#[gpui_kit::test]
+fn closing_a_playing_clip_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    // No clip autoplays in the chat behind: its tile starts again when the
+    // viewer closes and, while it plays, holds a sleep or a frame request
+    // as the wall clock has it, which is not something the surface kept.
+    // (`closing_a_clip_over_an_autoplaying_tile` covers the tile.)
+    let mut h = app_with_clip(cx, false);
+    let failures = check(&mut h, CLIP_SURFACES);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// With the chat's tile autoplaying, so each close makes it again. Frame
+/// sleeps are left out: the live tile holds one or not as the wall clock
+/// has it (`closing_a_clip_cancels_its_pending_sleep` counts them).
+#[gpui_kit::test]
+fn closing_a_clip_over_an_autoplaying_tile_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    script_every_backend();
+    let mut h = app_with_clip(cx, true);
+    let tile = |h: &mut Harness| {
+        h.app.read_with(&h.vcx, |app, _| {
+            app.players.inline_videos.player((11, CLIP.0)).is_some()
+        })
+    };
+    assert!(tile(&mut h), "the chat's tile plays");
+    let failures = check_ignoring(&mut h, CLIP_SURFACES, |grown| {
+        grown.starts_with("task spawned at ") && grown.contains("frame_clips.rs:")
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    assert!(tile(&mut h), "the tile is made again after each close");
 }
 
 /// A clip whose next picture is an hour away: its frame request stays a

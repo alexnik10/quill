@@ -188,6 +188,9 @@ impl QuillApp {
         &mut self,
         item: &MediaViewerItem,
         row_id: u64,
+        // A narrowed controller: the button takes the speed pill's
+        // tight padding, so "1080p" leaves the row its insets.
+        compact: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if item.quality_options.len() < 2 {
@@ -207,6 +210,7 @@ impl QuillApp {
                 .trigger(
                     Button::new(("media-viewer-quality-button", row_id as usize))
                         .label(button_label)
+                        .when(compact, |button| button.compact().px_1())
                         .custom(crate::ui::video_player::controls::overlay_button(cx))
                         .tooltip(tr(keys::Q_AV_VIDEO_QUALITY))
                         .accessibility_label(tr(keys::Q_AV_VIDEO_QUALITY)),

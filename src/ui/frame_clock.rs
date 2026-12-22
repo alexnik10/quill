@@ -915,6 +915,54 @@ mod tests {
         vcx.update(|window, cx| request_video_frame(target, ask(&requested), window, cx));
         assert!(requested.get().is_some_and(|(view, _)| view == target));
     }
+
+    /// The main thread stalls past a sleeping clip's deadline and another
+    /// clip draws first: the sleeping clip still wakes and asks for its
+    /// frame.
+    #[cfg(feature = "demo-capture")]
+    #[gpui_kit::test]
+    fn a_clip_past_its_deadline_keeps_its_wake_up(cx: &mut gpui_kit::TestAppContext) {
+        use super::{VideoFrameAsk, forget_video_requests, request_video_frame, video_request};
+        use crate::ui::video_player::FrameRequested;
+        use gpui_kit::{Context, IntoElement, ParentElement, Render, Window, div};
+        use quill::clock::Instant;
+        use std::time::Duration;
+
+        struct Blank;
+        impl Render for Blank {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().child("")
+            }
+        }
+
+        forget_video_requests();
+        let hour = Duration::from_secs(3600);
+        let frame = Duration::from_millis(8);
+        let (view, vcx) = cx.add_window_view(|_, _| Blank);
+        let target = view.entity_id();
+        let sleeper = FrameRequested::default();
+        let ask = VideoFrameAsk {
+            display: None,
+            next_due: Instant::now().checked_add(hour),
+            interval: frame,
+            lead: frame,
+            even_spacing: None,
+            plays_sound: true,
+            keep_alive: false,
+            requested: sleeper.clone(),
+        };
+        vcx.update(|window, cx| request_video_frame(target, ask, window, cx));
+        assert!(sleeper.get().is_some(), "the clip sleeps");
+        // The other clip draws when the sleeper counts as lost.
+        let other = FrameRequested::default();
+        let late = Instant::now() + 2 * hour;
+        video_request(&other, target, late, None, None, frame, frame, None);
+        vcx.executor().advance_clock(2 * hour);
+        vcx.run_until_parked();
+        let ran = vcx.update(|window, cx| window.simulate_next_frame(cx));
+        assert_eq!(ran, 1, "the sleeping clip woke and asked for a frame");
+        assert_eq!(sleeper.get(), None);
+    }
 }
 
 #[cfg(test)]

@@ -110,14 +110,9 @@ pub(in crate::ui) fn video_request(
     // A replaced request's timer goes with it.
     requested.cancel_sleep();
     with_asks(|asks| {
-        asks.retain(|ask| {
-            let keep = !ask.asked_by(requested) && ask.live(now);
-            if !keep && let Some(slot) = ask.requested.upgrade().filter(|_| !ask.live(now)) {
-                // Lost: its timer is of no more use.
-                slot.cancel_sleep();
-            }
-            keep
-        });
+        // Only the list's entry goes: another clip past its deadline (the
+        // main thread stalled) keeps its timer and still wakes.
+        asks.retain(|ask| !ask.asked_by(requested) && ask.live(now));
         asks.push(VideoAsk {
             requested: Rc::downgrade(requested),
             display,

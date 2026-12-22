@@ -238,6 +238,16 @@ fn growth(before: &Counts, after: &Counts) -> Vec<String> {
 
 /// Opens and closes each surface; returns what each one left behind.
 pub(in crate::ui) fn check(h: &mut Harness, surfaces: &[Surface]) -> Vec<String> {
+    check_ignoring(h, surfaces, |_| false)
+}
+
+/// [`check`], leaving out growth of the counts `ignored` names: work that
+/// is running for as long as something behind the surface plays.
+pub(in crate::ui) fn check_ignoring(
+    h: &mut Harness,
+    surfaces: &[Surface],
+    ignored: fn(&str) -> bool,
+) -> Vec<String> {
     let mut failures = Vec::new();
     for surface in surfaces {
         let idle = h.shown();
@@ -265,7 +275,8 @@ pub(in crate::ui) fn check(h: &mut Harness, surfaces: &[Surface]) -> Vec<String>
             failures.push(failure);
             continue;
         }
-        let grown = growth(&warm, &h.counts());
+        let mut grown = growth(&warm, &h.counts());
+        grown.retain(|line| !ignored(line));
         if !grown.is_empty() {
             failures.push(format!(
                 "{} kept after {CYCLES} opens: {}",
