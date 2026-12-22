@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 mod contacts_bots;
+mod folder_open;
 mod folder_removals;
 mod not_spam;
 mod open_close;
@@ -27,8 +28,9 @@ fn driver_load_folder_chats_pages_chat_list_folder() {
     let session = Session::new(AccountKey::primary(), dyn_sink.clone());
     let mut driver = ConnectDriver::new(session, recorder.clone(), test_credentials(), prepared);
     assert_eq!(
-        driver.load_folder_chats(2),
-        Err(ConnectSendError::InvalidRequest)
+        driver.maybe_load_folder_chats(2),
+        Ok(None),
+        "not logged in: nothing to ask yet"
     );
 
     let seq = AtomicU64::new(0);
@@ -43,7 +45,10 @@ fn driver_load_folder_chats_pages_chat_list_folder() {
             )
             .unwrap();
 
-    let extra = driver.load_folder_chats(2).expect("folder load");
+    let extra = driver
+        .maybe_load_folder_chats(2)
+        .expect("folder load")
+        .expect("a page went out");
     let sent = recorder.snapshot();
     let folder_load = sent
         .iter()

@@ -6,10 +6,10 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// when a folder tab is selected, so TDLib delivers the folder's chats /
     /// positions. Like the main list, folders page eagerly: each `ok`
     /// re-enters `maybe_load_folder_chats` (via `ingest`) until a 404 marks
-    /// the folder exhausted in the reducer.
-    pub fn load_folder_chats(&mut self, folder_id: i32) -> Result<RequestId, ConnectSendError> {
-        self.maybe_load_folder_chats(folder_id)?
-            .ok_or(ConnectSendError::InvalidRequest)
+    /// the folder exhausted in the reducer. Nothing to send (loaded, or a
+    /// page already out) is `Ok`; only a failed send is an error.
+    pub fn load_folder_chats(&mut self, folder_id: i32) -> Result<(), ConnectSendError> {
+        self.maybe_load_folder_chats(folder_id).map(drop)
     }
 
     /// One `loadChats(chatListFolder)` page, unless the folder is exhausted
