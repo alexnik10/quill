@@ -35,7 +35,10 @@ impl Session {
         if let Some(p) = pending
             && p.purpose == RequestPurpose::GetPinnedMessages
             && let Some(chat_id) = p.chat_id
-            && let Some(fetch) = self.messages.pinned_messages.get_mut(&chat_id.0)
+            && let Some(fetch) = self
+                .messages
+                .pinned_messages
+                .get_mut(&(chat_id.0, p.topic_scope()))
         {
             fetch.failed(
                 Some(p.id),
@@ -49,7 +52,7 @@ impl Session {
             && let Some(page) = self
                 .messages
                 .pinned_messages
-                .get_mut(&chat_id.0)
+                .get_mut(&(chat_id.0, p.topic_scope()))
                 .and_then(|fetch| fetch.data_mut())
         {
             page.fail_older(p.id);

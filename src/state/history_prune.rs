@@ -471,7 +471,9 @@ impl Session {
         if kept {
             return;
         }
-        self.messages.pinned_messages.remove(&chat_id.0);
+        self.messages
+            .pinned_messages
+            .retain(|(chat, _), _| *chat != chat_id.0);
         self.messages
             .reply_targets
             .retain(|&(chat, _), _| chat != chat_id.0);

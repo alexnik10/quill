@@ -256,7 +256,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if self.session.users_state.open_info_panel.is_none() {
             return;
         }
-        let Some(chat_id) = self.session.open_chat_id() else {
+        let Some(chat_id) = self.session.panel_chat() else {
             return;
         };
         // Only a chat with topics has a second list to move to.
@@ -279,7 +279,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// panel opened follows the view again.
     pub fn show_full_profile_media(&mut self) {
         self.session.show_full_profile_media();
-        if let Some(chat_id) = self.session.open_chat_id()
+        if let Some(chat_id) = self.session.panel_chat()
             && self.session.chat_has_topics(chat_id)
         {
             let _ = self.fetch_chat_media_counts(chat_id);

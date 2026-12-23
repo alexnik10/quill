@@ -104,6 +104,8 @@ pub(crate) struct Forum {
     /// A request type the server does not answer.
     silent: Option<&'static str>,
     dir: std::path::PathBuf,
+    /// Answers a test gives itself, ahead of the server's.
+    custom: Option<Box<dyn Fn(&Value) -> Option<Value>>>,
 }
 
 impl Drop for Forum {
@@ -168,6 +170,7 @@ impl Forum {
             served: 0,
             silent,
             dir,
+            custom: None,
         };
         forum.app.update(&mut forum.vcx, |app, cx| {
             app.demo_session = None;
@@ -234,7 +237,11 @@ impl Forum {
             }
             for ask in sent.iter().skip(self.served) {
                 if self.silent != ask["@type"].as_str()
-                    && let Some(mut answer) = answer(ask)
+                    && let Some(mut answer) = self
+                        .custom
+                        .as_ref()
+                        .and_then(|custom| custom(ask))
+                        .or_else(|| answer(ask))
                 {
                     answer["@extra"] = ask["@extra"].clone();
                     self.take(answer);
@@ -391,7 +398,8 @@ fn answer(ask: &Value) -> Option<Value> {
             let filter = ask["filter"]["@type"].as_str().unwrap_or_default();
             let ids = match filter {
                 "searchMessagesFilterUnreadMention" => vec![OLD_PHOTO + 3],
-                "searchMessagesFilterPinned" => vec![OLD_PHOTO],
+                // Each topic has its own pin.
+                "searchMessagesFilterPinned" => in_topic(vec![OLD_PHOTO, 2_001]),
                 "searchMessagesFilterPhotoAndVideo" | "searchMessagesFilterPhoto" => {
                     in_topic(vec![1_001, 1_003, 2_001])
                 }
@@ -877,4 +885,7 @@ fn the_down_button_of_a_topic_goes_by_its_own_unread(cx: &mut TestAppContext) {
     }
 }
 
+mod down_button;
+mod fixes;
 mod media;
+mod seen;

@@ -484,13 +484,20 @@ impl<S: JsonSender> ConnectDriver<S> {
             }) => Some((*chat_id, *is_pinned)),
             _ => None,
         };
-        let unpinned_all: Option<ChatId> = match &owned.envelope.payload {
+        // Whose pins a confirmed "Unpin all" emptied: the chat's, or one
+        // topic's.
+        let unpinned_all: Option<(ChatId, Option<i32>)> = match &owned.envelope.payload {
             EnvelopePayload::Ok => owned
                 .envelope
                 .extra
                 .and_then(|id| self.session.requests.get(id))
-                .filter(|pending| pending.purpose == RequestPurpose::UnpinAllChatMessages)
-                .and_then(|pending| pending.chat_id),
+                .and_then(|pending| match pending.purpose {
+                    RequestPurpose::UnpinAllChatMessages => Some((pending.chat_id?, None)),
+                    RequestPurpose::Threads(ThreadsPurpose::UnpinAllForumTopicMessages {
+                        forum_topic_id,
+                    }) => Some((pending.chat_id?, Some(forum_topic_id))),
+                    _ => None,
+                }),
             _ => None,
         };
         let recent_packs = self.session.settings.media_prefs.recent_emoji_packs.clone();
@@ -628,8 +635,13 @@ impl<S: JsonSender> ConnectDriver<S> {
         // lands; a refused send stays queued for the next ingest, never
         // for every frame.
         self.refresh_story_trays();
-        if let Some(chat_id) = unpinned_all {
-            self.session.messages.pins_cleared(chat_id.0);
+        match unpinned_all {
+            Some((chat_id, None)) => self.session.messages.pins_cleared(chat_id.0),
+            Some((chat_id, Some(topic))) => self
+                .session
+                .messages
+                .topic_pins_cleared(chat_id.0, crate::ids::TopicId::forum(topic)),
+            None => {}
         }
         // An unpin leaves the list by itself; it asks again only when it
         // outdated a fetch that was in flight.
@@ -638,9 +650,7 @@ impl<S: JsonSender> ConnectDriver<S> {
                 && (*is_pinned
                     || self
                         .session
-                        .messages
-                        .pinned_messages
-                        .get(&chat.0)
+                        .pinned_fetch(*chat)
                         .is_some_and(Fetch::is_outdated))
         }) {
             let _ = self.fetch_pinned_messages(chat_id);

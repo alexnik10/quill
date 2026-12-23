@@ -56,7 +56,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             .session
             .messages
             .pinned_messages
-            .get(&chat_id.0)
+            .get(&(chat_id.0, crate::ids::TopicId::None))
             .is_none_or(Fetch::is_idle)
         {
             self.fetch_pinned_messages(chat_id)?;
@@ -76,7 +76,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.session
             .messages
             .pinned_messages
-            .get(&chat_id.0)
+            .get(&(chat_id.0, crate::ids::TopicId::None))
             .is_some_and(|pinned| matches!(pinned, Fetch::Ready(_)))
     }
 

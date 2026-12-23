@@ -277,7 +277,7 @@ fn an_unpin_outdates_a_pinned_list_fetch_in_flight() {
     session
         .messages
         .pinned_messages
-        .entry(11)
+        .entry((11, crate::ids::TopicId::None))
         .or_default()
         .begin_with(ask);
     apply_json(
@@ -286,7 +286,7 @@ fn an_unpin_outdates_a_pinned_list_fetch_in_flight() {
         &sink,
         r#"{"@type":"updateMessageIsPinned","chat_id":11,"message_id":101,"is_pinned":false}"#,
     );
-    let fetch = &session.messages.pinned_messages[&11];
+    let fetch = &session.messages.pinned_messages[&(11, crate::ids::TopicId::None)];
     assert!(
         fetch.is_outdated(),
         "asked again, not answered with the old"

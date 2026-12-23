@@ -2,6 +2,7 @@
 //! message instead of a viewed set, an in-flight map and a due set, and one
 //! phase for whether rows were reported, which owns the rows on screen.
 use crate::ids::RequestId;
+use crate::telegram::envelope::ReactionType;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Where one message stands with `viewMessages`. A message nobody reported
@@ -14,6 +15,18 @@ pub enum ViewStage {
     InFlight(RequestId),
     /// TDLib accepted it.
     Done,
+}
+
+/// Which view of a chat's history its rows are in: the chat's own, a
+/// topic, a reply thread or a Saved Messages view. They share the chat's id,
+/// and a row counts as seen only in the view that showed it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HistoryViewId {
+    pub topic: Option<i32>,
+    pub thread: Option<i64>,
+    pub direct_topic: Option<i64>,
+    pub saved_topic: Option<i64>,
+    pub saved_tag: Option<(i64, ReactionType)>,
 }
 
 /// The view bookkeeping of one history, in one of two phases: before the
@@ -39,6 +52,9 @@ enum Phase {
         /// reads the reaction (tdesktop `HistoryInner::paintEvent` →
         /// `markContentsRead` for a shown `hasUnreadReaction` item).
         on_screen: BTreeSet<i64>,
+        /// The view that showed `on_screen` and the due rows (`None`:
+        /// nothing was reported yet).
+        shown_in: Option<HistoryViewId>,
     },
 }
 
@@ -74,6 +90,16 @@ impl ViewBook {
         };
     }
 
+    /// The history is shown again after rows that are not its own (a
+    /// thread, a Saved Messages view) were over it: what was due or on
+    /// screen goes, and nothing is viewed, not even the newest row, until
+    /// the history's rows are reported. A new epoch, so the same rows are
+    /// reported again.
+    pub fn await_reports(&mut self) {
+        self.restart();
+        self.restart_reported();
+    }
+
     /// Which open of the history this is (changes on every `restart`).
     pub fn epoch(&self) -> u64 {
         self.epoch
@@ -82,13 +108,18 @@ impl ViewBook {
     /// A thread's rows are viewed as reported from the start: no stage is
     /// kept and reports count at once.
     pub fn restart_reported(&mut self) {
-        let on_screen = match &mut self.phase {
-            Phase::Reported { on_screen, .. } => std::mem::take(on_screen),
-            Phase::Newest(_) => BTreeSet::new(),
+        let (on_screen, shown_in) = match &mut self.phase {
+            Phase::Reported {
+                on_screen,
+                shown_in,
+                ..
+            } => (std::mem::take(on_screen), shown_in.take()),
+            Phase::Newest(_) => (BTreeSet::new(), None),
         };
         self.phase = Phase::Reported {
             stages: Stages::new(),
             on_screen,
+            shown_in,
         };
     }
 
@@ -137,9 +168,13 @@ impl ViewBook {
         id > 0 && matches!(self.stage(id), None | Some(ViewStage::Due))
     }
 
-    /// The ids to send now: the reported rows not sent yet and the rows on
-    /// screen that are due again.
-    pub fn due_ids(&self) -> BTreeSet<i64> {
+    /// The ids to send now from `view`: the rows it reported and has not
+    /// sent yet, and its rows on screen that are due again. None when
+    /// another view showed them.
+    pub fn due_ids(&self, view: &HistoryViewId) -> BTreeSet<i64> {
+        if matches!(&self.phase, Phase::Reported { shown_in: Some(shown), .. } if shown != view) {
+            return BTreeSet::new();
+        }
         let mut ids: BTreeSet<i64> = self
             .stages()
             .iter()
@@ -155,18 +190,31 @@ impl ViewBook {
         ids
     }
 
-    /// The UI shows `ids`: they become due.
-    pub fn report(&mut self, ids: impl IntoIterator<Item = i64>) {
+    /// The UI shows `ids` in `view`: they become due. After another view
+    /// the book starts over: what that one did not send is never sent, and
+    /// what it viewed is viewed again as this one.
+    pub fn report(&mut self, view: HistoryViewId, ids: impl IntoIterator<Item = i64>) {
         let on_screen: BTreeSet<i64> = ids.into_iter().filter(|id| *id > 0).collect();
-        let mut stages = match std::mem::replace(&mut self.phase, Phase::Newest(Stages::new())) {
-            Phase::Newest(stages) | Phase::Reported { stages, .. } => stages,
-        };
+        let (mut stages, shown_in) =
+            match std::mem::replace(&mut self.phase, Phase::Newest(Stages::new())) {
+                Phase::Newest(stages) => (stages, None),
+                Phase::Reported {
+                    stages, shown_in, ..
+                } => (stages, shown_in),
+            };
+        if shown_in.is_some_and(|shown| shown != view) {
+            stages.clear();
+        }
         for id in &on_screen {
             if id > &0 && matches!(stages.get(id), None | Some(ViewStage::Due)) {
                 stages.insert(*id, ViewStage::Due);
             }
         }
-        self.phase = Phase::Reported { stages, on_screen };
+        self.phase = Phase::Reported {
+            stages,
+            on_screen,
+            shown_in: Some(view),
+        };
     }
 
     /// TDLib has these as viewed (an answer, or a live view).

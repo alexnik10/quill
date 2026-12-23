@@ -270,20 +270,19 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// request per chat at a time.
     pub fn fetch_pinned_messages(&mut self, chat_id: ChatId) -> Result<(), ConnectSendError> {
         let purpose = RequestPurpose::GetPinnedMessages;
+        let topic = self.session.pinned_topic(chat_id);
         if self
             .session
-            .messages
-            .pinned_messages
-            .get(&chat_id.0)
+            .pinned_fetch(chat_id)
             .is_some_and(Fetch::is_loading)
         {
             return Ok(());
         }
-        let extra = self.session.request(purpose, Some(chat_id));
+        let extra = self.session.request_in_topic(purpose, chat_id, topic);
         let json = search_chat_messages(
             extra,
             chat_id,
-            &TopicId::None,
+            &topic,
             "",
             MessageId(0),
             0,
@@ -294,7 +293,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             .session
             .messages
             .pinned_messages
-            .entry(chat_id.0)
+            .entry((chat_id.0, topic))
             .or_default();
         fetch.begin_with(extra);
         if let Err(err) = self.sender.send_json(&json) {
@@ -302,7 +301,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.session
                 .messages
                 .pinned_messages
-                .entry(chat_id.0)
+                .entry((chat_id.0, topic))
                 .or_default()
                 .fail("could not send the pinned messages request");
             return Err(err);
@@ -338,8 +337,9 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Ok(false);
         }
+        let topic = self.session.pinned_topic(chat_id);
         let cursor = {
-            let Some(fetch) = self.session.messages.pinned_messages.get(&chat_id.0) else {
+            let Some(fetch) = self.session.pinned_fetch(chat_id) else {
                 return Ok(false);
             };
             if fetch.is_loading() {
@@ -356,14 +356,15 @@ impl<S: JsonSender> ConnectDriver<S> {
             };
             cursor
         };
-        let extra = self.session.request(
+        let extra = self.session.request_in_topic(
             RequestPurpose::Messages(MessagesPurpose::GetPinnedMessagesMore),
-            Some(chat_id),
+            chat_id,
+            topic,
         );
         let json = search_chat_messages(
             extra,
             chat_id,
-            &TopicId::None,
+            &topic,
             "",
             cursor,
             0,
@@ -374,7 +375,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             .session
             .messages
             .pinned_messages
-            .get_mut(&chat_id.0)
+            .get_mut(&(chat_id.0, topic))
             .and_then(|fetch| fetch.data_mut())
         {
             if allow_retry {
@@ -389,7 +390,7 @@ impl<S: JsonSender> ConnectDriver<S> {
                 .session
                 .messages
                 .pinned_messages
-                .get_mut(&chat_id.0)
+                .get_mut(&(chat_id.0, topic))
                 .and_then(|fetch| fetch.data_mut())
             {
                 page.fail_older(extra);
@@ -541,6 +542,39 @@ impl<S: JsonSender> ConnectDriver<S> {
                 self.session.requests.take(extra);
                 Err(err)
             }
+        }
+    }
+
+    /// The pinned list the view in place shows (its topic's, else the
+    /// chat's) is asked for when none is held, or a pin changed since. A
+    /// refused ask is left to the next opening or pin.
+    pub fn sync_shown_pins(&mut self) {
+        let Some(chat_id) = self.session.open_chat_id() else {
+            return;
+        };
+        if !self.chats_path_active() {
+            return;
+        }
+        if self
+            .session
+            .pinned_fetch(chat_id)
+            .is_none_or(|fetch| fetch.is_idle() || fetch.is_outdated())
+        {
+            let _ = self.fetch_pinned_messages(chat_id);
+        }
+    }
+
+    /// "Unpin all" from the pinned bar or list: the open topic's pins when
+    /// that is what they show, else the chat's.
+    pub fn unpin_all_shown_messages(&mut self, chat_id: ChatId) -> Result<(), ConnectSendError> {
+        match self.session.pinned_topic(chat_id) {
+            TopicId::Forum { forum_topic_id } => {
+                let topic =
+                    i32::try_from(forum_topic_id).map_err(|_| ConnectSendError::InvalidRequest)?;
+                self.unpin_all_forum_topic_messages(chat_id, topic)
+                    .map(|_| ())
+            }
+            _ => self.unpin_all_chat_messages(chat_id).map(|_| ()),
         }
     }
 

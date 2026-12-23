@@ -48,11 +48,33 @@ impl<S: JsonSender> ConnectDriver<S> {
         let Some(chat_id) = self.session.open_chat_id() else {
             return Ok(false);
         };
+        let topic = self.session.view_media_scope(chat_id);
+        self.open_gallery(chat_id, topic, initial)
+    }
+
+    /// The gallery a media row of the info panel opens: the panel's own
+    /// chat and topic.
+    pub fn open_panel_media(&mut self, initial: SharedMediaTab) -> Result<bool, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let Some(chat_id) = self.session.panel_chat() else {
+            return Ok(false);
+        };
+        let topic = self.session.media_scope(chat_id);
+        self.open_gallery(chat_id, topic, initial)
+    }
+
+    fn open_gallery(
+        &mut self,
+        chat_id: ChatId,
+        topic: TopicId,
+        initial: SharedMediaTab,
+    ) -> Result<bool, ConnectSendError> {
         // Reopening the gallery for the same chat keeps the already-fetched
         // tabs (`SharedMediaState::open_for`); only a fresh open fetches the
         // profile counts/tabs, and `select_tab_dropping_search` fetches `tab`
         // when it is not cached yet.
-        let topic = self.session.media_scope(chat_id);
         let reopening = self.session.media.shared_media.chat_id() == Some(chat_id)
             && self.session.media.shared_media.topic == topic;
         let (tab, needs_fetch) = if reopening {

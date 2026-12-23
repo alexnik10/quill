@@ -87,6 +87,9 @@ impl QuillApp {
                 .or(saved_scope)
                 .unwrap_or(0),
         );
+        let painted_view = viewed_chat
+            .zip(session)
+            .map(|(chat, session)| (chat, session.history_view_id(chat)));
         let saved_window = saved_scope
             .and_then(|_| self.saved_history())
             .map(|(_, history)| (None, history.has_newer(), history.window_epoch));
@@ -691,7 +694,7 @@ impl QuillApp {
                             &painted_ids,
                             &seen,
                             &on_screen_rows,
-                            viewed_chat,
+                            painted_view.clone(),
                             bounds,
                             || {
                                 // Redraw so `report_visible_history` reads the

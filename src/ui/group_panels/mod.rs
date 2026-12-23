@@ -72,12 +72,34 @@ impl QuillApp {
         // Only the main window draws the info column (chat windows leave
         // it out): asked from a chat window (View Profile, Statistics, a
         // viewer's sender name), it opens there, brought forward, and its
-        // search fields are built with the main window.
+        // search fields are built with the main window. It stays about the
+        // chat and topic that window shows.
+        let subject = self.panel_subject_here();
         if self.hand_to_main_window(cx, move |app, window, cx| {
-            app.open_info_panel_target(target, window, cx);
+            app.open_info_panel_for(target, subject, window, cx);
         }) {
             return;
         }
+        self.open_info_panel_for(target, None, window, cx);
+    }
+
+    /// What a panel opened from this window is about: a chat window's chat
+    /// and topic, or (in the main window) whatever the view shows.
+    pub(super) fn panel_subject_here(&self) -> Option<(ChatId, quill::ids::TopicId)> {
+        self.windows.scope?;
+        let session = self.session()?;
+        let chat_id = session.open_chat_id()?;
+        Some((chat_id, session.open_topic_scope(chat_id)))
+    }
+
+    /// [`Self::open_info_panel_target`], in the main window.
+    pub(super) fn open_info_panel_for(
+        &mut self,
+        target: InfoPanelTarget,
+        subject: Option<(ChatId, quill::ids::TopicId)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.profile_modal_replaced_by(target);
         self.forget_emoji_access_shown();
         if let InfoPanelTarget::User(user_id) = target {
@@ -111,6 +133,7 @@ impl QuillApp {
         };
         if let Some(live) = self.live.as_mut() {
             live.driver.set_info_panel(Some(target));
+            live.driver.session.users_state.panel_subject = subject;
             // The Fragment address and number prefixes come from the app config.
             let _ = live.driver.ensure_earn_app_config();
             // Shared-media counts for the open chat (Telegram Desktop's
@@ -120,7 +143,7 @@ impl QuillApp {
                 InfoPanelTarget::Statistics(_)
                     | InfoPanelTarget::Community(_)
                     | InfoPanelTarget::Earn(_)
-            ) && let Some(chat_id) = live.driver.session.open_chat_id()
+            ) && let Some(chat_id) = live.driver.session.panel_chat()
             {
                 let _ = live.driver.fetch_chat_media_counts(chat_id);
             }
@@ -284,7 +307,7 @@ impl QuillApp {
         // peer only when the panel is that chat's own (not a group
         // member's profile opened from a sender avatar).
         let counts = session
-            .open_chat_id()
+            .panel_chat()
             .filter(|chat_id| {
                 let open = self.shown_info_target();
                 session.chat_info_target(*chat_id) == open
@@ -372,14 +395,14 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         if let Some(live) = self.live.as_mut() {
-            if let Err(err) = live.driver.open_shared_media_on(tab) {
+            if let Err(err) = live.driver.open_panel_media(tab) {
                 let _ = err;
                 self.set_note(StatusNote::error(tr(
                     keys::Q_OPS_COULD_NOT_OPEN_SHARED_MEDIA,
                 )));
             }
         } else if let Some(session) = self.demo_session.as_mut()
-            && let Some(chat_id) = session.open_chat_id()
+            && let Some(chat_id) = session.panel_chat()
         {
             let topic = session.media_scope(chat_id);
             session.media.shared_media.open_scoped(chat_id, topic, tab);

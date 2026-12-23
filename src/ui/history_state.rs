@@ -7,6 +7,7 @@ use gpui_kit::component::message_scroller::MessageScrollerState;
 use gpui_kit::*;
 use quill::ids::MessageId;
 use quill::ids::{AccountChat, ChatId};
+use quill::state::HistoryViewId;
 use std::collections::HashMap;
 
 /// A place the reader asked the history to go that may have to wait for
@@ -110,7 +111,7 @@ pub(crate) struct HistoryUi {
     /// paint (tdesktop `HistoryInner` reads an unread message once its
     /// bottom is shown), not the list's overdraw. Reported as
     /// `viewMessages` on the next render.
-    pub(super) seen: std::rc::Rc<std::cell::RefCell<Option<(ChatId, Vec<MessageId>)>>>,
+    pub(super) seen: std::rc::Rc<std::cell::RefCell<Option<SeenRows>>>,
     /// Messages of the rows inside the viewport at the last paint.
     pub(super) on_screen: std::rc::Rc<std::cell::RefCell<Vec<MessageId>>>,
     /// What was last reported as visible, to skip repeats within one open.
@@ -198,10 +199,10 @@ pub(crate) struct HistoryUi {
     pub(super) palette: std::cell::Cell<Option<super::chat_palette::ChatPalette>>,
     /// Pinned bar position per chat: index into the pinned list, newest
     /// first. A click on the bar jumps there and steps to the next older.
-    pub(super) pinned_cursor: HashMap<AccountChat, usize>,
+    pub(super) pinned_cursor: HashMap<(AccountChat, quill::ids::TopicId), usize>,
     /// Chats whose pinned bar was hidden, with the newest pinned message
     /// at the time: the bar returns when a newer message is pinned.
-    pub(super) hidden_pinned: HashMap<AccountChat, MessageId>,
+    pub(super) hidden_pinned: HashMap<(AccountChat, quill::ids::TopicId), MessageId>,
     /// Middle-click autoscroll over the history (`autoscroll_ui`).
     pub(super) autoscroll: super::autoscroll_ui::AutoscrollUi,
     /// Smooth reveal of a bot's streaming reply (`bot_stream`).
@@ -334,11 +335,24 @@ impl HistoryUi {
     }
 }
 
+/// The rows seen at the last paint, and the view they were painted in: a
+/// chat's thread, topics and history share its id, so the id alone would
+/// let one view's rows be reported for the next.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct SeenRows {
+    pub(super) chat: ChatId,
+    pub(super) view: HistoryViewId,
+    pub(super) ids: Vec<MessageId>,
+}
+
 /// The rows last reported as visible, and the open of the chat's history
 /// they were reported in: reopening the chat reports its rows again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ReportedVisible {
     pub(super) chat: ChatId,
+    /// The view the report was made for: the same rows in another view
+    /// of the chat are reported again.
+    pub(super) view: HistoryViewId,
     pub(super) open: u64,
     pub(super) ids: Vec<MessageId>,
 }

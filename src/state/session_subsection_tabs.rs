@@ -525,6 +525,18 @@ impl Session {
             return;
         }
         self.keep_local_topic_drafts(chat_id, std::slice::from_mut(&mut topic));
+        // A read position only moves forward, so an answer behind the one
+        // held was asked before that read: its count is of messages since
+        // read (an own message would keep a badge of 1).
+        if let Some(held) = self
+            .threads
+            .forum_topics
+            .topic(chat_id.0, topic.forum_topic_id)
+            && held.last_read_inbox_message_id > topic.last_read_inbox_message_id
+        {
+            topic.last_read_inbox_message_id = held.last_read_inbox_message_id;
+            topic.unread_count = held.unread_count;
+        }
         settle_topic_unread(&mut topic);
         trace_topic_unread("getForumTopic", chat_id.0, &topic);
         self.threads.forum_topics.update(chat_id.0, |topics| {

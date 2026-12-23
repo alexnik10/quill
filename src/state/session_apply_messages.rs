@@ -291,7 +291,8 @@ impl Session {
                     PinnedMessagesData::from_first_page(rows, total_count, next_from_message_id);
                 // Only the request the bar waits for lands: an older one,
                 // answered after a newer fetch began, is dropped.
-                if let Some(fetch) = self.messages.pinned_messages.get_mut(&chat_id.0) {
+                let topic = pending.map(|p| p.topic_scope()).unwrap_or_default();
+                if let Some(fetch) = self.messages.pinned_messages.get_mut(&(chat_id.0, topic)) {
                     fetch.answered(pending.map(|p| p.id), page);
                 }
             }
@@ -315,7 +316,7 @@ impl Session {
                 if let Some(page) = self
                     .messages
                     .pinned_messages
-                    .get_mut(&chat_id.0)
+                    .get_mut(&(chat_id.0, pending.topic_scope()))
                     .and_then(|fetch| fetch.data_mut())
                 {
                     page.accept_older_page(pending.id, rows, total_count, next_from_message_id);

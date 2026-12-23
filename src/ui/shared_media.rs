@@ -344,6 +344,32 @@ impl QuillApp {
         cx.notify();
     }
 
+    /// Close the gallery and open `chat_id` at the message.
+    fn go_to_message_from_gallery(
+        &mut self,
+        chat_id: quill::ids::ChatId,
+        message_id: quill::ids::MessageId,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_shared_media_ui(cx);
+        let Some(main) = self.main_window.handle else {
+            return;
+        };
+        let screen = self.screen_epoch();
+        let app = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = main.update(cx, |_, window, cx| {
+                let _ = app.update(cx, |this, cx| {
+                    this.in_screen_scope(screen, cx, |this, cx| {
+                        this.in_window_scope(None, cx, |this, cx| {
+                            this.go_to_message_in(chat_id, message_id, window, cx);
+                        });
+                    });
+                });
+            });
+        });
+    }
+
     /// Slice media-shared-gallery: gallery row click — close the gallery and
     /// jump to the message.
     pub(super) fn jump_to_shared_media_item_ui(
@@ -351,6 +377,19 @@ impl QuillApp {
         message_id: quill::ids::MessageId,
         cx: &mut Context<Self>,
     ) {
+        // A gallery the panel opened for another chat than this window's
+        // goes to that chat.
+        let elsewhere = self.session().and_then(|session| {
+            session
+                .media
+                .shared_media
+                .chat_id()
+                .filter(|chat| Some(*chat) != session.open_chat_id())
+        });
+        if let Some(chat_id) = elsewhere {
+            self.go_to_message_from_gallery(chat_id, message_id, cx);
+            return;
+        }
         if let Some(live) = self.live.as_mut() {
             match live.driver.jump_to_shared_media_item(message_id) {
                 Ok(_) => self.set_note(StatusNote::silent(tr(keys::Q_OPS_JUMPED_TO_MESSAGE))),

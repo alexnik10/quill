@@ -488,21 +488,21 @@ impl Session {
     /// until it arrives, the pinned rows of loaded history. Rows in loaded
     /// history win, as they carry edits.
     pub fn pinned_list(&self, chat_id: ChatId) -> Vec<&HistoryMessage> {
-        let history = self.histories.get(&chat_id.0);
-        match self.messages.pinned_data(chat_id.0) {
+        let rows = self.pinned_rows(chat_id);
+        match self
+            .messages
+            .pinned_data(chat_id.0, self.pinned_topic(chat_id))
+        {
             Some(list) => list
                 .iter()
                 .map(|message| {
-                    history
-                        .and_then(|history| history.messages.get(&message.id.0))
+                    rows.and_then(|rows| rows.get(&message.id.0))
                         .unwrap_or(message)
                 })
                 .collect(),
-            None => history
-                .map(|history| {
-                    history
-                        .messages
-                        .values()
+            None => rows
+                .map(|rows| {
+                    rows.values()
                         .rev()
                         .filter(|message| message.is_pinned)
                         .collect()
@@ -514,7 +514,8 @@ impl Session {
     /// Total pinned messages in `chat_id` (`foundChatMessages.total_count`),
     /// falling back to the loaded pinned count before the first fetch answers.
     pub fn pinned_total_count(&self, chat_id: ChatId) -> usize {
-        self.messages.pinned_page(chat_id.0).map_or_else(
+        let topic = self.pinned_topic(chat_id);
+        self.messages.pinned_page(chat_id.0, topic).map_or_else(
             || self.pinned_list(chat_id).len(),
             |page| page.total_count.max(page.messages.len()),
         )
@@ -531,7 +532,7 @@ impl Session {
             return Some(msg);
         }
         self.messages
-            .pinned_data(chat_id.0)?
+            .pinned_data(chat_id.0, self.pinned_topic(chat_id))?
             .iter()
             .find(|message| message.id == message_id)
     }

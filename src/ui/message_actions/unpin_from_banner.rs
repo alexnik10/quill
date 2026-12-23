@@ -5,6 +5,7 @@ use crate::ui::chrome::bars::BarLine;
 use crate::ui::status_note::StatusNote;
 use crate::ui::surface_reveal::{self, PinnedShown};
 use quill::ids::AccountChat;
+use quill::ids::TopicId;
 use quill::lang::{keys, tr, tr_with};
 
 /// `st::msgReplyBarSkip`: how far the swapped text slides.
@@ -101,8 +102,14 @@ impl QuillApp {
 
     /// The pinned bar's memory key for `chat_id` in the account on screen
     /// (`None` with no session).
-    pub(in crate::ui) fn pinned_key(&self, chat_id: ChatId) -> Option<AccountChat> {
-        Some(AccountChat::new(self.session()?.account.clone(), chat_id))
+    /// What the bar's position and "hidden" are kept under: the chat, and
+    /// the topic whose pins it shows.
+    pub(in crate::ui) fn pinned_key(&self, chat_id: ChatId) -> Option<(AccountChat, TopicId)> {
+        let session = self.session()?;
+        Some((
+            AccountChat::new(session.account.clone(), chat_id),
+            session.pinned_topic(chat_id),
+        ))
     }
 
     /// Which pinned message the bar shows, `None` while it shows none:

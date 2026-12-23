@@ -6,6 +6,23 @@
 use super::*;
 
 impl Session {
+    /// Which view of `chat_id`'s history the view in place shows.
+    pub fn history_view_id(&self, chat_id: ChatId) -> HistoryViewId {
+        let open = self.open_chat_id() == Some(chat_id);
+        let saved = (open && self.is_saved_messages(chat_id)).then_some(&self.threads.saved);
+        let search = saved.and_then(|saved| saved.tag_search.as_ref());
+        HistoryViewId {
+            topic: open.then(|| self.open_forum_topic()).flatten(),
+            thread: self.thread_for_chat(chat_id).map(|thread| thread.thread_id),
+            direct_topic: self.open_direct_topic(chat_id),
+            saved_topic: saved
+                .and_then(|saved| saved.sublist.as_ref())
+                .filter(|_| search.is_none())
+                .map(|sublist| sublist.topic_id),
+            saved_tag: search.map(|search| (search.topic_id, search.tag.clone())),
+        }
+    }
+
     /// The loaded messages `chat_id`'s view draws: the open thread's
     /// replies (a failed thread falls through, as the view does), else the
     /// open topic's page, else the chat's main history.

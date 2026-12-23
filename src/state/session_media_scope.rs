@@ -33,11 +33,37 @@ impl Session {
         }
     }
 
+    /// The chat the info panel is about: the one it was opened for, else
+    /// the one the view shows.
+    pub fn panel_chat(&self) -> Option<ChatId> {
+        self.users_state
+            .panel_subject
+            .map(|(chat_id, _)| chat_id)
+            .or(self.open_chat_id())
+    }
+
+    /// The topic the panel is about when it is `chat_id`'s.
+    pub fn panel_topic(&self, chat_id: ChatId) -> TopicId {
+        match self.users_state.panel_subject {
+            Some((chat, topic)) if chat == chat_id => topic,
+            _ => self.open_topic_scope(chat_id),
+        }
+    }
+
     /// Which media the panel of `chat_id` counts and lists.
     pub fn media_scope(&self, chat_id: ChatId) -> TopicId {
         match self.users_state.panel_scope {
-            PanelScope::OpenTopic => self.open_topic_scope(chat_id),
+            PanelScope::OpenTopic => self.panel_topic(chat_id),
             PanelScope::WholeChat => TopicId::None,
+        }
+    }
+
+    /// Which media the gallery opened over the view lists (the header menu,
+    /// the viewer). A panel opened for another view has no say in it.
+    pub fn view_media_scope(&self, chat_id: ChatId) -> TopicId {
+        match self.users_state.panel_scope {
+            PanelScope::WholeChat if self.users_state.panel_subject.is_none() => TopicId::None,
+            _ => self.open_topic_scope(chat_id),
         }
     }
 

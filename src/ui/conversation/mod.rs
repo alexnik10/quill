@@ -481,20 +481,25 @@ impl QuillApp {
         let Some(chat_id) = self.viewed_chat() else {
             return;
         };
+        // Rows painted by another view (a thread just left, the topic
+        // before) are not seen in this one: the next paint brings its own.
+        let view = self
+            .session()
+            .map(|session| session.history_view_id(chat_id))
+            .unwrap_or_default();
         let ids = match self.history.seen.try_borrow().as_deref() {
-            Ok(Some((chat, ids))) if *chat == chat_id && !ids.is_empty() => ids.clone(),
+            Ok(Some(rows)) if rows.chat == chat_id && rows.view == view && !rows.ids.is_empty() => {
+                rows.ids.clone()
+            }
             _ => return,
         };
         let open = self
             .session()
             .and_then(|session| session.histories.get(&chat_id.0))
             .map_or(0, |history| history.views.epoch());
-        if self
-            .history
-            .reported_visible
-            .as_ref()
-            .is_some_and(|last| last.chat == chat_id && last.open == open && last.ids == ids)
-        {
+        if self.history.reported_visible.as_ref().is_some_and(|last| {
+            last.chat == chat_id && last.view == view && last.open == open && last.ids == ids
+        }) {
             return;
         }
         // Before `viewMessages`, while the rows still count as unread: an
@@ -511,6 +516,7 @@ impl QuillApp {
             let queued = matches!(live.driver.view_messages(chat_id, &ids), Ok(Some(_)));
             self.history.reported_visible = Some(ReportedVisible {
                 chat: chat_id,
+                view,
                 open,
                 ids,
             });
@@ -521,6 +527,7 @@ impl QuillApp {
             session.autoplay_emoji_effects(chat_id, &ids, paused, rand::random());
             self.history.reported_visible = Some(ReportedVisible {
                 chat: chat_id,
+                view,
                 open,
                 ids,
             });

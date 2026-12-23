@@ -156,7 +156,8 @@ pub struct MessagesState {
     /// cursor. Absent or not answered yet, the pinned bar falls back to pinned
     /// rows in loaded history; a failed fetch stays `Failed` and is not asked
     /// again by the next pull, only by the chat opening.
-    pub pinned_messages: HashMap<i64, crate::state::fetch::Fetch<PinnedMessagesData>>,
+    pub pinned_messages:
+        HashMap<(i64, crate::ids::TopicId), crate::state::fetch::Fetch<PinnedMessagesData>>,
     /// B4: `getPollVoters` fetch state for the poll-voters dialog, keyed
     /// by (chat id, message id, 0-based option index). One page per key.
     pub poll_voters: HashMap<(i64, i64, i32), PollVotersFetch>,
@@ -217,16 +218,21 @@ pub struct MessagesState {
 
 impl MessagesState {
     /// The fetched pinned messages of a chat, when an answer is held.
-    pub fn pinned_data(&self, chat_id: i64) -> Option<&Vec<HistoryMessage>> {
-        self.pinned_messages
-            .get(&chat_id)?
-            .data()
-            .map(|data| &data.messages)
+    pub fn pinned_data(
+        &self,
+        chat_id: i64,
+        topic: crate::ids::TopicId,
+    ) -> Option<&Vec<HistoryMessage>> {
+        self.pinned_page(chat_id, topic).map(|data| &data.messages)
     }
 
     /// The fetched pinned page metadata (messages, `total_count`, older cursor).
-    pub fn pinned_page(&self, chat_id: i64) -> Option<&PinnedMessagesData> {
-        self.pinned_messages.get(&chat_id)?.data()
+    pub fn pinned_page(
+        &self,
+        chat_id: i64,
+        topic: crate::ids::TopicId,
+    ) -> Option<&PinnedMessagesData> {
+        self.pinned_messages.get(&(chat_id, topic))?.data()
     }
 
     /// A confirmed unpin-all left the chat with no pinned message. That is
@@ -234,10 +240,41 @@ impl MessagesState {
     /// older one finds the list `Ready` and is dropped (`Fetch::answered`
     /// takes only a waiting fetch).
     pub(crate) fn pins_cleared(&mut self, chat_id: i64) {
+        // The whole chat's list, and every topic's held one.
         self.pinned_messages
-            .entry(chat_id)
+            .entry((chat_id, crate::ids::TopicId::None))
+            .or_default();
+        for (_, fetch) in self
+            .pinned_messages
+            .iter_mut()
+            .filter(|((chat, _), _)| *chat == chat_id)
+        {
+            fetch.pushed(PinnedMessagesData::complete(Vec::new()));
+        }
+    }
+
+    /// "Unpin all" in one topic was confirmed: that topic has none left.
+    pub(crate) fn topic_pins_cleared(&mut self, chat_id: i64, topic: crate::ids::TopicId) {
+        self.pinned_messages
+            .entry((chat_id, topic))
             .or_default()
             .pushed(PinnedMessagesData::complete(Vec::new()));
+    }
+
+    /// The held pages of `chat_id`, of the chat and of its topics.
+    pub(crate) fn pinned_pages_of(
+        &mut self,
+        chat_id: i64,
+    ) -> impl Iterator<
+        Item = (
+            crate::ids::TopicId,
+            &mut crate::state::fetch::Fetch<PinnedMessagesData>,
+        ),
+    > {
+        self.pinned_messages
+            .iter_mut()
+            .filter(move |((chat, _), _)| *chat == chat_id)
+            .map(|((_, topic), fetch)| (*topic, fetch))
     }
 
     pub(crate) fn new() -> Self {

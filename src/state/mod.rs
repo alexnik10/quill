@@ -137,6 +137,7 @@ mod session_jump;
 mod session_main_profile_tab;
 mod session_media_scope;
 mod session_topic_load;
+mod session_topic_pins;
 mod session_unread_mark;
 mod session_video_chat_caps;
 mod shown_history;
@@ -312,7 +313,7 @@ pub use supergroup_facts::*;
 pub use thread_types::*;
 pub use topic_history::*;
 pub use updates_sync::*;
-pub use view_book::{ViewBook, ViewStage};
+pub use view_book::{HistoryViewId, ViewBook, ViewStage};
 pub use web_app_types::*;
 
 #[cfg(test)]

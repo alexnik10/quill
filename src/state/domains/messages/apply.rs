@@ -419,8 +419,14 @@ impl Session {
                 // refetch the driver sends for the open chat. A fetch in
                 // flight asked before the unpin: its answer would bring the
                 // message back, so it is outdated and asked again.
-                if !is_pinned && let Some(fetch) = self.messages.pinned_messages.get_mut(&chat_id.0)
-                {
+                // The update does not name the topic, so every list may
+                // have gained it: each is asked for again when a view
+                // next shows it.
+                for (_, fetch) in self.messages.pinned_pages_of(chat_id.0) {
+                    if is_pinned {
+                        fetch.outdate();
+                        continue;
+                    }
                     if let Some(page) = fetch.data_mut() {
                         page.remove_messages(&[message_id]);
                     }
@@ -504,13 +510,10 @@ impl Session {
                 } else {
                     message_ids
                 };
-                if let Some(page) = self
-                    .messages
-                    .pinned_messages
-                    .get_mut(&chat_id.0)
-                    .and_then(|fetch| fetch.data_mut())
-                {
-                    page.remove_messages(&message_ids);
+                for (_, fetch) in self.messages.pinned_pages_of(chat_id.0) {
+                    if let Some(page) = fetch.data_mut() {
+                        page.remove_messages(&message_ids);
+                    }
                 }
                 self.forget_conference_invite(chat_id, &message_ids);
                 // A scheduled send leaves its list when it goes out at its

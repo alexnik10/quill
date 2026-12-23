@@ -369,7 +369,7 @@ fn rows_under_the_composer_pill_are_not_seen(cx: &mut TestAppContext) {
             .seen
             .borrow()
             .as_ref()
-            .map(|(_, ids)| ids.iter().map(|id| id.0).collect())
+            .map(|rows| rows.ids.iter().map(|id| id.0).collect())
             .unwrap_or_default();
         (under, seen)
     });

@@ -180,11 +180,11 @@ impl QuillApp {
             .as_ref()
             .is_some_and(|c| matches!(c.kind, ChatKind::Secret { .. }));
         let older_state = session
-            .and_then(|s| s.messages.pinned_page(chat_id.0))
+            .and_then(|s| s.pinned_fetch(chat_id)?.data())
             .map(|page| page.older)
             .unwrap_or(PinnedOlder::Complete);
         let first_loading = session
-            .and_then(|s| s.messages.pinned_messages.get(&chat_id.0))
+            .and_then(|s| s.pinned_fetch(chat_id))
             .is_some_and(|fetch| fetch.is_loading() && fetch.data().is_none());
 
         // Chronological order (oldest first, newest at bottom), matching

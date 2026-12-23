@@ -520,7 +520,7 @@ fn an_unpin_during_the_pinned_fetch_asks_again_and_the_message_stays_gone() {
             .session
             .messages
             .pinned_messages
-            .get(&8)
+            .get(&(8, crate::ids::TopicId::None))
             .and_then(|fetch| fetch.data())
             .map(|page| page.messages.iter().map(|row| row.id.0).collect::<Vec<_>>())
     };
@@ -612,7 +612,7 @@ fn failed_pinned_older_page_does_not_auto_retry_until_explicit_retry() {
         .driver
         .session
         .messages
-        .pinned_page(ALICE.0)
+        .pinned_page(ALICE.0, crate::ids::TopicId::None)
         .expect("page")
         .older;
     assert_eq!(

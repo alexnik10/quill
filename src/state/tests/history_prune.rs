@@ -258,7 +258,7 @@ fn a_dropped_chat_forgets_its_pinned_list_and_replied_messages() {
         accept_reply(&mut session, ChatId(chat), MessageId(80), live(chat, 2));
         let pinned = session.histories[&chat].messages[&80].clone();
         session.messages.pinned_messages.insert(
-            chat,
+            (chat, crate::ids::TopicId::None),
             crate::state::fetch::Fetch::Ready(crate::state::PinnedMessagesData::complete(vec![
                 pinned,
             ])),
@@ -266,10 +266,20 @@ fn a_dropped_chat_forgets_its_pinned_list_and_replied_messages() {
     }
     leave(&mut session);
     assert!(!session.histories.contains_key(&1), "the oldest went");
-    assert!(!session.messages.pinned_messages.contains_key(&1));
+    assert!(
+        !session
+            .messages
+            .pinned_messages
+            .contains_key(&(1, crate::ids::TopicId::None))
+    );
     assert!(!fetched_reply(&session, 1, 5));
     assert!(!fetched_reply(&session, 1, 80));
-    assert!(session.messages.pinned_messages.contains_key(&2));
+    assert!(
+        session
+            .messages
+            .pinned_messages
+            .contains_key(&(2, crate::ids::TopicId::None))
+    );
     assert!(fetched_reply(&session, 2, 5), "a kept tail keeps them");
     assert!(fetched_reply(&session, 2, 80));
 }

@@ -102,7 +102,7 @@ fn seed_pinned_for_open_chat(app: &Entity<QuillApp>, vcx: &mut VisualTestContext
         session
             .messages
             .pinned_messages
-            .entry(chat_id.0)
+            .entry((chat_id.0, quill::ids::TopicId::None))
             .or_default()
             .begin_with(extra);
         let json = format!(
@@ -115,7 +115,7 @@ fn seed_pinned_for_open_chat(app: &Entity<QuillApp>, vcx: &mut VisualTestContext
         let owned = copy_and_parse(&json, &seq, &sink).expect("foundChatMessages");
         session.apply(owned);
         assert_eq!(
-            session.messages.pinned_page(chat_id.0).map(|p| p.older),
+            session.messages.pinned_page(chat_id.0, quill::ids::TopicId::None).map(|p| p.older),
             Some(PinnedOlder::Complete)
         );
         cx.notify();

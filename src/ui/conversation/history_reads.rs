@@ -2,8 +2,10 @@
 //! at the last paint, reported as `viewMessages`, and the rows on screen at
 //! all, which the poll grades redraws by.
 
+use crate::ui::history_state::SeenRows;
 use gpui_kit::{Bounds, Pixels};
 use quill::ids::{ChatId, MessageId};
+use quill::state::HistoryViewId;
 
 /// Turn the rows painted this frame into the messages the reader saw: a
 /// row counts once its bottom edge is inside the viewport (tdesktop
@@ -12,9 +14,9 @@ use quill::ids::{ChatId, MessageId};
 /// `changed` runs when the seen set differs from the last frame's.
 pub(super) fn note_seen(
     painted: &std::cell::RefCell<Vec<(Bounds<Pixels>, Vec<MessageId>)>>,
-    seen: &std::cell::RefCell<Option<(ChatId, Vec<MessageId>)>>,
+    seen: &std::cell::RefCell<Option<SeenRows>>,
     on_screen: &std::cell::RefCell<Vec<MessageId>>,
-    chat: Option<ChatId>,
+    view: Option<(ChatId, HistoryViewId)>,
     viewport: Bounds<Pixels>,
     changed: impl FnOnce(),
 ) {
@@ -36,7 +38,7 @@ pub(super) fn note_seen(
     }
     ids.sort_unstable_by_key(|id| id.0);
     ids.dedup();
-    let next = chat.map(|chat| (chat, ids));
+    let next = view.map(|(chat, view)| SeenRows { chat, view, ids });
     let Ok(mut seen) = seen.try_borrow_mut() else {
         return;
     };

@@ -59,7 +59,7 @@ fn seed_rich_pinned_messages(app: &Entity<QuillApp>, vcx: &mut VisualTestContext
         session
             .messages
             .pinned_messages
-            .entry(chat_id.0)
+            .entry((chat_id.0, quill::ids::TopicId::None))
             .or_default()
             .begin_with(extra);
         let json = format!(
@@ -94,7 +94,10 @@ fn pinned_view_renders_chronological_bubbles_and_closes_on_escape(cx: &mut TestA
         let session = app.session().expect("session");
         assert_eq!(session.pinned_total_count(chat_id), 18);
         assert_eq!(
-            session.messages.pinned_page(chat_id.0).map(|p| p.older),
+            session
+                .messages
+                .pinned_page(chat_id.0, quill::ids::TopicId::None)
+                .map(|p| p.older),
             Some(PinnedOlder::More {
                 next_from_message_id: MessageId(9001)
             })
@@ -313,7 +316,11 @@ fn failed_older_page_renders_retry_without_auto_reloading_row_zero(cx: &mut Test
     app.update(vcx, |app, cx| {
         if let Some(page) = app
             .session_mut()
-            .and_then(|s| s.messages.pinned_messages.get_mut(&chat_id.0))
+            .and_then(|s| {
+                s.messages
+                    .pinned_messages
+                    .get_mut(&(chat_id.0, quill::ids::TopicId::None))
+            })
             .and_then(|f| f.data_mut())
         {
             page.older = PinnedOlder::Failed {
@@ -331,7 +338,7 @@ fn failed_older_page_renders_retry_without_auto_reloading_row_zero(cx: &mut Test
             .session()
             .expect("session")
             .messages
-            .pinned_page(chat_id.0)
+            .pinned_page(chat_id.0, quill::ids::TopicId::None)
             .expect("page")
             .older;
         assert_eq!(

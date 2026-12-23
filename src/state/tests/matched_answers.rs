@@ -177,14 +177,18 @@ fn an_older_pinned_list_never_answers_a_newer_ask() {
         RequestPurpose::GetPinnedMessages,
         Some(chat),
         |s, id| {
-            let list = s.messages.pinned_messages.entry(chat.0).or_default();
+            let list = s
+                .messages
+                .pinned_messages
+                .entry((chat.0, crate::ids::TopicId::None))
+                .or_default();
             list.begin_with(id);
         },
     );
     session.apply_found_chat_messages(Vec::new(), 0, MessageId(0), Some(&asks.first), None, 0);
-    assert!(session.messages.pinned_messages[&chat.0].is_loading());
+    assert!(session.messages.pinned_messages[&(chat.0, crate::ids::TopicId::None)].is_loading());
     session.apply_found_chat_messages(Vec::new(), 0, MessageId(0), Some(&asks.second), None, 0);
-    assert!(!session.messages.pinned_messages[&chat.0].is_loading());
+    assert!(!session.messages.pinned_messages[&(chat.0, crate::ids::TopicId::None)].is_loading());
 }
 
 #[test]

@@ -123,7 +123,7 @@ pub(crate) fn seed_wasm_website_session(sink: Arc<MemorySink>) -> Session {
     session
         .messages
         .pinned_messages
-        .entry(HIKERS)
+        .entry((HIKERS, quill::ids::TopicId::None))
         .or_default()
         .begin_with(extra);
     let now = quill::local_time::now_unix();

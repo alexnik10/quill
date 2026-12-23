@@ -61,6 +61,12 @@ impl Session {
         if let Some(ThreadStatus::Resolving { request }) = thread.as_ref().map(|t| &t.status) {
             drop(self.requests.take(*request));
         }
+        // The thread's rows are not seen in the chat's history.
+        if let Some(chat_id) = thread.as_ref().map(|t| t.chat_id)
+            && let Some(history) = self.histories.get_mut(&chat_id.0)
+        {
+            history.views.await_reports();
+        }
         thread
     }
 

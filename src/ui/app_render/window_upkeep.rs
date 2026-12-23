@@ -36,8 +36,16 @@ impl QuillApp {
         self.fetch_missing_reply_target();
         // A chat marked as unread while this window showed it.
         self.leave_chat_marked_unread(window, cx);
+        // Back from a thread or Saved Messages view onto a marked chat.
+        if let Some(live) = self.live.as_mut() {
+            live.driver.clear_uncovered_unread_mark();
+        }
         // A jump whose message is in another topic or thread.
         self.jump_upkeep(cx);
+        // The pinned list the view shows is asked for when it needs it.
+        if let Some(live) = self.live.as_mut() {
+            live.driver.sync_shown_pins();
+        }
         // The info panel is the main window's.
         if self.windows.scope.is_none()
             && let Some(live) = self.live.as_mut()

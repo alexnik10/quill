@@ -775,7 +775,7 @@ impl QuillApp {
         if let Some(live) = self.live.as_mut() {
             self.screen.connection.set_note_for(
                 &self.screen.windows,
-                match live.driver.unpin_all_chat_messages(chat_id) {
+                match live.driver.unpin_all_shown_messages(chat_id) {
                     Ok(_) => StatusNote::silent(tr(keys::Q_CHAT_UNPINNING_ALL)),
                     Err(_) => StatusNote::error(tr(keys::Q_CHAT_COULD_NOT_UNPIN_ALL)),
                 },

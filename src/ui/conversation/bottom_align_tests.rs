@@ -170,8 +170,8 @@ fn short_chat_anchors_at_the_bottom_above_the_composer(cx: &mut TestAppContext) 
             let seen = app.history.seen.borrow();
             let seen_ids = seen
                 .as_ref()
-                .filter(|(chat, _)| *chat == A)
-                .map(|(_, ids)| ids.as_slice())
+                .filter(|rows| rows.chat == A)
+                .map(|rows| rows.ids.as_slice())
                 .unwrap_or(&[]);
             for id in [101, 102, 103] {
                 assert!(on_screen.contains(&MessageId(id)), "{id} on screen");

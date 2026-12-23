@@ -74,8 +74,8 @@ fn snapshot(
             .seen
             .borrow()
             .as_ref()
-            .filter(|(chat, _)| *chat == A)
-            .map(|(_, ids)| ids.clone())
+            .filter(|rows| rows.chat == A)
+            .map(|rows| rows.ids.clone())
             .unwrap_or_default();
         let viewport = app
             .history

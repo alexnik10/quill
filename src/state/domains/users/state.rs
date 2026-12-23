@@ -212,6 +212,9 @@ pub struct UsersState {
     pub open_info_panel: Option<InfoPanelTarget>,
     /// Whether that panel follows the open topic or shows the whole chat.
     pub panel_scope: crate::state::PanelScope,
+    /// The chat and topic the panel was opened for, when that was not the
+    /// main window's view (a chat window's ask). `None` follows the view.
+    pub panel_subject: Option<(crate::ids::ChatId, crate::ids::TopicId)>,
     /// The QR box's backdrops, contact link and free-code answers.
     pub peer_qr: crate::peer_qr::session::PeerQrData,
 }
@@ -358,6 +361,7 @@ impl UsersState {
             new_contact: NewContact::Closed,
             open_info_panel: None,
             panel_scope: Default::default(),
+            panel_subject: None,
             peer_qr: crate::peer_qr::session::PeerQrData::default(),
         }
     }

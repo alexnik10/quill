@@ -99,6 +99,9 @@ pub struct ChatListState {
     /// Views (`None`: the main window's) that still have to leave a chat
     /// marked as unread while they showed it (`session_unread_mark`).
     pub marked_while_shown: Vec<(Option<ChatId>, ChatId)>,
+    /// The same pairs for views that hold the marked chat under a thread or
+    /// Saved Messages view, which stay (`Session::take_uncovered_mark`).
+    pub marked_under_view: Vec<(Option<ChatId>, ChatId)>,
     /// Secret chats whose `closeSecretChat` was answered (revoke=false): the
     /// driver now sends `deleteChatHistory(remove_from_chat_list=true,
     /// revoke=false)` for each.
@@ -373,6 +376,7 @@ impl ChatListState {
             folder_remove_queue: Vec::new(),
             folder_writes: HashMap::new(),
             marked_while_shown: Vec::new(),
+            marked_under_view: Vec::new(),
             delete_after_leave: Vec::new(),
             delete_secret_after_close: Vec::new(),
             close_secret_after_revoke: Vec::new(),

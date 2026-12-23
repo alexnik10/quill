@@ -27,9 +27,7 @@ impl QuillApp {
                 .is_some_and(|menu| !session.chats.contains_key(&menu.chat_id.0));
         let pinned_view_gone = self.chat_ui.pinned_view.as_ref().is_some_and(|view| {
             let loading = session
-                .messages
-                .pinned_messages
-                .get(&view.chat_id.0)
+                .pinned_fetch(view.chat_id)
                 .is_some_and(|fetch| fetch.is_loading());
             Some(view.chat_id) != session.open_chat_id()
                 || (!loading && session.pinned_list(view.chat_id).is_empty())

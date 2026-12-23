@@ -68,9 +68,7 @@ impl QuillApp {
         }
         let has_pins = !session.pinned_list(view.chat_id).is_empty();
         let loading = session
-            .messages
-            .pinned_messages
-            .get(&view.chat_id.0)
+            .pinned_fetch(view.chat_id)
             .is_some_and(|fetch| fetch.is_loading());
         (has_pins || loading).then_some(view.chat_id)
     }
@@ -97,9 +95,7 @@ impl QuillApp {
         self.chat_ui.pinned_view = Some(PinnedMessagesView::new(chat_id, cx));
         let needs_fetch = self.session().is_some_and(|session| {
             session
-                .messages
-                .pinned_messages
-                .get(&chat_id.0)
+                .pinned_fetch(chat_id)
                 .is_none_or(|fetch| !fetch.is_loading() && fetch.data().is_none())
         });
         if needs_fetch && let Some(live) = self.live.as_mut() {

@@ -812,7 +812,11 @@ fn pinned_list_fills_newest_first_and_drops_unpins() {
     let (mut session, sink) = session();
     let seq = AtomicU64::new(0);
     let extra = session.request(RequestPurpose::GetPinnedMessages, Some(ChatId(16)));
-    let fetch = session.messages.pinned_messages.entry(16).or_default();
+    let fetch = session
+        .messages
+        .pinned_messages
+        .entry((16, crate::ids::TopicId::None))
+        .or_default();
     fetch.begin_with(extra);
     apply_json(
         &mut session,
@@ -1359,7 +1363,11 @@ fn r2_an_older_pinned_fetch_neither_lands_nor_fails_over_the_newer_one() {
         let seq = AtomicU64::new(0);
         let older = session.request(RequestPurpose::GetPinnedMessages, Some(ChatId(16)));
         let newer = session.request(RequestPurpose::GetPinnedMessages, Some(ChatId(16)));
-        let fetch = session.messages.pinned_messages.entry(16).or_default();
+        let fetch = session
+            .messages
+            .pinned_messages
+            .entry((16, crate::ids::TopicId::None))
+            .or_default();
         fetch.begin_with(newer);
         let error = |extra: RequestId| {
             format!(
@@ -1378,7 +1386,7 @@ fn r2_an_older_pinned_fetch_neither_lands_nor_fails_over_the_newer_one() {
         }
         apply_json(&mut session, &seq, &sink, &error(older));
         assert_eq!(
-            session.messages.pinned_messages[&16].is_loading(),
+            session.messages.pinned_messages[&(16, crate::ids::TopicId::None)].is_loading(),
             !newest_first,
             "an older error leaves the newer fetch alone"
         );

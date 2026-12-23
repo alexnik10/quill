@@ -16,10 +16,10 @@ impl QuillApp {
             return None;
         }
         let session = self.session()?;
-        let chat_id = session.open_chat_id()?;
+        let chat_id = session.panel_chat()?;
         let own = session.chat_info_target(chat_id) == Some(target)
             || session.info_panel_target_for_chat(chat_id) == Some(target);
-        let topic = session.open_topic_scope(chat_id);
+        let topic = session.panel_topic(chat_id);
         (own && topic != TopicId::None).then_some((chat_id, topic))
     }
 
@@ -36,7 +36,11 @@ impl QuillApp {
                 .topics
                 .get(&saved_messages_topic_id)
                 .map(|topic| session.saved_topic_title(topic)),
-            _ => session.open_topic_info(chat_id).map(|topic| topic.name),
+            TopicId::Forum { forum_topic_id } => i32::try_from(forum_topic_id)
+                .ok()
+                .and_then(|id| session.threads.forum_topics.topic(chat_id.0, id))
+                .map(|topic| topic.name.clone()),
+            _ => None,
         }
         .unwrap_or_default()
     }

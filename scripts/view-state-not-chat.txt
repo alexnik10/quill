@@ -20,8 +20,8 @@ ComposerUi.draft_load.Restoring.slot | the slot that asked for its draft to be r
 
 
 HistoryUi.painted_ids | rebuilt by every paint of the history list
-HistoryUi.seen | carries its chat; read once at the next render
 HistoryUi.on_screen | rebuilt by every paint of the history list
+HistoryUi.seen * | rebuilt by every paint of the history list; carries its chat and view, and the report skips any other
 HistoryUi.reported_visible * | carries its chat and the open of its history: a repeat check, a new chat or a reopened one never matches
 HistoryUi.sponsored.spots * | rebuilt from the open chat's placed ads after every history render (sync_sponsored_spots)
 HistoryUi.ends | compared with the history synced next; a new chat's ends differ

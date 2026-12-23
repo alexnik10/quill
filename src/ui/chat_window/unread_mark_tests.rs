@@ -178,7 +178,7 @@ fn the_pinned_view_keeps_the_chat_and_going_back_removes_the_mark(cx: &mut TestA
         session
             .messages
             .pinned_messages
-            .entry(OPEN.0)
+            .entry((OPEN.0, quill::ids::TopicId::None))
             .or_default()
             .begin_with(RequestId(7_001));
         app.open_pinned_messages_view(OPEN, cx);
