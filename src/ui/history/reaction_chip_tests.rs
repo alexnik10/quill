@@ -491,3 +491,44 @@ fn another_sizes_picture_is_not_kept_while_a_clip_opens(cx: &mut TestAppContext)
     let large = still(&mut vcx, 48.).expect("drawn");
     assert!(large.size(0).width > small.size(0).width);
 }
+
+/// From 10 000 a chip writes the count short (Telegram Desktop
+/// `FormatCountToShort`): "1.2M" takes no more room than "9999".
+#[gpui_kit::test]
+fn a_large_count_is_drawn_short(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open(cx);
+    let vcx = &mut vcx;
+    let mut width_at = |count: i32| {
+        app.update(vcx, |app, cx| {
+            let session = app.demo_session.as_mut().expect("demo session");
+            let message = session
+                .histories
+                .get_mut(&CHAT.0)
+                .and_then(|history| history.messages.get_mut(&COUNTS))
+                .expect("the message with counts");
+            let reactions = message
+                .interaction_info
+                .as_mut()
+                .and_then(|info| info.reactions.as_mut())
+                .expect("reactions");
+            for chip in &mut reactions.reactions {
+                chip.total_count = count;
+            }
+            app.history.rows.clear();
+            cx.notify();
+        });
+        settle(&app, vcx);
+        let mut first = |name| bounds(vcx, name).map(|chip| chip.size.width);
+        (
+            first("reaction-chip-9603-0"),
+            first("paid-reaction-chip-9603"),
+        )
+    };
+    let (four, paid_four) = width_at(9_999);
+    let (million, paid_million) = width_at(1_234_567);
+    assert!(million.is_some() && million <= four, "{million:?} {four:?}");
+    assert!(
+        paid_million.is_some() && paid_million <= paid_four,
+        "{paid_million:?} {paid_four:?}"
+    );
+}

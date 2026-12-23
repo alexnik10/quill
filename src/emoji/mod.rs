@@ -773,6 +773,11 @@ impl Session {
                 _ => None,
             }));
         }
+        // The quick reaction, drawn in Settings.
+        if let Some(crate::state::ReactionChoice::CustomEmoji(id)) = self.stickers.default_reaction
+        {
+            ids.push(id);
+        }
         for options in self.stickers.message_reaction_options.ready_options() {
             ids.extend(options.all().into_iter().filter_map(|choice| match choice {
                 crate::state::ReactionChoice::CustomEmoji(id) => Some(id),

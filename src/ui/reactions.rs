@@ -23,6 +23,17 @@ const STRIP_GLYPH: f32 = 22.;
 /// Columns of the expanded grid.
 const GRID_COLS: usize = 8;
 
+/// The reactions offered as the quick one: `updateActiveEmojiReactions`,
+/// a short list until TDLib sent it.
+pub(super) fn standard_reactions(session: &quill::state::Session) -> Vec<String> {
+    const FALLBACK: [&str; 8] = ["👍", "❤", "🔥", "🥰", "👏", "😁", "🤔", "🎉"];
+    let active = &session.stickers.active_reactions;
+    if active.is_empty() {
+        return FALLBACK.iter().map(|e| e.to_string()).collect();
+    }
+    active.clone()
+}
+
 pub(super) fn apply_ready_reactions(
     session: &mut Session,
     sink: &Arc<MemorySink>,
@@ -249,7 +260,12 @@ impl QuillApp {
         let can_react = session
             .loaded_message(chat_id, message_id)
             .is_some_and(|m| session.can_react_to(m));
-        if can_react {
+        // The Premium step comes first, as `toggleFavoriteReaction` has it.
+        let offered = session
+            .react_premium_feature(chat_id, message_id, &choice)
+            .is_some()
+            || session.quick_reaction_possible(chat_id, message_id, &choice);
+        if can_react && offered {
             self.toggle_reaction(chat_id, message_id, choice, cx);
         }
     }
@@ -259,15 +275,34 @@ impl QuillApp {
     /// (tdesktop `Settings::AddReactionsSection`: pick the double-click
     /// reaction).
     pub(super) fn quick_reaction_picker(&self, cx: &mut Context<Self>) -> AnyElement {
-        const FALLBACK: [&str; 8] = ["👍", "❤", "🔥", "🥰", "👏", "😁", "🤔", "🎉"];
         let session = self.session();
-        let active: Vec<String> = session
-            .map(|s| s.stickers.active_reactions.clone())
-            .filter(|list| !list.is_empty())
-            .unwrap_or_else(|| FALLBACK.iter().map(|e| e.to_string()).collect());
+        let active = session.map(standard_reactions).unwrap_or_default();
         let current = session.and_then(|s| s.stickers.default_reaction.clone());
         let muted = cx.theme().muted_foreground;
-        let mut strip = div().flex().flex_wrap().gap_1().px_2();
+        // Telegram Desktop offers custom emoji to Premium accounts only
+        // (`reactions_settings_box.cpp`: `premium || !id.custom()`).
+        let premium = session.is_some_and(|s| s.my_is_premium());
+        let mut strip = div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .px_2()
+            .debug_selector(|| "quick-reaction-strip".into());
+        if let Some(choice @ ReactionChoice::CustomEmoji(_)) = current.as_ref().filter(|_| premium)
+        {
+            strip = strip.child(
+                div()
+                    .id("quick-reaction-current")
+                    .debug_selector(|| "quick-reaction-current".into())
+                    .size(px(34.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(accent().opacity(0.25))
+                    .child(self.reaction_glyph(choice, 20.)),
+            );
+        }
         for (ix, emoji) in active.into_iter().take(24).enumerate() {
             let selected = current == Some(ReactionChoice::Emoji(emoji.clone()));
             let glyph = emoji_presentation(&emoji);
@@ -297,7 +332,27 @@ impl QuillApp {
                         .unwrap_or_else(|| glyph.clone().into_any_element()),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.set_default_reaction(pick.clone(), cx);
+                        this.set_default_reaction(ReactionChoice::Emoji(pick.clone()), cx);
+                    })),
+            );
+        }
+        if premium {
+            strip = strip.child(
+                div()
+                    .id("quick-reaction-more")
+                    .debug_selector(|| "quick-reaction-more".into())
+                    .size(px(34.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(bg_subtle()))
+                    .role(gpui_kit::Role::Button)
+                    .aria_label(tr(keys::Q_MISC_SHOW_ALL_REACTIONS))
+                    .child(Icon::new(gpui_kit::assets::IconName::ChevronDown).size(px(16.)))
+                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                        this.open_quick_reaction_selector(event.position(), window, cx);
                     })),
             );
         }
@@ -371,8 +426,7 @@ impl QuillApp {
     }
 
     /// Settings, "Quick reaction": make `emoji` the double-click reaction.
-    pub(super) fn set_default_reaction(&mut self, emoji: String, cx: &mut Context<Self>) {
-        let choice = ReactionChoice::Emoji(emoji);
+    pub(super) fn set_default_reaction(&mut self, choice: ReactionChoice, cx: &mut Context<Self>) {
         if let Some(live) = self.live.as_mut() {
             let _ = live.driver.set_default_reaction(&choice);
         } else if let Some(session) = self.demo_session.as_mut() {
@@ -797,3 +851,8 @@ pub(super) fn emoji_presentation(emoji: &str) -> String {
 #[cfg(feature = "demo-capture")]
 #[path = "reaction_strip_state_tests.rs"]
 mod reaction_strip_state_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "quick_reaction_tests.rs"]
+mod quick_reaction_tests;

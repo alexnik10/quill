@@ -90,7 +90,7 @@ pub(crate) fn group_digits(count: i64) -> String {
 /// `9999` → `9999`, `12345` → `12.3K`, `2500000` → `2.5M`, `3000000000` →
 /// `3B` (one truncated decimal, dropped when zero), as tdesktop's
 /// `lt_count_short`.
-pub(crate) fn short_count(count: i64) -> String {
+pub fn short_count(count: i64) -> String {
     let abs = count.unsigned_abs();
     let (divider, suffix) = if abs >= 1_000_000_000 {
         (1_000_000_000, "B")

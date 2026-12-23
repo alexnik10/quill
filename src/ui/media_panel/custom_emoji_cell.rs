@@ -21,7 +21,7 @@ impl QuillApp {
         let file_id = item.file_id;
         // The reaction selector is this panel in reaction mode, with its own
         // switch (tdesktop `EmojiListWidget::powerSavingFlag`).
-        let flag = if self.pickers.media_panel.reaction().is_some() {
+        let flag = if self.pickers.media_panel.picks_reaction() {
             quill::power_saving::Flag::EmojiReactions
         } else {
             quill::power_saving::Flag::EmojiPanel
@@ -66,6 +66,9 @@ impl QuillApp {
         let probe = crate::ui::history::press_probe(&pressed);
         let cell = div()
             .id(("panel-custom-emoji", id))
+            .debug_selector(move || {
+                format!("panel-custom-emoji-{}", custom_emoji_id.unwrap_or_default())
+            })
             .relative()
             .size(px(EMOJI_CELL))
             .flex()
@@ -104,11 +107,7 @@ impl QuillApp {
         }
         // The emoji panel's own menu (tdesktop `fillRecentMenu`): Set
         // Status, or Remove Status on the emoji that is the status now.
-        let action = self
-            .pickers
-            .media_panel
-            .reaction()
-            .is_none()
+        let action = (!self.pickers.media_panel.picks_reaction())
             .then(|| self.menu_status_action(custom_emoji_id))
             .flatten();
         match action {
@@ -449,7 +448,7 @@ impl QuillApp {
                     .font_semibold()
                     .child(tr(keys::Q_EMOJI_STATUS_SELECTOR))
                     .into_any_element()
-            } else if self.pickers.media_panel.reaction().is_some() {
+            } else if self.pickers.media_panel.picks_reaction() {
                 div()
                     .px_1()
                     .text_sm()
@@ -482,7 +481,7 @@ impl QuillApp {
                 .child(crate::ui::chrome::list_parts::search_field(
                     Textarea::new(if self.pickers.media_panel.status().is_some() {
                         &self.pickers.status_search_input
-                    } else if self.pickers.media_panel.reaction().is_some() {
+                    } else if self.pickers.media_panel.picks_reaction() {
                         &self.pickers.reaction_search_input
                     } else if tab == PanelTab::Emoji {
                         &self.pickers.emoji_search_input
@@ -524,7 +523,7 @@ impl QuillApp {
                 });
             }
             let strip = (tab == PanelTab::Stickers
-                && self.pickers.media_panel.reaction().is_none()
+                && !self.pickers.media_panel.picks_reaction()
                 && self.panel_query(cx).is_empty())
             .then(|| self.sticker_category_strip(cx))
             .flatten();

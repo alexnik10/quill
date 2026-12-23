@@ -58,26 +58,11 @@ impl QuillApp {
         else {
             return (rows, sections);
         };
-        // Emoji matching the search (variation selectors ignored).
-        let strip = |e: &str| e.replace('\u{fe0f}', "");
-        let matches: Option<std::collections::HashSet<String>> = (!query.is_empty()).then(|| {
-            quill::emoji_catalog::search(None, query)
-                .map(|entry| strip(entry.emoji))
-                .chain(
-                    session
-                        .stickers
-                        .emoji
-                        .keyword_emojis
-                        .for_query(query)
-                        .iter()
-                        .map(|e| strip(e)),
-                )
-                .collect()
-        });
+        let matches = matching_emoji(session, query);
         let wanted = |emoji: &str| {
             matches
                 .as_ref()
-                .is_none_or(|set| set.contains(&strip(emoji)))
+                .is_none_or(|set| set.contains(&emoji.replace('\u{fe0f}', "")))
         };
         let to_cell = |choice: &ReactionChoice| match choice {
             ReactionChoice::Emoji(emoji) => wanted(emoji)
@@ -143,6 +128,43 @@ impl QuillApp {
         if options.allow_custom_emoji {
             push_custom_packs(&mut rows, &mut sections, session, matches.as_ref());
         }
+        (rows, sections)
+    }
+
+    /// The quick reaction's selector: the standard reactions, then the
+    /// installed custom emoji packs. The search filters both.
+    pub(super) fn build_quick_reaction_rows(
+        &self,
+        query: &str,
+    ) -> (Vec<PanelRow>, Vec<PanelSection>) {
+        let mut rows = Vec::new();
+        let mut sections = Vec::new();
+        let Some(session) = self.session() else {
+            return (rows, sections);
+        };
+        let matches = matching_emoji(session, query);
+        let cells: Vec<PanelCell> = crate::ui::reactions::standard_reactions(session)
+            .iter()
+            .filter(|emoji| {
+                matches
+                    .as_ref()
+                    .is_none_or(|set| set.contains(&emoji.replace('\u{fe0f}', "")))
+            })
+            .map(|emoji| PanelCell::Emoji(crate::ui::reactions::emoji_presentation(emoji).into()))
+            .collect();
+        if !cells.is_empty() {
+            sections.push(PanelSection {
+                label: tr(keys::Q_MISC_REACTIONS).into(),
+                icon: SectionIcon::Glyph(gpui_kit::assets::IconName::Heart),
+                first_row: rows.len(),
+            });
+            rows.push(PanelRow::Header {
+                label: tr(keys::Q_MISC_REACTIONS).into(),
+                set_id: None,
+            });
+            push_grid(&mut rows, cells, EMOJI_COLS, false);
+        }
+        push_custom_packs(&mut rows, &mut sections, session, matches.as_ref());
         (rows, sections)
     }
 
@@ -271,6 +293,29 @@ impl QuillApp {
             )
             .into_any_element()
     }
+}
+
+/// The emoji matching `query` (variation selectors ignored); `None` with no
+/// query.
+fn matching_emoji(
+    session: &quill::state::Session,
+    query: &str,
+) -> Option<std::collections::HashSet<String>> {
+    let strip = |e: &str| e.replace('\u{fe0f}', "");
+    (!query.is_empty()).then(|| {
+        quill::emoji_catalog::search(None, query)
+            .map(|entry| strip(entry.emoji))
+            .chain(
+                session
+                    .stickers
+                    .emoji
+                    .keyword_emojis
+                    .for_query(query)
+                    .iter()
+                    .map(|e| strip(e)),
+            )
+            .collect()
+    })
 }
 
 #[cfg(test)]

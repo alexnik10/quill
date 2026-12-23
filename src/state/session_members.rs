@@ -1,5 +1,6 @@
 //! Chat-member and secret-chat acceptors.
 use super::*;
+use crate::telegram::envelope::ChatAvailableReactions;
 
 impl Session {
     /// Whether the current user has Telegram Premium (`user.is_premium`,
@@ -52,6 +53,68 @@ impl Session {
 
     /// `message` may get a reaction: it is sent, and its chat has them
     /// (TDLib `get_dialog_active_reactions` is empty for a secret chat).
+    /// TDLib's name of the standard reaction drawn as `shown` (which may
+    /// carry U+FE0F): from `message`'s options, else the active reactions,
+    /// else `shown` without it.
+    pub fn reaction_name(&self, message: Option<(ChatId, MessageId)>, shown: &str) -> String {
+        let bare = |emoji: &str| emoji.replace('\u{fe0f}', "");
+        let wanted = bare(shown);
+        let offered = message
+            .and_then(|(chat, id)| self.stickers.message_reaction_options.ready_for(chat, id))
+            .map(|options| options.all())
+            .unwrap_or_default();
+        offered
+            .into_iter()
+            .filter_map(|choice| match choice {
+                ReactionChoice::Emoji(emoji) => Some(emoji),
+                ReactionChoice::CustomEmoji(_) => None,
+            })
+            .chain(self.stickers.active_reactions.iter().cloned())
+            .find(|name| bare(name) == wanted)
+            .unwrap_or(wanted)
+    }
+
+    /// Whether the quick reaction `choice` can go on `message`, as far as is
+    /// known (Telegram Desktop `toggleFavoriteReaction`: it must be among
+    /// `LookupPossibleReactions`). `true` when the chat did not say.
+    pub fn quick_reaction_possible(
+        &self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        choice: &ReactionChoice,
+    ) -> bool {
+        // One already on the message can always be joined or taken back.
+        let on_message = self
+            .loaded_message(chat_id, message_id)
+            .is_some_and(|message| {
+                message.reaction_chips().iter().any(|chip| {
+                    ReactionChoice::from_type(&chip.reaction_type).as_ref() == Some(choice)
+                })
+            });
+        if on_message {
+            return true;
+        }
+        if let Some(options) = self
+            .stickers
+            .message_reaction_options
+            .ready_for(chat_id, message_id)
+        {
+            return options.all().contains(choice)
+                || (options.allow_custom_emoji
+                    && matches!(choice, ReactionChoice::CustomEmoji(_)));
+        }
+        match (self.chat_available_reactions(chat_id), choice) {
+            (Some(ChatAvailableReactions::Some { reactions, .. }), _) => reactions
+                .iter()
+                .any(|one| ReactionChoice::from_type(one).as_ref() == Some(choice)),
+            (Some(ChatAvailableReactions::All { .. }), ReactionChoice::Emoji(emoji)) => {
+                let active = &self.stickers.active_reactions;
+                active.is_empty() || active.contains(emoji)
+            }
+            _ => true,
+        }
+    }
+
     pub fn can_react_to(&self, message: &HistoryMessage) -> bool {
         message.can_react() && !self.is_secret_chat(message.chat_id)
     }

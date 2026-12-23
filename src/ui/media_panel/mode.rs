@@ -1,6 +1,6 @@
 //! What the panel is open as: closed, composing (over the composer, the
-//! story viewer's reply bar or a title box), or one of the two selectors
-//! that reuse it, the reaction selector and the emoji status selector.
+//! story viewer's reply bar or a title box), or one of the selectors that
+//! reuse it: reactions to a message, the quick reaction, the emoji status.
 //!
 //! One value, so the panel cannot be both selectors at once (opening the
 //! reaction selector over the status selector left the status target set,
@@ -27,6 +27,10 @@ pub(in crate::ui) enum PanelMode {
     Reaction(ReactionTarget),
     /// The emoji status selector, anchored at the main menu's corner.
     Status(StatusTarget),
+    /// Settings, "Quick reaction", for a Premium account: every reaction
+    /// and the custom emoji packs (tdesktop `FullReactions`), anchored at
+    /// the button that opened it.
+    QuickReaction(Point<Pixels>),
 }
 
 /// What an open panel lists, for the rows' key: the kind of a mode
@@ -36,11 +40,15 @@ pub(super) enum PanelUse {
     Compose,
     Reaction,
     Status,
+    QuickReaction,
 }
 
 impl PanelMode {
     fn selector(self) -> bool {
-        matches!(self, Self::Reaction(_) | Self::Status(_))
+        matches!(
+            self,
+            Self::Reaction(_) | Self::Status(_) | Self::QuickReaction(_)
+        )
     }
 }
 
@@ -67,6 +75,19 @@ impl MediaPanel {
         }
     }
 
+    /// The open panel picks a reaction, for a message or as the quick one.
+    pub(in crate::ui) fn picks_reaction(&self) -> bool {
+        matches!(
+            self.panel_mode,
+            PanelMode::Reaction(_) | PanelMode::QuickReaction(_)
+        )
+    }
+
+    /// The panel picks the quick reaction.
+    pub(in crate::ui) fn quick_reaction(&self) -> bool {
+        matches!(self.panel_mode, PanelMode::QuickReaction(_))
+    }
+
     /// Where the status selector is anchored.
     pub(in crate::ui) fn status(&self) -> Option<StatusTarget> {
         match self.panel_mode {
@@ -80,6 +101,7 @@ impl MediaPanel {
         match self.panel_mode {
             PanelMode::Reaction(_) => PanelUse::Reaction,
             PanelMode::Status(_) => PanelUse::Status,
+            PanelMode::QuickReaction(_) => PanelUse::QuickReaction,
             PanelMode::Closed | PanelMode::Compose | PanelMode::GroupTitle => PanelUse::Compose,
         }
     }
@@ -89,6 +111,7 @@ impl MediaPanel {
         match self.panel_mode {
             PanelMode::Reaction(target) => Some(target.position),
             PanelMode::Status(target) => Some(target.position),
+            PanelMode::QuickReaction(position) => Some(position),
             PanelMode::Closed | PanelMode::Compose | PanelMode::GroupTitle => None,
         }
     }

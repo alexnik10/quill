@@ -44,8 +44,15 @@ pub(super) fn paid_reaction_chip(
     let (chat_id, message_id) = (message.chat_id, message.id);
     let mine = paid.is_chosen;
     let count = group_digits(i64::from(paid.total_count));
+    // Drawn short, with the full number in the tooltip.
+    let count_text = quill::lang::format::short_count(i64::from(paid.total_count));
+    let mut hint = tr(keys::Q_MONEY_SEND_A_STAR_RIGHT_CLICK).to_string();
+    if count_text != paid.total_count.to_string() {
+        hint = format!("{hint}\n\u{2b50} {count}");
+    }
     div()
         .id(("paid-reaction-chip", message_id.0 as u64))
+        .debug_selector(move || format!("paid-reaction-chip-{}", message_id.0))
         .map(|this| super::history::chip_box(this, false, false))
         .text_xs()
         .role(gpui_kit::Role::Button)
@@ -63,9 +70,8 @@ pub(super) fn paid_reaction_chip(
             this.bg(bg_subtle()).border_color(warning().opacity(0.5))
         })
         .text_color(text_primary())
-        .tooltip(|window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tr(keys::Q_MONEY_SEND_A_STAR_RIGHT_CLICK))
-                .build(window, cx)
+        .tooltip(move |window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
         })
         .on_mouse_down(
             MouseButton::Right,
@@ -86,6 +92,6 @@ pub(super) fn paid_reaction_chip(
                 .line_height(px(18.))
                 .child("\u{2B50}"),
         )
-        .child(count)
+        .child(count_text)
         .into_any_element()
 }

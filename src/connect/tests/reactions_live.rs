@@ -543,3 +543,39 @@ fn a_custom_reaction_on_screen_fetches_its_effect_ahead() {
 fn with_effects_off_no_effect_is_fetched() {
     assert_eq!(effect_downloads(false), 0);
 }
+
+/// The settings row draws a custom quick reaction, so its sticker is asked
+/// for: after a start, and after a pick.
+#[test]
+fn a_custom_quick_reaction_has_its_sticker_asked_for() {
+    let (mut driver, recorder, sink, seq) = driver();
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        r#"{"@type":"updateDefaultReactionType","reaction_type":{"@type":"reactionTypeCustomEmoji","custom_emoji_id":"900"}}"#,
+    );
+    let asked = sent_request(&recorder, "getCustomEmojiStickers");
+    assert_eq!(asked["custom_emoji_ids"], serde_json::json!(["900"]));
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        &format!(
+            r#"{{"@type":"stickers","@extra":{},"stickers":[]}}"#,
+            asked["@extra"]
+        ),
+    );
+
+    let request = driver
+        .set_default_reaction(&ReactionChoice::CustomEmoji(901))
+        .unwrap();
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, request.0),
+    );
+    let asked = sent_request(&recorder, "getCustomEmojiStickers");
+    assert_eq!(asked["custom_emoji_ids"], serde_json::json!(["901"]));
+}

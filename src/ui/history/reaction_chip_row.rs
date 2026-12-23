@@ -178,6 +178,8 @@ fn reaction_chip_row(
             continue;
         };
         let count = chip.total_count;
+        // Telegram Desktop `InlineList::setButtonCount`.
+        let count_text = quill::lang::format::short_count(i64::from(count));
         let chosen = chip.is_chosen;
         let reactors: Vec<(String, Option<PathBuf>)> = photos
             .get(index)
@@ -289,7 +291,7 @@ fn reaction_chip_row(
                 if are_tags {
                     this
                 } else if reactors.is_empty() {
-                    this.child(count.to_string())
+                    this.child(count_text)
                 } else {
                     let fill = if chosen {
                         accent_strong().into()
