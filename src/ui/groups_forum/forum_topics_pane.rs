@@ -33,12 +33,7 @@ impl QuillApp {
             .px_3()
             .pt_2();
         if topics.is_empty() {
-            return pane_placeholder(
-                tr(keys::Q_PEOPLE_NO_TOPICS_YET),
-                tr(keys::Q_PEOPLE_THE_TOPIC_LIST_ARRIVES_VIA),
-                cx,
-            )
-            .into_any_element();
+            return self.forum_topics_absent(open, cx);
         }
         list = list.child(
             div()
@@ -53,6 +48,51 @@ impl QuillApp {
             list = list.child(self.forum_topic_row(chat_id, topic, selected, cx));
         }
         list.into_any_element()
+    }
+
+    /// No rows to list: the list is on its way, it failed, or the forum
+    /// has no topic. Only an answer says "No topics yet".
+    fn forum_topics_absent(&self, open: Option<ChatId>, cx: &mut Context<Self>) -> AnyElement {
+        let chat_id = open.unwrap_or(ChatId(0));
+        let (listed, failed) = self.session().map_or((false, false), |s| {
+            (
+                s.threads.forum_topics.contains_key(&chat_id.0),
+                s.threads.forum_topics_failed(chat_id.0),
+            )
+        });
+        let (selector, text) = if listed {
+            ("forum-topics-empty", keys::Q_PEOPLE_NO_TOPICS_YET)
+        } else if failed {
+            (
+                "forum-topics-failed",
+                keys::Q_CHATLIST_TOPICS_COULD_NOT_LOAD,
+            )
+        } else {
+            ("forum-topics-loading", keys::CONTACTS_LOADING)
+        };
+        div()
+            .id(selector)
+            .debug_selector(move || selector.into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .items_start()
+            .p_6()
+            .gap_2()
+            .child(div().font_semibold().child(tr(text)))
+            .when(failed && !listed, |this| {
+                this.child(
+                    div().debug_selector(|| "forum-topics-retry".into()).child(
+                        Button::new("forum-topics-retry")
+                            .label(tr(keys::Q_MEDIA_RETRY))
+                            .ghost()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.retry_forum_topics(chat_id, cx);
+                            })),
+                    ),
+                )
+            })
+            .into_any_element()
     }
 
     /// The topic row's context menu: Pin / Unpin for those who manage
@@ -179,6 +219,10 @@ impl QuillApp {
         let count = open
             .and_then(|id| self.session().map(|s| s.ordered_forum_topics(id).len()))
             .unwrap_or(0);
+        let listed = open.is_some_and(|id| {
+            self.session()
+                .is_some_and(|s| s.threads.forum_topics.contains_key(&id.0))
+        });
         let chrome = self.chrome();
         let gutter = chrome.metrics.gutter;
         let slot = div()
@@ -243,12 +287,16 @@ impl QuillApp {
                             .flex_col()
                             .min_w_0()
                             .child(div().font_semibold().truncate().child(title))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(trn(keys::Q_PEOPLE_TOPICS_COUNT, count as i64)),
-                            ),
+                            // A count only once the list answered: "0 topics"
+                            // while it loads is wrong.
+                            .when(listed, |this| {
+                                this.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(trn(keys::Q_PEOPLE_TOPICS_COUNT, count as i64)),
+                                )
+                            }),
                     ),
             )
             .child(self.section_swipe_listener(SwipeSurface::ForumColumn, cx))

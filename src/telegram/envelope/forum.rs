@@ -48,6 +48,7 @@ pub struct ForumTopic {
     pub unread_mention_count: i32,
     /// `forumTopic.unread_reaction_count` — gates "Read all reactions".
     pub unread_reaction_count: i32,
+    pub unread_poll_vote_count: i32,
     /// `forumTopicInfo.creation_date` (Unix time, 0 = unknown).
     pub creation_date: i32,
     /// `forumTopicInfo.creator_id`.
@@ -115,6 +116,7 @@ pub struct ForumTopicUpdate {
     pub notification_settings: ChatNotificationSettings,
     pub unread_mention_count: i32,
     pub unread_reaction_count: i32,
+    pub unread_poll_vote_count: i32,
     /// `updateForumTopic.draft_message` (schema 1.8.68, line 11028).
     pub draft: Option<ChatDraft>,
 }
@@ -166,6 +168,7 @@ pub(crate) fn parse_forum_topic_update(value: &Value) -> Option<ForumTopicUpdate
         notification_settings: parse_chat_notification_settings(value.get("notification_settings")),
         unread_mention_count: int53_or_zero(value.get("unread_mention_count")).sat_i32(),
         unread_reaction_count: int53_or_zero(value.get("unread_reaction_count")).sat_i32(),
+        unread_poll_vote_count: int53_or_zero(value.get("unread_poll_vote_count")).sat_i32(),
         draft: parse_chat_draft(value.get("draft_message")),
     })
 }
@@ -228,6 +231,7 @@ pub(crate) fn parse_forum_topic(value: &Value) -> Option<ForumTopic> {
         notification_settings: parse_chat_notification_settings(value.get("notification_settings")),
         unread_mention_count: int53_or_zero(value.get("unread_mention_count")).sat_i32(),
         unread_reaction_count: int53_or_zero(value.get("unread_reaction_count")).sat_i32(),
+        unread_poll_vote_count: int53_or_zero(value.get("unread_poll_vote_count")).sat_i32(),
         creation_date: info
             .get("creation_date")
             .and_then(Value::as_i64)

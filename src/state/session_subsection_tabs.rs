@@ -446,6 +446,7 @@ fn apply_topic_info(topics: &mut Vec<ForumTopic>, info: ForumTopicInfoUpdate) {
         notification_settings: Default::default(),
         unread_mention_count: 0,
         unread_reaction_count: 0,
+        unread_poll_vote_count: 0,
         creation_date: info.creation_date,
         creator: info.creator,
         is_outgoing: info.is_outgoing,
@@ -467,6 +468,7 @@ impl Session {
                 topic.notification_settings = update.notification_settings;
                 topic.unread_mention_count = update.unread_mention_count;
                 topic.unread_reaction_count = update.unread_reaction_count;
+                topic.unread_poll_vote_count = update.unread_poll_vote_count;
                 if update.last_read_inbox_message_id > topic.last_read_inbox_message_id {
                     topic.last_read_inbox_message_id = update.last_read_inbox_message_id;
                     settle_topic_unread(topic);

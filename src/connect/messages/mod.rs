@@ -243,6 +243,15 @@ impl<S: JsonSender> ConnectDriver<S> {
         let Some(chat_id) = self.session.open_chat_id() else {
             return Err(ConnectSendError::InvalidRequest);
         };
+        // In a topic the button goes by that topic (Telegram Desktop
+        // `ChatWidget::cornerButtonsThread`): its first unread, else its
+        // latest.
+        if let Some(topic) = self.session.corner_topic(chat_id) {
+            return match self.session.topic_unread_anchor(chat_id, topic) {
+                Some(read) => self.jump_to_message_with(read, crate::state::DateJumpMode::Next),
+                None => self.topic_jump_to_latest(),
+            };
+        }
         match self.session.show_first_unread(chat_id) {
             Some(true) => Ok(None),
             Some(false) => self.fetch_history(),

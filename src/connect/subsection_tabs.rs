@@ -136,6 +136,26 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
     }
 
+    /// A topic open in a view but not in its forum's loaded list (which
+    /// holds one page) is asked for, so its row and corner counts show.
+    pub(crate) fn ask_unlisted_open_topics(&mut self) {
+        let unlisted: Vec<(ChatId, i32)> = self
+            .session
+            .views_shown()
+            .filter_map(|view| Some((view.open_chat?, view.open_topic?)))
+            .filter(|(chat_id, topic)| {
+                self.session
+                    .threads
+                    .forum_topics
+                    .get(&chat_id.0)
+                    .is_some_and(|list| list.iter().all(|t| t.forum_topic_id != *topic))
+            })
+            .collect();
+        for target in unlisted {
+            self.maybe_refresh_forum_topic(Some(target));
+        }
+    }
+
     /// `getForumTopic` for one topic of a loaded topic list, so its unread
     /// count and read position come from TDLib (deduped while in flight).
     pub(crate) fn maybe_refresh_forum_topic(&mut self, target: Option<(ChatId, i32)>) {

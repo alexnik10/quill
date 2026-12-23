@@ -449,7 +449,6 @@
 "qll_people_the_contact" = "该联系人";
 "qll_people_the_group" = "该群组";
 "qll_people_the_group_chat_will_be" = "群聊会被分成由管理员或用户创建的话题。群组会先升级为超级群组。";
-"qll_people_the_topic_list_arrives_via" = "话题列表是通过 getForumTopics 取的。";
 "qll_people_the_year_is_optional_your" = "年份可以不填。联系人会在你的个人资料里看到你的生日。";
 "qll_people_they_will_become_a_regular" = "他们会变成普通成员，管理员权限全部收回。";
 "qll_people_this_chat" = "此聊天";

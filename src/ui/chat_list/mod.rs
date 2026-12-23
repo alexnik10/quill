@@ -250,7 +250,7 @@ impl QuillApp {
             // window already.
             session.open_chat(chat_id);
             if let quill::state::HistoryOpen::Message(message_id) = open {
-                let _ = session.begin_chat_search_jump(message_id);
+                session.begin_jump_from(message_id, quill::state::JumpOrigin::Outside);
             }
         }
         if reselect {

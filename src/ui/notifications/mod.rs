@@ -342,7 +342,7 @@ impl QuillApp {
     /// that opens a box or a link names the window its request carried
     /// (`as_asked_by`), and one that carried none shows in the window of
     /// the last press (`chat_window::dialog_hosts`).
-    pub(super) fn poll_pass(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(in crate::ui) fn poll_pass(&mut self, cx: &mut Context<Self>) -> bool {
         self.unasked(|this| this.poll_live(cx))
     }
 

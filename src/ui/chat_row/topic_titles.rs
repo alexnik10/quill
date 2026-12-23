@@ -181,7 +181,7 @@ impl QuillApp {
     /// The row's topic list is asked for again after it failed.
     pub(in crate::ui) fn retry_forum_topics(&mut self, chat_id: ChatId, cx: &mut Context<Self>) {
         if let Some(live) = self.live.as_mut() {
-            let _ = live.driver.load_forum_topics(chat_id);
+            let _ = live.driver.retry_forum_topics(chat_id);
         }
         cx.notify();
     }

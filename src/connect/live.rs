@@ -67,7 +67,8 @@ pub struct LiveConnect {
     /// When this client started: a hand-off to the background keeps the
     /// give-up clock of a connect that is still going.
     pub started: Instant,
-    _live: LiveTdJson,
+    /// `None` only for a test's recording client ([`LiveConnect::stub`]).
+    _live: Option<LiveTdJson>,
 }
 
 impl LiveConnect {
@@ -185,11 +186,14 @@ impl LiveConnect {
     /// no request id, so its answer is ignored; the chats arrive as updates
     /// and the driver pages on from its own `loadChats` after `Ready`.
     fn load_chats_when_ready(&self) {
-        let api = self._live.api.clone();
-        let client_id = self._live.client_id;
+        let Some(live) = self._live.as_ref() else {
+            return;
+        };
+        let api = live.api.clone();
+        let client_id = live.client_id;
         crate::telegram::hub::LAUNCH_CHATS.claim(client_id);
         let request = crate::telegram::requests::load_chats_untracked(MAIN_CHAT_LOAD_LIMIT);
-        self._live.hub.routes().on_ready(
+        live.hub.routes().on_ready(
             client_id,
             Box::new(move || {
                 let _ = api.send(client_id, &request);
@@ -327,6 +331,9 @@ fn open_prepared_client(
         driver,
         bridge,
         started: Instant::now(),
-        _live: live,
+        _live: Some(live),
     })
 }
+
+#[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]
+mod stub;

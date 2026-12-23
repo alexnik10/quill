@@ -30,6 +30,9 @@ pub struct ViewJump {
     pub chat_id: ChatId,
     pub message_id: MessageId,
     pub mode: DateJumpMode,
+    /// The forum topic the question was asked about, for one that was: the
+    /// answer lands only while that topic is still open.
+    pub topic: Option<i32>,
 }
 
 impl ViewJump {
@@ -45,6 +48,7 @@ impl ViewJump {
             chat_id: pending.chat_id?,
             message_id,
             mode,
+            topic: pending.forum_topic_id(),
         })
     }
 }

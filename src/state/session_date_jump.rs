@@ -323,7 +323,7 @@ impl Session {
                 chat_id,
                 mode,
             });
-        let need = self.begin_jump(message_id, then);
+        let need = self.begin_jump(message_id, then, JumpOrigin::View);
         if need == ChatSearchJumpNeed::AlreadyReady
             && let JumpLanding::Date { chat_id, mode } = then
         {
@@ -343,6 +343,21 @@ impl Session {
         // The view moved to another chat since the jump began: its window
         // is not the one the jump was for.
         if self.search.chat_search.chat_id().or(self.open_chat_id()) != Some(chat_id) {
+            return;
+        }
+        // A date picked in a topic is resolved among the topic's rows.
+        if let JumpView::Topic(topic) = self.current_jump_view(chat_id) {
+            let rows = self.threads.topic_histories.get(&(chat_id.0, topic));
+            let target = rows.and_then(|history| {
+                let after = message_id.0.saturating_add(1);
+                history.messages.range(after..).next().map(|(id, _)| *id)
+            });
+            if let Some(id) = target {
+                self.search.chat_search.jump = ChatSearchJump::Ready {
+                    message_id: MessageId(id),
+                };
+                self.search.chat_search.jump_serial += 1;
+            }
             return;
         }
         let Some(history) = self.histories.get(&chat_id.0) else {

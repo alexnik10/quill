@@ -1,7 +1,11 @@
 //! Connect driver: shared media, in-chat search, the history calendar and message jumps.
 use super::*;
 use crate::state::ChatSearchCursor;
-use crate::telegram::requests::search_secret_messages;
+use crate::state::{JUMP_OFFSET, JUMP_PAGE, JumpOrigin};
+use crate::telegram::requests::{
+    get_forum_topic_history, get_message, get_message_thread_history,
+    get_saved_messages_topic_history, search_secret_messages,
+};
 
 impl<S: JsonSender> ConnectDriver<S> {
     /// tdesktop `searchInChat` when history is focused (`Command::Search` / Ctrl+F).
@@ -190,6 +194,10 @@ impl<S: JsonSender> ConnectDriver<S> {
         message_id: MessageId,
     ) -> Result<Option<RequestId>, ConnectSendError> {
         self.session.media.shared_media.close();
+        // The gallery's "Go To Message" keeps a list that can show the
+        // message (tdesktop `JumpToMessageClickHandler` names an origin, so
+        // `MainWidget::showMessage` stays in the shown history or topic):
+        // a forum read as one list stays one list.
         self.jump_to_chat_search_message(message_id)
     }
 
@@ -648,11 +656,27 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
     }
 
+    /// Jump from a control of the open view ([`JumpOrigin::View`]).
     pub fn jump_to_chat_search_message(
         &mut self,
         message_id: MessageId,
     ) -> Result<Option<RequestId>, ConnectSendError> {
         self.jump_to_message_with(message_id, DateJumpMode::Exact)
+    }
+
+    /// Jump from anywhere else: shared media, the media viewer, search,
+    /// links, notifications ([`JumpOrigin::Outside`]).
+    pub fn jump_to_message_from_outside(
+        &mut self,
+        message_id: MessageId,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let need = self
+            .session
+            .begin_jump_from(message_id, JumpOrigin::Outside);
+        self.send_jump(need, message_id)
     }
 
     /// The shared jump pipeline; `mode` retargets a date jump once the
@@ -665,10 +689,118 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        match self.session.begin_date_jump(message_id, mode) {
-            ChatSearchJumpNeed::AlreadyReady | ChatSearchJumpNeed::Missing => Ok(None),
+        let need = self.session.begin_date_jump(message_id, mode);
+        self.send_jump(need, message_id)
+    }
+
+    /// Retry of a topic list that failed: asked again, once.
+    pub fn retry_forum_topics(&mut self, chat_id: ChatId) -> Result<(), ConnectSendError> {
+        self.session.threads.forum_topics.clear_failure(chat_id.0);
+        self.load_forum_topics(chat_id)
+    }
+
+    /// The jump found nothing, once; true when the UI should say so. A view
+    /// the jump left with no rows asks for its latest messages.
+    pub fn settle_missed_jump(&mut self) -> bool {
+        if !self.session.take_missing_jump() {
+            return false;
+        }
+        let Some(chat_id) = self.session.open_chat_id() else {
+            return true;
+        };
+        let empty = self
+            .session
+            .shown_history(chat_id)
+            .is_none_or(|rows| rows.keys().next().is_none());
+        if empty {
+            if self.session.open_forum_topic().is_some() {
+                let _ = self.fetch_topic_history();
+            } else if self.session.thread_for_chat(chat_id).is_none() {
+                let _ = self.fetch_history();
+            }
+        }
+        true
+    }
+
+    /// Carry on a jump that waits for its view to move (or for the next
+    /// page of a sublist). The UI saves the composer draft before this.
+    pub fn advance_jump(&mut self) -> Result<Option<RequestId>, ConnectSendError> {
+        let Some(message_id) = self.session.search.chat_search.jump.message_id() else {
+            return Ok(None);
+        };
+        if self.session.jump_move().is_none() {
+            return Ok(None);
+        }
+        let need = self.session.move_to_jump();
+        // A topic the view just opened asks for what it shows beside its
+        // rows; the page around the target goes below.
+        let _ = self.maybe_download_open_thumbs();
+        let _ = self.maybe_download_open_chat_media();
+        // The topic list holds its first page only.
+        self.ask_unlisted_open_topics();
+        self.send_jump(need, message_id)
+    }
+
+    fn send_jump(
+        &mut self,
+        need: ChatSearchJumpNeed,
+        message_id: MessageId,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        let (request, json) = match need {
+            ChatSearchJumpNeed::AlreadyReady
+            | ChatSearchJumpNeed::Missing
+            | ChatSearchJumpNeed::Move => return Ok(None),
             ChatSearchJumpNeed::LoadAround { request, chat_id } => {
-                self.send_history_around(request, chat_id, message_id)
+                return self.send_history_around(request, chat_id, message_id);
+            }
+            ChatSearchJumpNeed::Locate { request, chat_id } => {
+                (request, get_message(request, chat_id, message_id))
+            }
+            ChatSearchJumpNeed::LoadTopic {
+                request,
+                chat_id,
+                topic,
+            } => (
+                request,
+                get_forum_topic_history(
+                    request,
+                    chat_id,
+                    topic,
+                    message_id,
+                    JUMP_OFFSET,
+                    JUMP_PAGE,
+                ),
+            ),
+            ChatSearchJumpNeed::LoadThread {
+                request,
+                chat_id,
+                message_id: root,
+            } => (
+                request,
+                get_message_thread_history(
+                    request,
+                    chat_id,
+                    root,
+                    message_id,
+                    JUMP_OFFSET,
+                    JUMP_PAGE,
+                ),
+            ),
+            ChatSearchJumpNeed::SeekSublist {
+                request,
+                topic_id,
+                from,
+            } => (
+                request,
+                get_saved_messages_topic_history(request, topic_id, from.0, 0, 100),
+            ),
+        };
+        match self.sender.send_json(&json) {
+            Ok(()) => Ok(Some(request)),
+            Err(err) => {
+                self.session.requests.take(request);
+                self.session.fail_jump_request(request);
+                Err(err)
             }
         }
     }

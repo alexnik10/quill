@@ -275,7 +275,9 @@ fn match_ranges(text: &str, query: &str) -> Vec<std::ops::Range<usize>> {
 pub(super) fn chat_search_jump_note(session: &Session) -> StatusNote {
     match session.search.chat_search.jump {
         ChatSearchJump::None | ChatSearchJump::Ready { .. } => StatusNote::silent(""),
-        ChatSearchJump::Loading { .. } => StatusNote::silent(tr(keys::Q_CHAT_LOADING_MESSAGE)),
+        ChatSearchJump::Loading { .. }
+        | ChatSearchJump::Locating { .. }
+        | ChatSearchJump::Move { .. } => StatusNote::silent(tr(keys::Q_CHAT_LOADING_MESSAGE)),
         ChatSearchJump::Missing { .. } => {
             StatusNote::error(tr(keys::Q_CHAT_THIS_MESSAGE_IS_UNAVAILABLE))
         }

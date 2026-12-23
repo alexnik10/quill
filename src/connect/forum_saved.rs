@@ -10,9 +10,10 @@ use crate::telegram::requests::{
     create_bot_thread, create_forum_topic_with_icon, delete_saved_messages_topic_history,
     edit_forum_topic_with_icon, get_forum_topic, get_forum_topic_default_icons,
     get_forum_topic_link, get_saved_messages_tags, get_saved_messages_topic_history,
-    load_saved_messages_topics, read_all_forum_topic_mentions, read_all_forum_topic_reactions,
-    search_saved_messages, set_pinned_forum_topics, set_saved_messages_tag_label,
-    toggle_chat_view_as_topics, toggle_saved_messages_topic_pinned, unpin_all_forum_topic_messages,
+    load_saved_messages_topics, read_all_forum_topic_mentions, read_all_forum_topic_poll_votes,
+    read_all_forum_topic_reactions, search_saved_messages, set_pinned_forum_topics,
+    set_saved_messages_tag_label, toggle_chat_view_as_topics, toggle_saved_messages_topic_pinned,
+    unpin_all_forum_topic_messages,
 };
 
 type Sent = Result<Option<RequestId>, ConnectSendError>;
@@ -161,6 +162,21 @@ impl<S: JsonSender> ConnectDriver<S> {
             RequestPurpose::Threads(ThreadsPurpose::ReadAllForumTopicReactions { forum_topic_id });
         let sent = self.send_purpose(purpose, Some(chat_id), |extra| {
             read_all_forum_topic_reactions(extra, chat_id, forum_topic_id)
+        })?;
+        self.refetch_topic(chat_id, forum_topic_id);
+        Ok(sent)
+    }
+
+    /// "Mark all poll votes as read" in one topic.
+    pub fn read_all_forum_topic_poll_votes(
+        &mut self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+    ) -> Sent {
+        let purpose =
+            RequestPurpose::Threads(ThreadsPurpose::ReadAllForumTopicPollVotes { forum_topic_id });
+        let sent = self.send_purpose(purpose, Some(chat_id), |extra| {
+            read_all_forum_topic_poll_votes(extra, chat_id, forum_topic_id)
         })?;
         self.refetch_topic(chat_id, forum_topic_id);
         Ok(sent)

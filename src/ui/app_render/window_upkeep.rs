@@ -36,6 +36,8 @@ impl QuillApp {
         self.fetch_missing_reply_target();
         // A chat marked as unread while this window showed it.
         self.leave_chat_marked_unread(window, cx);
+        // A jump whose message is in another topic or thread.
+        self.jump_upkeep(cx);
         // What was open for a chat the view no longer shows goes.
         self.sync_chat_ui(cx);
         // A menu whose message or chat is gone closes with it.

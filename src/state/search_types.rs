@@ -597,6 +597,22 @@ pub enum ChatSearchJump {
     Ready {
         message_id: MessageId,
     },
+    /// `getMessage` is out as `request` to learn which topic or thread the
+    /// target is in. `from` is the view the jump was asked in.
+    Locating {
+        request: RequestId,
+        message_id: MessageId,
+        from: JumpView,
+        then: JumpLanding,
+    },
+    /// The view has to move from `from` to `to` before the jump goes on
+    /// (`Session::move_to_jump`, after the UI saved the draft).
+    Move {
+        message_id: MessageId,
+        from: JumpView,
+        to: JumpView,
+        then: JumpLanding,
+    },
     /// Deleted (tombstone) or inaccessible after the around-load returned.
     Missing {
         message_id: MessageId,
@@ -608,6 +624,8 @@ impl ChatSearchJump {
         match self {
             Self::None => None,
             Self::Loading { message_id, .. }
+            | Self::Locating { message_id, .. }
+            | Self::Move { message_id, .. }
             | Self::Ready { message_id }
             | Self::Missing { message_id } => Some(message_id),
         }
@@ -656,6 +674,31 @@ pub enum ChatSearchJumpNeed {
     LoadAround {
         request: RequestId,
         chat_id: ChatId,
+    },
+    /// `getMessage` is to be sent as `request` (the jump is `Locating`).
+    Locate {
+        request: RequestId,
+        chat_id: ChatId,
+    },
+    /// The view moves first; nothing to send yet.
+    Move,
+    /// The page around the target in the open topic is to be sent.
+    LoadTopic {
+        request: RequestId,
+        chat_id: ChatId,
+        topic: i32,
+    },
+    /// The same for the open thread of `message_id` in `chat_id`.
+    LoadThread {
+        request: RequestId,
+        chat_id: ChatId,
+        message_id: MessageId,
+    },
+    /// The next older page of the open Saved Messages sublist.
+    SeekSublist {
+        request: RequestId,
+        topic_id: i64,
+        from: MessageId,
     },
 }
 

@@ -109,6 +109,22 @@ impl ReceiveBridge {
         }
     }
 
+    /// A bridge the caller fills itself, on its own thread
+    /// (`LiveConnect::stub`): what is sent is queued when `send` returns.
+    #[cfg(feature = "test-support")]
+    pub fn manual() -> (Sender<OwnedEnvelope>, Self) {
+        let (tx_out, rx) = mpsc::channel();
+        let (tx_cmd, _rx_cmd) = mpsc::channel();
+        let bridge = Self {
+            rx,
+            tx_cmd,
+            seq: Arc::new(AtomicU64::new(0)),
+            stopped: Arc::new(AtomicBool::new(false)),
+            feed: BridgeFeed::Closed,
+        };
+        (tx_out, bridge)
+    }
+
     /// The receive loop ended without a shutdown request, so no more
     /// envelopes will arrive. Queued envelopes may still be drained first.
     pub fn stopped_unexpectedly(&self) -> bool {

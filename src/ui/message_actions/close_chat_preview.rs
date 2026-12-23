@@ -966,7 +966,9 @@ impl QuillApp {
                     self.set_note(chat_search_jump_note(session));
                 }
             }
-            GoToTarget::SameChat { message_id } => self.jump_to_pinned_message(message_id, cx),
+            GoToTarget::SameChat { message_id } => {
+                self.jump_to_message_from_outside(message_id, cx)
+            }
         }
     }
 

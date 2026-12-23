@@ -237,6 +237,7 @@ fn forum_of_13(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
             notification_settings: Default::default(),
             unread_mention_count: 0,
             unread_reaction_count: 0,
+            unread_poll_vote_count: 0,
             creation_date: 0,
             creator: None,
             is_outgoing: false,

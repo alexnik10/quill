@@ -516,7 +516,7 @@ impl QuillApp {
             return;
         };
         if self.open_chat_id() == Some(chat) {
-            self.jump_to_pinned_message(id, cx);
+            self.jump_to_message_from_outside(id, cx);
             return;
         }
         let open = super::chat_window::ChatOpen::new(chat).at(id);

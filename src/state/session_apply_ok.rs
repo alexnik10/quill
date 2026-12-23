@@ -50,8 +50,7 @@ impl Session {
                 RequestPurpose::Settings(SettingsPurpose::SetSenderBlockList { .. })
             )
         {
-            // A block or unblock was answered: it is no longer out, and a
-            // page it replaced is asked again.
+            // Answered: a page the block or unblock replaced is asked again.
             self.settings.block_note.settled(pending.id);
             self.settings.block_change_landed(Some(pending.id));
         }
@@ -63,6 +62,7 @@ impl Session {
                         | RequestPurpose::Threads(
                             ThreadsPurpose::ReadAllForumTopicMentions { .. }
                                 | ThreadsPurpose::ReadAllForumTopicReactions { .. }
+                                | ThreadsPurpose::ReadAllForumTopicPollVotes { .. }
                                 | ThreadsPurpose::UnpinAllForumTopicMessages { .. }
                         )
                 )

@@ -65,6 +65,21 @@ pub fn set_pinned_forum_topics(extra: RequestId, chat_id: ChatId, topic_ids: &[i
     .to_string()
 }
 
+/// `readAllForumTopicPollVotes chat_id:int53 forum_topic_id:int32 = Ok;`
+pub fn read_all_forum_topic_poll_votes(
+    extra: RequestId,
+    chat_id: ChatId,
+    forum_topic_id: i32,
+) -> String {
+    json!({
+        "@type": "readAllForumTopicPollVotes",
+        "@extra": extra.as_extra(),
+        "chat_id": chat_id.0,
+        "forum_topic_id": forum_topic_id,
+    })
+    .to_string()
+}
+
 /// `readAllForumTopicMentions chat_id:int53 forum_topic_id:int32 = Ok;`
 pub fn read_all_forum_topic_mentions(
     extra: RequestId,

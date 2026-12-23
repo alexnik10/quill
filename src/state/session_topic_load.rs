@@ -20,6 +20,7 @@ impl Session {
         if self.topic_history_load_failed(chat_id, forum_topic_id) {
             return false;
         }
+        let around = self.topic_around_in_flight(chat_id, forum_topic_id);
         match self
             .threads
             .topic_histories
@@ -27,7 +28,8 @@ impl Session {
         {
             None => true,
             Some(history) => {
-                history.messages.is_empty() && !history.loaded_complete() && history.asking_older()
+                history.messages.is_empty()
+                    && (around || (!history.loaded_complete() && history.asking_older()))
             }
         }
     }

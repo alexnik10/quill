@@ -76,8 +76,7 @@ pub struct MessageExtras {
     pub summary_language: Option<String>,
 }
 
-/// `messageTopic*` (TDLib 1.8.67, lines 3001–3010). Saved-messages topics
-/// are not modelled.
+/// `messageTopic*` (TDLib 1.8.67, lines 3001–3010).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MessageTopic {
     /// `messageTopicForum`: the `forum_topic_id` a reply goes to. Parity
@@ -89,6 +88,8 @@ pub enum MessageTopic {
     /// `messageTopicDirectMessages`: `direct_messages_chat_topic_id` (schema
     /// line 3317). A reply to a suggestion goes to the same topic.
     DirectMessages(i64),
+    /// `messageTopicSavedMessages`: the Saved Messages sublist.
+    SavedMessages(i64),
 }
 
 impl ParsedMessage {
@@ -764,9 +765,15 @@ pub(crate) fn parse_topic(value: Option<&Value>) -> Option<MessageTopic> {
     if let Some(id) = parse_message_thread_topic(Some(value)) {
         return Some(MessageTopic::Thread(id));
     }
-    (value.get("@type").and_then(Value::as_str) == Some("messageTopicDirectMessages")).then(|| {
-        MessageTopic::DirectMessages(int53_or_zero(value.get("direct_messages_chat_topic_id")))
-    })
+    match value.get("@type").and_then(Value::as_str) {
+        Some("messageTopicDirectMessages") => Some(MessageTopic::DirectMessages(int53_or_zero(
+            value.get("direct_messages_chat_topic_id"),
+        ))),
+        Some("messageTopicSavedMessages") => Some(MessageTopic::SavedMessages(int53_or_zero(
+            value.get("saved_messages_topic_id"),
+        ))),
+        _ => None,
+    }
 }
 
 /// A `factCheck` (null or absent: none). An empty text is no fact check.

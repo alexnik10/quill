@@ -234,6 +234,7 @@ impl Session {
                 if let Some(pending) = pending
                     && let Some(chat_id) = pending.chat_id
                     && !self.history_request_stale(pending)
+                    && !self.jump_failed_over_rows(pending)
                 {
                     // R5: the empty window shows "Couldn't load messages ·
                     // Retry" instead of a skeleton that never settles.
@@ -448,6 +449,11 @@ impl Session {
             && pending.purpose == RequestPurpose::GetHistoryAround
         {
             self.finish_history_around(pending, seq);
+        }
+        if let Some(pending) = pending
+            && pending.purpose == RequestPurpose::Messages(MessagesPurpose::LocateJump)
+        {
+            self.fail_jump_request(pending.id);
         }
         // A failed share box search ends that half with nothing found, as
         // "Add People" does, so the box says "No matching chats" instead of

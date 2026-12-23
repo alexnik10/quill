@@ -32,6 +32,13 @@ impl Session {
             })) if err.premium_limit == Some(PremiumLimitKind::Pins) => {
                 self.open_premium_limit(PremiumLimitKind::SavedPins, 0);
             }
+            Some(RequestPurpose::Threads(
+                ThreadsPurpose::GetViewAround | ThreadsPurpose::GetThreadAround { .. },
+            )) => {
+                if let Some(pending) = pending {
+                    self.fail_view_around(pending);
+                }
+            }
             Some(RequestPurpose::GetTopicHistory | RequestPurpose::GetTopicHistoryNewer) => {
                 if let Some(pending) = pending {
                     self.fail_topic_page(pending);
@@ -127,6 +134,7 @@ impl Session {
                 | RequestPurpose::SetPinnedForumTopics
                 | RequestPurpose::Threads(ThreadsPurpose::ReadAllForumTopicMentions { .. })
                 | RequestPurpose::Threads(ThreadsPurpose::ReadAllForumTopicReactions { .. })
+                | RequestPurpose::Threads(ThreadsPurpose::ReadAllForumTopicPollVotes { .. })
                 | RequestPurpose::Threads(ThreadsPurpose::UnpinAllForumTopicMessages { .. })
                 | RequestPurpose::Threads(ThreadsPurpose::DeleteSavedMessagesTopicHistory { .. })
                 | RequestPurpose::Threads(ThreadsPurpose::ToggleSavedMessagesTopicPinned { .. })

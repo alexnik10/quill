@@ -444,3 +444,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]
+#[path = "ffi_recording.rs"]
+mod recording;

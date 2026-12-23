@@ -159,6 +159,7 @@ fn a_refused_topic_refetch_leaves_the_mention_badge_cleared_by_the_read_ok() {
         notification_settings: ChatNotificationSettings::default(),
         unread_mention_count: 3,
         unread_reaction_count: 0,
+        unread_poll_vote_count: 0,
         creation_date: 0,
         creator: None,
         is_outgoing: false,

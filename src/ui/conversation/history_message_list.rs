@@ -114,6 +114,10 @@ impl QuillApp {
         };
         let unread_count = match &thread_window {
             Some(thread) => thread.unread_count,
+            None if viewed_topic.is_some() => chat
+                .zip(viewed_topic)
+                .and_then(|(chat, topic)| session.map(|s| s.topic_unread(chat.id, topic)))
+                .unwrap_or(0),
             None => chat.map_or(0, |chat| {
                 session
                     .and_then(|s| s.direct_unread_count(chat.id))
@@ -354,8 +358,9 @@ impl QuillApp {
         // A new jump (search hit, reply, pinned message) restarts the
         // highlight fade, even onto the message highlighted before.
         match (highlight_id, jump_serial) {
-            (Some(_), serial)
-                if self.history.highlight_fade.get().map(|h| h.serial) != Some(serial) =>
+            (Some(id), serial)
+                if self.history.highlight_fade.get().map(|h| h.serial) != Some(serial)
+                    && self.history.rows.iter().any(|row| row.contains(id)) =>
             {
                 self.history
                     .highlight_fade
@@ -370,14 +375,12 @@ impl QuillApp {
         }
         let count = self.history.rows.len();
         self.sync_sponsored_spots(id, cx);
-        let corner_buttons = self.jump_corner_buttons(
-            chat.as_ref().map_or(0, |c| c.unread_mention_count),
-            chat.as_ref().map_or(0, |c| c.unread_reaction_count),
-            chat.as_ref().map_or(0, |c| c.unread_poll_vote_count),
-            unread_count,
-            has_newer,
-            cx,
-        );
+        let (mentions, reactions, poll_votes) = chat
+            .as_ref()
+            .and_then(|c| self.session().map(|s| s.corner_counts(c.id)))
+            .unwrap_or((0, 0, 0));
+        let corner_buttons =
+            self.jump_corner_buttons(mentions, reactions, poll_votes, unread_count, has_newer, cx);
         // kit Phase 3: only visible rows render. Row 0 becoming visible
         // pages older history (the driver dedupes in-flight requests and
         // reports exhaustion; the loader notifies only when a request was
@@ -967,9 +970,15 @@ impl QuillApp {
         if jump == self.history.anchor.landed() {
             return;
         }
-        self.history.anchor.set_landed(jump);
-        if let Some((_, target)) = jump {
-            self.start_landing(super::landing::LandingGoal::Message(target), cx);
+        // A jump counts as landed once a row holds its message: the rows of
+        // a topic or thread it opened may still be on their way.
+        match jump {
+            Some((_, target)) => {
+                if self.start_landing(super::landing::LandingGoal::Message(target), cx) {
+                    self.history.anchor.set_landed(jump);
+                }
+            }
+            None => self.history.anchor.set_landed(None),
         }
     }
 }

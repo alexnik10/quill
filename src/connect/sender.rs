@@ -281,6 +281,23 @@ impl LiveSender {
         }
     }
 
+    /// A sender over a test's recording library ([`LiveConnect::stub`]).
+    #[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]
+    pub(crate) fn recording(api: Arc<crate::telegram::ffi::TdJson>, client_id: i32) -> Self {
+        Self {
+            api,
+            client_id,
+            stash: RetryStash::default(),
+            guard: Default::default(),
+            agent: AgentScreen::default(),
+        }
+    }
+
+    #[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]
+    pub(crate) fn client_id(&self) -> i32 {
+        self.client_id
+    }
+
     /// `parity:data-proxy-web`: sends a carrier page's messages to this
     /// client from the carrier host's reader threads (`td_send` is
     /// thread-safe). They skip the paid-chat screen and the retry stash:

@@ -206,7 +206,7 @@ impl QuillApp {
             self.chat_ui.set_reply(Some(reply));
         }
         if let Some(message_id) = open.open_at {
-            self.jump_to_pinned_message(message_id, cx);
+            self.jump_to_message_from_outside(message_id, cx);
         }
         self.apply_open_carry(open.chat_id, open.carry, None, cx);
         cx.notify();

@@ -88,6 +88,7 @@ mod force_reply;
 mod frame_clock;
 mod frame_grid;
 mod free_heap;
+mod jump_upkeep;
 pub mod link_inbox;
 mod wake_wait;
 #[cfg(target_arch = "wasm32")]
@@ -734,3 +735,5 @@ pub use shell::{DialogKind, QuillShell};
 mod device_layer;
 mod device_qr;
 mod tdlib_parity_slice1_demo;
+
+mod topic_jump_tests;

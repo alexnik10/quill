@@ -2,44 +2,9 @@
 use super::*;
 
 impl Session {
-    /// Resolve a hit: already loaded, tombstoned/deleted, or needs `getChatHistory` around.
+    /// Jump to a hit of the open view ([`Session::begin_jump_from`]).
     pub fn begin_chat_search_jump(&mut self, message_id: MessageId) -> ChatSearchJumpNeed {
-        self.begin_jump(message_id, JumpLanding::Message)
-    }
-
-    /// The jump of [`Self::begin_chat_search_jump`], landing as `then`
-    /// once the window around `message_id` is loaded.
-    pub(crate) fn begin_jump(
-        &mut self,
-        message_id: MessageId,
-        then: JumpLanding,
-    ) -> ChatSearchJumpNeed {
-        self.search.chat_search.jump_serial += 1;
-        let Some(chat_id) = self.search.chat_search.chat_id().or(self.open_chat_id()) else {
-            self.search.chat_search.jump = ChatSearchJump::Missing { message_id };
-            return ChatSearchJumpNeed::Missing;
-        };
-        self.search.chat_search.select_message(message_id);
-        let history = self.history_entry(chat_id);
-        if history.is_tombstone(message_id) {
-            self.search.chat_search.jump = ChatSearchJump::Missing { message_id };
-            return ChatSearchJumpNeed::Missing;
-        }
-        if history.contains(message_id) {
-            self.search.chat_search.jump = ChatSearchJump::Ready { message_id };
-            return ChatSearchJumpNeed::AlreadyReady;
-        }
-        // The target is outside the loaded window: replace the window
-        // instead of dropping a disconnected slice into it, then ask for the
-        // page around the target under the epoch of the new window.
-        self.reset_history_window(chat_id);
-        let request = self.request_history_around(chat_id, message_id);
-        self.search.chat_search.jump = ChatSearchJump::Loading {
-            request,
-            message_id,
-            then,
-        };
-        ChatSearchJumpNeed::LoadAround { request, chat_id }
+        self.begin_jump(message_id, JumpLanding::Message, JumpOrigin::View)
     }
 
     pub fn apply_local_chat_search_filter(&mut self, query: &str) {

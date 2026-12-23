@@ -63,7 +63,12 @@ impl TopicHistory {
             }
             WindowEnd::Newest => {
                 let newest = doomed.iter().copied().max().unwrap_or(0);
-                self.latest_seen = self.latest_seen.max(newest);
+                // The newest dropped row is the newest message only when the
+                // window reached it, or an even newer one is known: after a
+                // jump (`latest_seen` 0, more to load) nobody knows.
+                if !self.has_newer() || self.latest_seen > 0 {
+                    self.latest_seen = self.latest_seen.max(newest);
+                }
                 self.newer = NewerEnd::More;
             }
         }
@@ -113,6 +118,20 @@ impl TopicHistory {
     /// the window was replaced.
     #[must_use]
     fn note_live(&mut self, row: HistoryMessage) -> bool {
+        // An old message that reached the chat's own history (a page of it,
+        // its pinned list) would sit apart from this window across a gap,
+        // and a jump to it would land there.
+        if !is_local(&row)
+            && !self.loaded_complete()
+            && !self.messages.contains_key(&row.id.0)
+            && self
+                .messages
+                .keys()
+                .find(|id| **id > 0)
+                .is_some_and(|oldest| row.id.0 < *oldest)
+        {
+            return false;
+        }
         let mut replaced = false;
         if self.has_newer() {
             if is_local(&row) {
@@ -133,11 +152,13 @@ impl TopicHistory {
     /// A newer page landed: `added` rows past the old newest end. An empty
     /// page says the window reached the latest whatever was seen before.
     fn settle_newer_page(&mut self, added: usize) {
+        // `latest_seen` 0: a jump's window, whose newest nobody knows.
         self.newer_exists(
             added > 0
-                && self
-                    .newest_loaded_id()
-                    .is_some_and(|newest| newest.0 < self.latest_seen),
+                && (self.latest_seen == 0
+                    || self
+                        .newest_loaded_id()
+                        .is_some_and(|newest| newest.0 < self.latest_seen)),
         );
     }
 }
@@ -323,7 +344,40 @@ impl Session {
         self.forget_topic_pages(chat_id, topic, ends);
     }
 
+    /// The page around a jump's target in the topic is on the way.
+    pub fn topic_around_in_flight(&self, chat_id: ChatId, topic: i32) -> bool {
+        !self.topic_around_ids(chat_id, topic).is_empty()
+    }
+
+    fn topic_around_ids(&self, chat_id: ChatId, topic: i32) -> Vec<RequestId> {
+        let purpose = RequestPurpose::Threads(ThreadsPurpose::GetViewAround);
+        self.requests
+            .ids_for_chat(&[purpose], chat_id)
+            .into_iter()
+            .filter(|id| self.requests.get(*id).and_then(|p| p.forum_topic_id()) == Some(topic))
+            .collect()
+    }
+
     fn forget_topic_pages(&mut self, chat_id: ChatId, topic: i32, ends: &[WindowEnd]) {
+        // The window a jump was loading into is replaced: the jump ends, in
+        // whichever window asked for it, and says it found nothing there.
+        for id in self.topic_around_ids(chat_id, topic) {
+            if let Some(pending) = self.requests.take(id) {
+                self.with_view(pending.asked_in.chat(), |session| {
+                    session.fail_jump_request(id);
+                });
+            }
+        }
+        self.drop_topic_page_requests(chat_id, topic, ends);
+    }
+
+    /// Forget the topic's history pages in flight for `ends`.
+    pub(crate) fn drop_topic_page_requests(
+        &mut self,
+        chat_id: ChatId,
+        topic: i32,
+        ends: &[WindowEnd],
+    ) {
         for id in self.topic_page_ids(chat_id, topic, ends) {
             drop(self.requests.take(RequestId(id)));
         }

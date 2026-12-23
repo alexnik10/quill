@@ -668,7 +668,7 @@ impl QuillApp {
         let (chat_id, message_id) = (item.chat_id, item.message_id);
         self.close_media_viewer(cx);
         if self.open_chat_id() == Some(chat_id) {
-            self.jump_to_replied_message(message_id, cx);
+            self.jump_to_message_from_outside(message_id, cx);
         } else {
             let open = crate::ui::chat_window::ChatOpen::new(chat_id).at(message_id);
             self.select_chat_request(open, window, cx);

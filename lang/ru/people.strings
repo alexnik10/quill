@@ -460,7 +460,6 @@
 "qll_people_the_contact" = "Контакт";
 "qll_people_the_group" = "группу";
 "qll_people_the_group_chat_will_be" = "Групповой чат будет разделён на темы, созданные администраторами или пользователями. Сначала группа будет преобразована в супергруппу.";
-"qll_people_the_topic_list_arrives_via" = "Список тем загружается через getForumTopics.";
 "qll_people_the_year_is_optional_your" = "Год указывать необязательно. Ваши контакты видят день рождения в вашем профиле.";
 "qll_people_they_will_become_a_regular" = "Он станет обычным участником и потеряет все права администратора.";
 "qll_people_this_chat" = "этот чат";

@@ -179,6 +179,19 @@ impl TopicHistory {
     /// pending row, mirroring `HistoryState::replace_id`.
     pub(crate) fn replace_id(&mut self, old: MessageId, new_message: HistoryMessage) {
         self.messages.remove(&old.0);
+        // The window stops short of the newest (a jump landed while the send
+        // was out): stored now, the message would sit past a gap and pass for
+        // the newest row. The newer pages bring it.
+        let sent = new_message.id.0 > 0 && !new_message.pending() && !new_message.failed();
+        if sent
+            && self.has_newer()
+            && self
+                .newest_loaded_id()
+                .is_none_or(|newest| new_message.id.0 > newest.0)
+        {
+            self.latest_seen = self.latest_seen.max(new_message.id.0);
+            return;
+        }
         self.upsert(new_message);
     }
 }

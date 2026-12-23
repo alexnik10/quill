@@ -58,10 +58,14 @@ impl QuillApp {
         let Some(session) = self.session() else {
             return false;
         };
-        let anchor = session
-            .chats
-            .get(&chat.0)
-            .and_then(quill::state::ChatSummary::unread_anchor);
+        // In a topic, the topic's read position; in the chat, the chat's.
+        let anchor = match session.corner_topic(chat) {
+            Some(topic) => session.topic_unread_anchor(chat, topic),
+            None => session
+                .chats
+                .get(&chat.0)
+                .and_then(quill::state::ChatSummary::unread_anchor),
+        };
         let rows = &self.history.rows;
         anchor.is_some_and(|anchor| {
             let first_unread = rows.iter().position(|row| {

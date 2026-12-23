@@ -64,6 +64,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         else {
             return Ok(None);
         };
+        self.session.cancel_jump();
         let short = self
             .session
             .threads

@@ -63,6 +63,18 @@ impl Session {
             self.apply_thread_history(messages, Some(pending));
             return;
         }
+        // The page around a jump's target in a topic or thread.
+        if let Some(pending) = pending
+            && matches!(
+                pending.purpose,
+                RequestPurpose::Threads(
+                    ThreadsPurpose::GetViewAround | ThreadsPurpose::GetThreadAround { .. }
+                )
+            )
+        {
+            self.apply_view_around(messages, pending);
+            return;
+        }
         // Saved Messages sublist page.
         if let Some(pending) = pending
             && matches!(
@@ -71,6 +83,9 @@ impl Session {
             )
         {
             self.apply_saved_topic_history(messages, Some(pending));
+            if let RequestPurpose::GetSavedMessagesTopicHistory { topic_id } = pending.purpose {
+                self.advance_sublist_seek(pending.id, topic_id);
+            }
             return;
         }
         // Slice CL: chat-list peek preview — cache the latest

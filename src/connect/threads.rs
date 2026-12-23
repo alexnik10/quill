@@ -310,6 +310,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// `Ok(None)` when the window already shows the newest replies: the UI
     /// only scrolls then.
     pub fn thread_jump_to_latest(&mut self) -> Result<Option<RequestId>, ConnectSendError> {
+        self.session.cancel_jump();
         let Some(thread) = self.session.threads.thread.as_mut() else {
             return Ok(None);
         };

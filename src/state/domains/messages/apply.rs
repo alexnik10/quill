@@ -558,6 +558,12 @@ impl Session {
                 self.apply_messages(messages, pending, extra, seq)
             }
             MessagesPayload::Message(message) => {
+                if let Some(pending) = pending
+                    && pending.purpose == RequestPurpose::Messages(MessagesPurpose::LocateJump)
+                {
+                    self.accept_located_jump(&message, pending);
+                    return;
+                }
                 if pending.map(|p| p.purpose) == Some(RequestPurpose::GetChatReplyMarkupMessage) {
                     // An update that named the keyboard while this ran
                     // is newer than the fetched message.

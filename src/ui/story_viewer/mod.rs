@@ -334,7 +334,7 @@ impl QuillApp {
                 match live
                     .driver
                     .select_chat(chat_id)
-                    .and_then(|_| live.driver.jump_to_replied_message(message_id))
+                    .and_then(|_| live.driver.jump_to_message_from_outside(message_id))
                 {
                     Ok(_) => chat_search_jump_note(&live.driver.session),
                     Err(_) => StatusNote::error(tr(keys::Q_MEDIA_COULD_NOT_OPEN_MESSAGE)),
@@ -342,7 +342,7 @@ impl QuillApp {
             );
         } else if let Some(session) = self.demo_session.as_mut() {
             session.open_chat(chat_id);
-            let _ = session.begin_chat_search_jump(message_id);
+            session.begin_jump_from(message_id, quill::state::JumpOrigin::Outside);
             self.screen
                 .connection
                 .set_note_for(&self.screen.windows, chat_search_jump_note(session));

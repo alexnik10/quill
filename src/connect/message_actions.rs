@@ -422,11 +422,21 @@ impl<S: JsonSender> ConnectDriver<S> {
         {
             return Ok(());
         }
-        let extra = self.session.request(purpose, Some(chat_id));
+        // In a topic view the buttons count and walk that topic (Telegram
+        // Desktop `ChatWidget::cornerButtonsThread`).
+        let topic = self.session.corner_topic(chat_id);
+        let extra = match topic {
+            Some(topic) => self
+                .session
+                .request_for_topic(purpose, Some(chat_id), topic),
+            None => self.session.request(purpose, Some(chat_id)),
+        };
         let json = search_chat_messages(
             extra,
             chat_id,
-            &TopicId::None,
+            &topic.map_or(TopicId::None, |forum_topic_id| TopicId::Forum {
+                forum_topic_id: forum_topic_id.into(),
+            }),
             "",
             MessageId(0),
             0,
@@ -449,6 +459,14 @@ impl<S: JsonSender> ConnectDriver<S> {
         let Some(chat_id) = self.session.open_chat_id() else {
             return Err(ConnectSendError::InvalidRequest);
         };
+        if let Some(topic) = self.session.corner_topic(chat_id) {
+            return match kind {
+                UnreadJumpKind::Mention => self.read_all_forum_topic_mentions(chat_id, topic),
+                UnreadJumpKind::Reaction => self.read_all_forum_topic_reactions(chat_id, topic),
+                UnreadJumpKind::PollVote => self.read_all_forum_topic_poll_votes(chat_id, topic),
+            }
+            .map(|_| ());
+        }
         self.read_all_chat_unread_markers(chat_id, kind)
     }
 

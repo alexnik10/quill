@@ -503,6 +503,10 @@ impl<S: JsonSender> ConnectDriver<S> {
         let topic_chat = Self::possible_topic_chat(&owned.envelope.payload);
         let forum_supergroup = Self::possible_forum_supergroup(&owned.envelope.payload);
         let topic_refresh = Self::possible_topic_refresh(&owned.envelope.payload);
+        let listed_topics = matches!(
+            owned.envelope.payload,
+            EnvelopePayload::Threads(crate::telegram::envelope::ThreadsPayload::ForumTopics { .. })
+        );
         let previous_seq = self.session.last_seq;
         // B7: the step waiting for this answer (basic group upgrade,
         // history before a discussion link), taken before `apply`.
@@ -595,6 +599,9 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
         self.close_dropped_web_apps();
         self.maybe_preload_topics(topic_chat, forum_supergroup);
+        if listed_topics {
+            self.ask_unlisted_open_topics();
+        }
         self.maybe_refresh_forum_topic(topic_refresh);
         if self.session.last_seq != previous_seq {
             self.session.remember_emoji_pack_usage(&used_emoji);

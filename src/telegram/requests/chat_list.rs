@@ -438,6 +438,28 @@ pub fn topic_id_json(topic: &TopicId) -> Value {
     }
 }
 
+/// `getForumTopicHistory chat_id:int53 forum_topic_id:int32
+/// from_message_id:int53 offset:int32 limit:int32 = Messages;`
+pub fn get_forum_topic_history(
+    extra: RequestId,
+    chat_id: ChatId,
+    forum_topic_id: i32,
+    from_message_id: MessageId,
+    offset: i32,
+    limit: i32,
+) -> String {
+    json!({
+        "@type": "getForumTopicHistory",
+        "@extra": extra.as_extra(),
+        "chat_id": chat_id.0,
+        "forum_topic_id": forum_topic_id,
+        "from_message_id": from_message_id.0,
+        "offset": offset,
+        "limit": limit,
+    })
+    .to_string()
+}
+
 /// `searchChatMessages` (TDLib 1.8.67). In-chat text search; returns
 /// `foundChatMessages`. `topic` null-equivalent (`TopicId::None`) = all topics,
 /// `sender_id` / `filter` null = any sender, all message types (tdesktop

@@ -285,11 +285,14 @@ impl ThreadView {
     /// Recompute `has_newer` after a page landed: the window stops short of
     /// the newest reply the server reported.
     pub(crate) fn refresh_has_newer(&mut self) {
+        // No last reply known (`messageReplyInfo` absent, or without one):
+        // what the pages said stands.
+        if self.last_message_id <= 0 {
+            return;
+        }
         self.history.newer_exists(
-            self.last_message_id > 0
-                && self
-                    .newest_loaded_id()
-                    .is_some_and(|newest| newest.0 < self.last_message_id),
+            self.newest_loaded_id()
+                .is_some_and(|newest| newest.0 < self.last_message_id),
         );
     }
 

@@ -89,7 +89,11 @@ impl<S: JsonSender> ConnectDriver<S> {
                 .chat_search
                 .chat_id()
                 .or(driver.session.open_chat_id());
-            if shown != Some(jump.chat_id) {
+            if shown != Some(jump.chat_id)
+                || jump
+                    .topic
+                    .is_some_and(|topic| driver.session.open_forum_topic() != Some(topic))
+            {
                 return Ok(None);
             }
             driver.jump_to_message_with(jump.message_id, jump.mode)

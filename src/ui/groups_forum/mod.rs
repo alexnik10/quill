@@ -2,7 +2,6 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::app::pane_placeholder;
 use super::chat_row::unread_badge;
 use super::dialogs::TopicEditor;
 use super::pressable::PressableDiv;

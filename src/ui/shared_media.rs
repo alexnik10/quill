@@ -345,7 +345,7 @@ impl QuillApp {
     }
 
     /// Slice media-shared-gallery: gallery row click — close the gallery and
-    /// jump to the message (live only; demo rows are inert).
+    /// jump to the message.
     pub(super) fn jump_to_shared_media_item_ui(
         &mut self,
         message_id: quill::ids::MessageId,
@@ -358,7 +358,11 @@ impl QuillApp {
                     keys::Q_OPS_COULD_NOT_OPEN_THAT_MESSAGE,
                 ))),
             }
+        } else if let Some(session) = self.demo_session.as_mut() {
+            session.media.shared_media.close();
+            session.begin_jump_from(message_id, quill::state::JumpOrigin::View);
         }
+        self.leave_pinned_view();
         cx.notify();
     }
 }

@@ -220,6 +220,8 @@ impl Session {
         {
             view.history.fail_older();
         }
+        // A jump waiting for this page ends, shown or left.
+        self.fail_jump_request(pending.id);
     }
 
     /// Clear the tag filter ("All" in the tags bar).

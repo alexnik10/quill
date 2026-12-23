@@ -585,7 +585,11 @@ impl QuillApp {
             ChatSearchJump::Ready { message_id } | ChatSearchJump::Loading { message_id, .. } => {
                 Some(message_id)
             }
-            ChatSearchJump::None | ChatSearchJump::Missing { .. } => None,
+            // Where the message is shown is not decided yet.
+            ChatSearchJump::Locating { .. }
+            | ChatSearchJump::Move { .. }
+            | ChatSearchJump::None
+            | ChatSearchJump::Missing { .. } => None,
         });
         // Phase 5.1: forum supergroups render a topic list instead of the
         // general history; a selected topic renders its own history.

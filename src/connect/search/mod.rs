@@ -597,7 +597,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         let opened = self.select_chat(chat_id)?;
         // Open the found message in context (a window around it, with the
         // highlight) rather than splicing the lone hit into the history.
-        match self.jump_to_chat_search_message(message_id)? {
+        match self.jump_to_message_from_outside(message_id)? {
             Some(extra) => Ok(Some(extra)),
             None => Ok(opened),
         }

@@ -16,6 +16,7 @@ impl MessagesPurpose {
             | Self::GetPinnedMessagesMore
             | Self::GetHistoryAround
             | Self::GetHistoryNewer
+            | Self::LocateJump
             | Self::PreloadHistory
             | Self::GetMessageAvailableReactions { .. }
             | Self::SearchMentionMembers

@@ -63,7 +63,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.fetch_open_chat_extras(chat_id)?;
             self.maybe_download_open_chat_media()?;
             if let HistoryOpen::Message(target) = open {
-                return self.jump_to_chat_search_message(target);
+                return self.jump_to_message_from_outside(target);
             }
             return self.fetch_history();
         }
@@ -88,7 +88,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.fetch_open_chat_extras(chat_id)?;
         self.fetch_pinned_messages(chat_id)?;
         match open {
-            HistoryOpen::Message(target) => self.jump_to_chat_search_message(target),
+            HistoryOpen::Message(target) => self.jump_to_message_from_outside(target),
             HistoryOpen::Default => self.fetch_history(),
         }
     }

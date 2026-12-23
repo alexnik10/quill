@@ -526,7 +526,7 @@ impl QuillApp {
             if let Some(message_id) = jump_to
                 && live
                     .driver
-                    .jump_to_replied_message(MessageId::from_server_id(message_id))
+                    .jump_to_message_from_outside(MessageId::from_server_id(message_id))
                     .is_err()
             {
                 self.set_note(StatusNote::error(tr(

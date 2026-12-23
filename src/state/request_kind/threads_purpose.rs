@@ -9,6 +9,8 @@ impl ThreadsPurpose {
             Self::GetForumTopics
             | Self::GetTopicHistory
             | Self::GetTopicHistoryNewer
+            | Self::GetViewAround
+            | Self::GetThreadAround { .. }
             | Self::GetForumTopic { .. }
             | Self::GetForumTopicDefaultIcons
             | Self::GetForumTopicLink
@@ -29,6 +31,7 @@ impl ThreadsPurpose {
             | Self::SetPinnedForumTopics
             | Self::ReadAllForumTopicMentions { .. }
             | Self::ReadAllForumTopicReactions { .. }
+            | Self::ReadAllForumTopicPollVotes { .. }
             | Self::UnpinAllForumTopicMessages { .. }
             | Self::DeleteSavedMessagesTopicHistory { .. }
             | Self::ToggleSavedMessagesTopicPinned { .. }

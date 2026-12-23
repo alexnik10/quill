@@ -140,6 +140,7 @@ mod tests {
             notification_settings: ChatNotificationSettings::default(),
             unread_mention_count: 0,
             unread_reaction_count: 0,
+            unread_poll_vote_count: 0,
             creation_date: 0,
             creator: None,
             is_outgoing: false,

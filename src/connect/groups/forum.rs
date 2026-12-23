@@ -171,6 +171,11 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(ConnectSendError::InvalidRequest);
         };
         let key = (chat_id.0, forum_topic_id);
+        // A jump's page around its target fills the window; the latest
+        // page would land beside it across a gap.
+        if self.session.topic_around_in_flight(chat_id, forum_topic_id) {
+            return Ok(None);
+        }
         if self
             .session
             .threads
