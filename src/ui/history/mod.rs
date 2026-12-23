@@ -192,6 +192,7 @@ pub(super) fn album_history_row(
     revealed: &crate::ui::message_text::revealed::Revealed,
     corner: CornerActions,
     select: &AlbumSelect,
+    reaction_art: &ReactionChipArt,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let Some(first) = messages.first() else {
@@ -263,6 +264,7 @@ pub(super) fn album_history_row(
             session,
             files,
             media_roots,
+            reaction_art,
             cx,
         )
     });
@@ -589,8 +591,10 @@ use row_parts::{row_footer_meta, row_reply_bar};
 mod row_hover;
 pub(in crate::ui) use row_hover::{CornerActions, RowHover};
 pub(in crate::ui) mod text_measure;
+pub(in crate::ui) use reaction_chip_art::ReactionChipArt;
 use reaction_chip_row::album_reactions_owner;
-pub(in crate::ui) use reaction_chip_row::{ChipPlace, message_reactions_row};
+pub(in crate::ui) use reaction_chip_row::{ChipPlace, chip_box, message_reactions_row};
+pub(crate) use reaction_stills::ReactionStills;
 mod album_tile;
 pub(in crate::ui) use album_tile::{AlbumSelect, album_tile};
 mod community_rows;
@@ -598,6 +602,12 @@ mod fast_share;
 mod file_album;
 mod file_album_demo;
 pub(super) use file_album::{FileAlbum, file_album_history_row};
+mod reaction_chip_art;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod reaction_chip_tests;
+mod reaction_stills;
+mod reaction_userpics;
 mod session_history_row;
 mod wrap;
 #[allow(unused_imports)]

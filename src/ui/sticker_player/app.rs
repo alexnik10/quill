@@ -110,7 +110,7 @@ impl ViewAsk {
     /// window), on the frame grid for that window's display. A WebM clip
     /// keeps its own frames, and a view capped at 60 frames a second never
     /// steps finer.
-    pub(super) fn key(&self, window: Option<ChatId>) -> ClipKey {
+    pub(in crate::ui) fn key(&self, window: Option<ChatId>) -> ClipKey {
         let display = display_of(window);
         let hz = if self.format == StickerFormat::Webm || self.max_fps <= 60 {
             grid_hz(0.0)
@@ -237,6 +237,21 @@ impl QuillApp {
             }
         }
         Some(view)
+    }
+
+    /// The first frame of `ask`'s clip, for a picture drawn outside the
+    /// player. Asks for no ticks; `None` while the file or the frame is not
+    /// there yet (the pump redraws the app when it lands).
+    pub(in crate::ui) fn sticker_still(
+        &self,
+        ask: ViewAsk,
+        cx: &mut Context<QuillApp>,
+    ) -> Option<Arc<RenderImage>> {
+        let ask = ViewAsk {
+            mode: PlayMode::At(Duration::ZERO),
+            ..ask
+        };
+        self.resting_sticker_view(ask, cx)?.first_frame()
     }
 
     /// [`Self::sticker_view`] that asks for no ticks. A wake of the pump

@@ -33,6 +33,7 @@ mod post_summary;
 mod privacy_media;
 mod profile_actions;
 pub(crate) mod profile_cover;
+mod reaction_chips;
 pub(crate) mod reaction_fixtures;
 mod rtl_text;
 mod scheduled_send;

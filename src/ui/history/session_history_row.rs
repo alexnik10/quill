@@ -48,6 +48,7 @@ pub(in crate::ui) fn session_history_row(
     corner: CornerActions,
     reveal: Option<crate::ui::text_reveal::TextReveal>, // `bot_stream`
     can_preview: bool,
+    reaction_art: &super::reaction_chip_art::ReactionChipArt,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     // Stickers, dice, round video messages and emoji-only messages (the ones
@@ -83,6 +84,7 @@ pub(in crate::ui) fn session_history_row(
                 session,
                 files,
                 media_roots,
+                reaction_art,
                 cx,
             ),
         );
@@ -188,6 +190,7 @@ pub(in crate::ui) fn session_history_row(
         session,
         files,
         media_roots,
+        reaction_art,
         cx,
     );
     let has_chips = chip_row.is_some();

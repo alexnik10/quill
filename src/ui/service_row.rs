@@ -216,6 +216,7 @@ pub(super) fn service_message_row(
     session: Option<&Session>,
     files: &quill::state::FileMap,
     media_roots: &[PathBuf],
+    reaction_art: &super::history::ReactionChipArt,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     if let Some(row) = super::history::sharing_request::sharing_request_row(message, session, cx) {
@@ -355,6 +356,7 @@ pub(super) fn service_message_row(
         session,
         files,
         media_roots,
+        reaction_art,
         cx,
     );
     div()

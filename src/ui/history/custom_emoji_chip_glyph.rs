@@ -10,7 +10,7 @@ pub(super) fn custom_emoji_chip_glyph(
     files: &quill::state::FileMap,
     media_roots: &[PathBuf],
 ) -> AnyElement {
-    let size = super::super::reactions::CHIP_GLYPH;
+    let size = super::reaction_chip_art::CUSTOM_SIDE;
     let sticker = session.and_then(|s| s.stickers.emoji.custom_emoji_stickers.lookup(id));
     let path = sticker
         .and_then(|item| item.display_file_id())
@@ -18,11 +18,16 @@ pub(super) fn custom_emoji_chip_glyph(
         .and_then(|file| file.usable_path())
         .and_then(|path| sandboxed_display_path(path, media_roots));
     match (path, sticker) {
-        (Some(path), _) => img(path)
-            .size(px(size))
-            .aspect_square()
-            .object_fit(ObjectFit::Contain)
-            .into_any_element(),
+        // Decoded at the drawn size: scaling the file's 100px down on the
+        // GPU leaves hard, jagged edges.
+        (Some(path), _) => img(super::super::image_budget::sized_image(
+            super::super::image_budget::SizedSource::Path(std::sync::Arc::from(path.as_path())),
+            px(size),
+        ))
+        .size(px(size))
+        .aspect_square()
+        .object_fit(ObjectFit::Contain)
+        .into_any_element(),
         (None, Some(item)) if !item.emoji.is_empty() => {
             div().child(item.emoji.clone()).into_any_element()
         }

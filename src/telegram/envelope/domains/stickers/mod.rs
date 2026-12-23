@@ -62,6 +62,11 @@ pub enum StickersPayload {
         sticker: Option<StickerItem>,
         files: Vec<ParsedFile>,
     },
+    /// `emojiReaction`, from `getEmojiReaction`.
+    EmojiReaction {
+        stickers: Box<crate::reaction_art::ReactionStickers>,
+        files: Vec<ParsedFile>,
+    },
     /// `emojis` — `getKeywordEmojis` (schema 1.8.67, line 6435).
     Emojis {
         emojis: Vec<String>,

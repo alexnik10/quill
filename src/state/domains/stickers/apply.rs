@@ -29,6 +29,7 @@ impl Session {
         match payload {
             StickersPayload::UpdateActiveEmojiReactions { emojis } => {
                 self.stickers.active_reactions = emojis;
+                self.stickers.reaction_art.retry_failed();
                 self.stickers
                     .message_reaction_options
                     .mark_stale(|_, _| true);
@@ -132,6 +133,12 @@ impl Session {
             payload @ (StickersPayload::EmojiEffectSticker { .. }
             | StickersPayload::AnimatedEmojiMessageClicked { .. }) => {
                 self.apply_emoji_effect_payload(payload, pending);
+            }
+            StickersPayload::EmojiReaction { stickers, files } => {
+                self.remember_files(&files);
+                self.stickers
+                    .reaction_art
+                    .answered(pending.map(|p| p.id), *stickers);
             }
             StickersPayload::UpdateDefaultReactionType { reaction_type } => {
                 self.stickers.default_reaction = ReactionChoice::from_type(&reaction_type);

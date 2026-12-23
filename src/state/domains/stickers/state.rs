@@ -30,6 +30,8 @@ pub struct StickersState {
     pub active_reactions: Vec<String>,
     /// `updateDefaultReactionType`: the quick reaction (double-click).
     pub default_reaction: Option<ReactionChoice>,
+    /// The stickers reaction chips draw, and the chips due to play.
+    pub reaction_art: crate::reaction_art::ReactionArt,
     /// The app config's per-user reaction limits.
     pub reaction_limits: crate::reaction_limit::ReactionLimits,
     /// The sticker set the message menu's "View Sticker Set" opened.
@@ -71,6 +73,7 @@ impl StickersState {
             message_reaction_options: MessageReactionBook::default(),
             active_reactions: Vec::new(),
             default_reaction: None,
+            reaction_art: Default::default(),
             reaction_limits: Default::default(),
             sticker_set_view: None,
             creator_notes: Default::default(),

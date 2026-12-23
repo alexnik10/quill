@@ -46,12 +46,7 @@ pub(super) fn paid_reaction_chip(
     let count = group_digits(i64::from(paid.total_count));
     div()
         .id(("paid-reaction-chip", message_id.0 as u64))
-        .flex()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .py_1()
-        .rounded_full()
+        .map(|this| super::history::chip_box(this, false, false))
         .text_xs()
         .role(gpui_kit::Role::Button)
         .aria_label(tr_with(
@@ -61,7 +56,6 @@ pub(super) fn paid_reaction_chip(
         .tab_index(0)
         .cursor_pointer()
         .pressable(cx.theme())
-        .border_1()
         .when(mine, |this| {
             this.bg(warning().opacity(0.25)).border_color(warning())
         })
@@ -83,7 +77,15 @@ pub(super) fn paid_reaction_chip(
         .on_click(cx.listener(move |this, _, _, cx| {
             this.tap_paid_reaction(chat_id, message_id, cx);
         }))
-        .child("\u{2B50}")
+        .child(
+            div()
+                .w(px(18.))
+                .flex()
+                .justify_center()
+                .text_size(px(15.))
+                .line_height(px(18.))
+                .child("\u{2B50}"),
+        )
         .child(count)
         .into_any_element()
 }

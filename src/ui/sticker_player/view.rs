@@ -100,6 +100,14 @@ impl StickerView {
         )
     }
 
+    /// The first frame of its clip, exactly: `None` until it is drawn.
+    pub(super) fn first_frame(&self) -> Option<Arc<RenderImage>> {
+        let image = self.frame_now()?;
+        let inner = self.player.inner.try_borrow().ok()?;
+        let head = inner.heads.get(&(self.head, self.spec.file.0))?;
+        (head.shown == Some(0)).then_some(image)
+    }
+
     fn state(&self, inner: &super::Inner) -> ViewState {
         let key = self.spec.key(self.edge);
         // The clip drawn at the painted size, else the one asked for while

@@ -172,6 +172,9 @@ pub enum StickersPurpose {
     RemoveSavedAnimation,
     /// `clearRecentReactions`. Response is `ok`.
     ClearRecentReactions,
+    /// `getEmojiReaction`: the stickers of a standard reaction shown under
+    /// a message. The request id says which emoji it was.
+    GetEmojiReaction,
     /// Edits of an owned sticker or emoji set (the set box's creator
     /// tools); see `creator.rs`.
     Creator(StickerCreatorPurpose),
@@ -210,6 +213,7 @@ flat_purposes!(Stickers(StickersPurpose) {
     GetKeywordEmojis,
     GetGreetingStickers,
     ClearRecentReactions,
+    GetEmojiReaction,
     GetStickerCategories,
     GetInstalledEmojiSets,
     GetTrendingEmojiSets,

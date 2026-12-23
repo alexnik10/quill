@@ -395,3 +395,14 @@ pub fn clear_recent_reactions(extra: RequestId) -> String {
     })
     .to_string()
 }
+
+/// `getEmojiReaction emoji:string = EmojiReaction;` (`schema/td_api.tl`):
+/// the stickers of one standard reaction.
+pub fn get_emoji_reaction(extra: RequestId, emoji: &str) -> String {
+    json!({
+        "@type": "getEmojiReaction",
+        "@extra": extra.as_extra(),
+        "emoji": emoji,
+    })
+    .to_string()
+}

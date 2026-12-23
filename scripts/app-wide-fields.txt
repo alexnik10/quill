@@ -15,6 +15,7 @@ players.stickers * | the shared sticker player: decoders, frame pump and fixture
 players.inline_videos | the shared inline video players; their owner is checked each frame (`InlineVideos::own`)
 players.inline_videos.state | cleared by `InlineVideos::own` when the account on screen changes
 players.userpic_videos * | animated profile photos keyed by local file path (files are per account folder); `UserpicVideos::own` drops the failed list and slots when the account on screen changes
+players.reaction_stills | first frames of reaction stickers, each keyed by its `AccountKey`, file and size; capped at 256
 players.speed | the playback speed preference
 players.volume * | the playback volume preference, and the level the unmute click comes back to
 delivery.notify_clicks | OS notification clicks; each `ChatClick` names its account

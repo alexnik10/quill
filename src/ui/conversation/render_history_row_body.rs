@@ -111,6 +111,7 @@ impl QuillApp {
                             header,
                             look,
                             select,
+                            reaction_art: self.album_reaction_chip_art(&refs, cx),
                         },
                         files,
                         downloading,
@@ -139,6 +140,7 @@ impl QuillApp {
                         &self.message_ui.revealed,
                         corner,
                         &select,
+                        &self.album_reaction_chip_art(&refs, cx),
                         cx,
                     )
                 };
@@ -249,6 +251,7 @@ impl QuillApp {
                     corner,
                     reveal,
                     can_preview,
+                    &self.reaction_chip_art(message, cx),
                     cx,
                 );
                 let row = self.with_suggested_post_block(message, row, cx);

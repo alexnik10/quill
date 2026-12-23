@@ -91,7 +91,7 @@ impl MediaLibrary {
 }
 
 /// One reaction the picker can offer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ReactionChoice {
     Emoji(String),
     CustomEmoji(i64),

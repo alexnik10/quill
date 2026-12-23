@@ -24,6 +24,9 @@ impl Session {
             self.stickers.stickers.changes.settled(pending.id);
         }
         match pending.map(|p| p.purpose) {
+            Some(RequestPurpose::GetEmojiReaction) => {
+                self.stickers.reaction_art.failed(pending.map(|p| p.id));
+            }
             Some(RequestPurpose::EmojiAnimations) => self.stickers.animations.failed(),
             Some(RequestPurpose::GetStickerCategories) => {
                 self.stickers.emoji.sticker_categories.failed(

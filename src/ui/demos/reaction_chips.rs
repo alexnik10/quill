@@ -1,0 +1,235 @@
+//! Screenshot demo: reaction chips under messages (injected, no live
+//! Telegram). The owner's case (one chosen reaction with their photo), a
+//! custom emoji with two photos, counts and the Star reaction, and chips
+//! under a sticker with no bubble.
+#![deny(clippy::indexing_slicing)]
+
+use crate::ui::app::QuillApp;
+use crate::ui::demo::{demo_file_json, demo_media_allowlist};
+use crate::ui::screenshot_demo::{DemoSpec, register_demos};
+use gpui_kit::*;
+use quill::state::{RequestPurpose, Session};
+use quill::telegram::client::copy_and_parse;
+use quill::telegram::envelope::{StickerFormat, StickerItem};
+use std::sync::atomic::Ordering;
+
+register_demos![
+    DemoSpec::chats(
+        "ready-reaction-chips",
+        "screenshot demo — reaction chips under messages"
+    )
+    .setup(QuillApp::demo_reaction_chips)
+    .timing(900, 3000)
+];
+
+const CHAT: i64 = 11;
+const ME: i64 = 100;
+/// The first message id.
+pub(in crate::ui) const CHIPS_MESSAGE: i64 = 9_601;
+pub(in crate::ui) const CHIPS_CUSTOM_ID: i64 = 8_901;
+/// Files take ids from here.
+const FILE: i32 = 7_600;
+/// The file of the `center_animation` of every demo reaction.
+pub(in crate::ui) const CHIPS_CENTER_FILE: i32 = FILE + 1;
+pub(in crate::ui) const CHIPS_CUSTOM_FILE: i32 = FILE + 2;
+
+fn fixture(name: &str) -> String {
+    demo_media_allowlist()
+        .join(name)
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn sticker_json(file: i32, name: &str, emoji: &str) -> String {
+    let file_json = demo_file_json(file, &fixture(name), true);
+    format!(
+        r#"{{"@type":"sticker","id":"{file}","set_id":"0","width":512,"height":512,"emoji":"{emoji}","format":{{"@type":"stickerFormatTgs"}},"full_type":{{"@type":"stickerFullTypeRegular","premium_animation":null}},"thumbnail":null,"sticker":{file_json}}}"#
+    )
+}
+
+fn user_json(id: i64, first: &str, photo: i32, name: &str) -> String {
+    let file = demo_file_json(photo, &fixture(name), true);
+    format!(
+        r#"{{"@type":"updateUser","user":{{"@type":"user","id":{id},"first_name":"{first}","last_name":"","phone_number":"","profile_photo":{{"@type":"profilePhoto","id":"{id}","small":{file},"big":{file},"has_animation":false,"is_personal":false}},"type":{{"@type":"userTypeRegular"}}}}}}"#
+    )
+}
+
+fn reaction(kind: &str, count: i32, chosen: bool, senders: &[i64]) -> String {
+    let senders: Vec<String> = senders
+        .iter()
+        .map(|id| format!(r#"{{"@type":"messageSenderUser","user_id":{id}}}"#))
+        .collect();
+    format!(
+        r#"{{"@type":"messageReaction","type":{kind},"total_count":{count},"is_chosen":{chosen},"used_sender_id":null,"recent_sender_ids":[{}]}}"#,
+        senders.join(",")
+    )
+}
+
+fn emoji(emoji: &str) -> String {
+    format!(r#"{{"@type":"reactionTypeEmoji","emoji":"{emoji}"}}"#)
+}
+
+fn message(id: i64, outgoing: bool, content: &str, reactions: &[String]) -> String {
+    format!(
+        r#"{{"@type":"updateNewMessage","message":{{"id":{id},"chat_id":{CHAT},"date":1760000000,"is_outgoing":{outgoing},"content":{content},"interaction_info":{{"@type":"messageInteractionInfo","view_count":0,"forward_count":0,"reactions":{{"@type":"messageReactions","reactions":[{}],"are_tags":false,"paid_reactors":[],"can_get_added_reactions":false}}}}}}}}"#,
+        reactions.join(",")
+    )
+}
+
+fn text(body: &str) -> String {
+    format!(
+        r#"{{"@type":"messageText","text":{{"@type":"formattedText","text":"{body}","entities":[]}}}}"#
+    )
+}
+
+/// `QUILL_DEMO_REACTION_PHOTO=1` adds a photo without a bubble, so its
+/// chips stand outside one; a wallpaper comes with `QUILL_DEMO_BACKDROP`.
+fn photo_message() -> Option<String> {
+    std::env::var_os("QUILL_DEMO_REACTION_PHOTO")?;
+    let file = demo_file_json(FILE + 4, &fixture("demo-gif-still-wide.jpg"), true);
+    let photo = format!(
+        r#"{{"@type":"messagePhoto","photo":{{"@type":"photo","has_stickers":false,"sizes":[{{"@type":"photoSize","type":"x","photo":{file},"width":320,"height":180,"progressive_sizes":[]}}]}},"caption":{{"@type":"formattedText","text":"","entities":[]}},"has_spoiler":false,"is_secret":false}}"#
+    );
+    Some(message(
+        CHIPS_MESSAGE + 4,
+        false,
+        &photo,
+        &[
+            reaction(&emoji("✍"), 2, true, &[ME, CHAT]),
+            reaction(&emoji("👍"), 1, false, &[CHAT]),
+        ],
+    ))
+}
+
+/// Give the standard reactions their `emojiReaction` stickers, as TDLib
+/// answers `getEmojiReaction`.
+fn answer_emoji_reactions(session: &mut Session, apply: &impl Fn(&mut Session, String)) {
+    for emoji in ["✍", "👍", "❤", "🔥"] {
+        let extra = session.request(RequestPurpose::GetEmojiReaction, None);
+        session.stickers.reaction_art.asked(emoji, extra);
+        let center = sticker_json(CHIPS_CENTER_FILE, "demo-reaction-center.tgs", emoji);
+        apply(
+            session,
+            format!(
+                r#"{{"@type":"emojiReaction","@extra":"{}","emoji":"{emoji}","title":"","is_active":true,"center_animation":{center}}}"#,
+                extra.0
+            ),
+        );
+    }
+}
+
+impl QuillApp {
+    /// `QUILL_DEMO_LAYOUT=floating`, `QUILL_DEMO_GLASS=on`,
+    /// `QUILL_DEMO_DENSITY=compact`.
+    fn reaction_chips_appearance(&mut self, cx: &mut Context<Self>) {
+        let is = |name: &str, value: &str| std::env::var(name).is_ok_and(|v| v == value);
+        let floating = is("QUILL_DEMO_LAYOUT", "floating");
+        let glass = is("QUILL_DEMO_GLASS", "on");
+        let compact = is("QUILL_DEMO_DENSITY", "compact");
+        if floating {
+            self.set_floating_layout(true, cx);
+        }
+        if glass || compact {
+            self.set_appearance(cx, |a| {
+                if glass {
+                    a.material = quill::glass::Material::Glass;
+                    a.glassiness =
+                        quill::glass::GlassCoverage::Notch(quill::glass::Glassiness::Full);
+                }
+                if compact {
+                    a.density = quill::density::Density::Compact;
+                }
+            });
+        }
+    }
+
+    fn demo_reaction_chips(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        self.reaction_chips_appearance(cx);
+        let Some(session) = self.demo_session.as_mut() else {
+            return;
+        };
+        self.demo_ui.seq.store(session.last_seq, Ordering::SeqCst);
+        let sink: std::sync::Arc<dyn quill::diagnostics::DiagnosticSink> =
+            self.demo_ui.sink.clone();
+        let seq = &self.demo_ui.seq;
+        let apply = |session: &mut Session, json: String| {
+            if let Some(owned) = copy_and_parse(&json, seq, &sink) {
+                session.apply(owned);
+            }
+        };
+        session.my_user_id = Some(ME);
+        apply(
+            session,
+            user_json(ME, "Me", FILE + 10, "demo-video-avatar-still.jpg"),
+        );
+        apply(session, user_json(CHAT, "Ada", FILE + 11, "demo-gif-2.png"));
+        let custom = format!(
+            r#"{{"@type":"reactionTypeCustomEmoji","custom_emoji_id":"{CHIPS_CUSTOM_ID}"}}"#
+        );
+        apply(
+            session,
+            format!(
+                r#"{{"@type":"updateFile","file":{}}}"#,
+                demo_file_json(CHIPS_CUSTOM_FILE, &fixture("demo-sticker.tgs"), true)
+            ),
+        );
+        session.stickers.emoji.custom_emoji_stickers.update(|list| {
+            list.push(StickerItem {
+                custom_emoji_id: Some(CHIPS_CUSTOM_ID),
+                id: CHIPS_CUSTOM_ID,
+                set_id: 0,
+                emoji: "✍".into(),
+                width: 512,
+                height: 512,
+                format: StickerFormat::Tgs,
+                file_id: quill::ids::FileId(CHIPS_CUSTOM_FILE),
+                thumb_file_id: None,
+                thumb_width: 0,
+                thumb_height: 0,
+                premium: None,
+            });
+        });
+        let sticker = sticker_json(FILE + 3, "demo-sticker.tgs", "👋");
+        let messages = [
+            message(
+                CHIPS_MESSAGE,
+                false,
+                &text("One reaction, mine, with my photo"),
+                &[reaction(&emoji("✍"), 1, true, &[ME])],
+            ),
+            message(
+                CHIPS_MESSAGE + 1,
+                true,
+                &text("A custom emoji and two photos"),
+                &[reaction(&custom, 2, true, &[ME, CHAT])],
+            ),
+            message(
+                CHIPS_MESSAGE + 2,
+                false,
+                &text("Counts, chosen and not, and Stars"),
+                &[
+                    reaction(r#"{"@type":"reactionTypePaid"}"#, 25, false, &[]),
+                    reaction(&emoji("👍"), 12, false, &[]),
+                    reaction(&emoji("❤"), 7, true, &[]),
+                    reaction(&emoji("🔥"), 1, false, &[CHAT]),
+                ],
+            ),
+            message(
+                CHIPS_MESSAGE + 3,
+                false,
+                &format!(r#"{{"@type":"messageSticker","sticker":{sticker},"is_premium":false}}"#),
+                &[reaction(&emoji("👍"), 2, false, &[ME, CHAT])],
+            ),
+        ];
+        for json in messages.into_iter().chain(photo_message()) {
+            apply(session, json);
+        }
+        answer_emoji_reactions(session, &apply);
+        if let Some(history) = session.histories.get_mut(&CHAT) {
+            history
+                .messages
+                .retain(|id, _| (CHIPS_MESSAGE..CHIPS_MESSAGE + 5).contains(id));
+        }
+        cx.notify();
+    }
+}

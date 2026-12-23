@@ -387,3 +387,75 @@ fn greeting_and_attached_stickers_load() {
             }))
     );
 }
+
+#[test]
+fn a_shown_reaction_asks_for_its_stickers_once() {
+    let (mut driver, recorder, sink, seq) = driver();
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        r#"{"@type":"updateNewChat","chat":{"id":7,"title":"Ada","type":{"@type":"chatTypePrivate","user_id":7}}}"#,
+    );
+    driver.session.open_chat(ChatId(7));
+    let message = |id: i64, emoji: &str| {
+        format!(
+            r#"{{"@type":"updateNewMessage","message":{{"id":{id},"chat_id":7,"is_outgoing":false,"date":1,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"hi","entities":[]}}}},"interaction_info":{{"@type":"messageInteractionInfo","reactions":{{"@type":"messageReactions","reactions":[{{"@type":"messageReaction","type":{{"@type":"reactionTypeEmoji","emoji":"{emoji}"}},"total_count":1,"is_chosen":false,"recent_sender_ids":[]}}],"are_tags":false,"paid_reactors":[],"can_get_added_reactions":false}}}}}}}}"#
+        )
+    };
+    feed(&mut driver, &seq, &sink, &message(1, "✍"));
+    feed(&mut driver, &seq, &sink, &message(2, "✍"));
+    assert_eq!(count(&recorder, "getEmojiReaction"), 1);
+    let sent = sent_request(&recorder, "getEmojiReaction");
+    assert_eq!(sent["emoji"], "✍");
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        &format!(
+            r#"{{"@type":"emojiReaction","@extra":{},"emoji":"✍","center_animation":{{"@type":"sticker","id":"5","set_id":"0","width":512,"height":512,"emoji":"✍","format":{{"@type":"stickerFormatTgs"}},"full_type":{{"@type":"stickerFullTypeRegular"}},"sticker":{{"@type":"file","id":90,"size":1,"local":{{"@type":"localFile","path":"","can_be_downloaded":true}},"remote":{{"@type":"remoteFile","id":"r"}}}}}}}}"#,
+            sent["@extra"]
+        ),
+    );
+    let stickers = driver
+        .session
+        .stickers
+        .reaction_art
+        .stickers("✍")
+        .expect("stored");
+    assert_eq!(
+        stickers.center.as_ref().map(|s| s.file_id),
+        Some(FileId(90))
+    );
+    assert!(
+        driver.session.file(FileId(90)).is_some(),
+        "its file is known"
+    );
+
+    // A refused emoji is not asked for again with every update.
+    feed(&mut driver, &seq, &sink, &message(3, "🔥"));
+    let refused = recorder
+        .snapshot()
+        .iter()
+        .filter_map(|json| serde_json::from_str::<Value>(json).ok())
+        .find(|v| v["@type"] == "getEmojiReaction" && v["emoji"] == "🔥")
+        .expect("asked");
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        &format!(
+            r#"{{"@type":"error","@extra":{},"code":400,"message":"nope"}}"#,
+            refused["@extra"]
+        ),
+    );
+    feed(&mut driver, &seq, &sink, &message(4, "🔥"));
+    assert_eq!(count(&recorder, "getEmojiReaction"), 2);
+
+    // The reaction list arrives: asked once more, and only once.
+    let list = r#"{"@type":"updateActiveEmojiReactions","emojis":["🔥","✍"]}"#;
+    feed(&mut driver, &seq, &sink, list);
+    assert_eq!(count(&recorder, "getEmojiReaction"), 3);
+    feed(&mut driver, &seq, &sink, &message(5, "🔥"));
+    assert_eq!(count(&recorder, "getEmojiReaction"), 3);
+}

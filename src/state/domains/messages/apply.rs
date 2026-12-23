@@ -169,6 +169,13 @@ impl Session {
                     && let Some(reaction) = newest
                 {
                     self.queue_reaction_notification(chat_id, &reaction);
+                    // Its chip plays once, when it is next seen
+                    // (tdesktop `Element::animateUnreadReactions`).
+                    if let Some(choice) = ReactionChoice::from_type(&reaction.reaction_type) {
+                        self.stickers
+                            .reaction_art
+                            .added(chat_id, message_id, choice);
+                    }
                 }
             }
             // The message menu's "N Seen" / "Seen at" / "N Reacted" rows.

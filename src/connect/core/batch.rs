@@ -212,6 +212,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     }
 
     fn resolve_open_chat_custom_emoji(&mut self) -> Result<(), ConnectSendError> {
+        self.request_shown_reaction_stickers()?;
         let ids = self.session.open_chat_custom_emoji_ids();
         self.maybe_resolve_message_custom_emoji(&ids)?;
         let stickers = &self.session.stickers.emoji.custom_emoji_stickers;

@@ -30,6 +30,8 @@ pub(crate) struct PlayersUi {
     /// chat and message ids, so filled for one account at a time.
     pub(super) emoji_plays:
         std::cell::RefCell<quill::ids::OwnedBy<quill::animated_emoji::EmojiPlays>>,
+    /// The first frame of each reaction drawn under a message.
+    pub(super) reaction_stills: std::cell::RefCell<super::history::ReactionStills>,
     /// Inline video players in history rows (`inline_players`), keyed by
     /// chat and message ids under the account they play for
     /// (`InlineVideos::own`).
@@ -120,6 +122,7 @@ impl PlayersUi {
             builds: BuildsWatch::Idle,
             stickers: std::rc::Rc::new(super::sticker_player::Player::new()),
             emoji_plays: std::cell::RefCell::default(),
+            reaction_stills: std::cell::RefCell::default(),
             inline_videos: Default::default(),
             userpic_videos: Default::default(),
             speed: 1.0,

@@ -27,6 +27,7 @@ pub(crate) fn parse_stickers_payload(
         "emojiStatusCustomEmojis" => {
             Ok(crate::telegram::envelope_emoji::parse_emoji_status_custom_emojis(value))
         }
+        "emojiReaction" => Ok(parse_emoji_reaction(value)),
         "animatedEmoji" => Ok(crate::telegram::envelope_emoji::parse_animated_emoji(value)),
         "emojis" => Ok(EnvelopePayload::Stickers(StickersPayload::Emojis {
             emojis: value
@@ -177,4 +178,14 @@ pub(crate) fn parse_stickers_payload(
         _ => return Ok(None),
     };
     payload.map(Some)
+}
+
+fn parse_emoji_reaction(value: &Value) -> EnvelopePayload {
+    let (center, mut files) = parse_sticker_value(value.get("center_animation"));
+    let (select, select_files) = parse_sticker_value(value.get("select_animation"));
+    files.extend(select_files);
+    EnvelopePayload::Stickers(StickersPayload::EmojiReaction {
+        stickers: Box::new(crate::reaction_art::ReactionStickers { center, select }),
+        files,
+    })
 }

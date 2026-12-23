@@ -19,6 +19,8 @@ pub(in crate::ui) struct FileAlbum<'a> {
     pub(in crate::ui) look: BubbleLook,
     /// Each file is a tile of its own for selection (`album_select`).
     pub(in crate::ui) select: AlbumSelect,
+    /// The animations of the album's reaction chips.
+    pub(in crate::ui) reaction_art: ReactionChipArt,
 }
 
 pub(in crate::ui) fn file_album_history_row(
@@ -43,6 +45,7 @@ pub(in crate::ui) fn file_album_history_row(
         header,
         look,
         select,
+        reaction_art,
     } = album;
     let Some(first) = messages.first() else {
         return div().into_any_element();
@@ -159,6 +162,7 @@ pub(in crate::ui) fn file_album_history_row(
             session,
             files,
             media_roots,
+            &reaction_art,
             cx,
         )
     });

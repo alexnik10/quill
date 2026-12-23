@@ -22,8 +22,6 @@ const STRIP_CELL: f32 = 34.;
 const STRIP_GLYPH: f32 = 22.;
 /// Columns of the expanded grid.
 const GRID_COLS: usize = 8;
-/// Custom emoji glyph size inside a chip under a message.
-pub(super) const CHIP_GLYPH: f32 = 16.;
 
 pub(super) fn apply_ready_reactions(
     session: &mut Session,
@@ -420,6 +418,14 @@ impl QuillApp {
                 .driver
                 .toggle_reaction_choice(chat_id, message_id, &choice)
                 .is_ok();
+            // Its chip plays once (tdesktop `Element::animateReaction`).
+            if sent && adding {
+                live.driver
+                    .session
+                    .stickers
+                    .reaction_art
+                    .added(chat_id, message_id, choice);
+            }
             if sent && fly.is_some() {
                 self.history.reaction_fly.set(fly);
             }
@@ -436,6 +442,12 @@ impl QuillApp {
         }
         if fly.is_some() {
             self.history.reaction_fly.set(fly);
+        }
+        if adding && let Some(session) = self.demo_session.as_mut() {
+            session
+                .stickers
+                .reaction_art
+                .added(chat_id, message_id, choice.clone());
         }
         match choice {
             ReactionChoice::Emoji(emoji) => {

@@ -1,5 +1,7 @@
 //! The row of reaction chips (or Saved Messages tags) under a message.
 
+use super::reaction_chip_art::{ReactionChipArt, chip_glyph};
+use super::reaction_userpics::userpics;
 use super::*;
 use quill::lang::{keys, tr_with};
 use quill::telegram::envelope::MessageReaction;
@@ -41,6 +43,27 @@ pub(in crate::ui) enum ChipPlace<'a> {
     Outside,
 }
 
+/// Telegram Desktop's chip (`reactionInlinePadding` 5 2 7 2 around an 18px
+/// glyph: 22px high), its 1px border counted in. Photos sit 1px from the
+/// glyph and from the edge (`reactionInlineUserpicsPadding`), a count 3px
+/// from the glyph (`reactionInlineSkip`).
+pub(in crate::ui) fn chip_box<E: Styled>(chip: E, tag: bool, photos: bool) -> E {
+    let chip = chip
+        .flex()
+        .items_center()
+        .h(px(22.))
+        .pl(px(4.))
+        .rounded_full()
+        .border_1();
+    if tag {
+        chip.pr(px(4.))
+    } else if photos {
+        chip.gap(px(1.))
+    } else {
+        chip.gap(px(3.)).pr(px(6.))
+    }
+}
+
 /// The reaction row under `message`, `None` when it has no reactions.
 pub(in crate::ui) fn message_reactions_row(
     message: &HistoryMessage,
@@ -48,6 +71,7 @@ pub(in crate::ui) fn message_reactions_row(
     session: Option<&Session>,
     files: &quill::state::FileMap,
     media_roots: &[PathBuf],
+    art: &ReactionChipArt,
     cx: &mut Context<QuillApp>,
 ) -> Option<Stateful<Div>> {
     if !has_reactions(message) {
@@ -85,6 +109,7 @@ pub(in crate::ui) fn message_reactions_row(
         files,
         media_roots,
         place,
+        art,
         cx,
     ))
 }
@@ -100,6 +125,7 @@ fn reaction_chip_row(
     files: &quill::state::FileMap,
     media_roots: &[PathBuf],
     place: ChipPlace,
+    art: &ReactionChipArt,
     cx: &mut Context<QuillApp>,
 ) -> Stateful<Div> {
     let outside = matches!(place, ChipPlace::Outside);
@@ -144,16 +170,25 @@ fn reaction_chip_row(
             } else {
                 Default::default()
             };
-        let glyph: AnyElement = match &choice {
-            quill::state::ReactionChoice::Emoji(emoji) => {
-                let emoji = super::super::reactions::emoji_presentation(emoji);
-                super::super::emoji_sprites::glyph(&emoji, px(super::super::reactions::CHIP_GLYPH))
-                    .unwrap_or_else(|| div().child(emoji).into_any_element())
-            }
-            quill::state::ReactionChoice::CustomEmoji(id) => {
-                custom_emoji_chip_glyph(*id, session, files, media_roots)
-            }
-        };
+        let glyph = chip_glyph(
+            format!("reaction-art-{}-{index}", message_id.0),
+            art.get(&choice),
+            || match &choice {
+                quill::state::ReactionChoice::Emoji(emoji) => {
+                    let emoji = super::super::reactions::emoji_presentation(emoji);
+                    super::super::emoji_sprites::glyph(&emoji, px(16.)).unwrap_or_else(|| {
+                        div()
+                            .text_size(px(15.))
+                            .line_height(px(18.))
+                            .child(emoji)
+                            .into_any_element()
+                    })
+                }
+                quill::state::ReactionChoice::CustomEmoji(id) => {
+                    custom_emoji_chip_glyph(*id, session, files, media_roots)
+                }
+            },
+        );
         let label = match &choice {
             quill::state::ReactionChoice::Emoji(emoji) => format!("{emoji} {count}"),
             quill::state::ReactionChoice::CustomEmoji(_) => {
@@ -202,12 +237,8 @@ fn reaction_chip_row(
                     }),
                 )
             })
-            .flex()
-            .items_center()
-            .gap_1()
-            .px_2()
-            .py_1()
-            .rounded_full()
+            .debug_selector(move || format!("reaction-chip-{}-{index}", message_id.0))
+            .map(|this| chip_box(this, are_tags, !reactors.is_empty()))
             .text_xs()
             .role(gpui_kit::Role::Button)
             .aria_label(label)
@@ -217,18 +248,17 @@ fn reaction_chip_row(
             .when(chosen, |this| {
                 this.bg(accent_strong())
                     .text_color(text_on_fill())
-                    .border_1()
                     .border_color(accent())
             })
             .when(!chosen && !outside, |this| {
                 this.bg(unchosen_bg)
                     .text_color(text_primary())
-                    .border_1()
                     .border_color(border())
             })
             .when(!chosen && outside, |this| {
                 this.bg(unchosen_bg)
                     .text_color(cx.theme().secondary_foreground)
+                    .border_color(gpui_kit::transparent_black())
             })
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.toggle_reaction(chat_id, message_id, choice.clone(), cx);
@@ -240,20 +270,15 @@ fn reaction_chip_row(
                 } else if reactors.is_empty() {
                     this.child(count.to_string())
                 } else {
-                    // Overlapping 18 px avatars of who reacted.
-                    this.child(div().flex().items_center().children(
-                        reactors.iter().enumerate().map(|(ix, (name, photo))| {
-                            div()
-                                .when(ix > 0, |this| this.ml(px(-5.)))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(unchosen_bg)
-                                .child(super::super::message_text::kit_avatar_element(
-                                    name,
-                                    photo.as_deref(),
-                                    px(18.),
-                                ))
-                        }),
+                    let fill = if chosen {
+                        accent_strong().into()
+                    } else {
+                        unchosen_bg
+                    };
+                    this.child(userpics(
+                        format!("reaction-userpics-{}-{index}", message_id.0),
+                        &reactors,
+                        fill,
                     ))
                 }
             });
