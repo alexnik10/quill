@@ -51,6 +51,20 @@ fn a_one_shot_rests_on_the_frame_it_names() {
 }
 
 #[test]
+fn over_is_the_rule_pick_rests_by() {
+    let tl = timeline(30, 30.0, 1);
+    for t in [900, 980, 990, 992, 998, 1000, 1100] {
+        let rests = !pick(ms(t), PlayMode::Once(Rest::Last), tl, false, 60.0)
+            .unwrap()
+            .animating;
+        assert_eq!(super::head::over(ms(t), tl, false, 60.0), rests, "{t}ms");
+    }
+    // 2ms short of the length already counts as the end.
+    assert!(super::head::over(ms(998), tl, false, 60.0));
+    assert!(!super::head::over(ms(980), tl, false, 60.0));
+}
+
+#[test]
 fn limited_loops_play_then_rest_on_the_first_frame() {
     let tl = timeline(4, 10.0, 1);
     let at = |t| pick(ms(t), PlayMode::Loops(2), tl, false, 60.0).unwrap();

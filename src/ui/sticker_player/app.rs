@@ -198,7 +198,11 @@ impl QuillApp {
 
     /// The local file of `file`, downloading it when missing (unless data
     /// saving holds it back).
-    fn sticker_path(&self, file: FileId, cx: &mut Context<QuillApp>) -> Option<std::path::PathBuf> {
+    pub(in crate::ui) fn sticker_path(
+        &self,
+        file: FileId,
+        cx: &mut Context<QuillApp>,
+    ) -> Option<std::path::PathBuf> {
         let session = self.session()?;
         let path = session
             .media

@@ -184,8 +184,14 @@ fn parse_emoji_reaction(value: &Value) -> EnvelopePayload {
     let (center, mut files) = parse_sticker_value(value.get("center_animation"));
     let (select, select_files) = parse_sticker_value(value.get("select_animation"));
     files.extend(select_files);
+    let (around, around_files) = parse_sticker_value(value.get("around_animation"));
+    files.extend(around_files);
     EnvelopePayload::Stickers(StickersPayload::EmojiReaction {
-        stickers: Box::new(crate::reaction_art::ReactionStickers { center, select }),
+        stickers: Box::new(crate::reaction_art::ReactionStickers {
+            center,
+            select,
+            around,
+        }),
         files,
     })
 }

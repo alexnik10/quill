@@ -28,14 +28,14 @@ const CENTER_FILE: i32 = 7_601;
 const CUSTOM_FILE: i32 = 7_602;
 const CUSTOM_ID: i64 = 8_901;
 
-fn frames(vcx: &mut VisualTestContext) {
+pub(super) fn frames(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
     for _ in 0..3 {
         vcx.update(|window, cx| window.render_frame(cx));
     }
 }
 
-fn settle(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
+pub(super) fn settle(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
     for _ in 0..3 {
         frames(vcx);
         app.read_with(vcx, |app, _| app.players.stickers.settle());
@@ -44,13 +44,16 @@ fn settle(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
     frames(vcx);
 }
 
-fn open(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
+pub(super) fn open(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
     open_with(cx, false)
 }
 
 /// `ticking`: the clips follow the executor's clock, which the frame ticks
 /// run on, instead of standing still.
-fn open_with(cx: &mut TestAppContext, ticking: bool) -> (Entity<QuillApp>, VisualTestContext) {
+pub(super) fn open_with(
+    cx: &mut TestAppContext,
+    ticking: bool,
+) -> (Entity<QuillApp>, VisualTestContext) {
     cx.update(gpui_kit::init);
     cx.update(bind_keys);
     let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -59,7 +62,7 @@ fn open_with(cx: &mut TestAppContext, ticking: bool) -> (Entity<QuillApp>, Visua
     let handle = cx.open_window(size(px(1000.), px(900.)), move |window, cx| {
         let view = cx.new(|cx| QuillApp::new_with_demo(window, cx, None, Some(demo)));
         // One-second clips.
-        for file in [CENTER_FILE, CUSTOM_FILE, 7_603] {
+        for file in [CENTER_FILE, CUSTOM_FILE, 7_603, 7_605] {
             view.read(cx).players.stickers.set_fixture(
                 file,
                 Arc::new(|edge| DecodedFrames {
@@ -88,7 +91,7 @@ fn open_with(cx: &mut TestAppContext, ticking: bool) -> (Entity<QuillApp>, Visua
     (app, vcx)
 }
 
-fn play_for(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, by: Duration) {
+pub(super) fn play_for(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, by: Duration) {
     let step = Duration::from_millis(50);
     let mut left = by;
     while !left.is_zero() {
@@ -100,7 +103,7 @@ fn play_for(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, by: Duration) {
     }
 }
 
-fn bounds(vcx: &mut VisualTestContext, name: &'static str) -> Option<Bounds<Pixels>> {
+pub(super) fn bounds(vcx: &mut VisualTestContext, name: &'static str) -> Option<Bounds<Pixels>> {
     vcx.debug_bounds(name)
 }
 
@@ -129,7 +132,7 @@ fn position(
     })
 }
 
-fn add_thumb(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
+pub(super) fn add_thumb(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
     app.update(vcx, |app, cx| {
         app.toggle_reaction(
             CHAT,
@@ -319,7 +322,7 @@ fn a_still_custom_emoji_is_decoded_at_the_chip_size(cx: &mut TestAppContext) {
 }
 
 /// Keep only `ids` in the chat, so nothing else on screen animates.
-fn only(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, ids: &[i64]) {
+pub(super) fn only(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, ids: &[i64]) {
     app.update(vcx, |app, cx| {
         let session = app.demo_session.as_mut().expect("demo");
         if let Some(history) = session.histories.get_mut(&CHAT.0) {
@@ -331,7 +334,7 @@ fn only(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, ids: &[i64]) {
 
 /// Draws of the animation layer over a second in an active window, once
 /// the chips have had time to come to rest.
-fn layer_draws_at_rest(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) -> u32 {
+pub(super) fn layer_draws_at_rest(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) -> u32 {
     vcx.update(|window, _| window.activate_window());
     settle(app, vcx);
     let _ = frames_over(vcx, 1);

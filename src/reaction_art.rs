@@ -7,12 +7,14 @@
 //! `reaction_fly_animation.cpp`).
 #![deny(clippy::indexing_slicing)]
 
+use crate::clock::Instant;
 use crate::ids::{ChatId, MessageId, RequestId};
 use crate::state::{ReactionChoice, Session};
 use crate::telegram::envelope::{ReactionType, StickerItem};
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 /// The stickers of one `emojiReaction` a chip uses.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -21,6 +23,8 @@ pub struct ReactionStickers {
     /// Drawn at half size where there is no `center` (tdesktop
     /// `fromSelectAnimation`).
     pub select: Option<StickerItem>,
+    /// The effect that bursts around the chip when the reaction is added.
+    pub around: Option<StickerItem>,
 }
 
 /// Where one emoji's `getEmojiReaction` stands.
@@ -34,18 +38,53 @@ enum Lookup {
 /// Plays remembered at most; past it the record starts over.
 const MAX_PLAYS: usize = 256;
 
-/// Set by the chip's first paint: the play is on screen. Until then it is
-/// due, however often the row is built.
+/// The longest a play can last. One drawn longer ago than this is over,
+/// whatever became of its clips.
+const PLAY_LIMIT: Duration = Duration::from_secs(10);
+
+/// What was decided when a play was first painted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayStart {
+    pub at: Instant,
+    /// Whether the effect around the chip is part of it: its file was there
+    /// then (tdesktop `ReactionFlyAnimation` resolves it once, at the add).
+    pub effect: bool,
+}
+
+#[derive(Debug, Default)]
+struct Seen {
+    start: OnceLock<PlayStart>,
+    over: AtomicBool,
+}
+
+/// Where a play stands, shared with the chip that draws it. Until painted
+/// it is due, however often the row is built.
 #[derive(Debug, Clone, Default)]
-pub struct PlayMark(Arc<AtomicBool>);
+pub struct PlayMark(Arc<Seen>);
 
 impl PlayMark {
-    pub fn drawn(&self) {
-        self.0.store(true, Ordering::Relaxed);
+    /// The chip painted it; only the first time counts.
+    pub fn drawn(&self, at: Instant, effect: bool) {
+        self.0.start.get_or_init(|| PlayStart { at, effect });
     }
 
-    fn was_drawn(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+    pub fn started(&self) -> Option<PlayStart> {
+        self.0.start.get().copied()
+    }
+
+    /// Over for good: no later build plays any part of it.
+    pub fn finish(&self) {
+        self.0.over.store(true, Ordering::Relaxed);
+    }
+
+    fn is_over(&self, now: Instant) -> bool {
+        if self
+            .started()
+            .is_some_and(|start| now.saturating_duration_since(start.at) > PLAY_LIMIT)
+        {
+            self.finish();
+        }
+        self.0.over.load(Ordering::Relaxed)
     }
 }
 
@@ -123,18 +162,21 @@ impl ReactionArt {
     }
 
     /// The play the chip is on, `None` when it rests. A play that was
-    /// drawn goes on only while the player still holds its head
-    /// (`head_known` says, by generation): one forgotten with its chat
-    /// never starts over.
+    /// drawn goes on only while it is not over and the player still holds
+    /// its head (`head_known` says, by generation): it never starts over.
     pub fn play(
         &self,
         chat_id: ChatId,
         message_id: MessageId,
         choice: &ReactionChoice,
+        now: Instant,
         head_known: impl Fn(u32) -> bool,
     ) -> Option<(u32, PlayMark)> {
         let play = self.plays.get(&(chat_id, message_id, choice.clone()))?;
-        (!play.mark.was_drawn() || head_known(play.generation))
+        if play.mark.is_over(now) {
+            return None;
+        }
+        (play.mark.started().is_none() || head_known(play.generation))
             .then(|| (play.generation, play.mark.clone()))
     }
 
@@ -142,7 +184,7 @@ impl ReactionArt {
     /// (tdesktop does not keep it for later).
     pub fn skip(&self, chat_id: ChatId, message_id: MessageId, choice: &ReactionChoice) {
         if let Some(play) = self.plays.get(&(chat_id, message_id, choice.clone())) {
-            play.mark.drawn();
+            play.mark.finish();
         }
     }
 
@@ -196,23 +238,33 @@ mod tests {
     #[test]
     fn a_play_waits_to_be_drawn_and_never_starts_over() {
         let mut art = ReactionArt::default();
-        let play = |art: &ReactionArt, known| art.play(CHAT, MESSAGE, &thumb(), |_| known);
-        assert!(play(&art, false).is_none());
+        let start = Instant::now();
+        let play = |art: &ReactionArt, at, known| art.play(CHAT, MESSAGE, &thumb(), at, |_| known);
+        assert!(play(&art, start, false).is_none());
         art.added(CHAT, MESSAGE, thumb());
         // Built but not drawn (off screen): still due.
-        let (first, _) = play(&art, false).expect("due");
-        let (again, mark) = play(&art, false).expect("still due");
+        let (first, _) = play(&art, start, false).expect("due");
+        let (again, mark) = play(&art, start, false).expect("still due");
         assert_eq!(first, again);
-        mark.drawn();
-        assert!(play(&art, true).is_some(), "playing");
+        // What was decided at the first paint stays.
+        mark.drawn(start, false);
+        mark.drawn(start + PLAY_LIMIT, true);
+        assert_eq!(mark.started().map(|s| s.effect), Some(false));
+        assert!(play(&art, start, true).is_some(), "playing");
         // Its head went with the chat, with no build in between.
-        assert!(play(&art, false).is_none());
-        // Adding it again plays it again, from a new head.
+        assert!(play(&art, start, false).is_none());
+        // Adding it again plays it again, from a new head; long after, it
+        // is over even if a head is still there.
         art.added(CHAT, MESSAGE, thumb());
-        let (second, _) = play(&art, false).expect("due");
+        let (second, mark) = play(&art, start, false).expect("due");
         assert_ne!(second, first);
+        mark.drawn(start, true);
+        let later = start + PLAY_LIMIT + Duration::from_millis(1);
+        assert!(play(&art, later, true).is_none());
+        assert!(play(&art, start, true).is_none(), "for good");
+        art.added(CHAT, MESSAGE, thumb());
         art.skip(CHAT, MESSAGE, &thumb());
-        assert!(play(&art, false).is_none());
+        assert!(play(&art, start, false).is_none());
     }
 
     #[test]

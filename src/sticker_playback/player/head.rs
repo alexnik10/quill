@@ -196,6 +196,35 @@ fn grid_slack(timeline: Timeline, display_hz: f64) -> f64 {
     }
 }
 
+/// The grid frame reached at `pos`, counting every `stride`-th.
+fn along(pos: Duration, timeline: Timeline, stride: u32, display_hz: f64) -> u64 {
+    // A head starts on a paint, so later paints land near whole grid
+    // frames, a little early or late. Counting a paint up to the grid slack
+    // early as on time keeps every frame up for the same number of
+    // refreshes, instead of one, then three.
+    let on_grid =
+        (pos.as_secs_f64() * timeline.grid_fps() + grid_slack(timeline, display_hz)).floor();
+    let shown = (on_grid / f64::from(stride) + 1e-9).floor();
+    if shown.is_finite() && shown >= 0.0 {
+        (shown as u64).saturating_mul(u64::from(stride))
+    } else {
+        0
+    }
+}
+
+fn stride(timeline: Timeline, high_rate: bool) -> u32 {
+    // At a low rate only every `step`-th grid frame is shown: the file's
+    // own frames.
+    if high_rate { 1 } else { timeline.step.max(1) }
+}
+
+/// Whether a one-shot that played `pos` is over: [`pick`]'s own rule, which
+/// counts a paint just short of the length as the end.
+pub fn over(pos: Duration, timeline: Timeline, high_rate: bool, display_hz: f64) -> bool {
+    let stride = stride(timeline, high_rate);
+    timeline.frames > 0 && along(pos, timeline, stride, display_hz) >= u64::from(timeline.frames)
+}
+
 /// The frame `pos` into a view playing `mode`, painted on a display
 /// refreshing at `display_hz`.
 pub fn pick(
@@ -209,25 +238,12 @@ pub fn pick(
     if frames == 0 {
         return None;
     }
-    // At a low rate only every `step`-th grid frame is shown: the file's
-    // own frames.
-    let stride = if high_rate { 1 } else { timeline.step.max(1) };
+    let stride = stride(timeline, high_rate);
     let pos = match mode {
         PlayMode::At(at) => at,
         _ => pos,
     };
-    // A head starts on a paint, so later paints land near whole grid
-    // frames, a little early or late. Counting a paint up to the grid slack
-    // early as on time keeps every frame up for the same number of
-    // refreshes, instead of one, then three.
-    let on_grid =
-        (pos.as_secs_f64() * timeline.grid_fps() + grid_slack(timeline, display_hz)).floor();
-    let shown = (on_grid / f64::from(stride) + 1e-9).floor();
-    let along = if shown.is_finite() && shown >= 0.0 {
-        (shown as u64).saturating_mul(u64::from(stride))
-    } else {
-        0
-    };
+    let along = along(pos, timeline, stride, display_hz);
     let total = u64::from(frames);
     let last = frames - 1;
     let wrap = |index: u64| (index % total) as u32;

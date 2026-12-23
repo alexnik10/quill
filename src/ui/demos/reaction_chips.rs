@@ -32,6 +32,8 @@ const FILE: i32 = 7_600;
 /// The file of the `center_animation` of every demo reaction.
 pub(in crate::ui) const CHIPS_CENTER_FILE: i32 = FILE + 1;
 pub(in crate::ui) const CHIPS_CUSTOM_FILE: i32 = FILE + 2;
+/// The file of every demo reaction's `around_animation`.
+pub(in crate::ui) const CHIPS_AROUND_FILE: i32 = FILE + 5;
 
 fn fixture(name: &str) -> String {
     demo_media_allowlist()
@@ -108,10 +110,11 @@ fn answer_emoji_reactions(session: &mut Session, apply: &impl Fn(&mut Session, S
         let extra = session.request(RequestPurpose::GetEmojiReaction, None);
         session.stickers.reaction_art.asked(emoji, extra);
         let center = sticker_json(CHIPS_CENTER_FILE, "demo-reaction-center.tgs", emoji);
+        let around = sticker_json(CHIPS_AROUND_FILE, "demo-star-burst.tgs", emoji);
         apply(
             session,
             format!(
-                r#"{{"@type":"emojiReaction","@extra":"{}","emoji":"{emoji}","title":"","is_active":true,"center_animation":{center}}}"#,
+                r#"{{"@type":"emojiReaction","@extra":"{}","emoji":"{emoji}","title":"","is_active":true,"center_animation":{center},"around_animation":{around}}}"#,
                 extra.0
             ),
         );
@@ -225,6 +228,15 @@ impl QuillApp {
             apply(session, json);
         }
         answer_emoji_reactions(session, &apply);
+        // `QUILL_DEMO_REACTION_ADD=1`: the 👍 under the counts was just
+        // added, so it plays as the window opens.
+        if std::env::var_os("QUILL_DEMO_REACTION_ADD").is_some() {
+            session.stickers.reaction_art.added(
+                quill::ids::ChatId(CHAT),
+                quill::ids::MessageId(CHIPS_MESSAGE + 2),
+                quill::state::ReactionChoice::Emoji("👍".into()),
+            );
+        }
         if let Some(history) = session.histories.get_mut(&CHAT) {
             history
                 .messages

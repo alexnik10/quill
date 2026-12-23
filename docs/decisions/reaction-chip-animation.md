@@ -42,8 +42,17 @@
 - Photos are drawn without the kit `Avatar`, whose own border made a second
   ring.
 
+## The effect around an add
+
+A standard reaction's `around_animation` plays once over the chip at twice
+the center animation's size (`ReactionFlyAnimation`), and is gone when it
+ends. Its file is fetched when the chip is first shown. Reduced motion,
+"Animated emoji" in chats off and "Effects in messages" off leave it out. Whether an add has the effect is decided at
+its first paint. A play is finished for good once its parts are over (ten
+seconds at most), so nothing plays it again.
+
 ## Not done here
 
-The around animation, the flight from the picker, the Star reaction's
+The flight from the picker, the Star reaction's
 animation, custom emoji mini copies, and which chips show photos instead of
 a count.

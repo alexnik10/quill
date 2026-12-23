@@ -602,6 +602,9 @@ mod fast_share;
 mod file_album;
 mod file_album_demo;
 pub(super) use file_album::{FileAlbum, file_album_history_row};
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod reaction_around_tests;
 mod reaction_chip_art;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
