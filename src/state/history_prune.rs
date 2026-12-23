@@ -496,7 +496,9 @@ impl Session {
     fn forget_info_panel_data(&mut self, chat_id: ChatId) {
         // A count answer only fills the entry its fetch opened, so one
         // still on its way cannot bring this back.
-        self.media.chat_media_counts.remove(&chat_id.0);
+        self.media
+            .chat_media_counts
+            .retain(|(chat, _), _| *chat != chat_id.0);
         // A first page still on its way would; its answer is dropped.
         let first_pages = self.requests.ids_for_chat_where(chat_id, |purpose| {
             matches!(

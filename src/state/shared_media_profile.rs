@@ -507,7 +507,8 @@ impl Session {
         let kind = chat_id
             .and_then(|id| self.chats.get(&id.0))
             .map(|chat| &chat.kind);
-        let counts = chat_id.and_then(|id| self.media.chat_media_counts.get(&id.0));
+        let counts =
+            chat_id.and_then(|id| self.media.chat_media_counts.get(&(id.0, gallery.topic)));
         visible_tabs(
             kind,
             counts,
@@ -526,7 +527,11 @@ impl Session {
     /// answer does: an answer for a chat whose counts went meanwhile would
     /// make a partial entry that stops the next fetch.
     fn set_profile_count(&mut self, chat_id: ChatId, key: u8, count: i32) {
-        if let Some(counts) = self.media.chat_media_counts.get_mut(&chat_id.0) {
+        if let Some(counts) = self
+            .media
+            .chat_media_counts
+            .get_mut(&(chat_id.0, crate::ids::TopicId::None))
+        {
             counts.insert(key, count);
         }
     }

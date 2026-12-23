@@ -210,6 +210,16 @@ impl<S: JsonSender> ConnectDriver<S> {
         &mut self,
         chat_id: crate::ids::ChatId,
     ) -> Result<(), ConnectSendError> {
+        let topic = self.session.media_scope(chat_id);
+        self.fetch_media_counts_of(chat_id, topic)
+    }
+
+    /// [`Self::fetch_chat_media_counts`] for the list `topic` names.
+    pub(super) fn fetch_media_counts_of(
+        &mut self,
+        chat_id: crate::ids::ChatId,
+        topic: crate::ids::TopicId,
+    ) -> Result<(), ConnectSendError> {
         if !self.chats_path_active() {
             return Ok(());
         }
@@ -217,24 +227,69 @@ impl<S: JsonSender> ConnectDriver<S> {
             .session
             .media
             .chat_media_counts
-            .contains_key(&chat_id.0);
+            .contains_key(&(chat_id.0, topic));
         if first {
             self.session
                 .media
                 .chat_media_counts
-                .insert(chat_id.0, Default::default());
+                .insert((chat_id.0, topic), Default::default());
         }
         let filters: Vec<&str> = crate::telegram::requests::MEDIA_COUNT_FILTERS
             .iter()
             .map(|(filter, _)| *filter)
             .collect();
-        if let Err(err) = self.send_chat_message_counts(chat_id, 0, &filters) {
+        if let Err(err) = self.send_chat_message_counts(chat_id, topic, 0, &filters) {
             if first {
-                self.session.media.chat_media_counts.remove(&chat_id.0);
+                self.session
+                    .media
+                    .chat_media_counts
+                    .remove(&(chat_id.0, topic));
             }
             return Err(err);
         }
         Ok(())
+    }
+
+    /// The panel follows the view into a topic or out of one: the counts it
+    /// now shows are asked when none are held.
+    pub fn sync_panel_media_counts(&mut self) {
+        if self.session.users_state.open_info_panel.is_none() {
+            return;
+        }
+        let Some(chat_id) = self.session.open_chat_id() else {
+            return;
+        };
+        // Only a chat with topics has a second list to move to.
+        let topics =
+            self.session.is_saved_messages(chat_id) || self.session.chat_has_topics(chat_id);
+        let scope = self.session.media_scope(chat_id);
+        if topics
+            && !self
+                .session
+                .media
+                .chat_media_counts
+                .contains_key(&(chat_id.0, scope))
+        {
+            let _ = self.fetch_chat_media_counts(chat_id);
+        }
+    }
+
+    /// A full profile opened over the view is about the whole chat, not
+    /// the open topic: its counts, and the gallery its rows open. The next
+    /// panel opened follows the view again.
+    pub fn show_full_profile_media(&mut self) {
+        self.session.show_full_profile_media();
+        if let Some(chat_id) = self.session.open_chat_id()
+            && self.session.chat_has_topics(chat_id)
+        {
+            let _ = self.fetch_chat_media_counts(chat_id);
+        }
+    }
+
+    /// Show the open topic's media in the panel, or the whole chat's.
+    pub fn set_panel_scope(&mut self, scope: crate::state::PanelScope) {
+        self.session.set_panel_scope(scope);
+        self.sync_panel_media_counts();
     }
 
     /// One `getChatMessageCounts` whose counts land under the keys from
@@ -242,15 +297,24 @@ impl<S: JsonSender> ConnectDriver<S> {
     pub(super) fn send_chat_message_counts(
         &mut self,
         chat_id: crate::ids::ChatId,
+        topic: crate::ids::TopicId,
         first: u8,
         filters: &[&str],
     ) -> Result<(), ConnectSendError> {
         let purpose = RequestPurpose::Users(UsersPurpose::GetChatMessageCounts { first });
-        if self.session.requests.has_purpose_for_chat(purpose, chat_id) {
+        if self
+            .session
+            .requests
+            .ids_for_chat(&[purpose], chat_id)
+            .into_iter()
+            .filter_map(|id| self.session.requests.get(id))
+            .any(|pending| pending.topic_scope() == topic)
+        {
             return Ok(());
         }
-        let extra = self.session.request(purpose, Some(chat_id));
-        let json = crate::telegram::requests::get_chat_message_counts(extra, chat_id, filters);
+        let extra = self.session.request_in_topic(purpose, chat_id, topic);
+        let json =
+            crate::telegram::requests::get_chat_message_counts(extra, chat_id, &topic, filters);
         if let Err(err) = self.sender.send_json(&json) {
             self.session.requests.take(extra);
             return Err(err);

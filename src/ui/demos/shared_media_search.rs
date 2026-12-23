@@ -48,7 +48,7 @@ impl QuillApp {
         session
             .media
             .chat_media_counts
-            .entry(chat_id.0)
+            .entry((chat_id.0, quill::ids::TopicId::None))
             .or_default()
             .insert(2, 24);
         let gallery = &mut session.media.shared_media;

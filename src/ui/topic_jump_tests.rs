@@ -52,6 +52,11 @@ fn content(id: i64) -> Value {
             "has_spoiler": false, "is_secret": false,
             "animation": {"@type": "animation", "duration": 2, "width": 320, "height": 240,
                 "file_name": "g.mp4", "mime_type": "video/mp4", "animation": file(id)}}),
+        // "Talk" has one photo of its own.
+        2_001 => json!({"@type": "messagePhoto", "caption": caption,
+            "has_spoiler": false, "is_secret": false,
+            "photo": {"@type": "photo", "sizes": [{"@type": "photoSize", "type": "x",
+                "width": 800, "height": 600, "photo": file(id)}]}}),
         _ => json!({"@type": "messageText", "text":
             {"@type": "formattedText", "text": format!("message {id}"), "entities": []}}),
     }
@@ -329,6 +334,11 @@ fn answer(ask: &Value) -> Option<Value> {
             .collect()
     };
     let rows = |ids: Vec<i64>| -> Vec<Value> { ids.into_iter().map(message).collect() };
+    let in_topic = |ids: Vec<i64>| -> Vec<i64> {
+        ids.into_iter()
+            .filter(|id| topic_asked.is_none_or(|t| i64::from(topic_of(*id)) == t))
+            .collect()
+    };
     // `next_from_message_id` 0 once nothing older is left, as TDLib says
     // the end.
     let found = |ids: Vec<i64>, oldest: i64| {
@@ -342,6 +352,39 @@ fn answer(ask: &Value) -> Option<Value> {
             "topics": [topic(PHOTOS, "Photos"), topic(TALK, "Talk")],
             "next_offset_date": 0, "next_offset_message_id": 0, "next_offset_forum_topic_id": 0}),
         "getMessage" => message(number("message_id")),
+        "getChatMessageCounts" => {
+            let count = |filter: &str| {
+                // "Photos" also holds files, polls and voice messages, as
+                // far as counting goes.
+                let extra = match filter {
+                    "searchMessagesFilterDocument" => Some(20),
+                    "searchMessagesFilterPoll" => Some(3),
+                    "searchMessagesFilterVoiceNote" | "searchMessagesFilterVoiceAndVideoNote" => {
+                        Some(4)
+                    }
+                    _ => None,
+                };
+                if let Some(extra) = extra {
+                    let talk = topic_asked == Some(i64::from(TALK));
+                    return if talk { 0 } else { extra };
+                }
+                let kind = match filter {
+                    "searchMessagesFilterPhoto" => "messagePhoto",
+                    "searchMessagesFilterAnimation" => "messageAnimation",
+                    _ => return 0,
+                };
+                of_topic()
+                    .into_iter()
+                    .filter(|id| content(*id)["@type"] == kind)
+                    .count()
+            };
+            let counts: Vec<usize> = ask["filters"]
+                .as_array()?
+                .iter()
+                .map(|filter| count(filter["@type"].as_str().unwrap_or_default()))
+                .collect();
+            json!({"@type": "chatMessageCounts", "counts": counts})
+        }
         "getChatHistory" => history(page(all_ids(), from, offset, limit)),
         "getForumTopicHistory" => history(page(of_topic(), from, offset, limit)),
         "searchChatMessages" => {
@@ -350,9 +393,9 @@ fn answer(ask: &Value) -> Option<Value> {
                 "searchMessagesFilterUnreadMention" => vec![OLD_PHOTO + 3],
                 "searchMessagesFilterPinned" => vec![OLD_PHOTO],
                 "searchMessagesFilterPhotoAndVideo" | "searchMessagesFilterPhoto" => {
-                    vec![1_001, 1_003]
+                    in_topic(vec![1_001, 1_003, 2_001])
                 }
-                "searchMessagesFilterAnimation" => vec![1_002],
+                "searchMessagesFilterAnimation" => in_topic(vec![1_002]),
                 "" => of_topic(),
                 _ => Vec::new(),
             };
@@ -415,6 +458,15 @@ fn gallery_go_to_message_opens_another_topic(cx: &mut TestAppContext) {
     let mut forum = Forum::new(cx);
     forum.open_forum();
     forum.open_topic(TALK);
+    // Another topic's media is in the whole group's gallery.
+    forum.update(|app, _, cx| {
+        app.live
+            .as_mut()
+            .expect("live")
+            .driver
+            .set_panel_scope(quill::state::PanelScope::WholeChat);
+        cx.notify();
+    });
     go_to_from_gallery(&mut forum, SharedMediaTab::Gifs, 1_002);
     forum.assert_shows(PHOTOS, 1_002);
 }
@@ -824,3 +876,5 @@ fn the_down_button_of_a_topic_goes_by_its_own_unread(cx: &mut TestAppContext) {
         }
     }
 }
+
+mod media;

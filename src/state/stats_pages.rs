@@ -529,6 +529,8 @@ impl Session {
         {
             earn.recipients.drop_parked();
         }
+        // A panel opened again starts with the view's topic.
+        self.users_state.panel_scope = Default::default();
         self.users_state.open_info_panel = target;
     }
 

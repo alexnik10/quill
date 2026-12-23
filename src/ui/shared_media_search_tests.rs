@@ -226,7 +226,7 @@ fn set_links_count(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, count: i
             session
                 .media
                 .chat_media_counts
-                .entry(chat.0)
+                .entry((chat.0, quill::ids::TopicId::None))
                 .or_default()
                 .insert(4, count);
         }

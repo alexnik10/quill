@@ -20,6 +20,8 @@ pub enum Correlation {
     },
     /// The message a request acts on (a game score, a mini-app launch).
     Message(MessageId),
+    /// A request about one topic of the chat, of any kind.
+    Topic(crate::ids::TopicId),
     /// `getTopicHistory`: the forum topic.
     ForumTopic(i32),
     User(i64),
@@ -83,6 +85,14 @@ impl PendingRequest {
         match &self.correlation {
             Correlation::ForumTopic(topic) => Some(*topic),
             _ => None,
+        }
+    }
+
+    /// The topic a request was about; `TopicId::None` for the whole chat.
+    pub fn topic_scope(&self) -> crate::ids::TopicId {
+        match &self.correlation {
+            Correlation::Topic(topic) => *topic,
+            _ => crate::ids::TopicId::None,
         }
     }
 

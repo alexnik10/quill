@@ -38,6 +38,12 @@ impl QuillApp {
         self.leave_chat_marked_unread(window, cx);
         // A jump whose message is in another topic or thread.
         self.jump_upkeep(cx);
+        // The info panel is the main window's.
+        if self.windows.scope.is_none()
+            && let Some(live) = self.live.as_mut()
+        {
+            live.driver.sync_panel_media_counts();
+        }
         // What was open for a chat the view no longer shows goes.
         self.sync_chat_ui(cx);
         // A menu whose message or chat is gone closes with it.

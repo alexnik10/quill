@@ -38,7 +38,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         let Some(chat_id) = self.session.media.shared_media.chat_id() else {
             return Err(ConnectSendError::InvalidRequest);
         };
-        self.fetch_gallery_counts(chat_id)?;
+        self.fetch_gallery_counts(chat_id, crate::ids::TopicId::None)?;
         let Some(kind) = self.session.chats.get(&chat_id.0).map(|c| c.kind.clone()) else {
             return Ok(());
         };
@@ -61,10 +61,14 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// The info panel's media counts plus the gallery's extra filters
     /// (`EXTRA_COUNT_FILTERS`), on every gallery open: the counts shown stay
     /// until their new answers replace them.
-    fn fetch_gallery_counts(&mut self, chat_id: ChatId) -> Result<(), ConnectSendError> {
-        self.fetch_chat_media_counts(chat_id)?;
+    pub(super) fn fetch_gallery_counts(
+        &mut self,
+        chat_id: ChatId,
+        topic: crate::ids::TopicId,
+    ) -> Result<(), ConnectSendError> {
+        self.fetch_media_counts_of(chat_id, topic)?;
         let base = crate::telegram::requests::MEDIA_COUNT_FILTERS.len() as u8;
-        self.send_chat_message_counts(chat_id, base, &EXTRA_COUNT_FILTERS)?;
+        self.send_chat_message_counts(chat_id, topic, base, &EXTRA_COUNT_FILTERS)?;
         Ok(())
     }
 
@@ -366,7 +370,10 @@ impl<S: JsonSender> ConnectDriver<S> {
             .media
             .shared_media
             .chat_id()
-            .and_then(|id| self.session.media.chat_media_counts.get(&id.0))
+            .and_then(|id| {
+                let topic = self.session.media.shared_media.topic;
+                self.session.media.chat_media_counts.get(&(id.0, topic))
+            })
             .cloned();
         let moved = self
             .session

@@ -91,6 +91,9 @@ impl Session {
     /// gallery is closed or the tab has no calendar (GIFs).
     pub fn open_shared_media_calendar(&mut self, now: i64) -> Option<&HistoryCalendar> {
         let gallery = &self.media.shared_media;
+        if !gallery.has_calendar() {
+            return None;
+        }
         let (chat_id, tab) = (gallery.chat_id()?, gallery.active_tab);
         let media = calendar_media(tab)?;
         let window = self.view_in_place();
@@ -103,6 +106,13 @@ impl Session {
 }
 
 impl SharedMediaState {
+    /// Whether days can be counted for this list: TDLib answers
+    /// `getChatMessageCalendar` for a Saved Messages topic but not for a
+    /// forum topic.
+    pub fn has_calendar(&self) -> bool {
+        !matches!(self.topic, crate::ids::TopicId::Forum { .. })
+    }
+
     /// Like [`Self::begin_fetch`], for a page that starts at `day_number`.
     pub fn begin_fetch_at_day(&mut self, tab: SharedMediaTab, day_number: i64, request: RequestId) {
         self.begin_fetch(tab, request);

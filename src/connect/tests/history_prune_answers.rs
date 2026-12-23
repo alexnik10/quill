@@ -125,7 +125,7 @@ fn answers_for_a_dropped_chat_bring_nothing_back() {
             .session
             .media
             .chat_media_counts
-            .contains_key(&GROUP)
+            .contains_key(&(GROUP, crate::ids::TopicId::None))
     );
     assert!(
         groups
@@ -191,7 +191,7 @@ fn late_gallery_answers_leave_no_partial_counts() {
             .session
             .media
             .chat_media_counts
-            .get(&CHANNEL)
+            .get(&(CHANNEL, crate::ids::TopicId::None))
             .cloned()
     };
     assert_eq!(counts_of(&h), None);

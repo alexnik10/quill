@@ -7,6 +7,9 @@ impl Session {
     /// info, if the chat's topic list is already loaded.
     pub fn select_topic(&mut self, chat_id: ChatId, forum_topic_id: i32) -> Option<ForumTopic> {
         let previous = self.open.topic();
+        if previous != Some(forum_topic_id) {
+            self.leave_topic_media();
+        }
         self.open = OpenView::Topic {
             chat: chat_id,
             topic: forum_topic_id,
@@ -58,6 +61,7 @@ impl Session {
     /// Phase 5.1: leave the topic view, back to the forum's topic list.
     pub fn deselect_topic(&mut self) {
         if let OpenView::Topic { chat, topic } = self.open {
+            self.leave_topic_media();
             self.open = OpenView::Chat { chat };
             self.release_topic_history(chat, topic);
         }

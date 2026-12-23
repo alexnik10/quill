@@ -578,6 +578,7 @@ pub fn get_chat_message_by_date(extra: RequestId, chat_id: ChatId, date: i32) ->
 pub fn get_chat_message_calendar(
     extra: RequestId,
     chat_id: ChatId,
+    topic: &TopicId,
     filter_constructor: &str,
     from_message_id: MessageId,
 ) -> String {
@@ -585,7 +586,7 @@ pub fn get_chat_message_calendar(
         "@type": "getChatMessageCalendar",
         "@extra": extra.as_extra(),
         "chat_id": chat_id.0,
-        "topic_id": Value::Null,
+        "topic_id": topic_id_json(topic),
         "filter": search_messages_filter_json(filter_constructor),
         "from_message_id": from_message_id.0,
     })

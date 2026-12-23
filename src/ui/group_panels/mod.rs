@@ -290,7 +290,10 @@ impl QuillApp {
                 session.chat_info_target(*chat_id) == open
                     || session.info_panel_target_for_chat(*chat_id) == open
             })
-            .and_then(|chat_id| session.media.chat_media_counts.get(&chat_id.0));
+            .and_then(|chat_id| {
+                let scope = session.media_scope(chat_id);
+                session.media.chat_media_counts.get(&(chat_id.0, scope))
+            });
         let icons = [
             IconName::Image,
             IconName::Video,
@@ -331,6 +334,7 @@ impl QuillApp {
                     false,
                     cx,
                 )
+                .debug_selector(move || format!("info-media-count-{index}"))
                 .on_click(cx.listener(move |this, _, _, cx| this.open_shared_media_tab(tab, cx)))
                 .into_any_element(),
             );
@@ -377,7 +381,8 @@ impl QuillApp {
         } else if let Some(session) = self.demo_session.as_mut()
             && let Some(chat_id) = session.open_chat_id()
         {
-            session.media.shared_media.open_for_tab(chat_id, tab);
+            let topic = session.media_scope(chat_id);
+            session.media.shared_media.open_scoped(chat_id, topic, tab);
             session.media.shared_media.select_tab_dropping_search(tab);
         }
         cx.notify();
@@ -492,6 +497,9 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> Option<(&'static str, AnyElement)> {
         let target = self.shown_info_target()?;
+        if let Some(content) = self.topic_info_panel(target, cx) {
+            return Some((tr(keys::Q_PEOPLE_TOPIC_INFO), content));
+        }
         let (title, content) = match target {
             InfoPanelTarget::User(user_id) => (
                 tr(person_info_title(self.session()?, user_id)),
@@ -529,6 +537,16 @@ impl QuillApp {
                     .children(self.earn_panel(panel, cx))
                     .into_any_element(),
             ),
+        };
+        let content = match self.back_to_topic_row(target, cx) {
+            Some(back) => div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .child(back)
+                .child(content)
+                .into_any_element(),
+            None => content,
         };
         Some((title, content))
     }
@@ -611,6 +629,7 @@ mod info_title_tests;
 #[cfg(feature = "demo-capture")]
 mod invite_disclosure_tests;
 mod link_rows;
+mod topic_panel;
 mod user_info_panel;
 
 /// The info panel title of a person (`Info::Profile::Widget::title`):

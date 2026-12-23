@@ -44,7 +44,10 @@ impl QuillApp {
                 .media
                 .shared_media
                 .chat_id()
-                .and_then(|id| session.media.chat_media_counts.get(&id.0))
+                .and_then(|id| {
+                    let topic = session.media.shared_media.topic;
+                    session.media.chat_media_counts.get(&(id.0, topic))
+                })
                 .cloned();
             session
                 .media

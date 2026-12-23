@@ -73,10 +73,11 @@ impl<S: JsonSender> ConnectDriver<S> {
             .shared_media
             .begin_fetch_at_day(tab, target, extra);
         let filter = search_messages_filter_json(filter);
+        let topic = self.session.media.shared_media.topic;
         match self.sender.send_json(&search_chat_messages(
             extra,
             chat_id,
-            &TopicId::None,
+            &topic,
             "",
             from,
             offset,

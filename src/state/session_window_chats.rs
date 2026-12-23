@@ -196,7 +196,7 @@ impl Session {
         self.clear_sponsored_placements(prev);
         self.chat_list.psa_about.hide();
         self.search.chat_search.close();
-        self.media.shared_media.close();
+        self.leave_topic_media();
         self.clear_date_jump_ui(Some(prev));
         self.threads.saved.close_views();
         if self

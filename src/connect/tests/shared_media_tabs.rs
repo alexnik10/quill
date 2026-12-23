@@ -258,7 +258,7 @@ fn reopening_the_gallery_asks_for_the_counts_again_and_keeps_the_shown_ones() {
         .session
         .media
         .chat_media_counts
-        .get_mut(&7)
+        .get_mut(&(7, crate::ids::TopicId::None))
         .expect("entry")
         .insert(2, 0);
     // Open again while the first answers are still out: nothing is asked twice.
@@ -282,7 +282,10 @@ fn reopening_the_gallery_asks_for_the_counts_again_and_keeps_the_shown_ones() {
     driver.close_shared_media();
     assert!(driver.open_shared_media().unwrap());
     assert_eq!(counts_sent(&recorder), first * 2);
-    assert_eq!(driver.session.media.chat_media_counts[&7].get(&2), Some(&0));
+    assert_eq!(
+        driver.session.media.chat_media_counts[&(7, crate::ids::TopicId::None)].get(&2),
+        Some(&0)
+    );
     drop(driver);
     let _ = std::fs::remove_dir_all(dir);
 }

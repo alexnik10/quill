@@ -55,7 +55,8 @@ pub struct MediaState {
     pub map_thumbs: MapThumbs,
     /// Message counts per `searchMessagesFilter*` (index into
     /// `MEDIA_COUNT_FILTERS`) for chats whose info panel was opened.
-    pub chat_media_counts: HashMap<i64, HashMap<u8, i32>>,
+    /// Shared-media counts per chat (`TopicId::None`) and per topic of it.
+    pub chat_media_counts: HashMap<(i64, crate::ids::TopicId), HashMap<u8, i32>>,
     /// Saved music per user (`getUserProfileAudios`), for the profile's
     /// music button and the Playlist page.
     pub playlists: HashMap<i64, Playlist>,

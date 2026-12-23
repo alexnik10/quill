@@ -166,6 +166,7 @@ impl Session {
 
     /// Enter a sublist (the history loads next).
     pub fn open_saved_sublist(&mut self, topic_id: i64) {
+        self.leave_topic_media();
         self.threads.saved.tag_search = None;
         self.threads.saved.sublist = Some(SavedSublistView {
             topic_id,
@@ -176,6 +177,9 @@ impl Session {
 
     /// Leave the sublist and any tag filter, back to the sublist list.
     pub fn close_saved_sublist(&mut self) {
+        if self.threads.saved.sublist.is_some() {
+            self.leave_topic_media();
+        }
         self.threads.saved.close_views();
         self.view_generation.bump();
     }
@@ -328,6 +332,7 @@ impl Session {
                 .as_ref()
                 .is_some_and(|view| view.topic_id == topic_id)
             {
+                session.leave_topic_media();
                 session.threads.saved.close_views();
             }
         });

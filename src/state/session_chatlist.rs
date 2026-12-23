@@ -203,7 +203,7 @@ impl Session {
         // chat. Same-chat re-select never reaches this method (see
         // `ConnectDriver::select_chat`), so the gallery survives it.
         if self.open_chat_id() != Some(chat_id) {
-            self.media.shared_media.close();
+            self.leave_topic_media();
         }
         let before = std::mem::replace(&mut self.open, OpenView::Chat { chat: chat_id });
         let previous = before.chat();

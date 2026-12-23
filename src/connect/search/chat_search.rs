@@ -52,7 +52,9 @@ impl<S: JsonSender> ConnectDriver<S> {
         // tabs (`SharedMediaState::open_for`); only a fresh open fetches the
         // profile counts/tabs, and `select_tab_dropping_search` fetches `tab`
         // when it is not cached yet.
-        let reopening = self.session.media.shared_media.chat_id() == Some(chat_id);
+        let topic = self.session.media_scope(chat_id);
+        let reopening = self.session.media.shared_media.chat_id() == Some(chat_id)
+            && self.session.media.shared_media.topic == topic;
         let (tab, needs_fetch) = if reopening {
             let needs_fetch = self
                 .session
@@ -61,18 +63,24 @@ impl<S: JsonSender> ConnectDriver<S> {
                 .select_tab_dropping_search(initial);
             (initial, needs_fetch)
         } else {
-            let tab = self
+            let (tab, _) = self
                 .session
                 .media
                 .shared_media
-                .open_for_tab(chat_id, initial);
+                .open_scoped(chat_id, topic, initial);
             (tab, true)
         };
         if needs_fetch {
             self.fetch_shared_media(tab)?;
         }
+        // The tab bar goes by the counts of the list it is over. Stories,
+        // gifts and the like are the chat's own: a topic has none.
         if !reopening {
-            self.fetch_profile_tabs()?;
+            if topic == TopicId::None {
+                self.fetch_profile_tabs()?;
+            } else {
+                self.fetch_gallery_counts(chat_id, topic)?;
+            }
         }
         Ok(true)
     }
@@ -108,6 +116,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(ConnectSendError::InvalidRequest);
         };
         let query = self.shared_media_query(tab);
+        let topic = self.session.media.shared_media.topic;
         let extra = self
             .session
             .request(RequestPurpose::GetSharedMedia { tab }, Some(chat_id));
@@ -116,7 +125,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         match self.sender.send_json(&search_chat_messages(
             extra,
             chat_id,
-            &TopicId::None,
+            &topic,
             &query,
             MessageId(0),
             0,
@@ -155,6 +164,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Ok(());
         };
         let query = self.shared_media_query(tab);
+        let topic = self.session.media.shared_media.topic;
         let extra = self.session.request(
             RequestPurpose::Media(MediaPurpose::GetSharedMediaMore { tab }),
             Some(chat_id),
@@ -164,7 +174,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         match self.sender.send_json(&search_chat_messages(
             extra,
             chat_id,
-            &TopicId::None,
+            &topic,
             &query,
             from_message_id,
             0,
@@ -495,6 +505,11 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Ok(());
         };
         let (chat_id, from) = (calendar.chat_id, calendar.oldest_loaded);
+        // The gallery's calendar counts the gallery's own list.
+        let topic = match calendar.shared_tab {
+            Some(_) => self.session.media.shared_media.topic,
+            None => TopicId::None,
+        };
         let extra = self.session.request(
             RequestPurpose::Search(SearchPurpose::GetChatMessageCalendar),
             Some(chat_id),
@@ -502,6 +517,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         match self.sender.send_json(&get_chat_message_calendar(
             extra,
             chat_id,
+            &topic,
             constructor,
             from,
         )) {

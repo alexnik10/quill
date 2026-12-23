@@ -82,10 +82,11 @@ impl Session {
         {
             return true;
         }
-        let Some(counts) = gallery
-            .chat_id()
-            .and_then(|id| self.media.chat_media_counts.get(&id.0))
-        else {
+        let Some(counts) = gallery.chat_id().and_then(|id| {
+            self.media
+                .chat_media_counts
+                .get(&(id.0, self.media.shared_media.topic))
+        }) else {
             return false;
         };
         let total: i32 = tab

@@ -630,7 +630,7 @@ fn fill_side_tables(session: &mut Session, seq: &AtomicU64, sink: &Arc<MemorySin
     session
         .media
         .chat_media_counts
-        .insert(chat, HashMap::from([(0, 3)]));
+        .insert((chat, crate::ids::TopicId::None), HashMap::from([(0, 3)]));
     let loaded = || SupergroupMembersFetch::Loaded {
         members: Vec::new(),
         total_count: 200,
@@ -662,7 +662,14 @@ fn side_table_chats(session: &Session) -> [Vec<i64>; 5] {
                 .map(|(chat, _)| *chat)
                 .collect(),
         ),
-        sorted(session.media.chat_media_counts.keys().copied().collect()),
+        sorted(
+            session
+                .media
+                .chat_media_counts
+                .keys()
+                .map(|(chat, _)| *chat)
+                .collect(),
+        ),
         sorted(
             session
                 .groups
@@ -803,7 +810,7 @@ fn a_forum_forgets_its_side_tables_with_its_last_topic() {
     session
         .media
         .chat_media_counts
-        .insert(70, HashMap::from([(0, 3)]));
+        .insert((70, crate::ids::TopicId::None), HashMap::from([(0, 3)]));
     session.groups.supergroup_members.insert(
         (70, MemberListFilter::Recent),
         crate::state::MemberList::of(
@@ -836,7 +843,7 @@ fn the_open_chat_keeps_its_gallery_counts_while_its_topics_go() {
     session
         .media
         .chat_media_counts
-        .insert(1, HashMap::from([(0, 3)]));
+        .insert((1, crate::ids::TopicId::None), HashMap::from([(0, 3)]));
     for topic in 1..=(CLOSED_TOPICS_MAX as i32 + 4) {
         session.topic_history_entry(ChatId(1), topic);
     }
@@ -845,7 +852,12 @@ fn the_open_chat_keeps_its_gallery_counts_while_its_topics_go() {
     }
     assert!(!session.threads.topic_histories.contains_key(&(1, 1)));
     assert!(session.media.shared_media.open());
-    assert!(session.media.chat_media_counts.contains_key(&1));
+    assert!(
+        session
+            .media
+            .chat_media_counts
+            .contains_key(&(1, crate::ids::TopicId::None))
+    );
 }
 
 fn sponsored_answer(session: &mut Session, seq: &AtomicU64, sink: &Arc<MemorySink>, chat: i64) {

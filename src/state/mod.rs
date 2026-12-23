@@ -135,6 +135,7 @@ mod session_files;
 mod session_forum;
 mod session_jump;
 mod session_main_profile_tab;
+mod session_media_scope;
 mod session_topic_load;
 mod session_unread_mark;
 mod session_video_chat_caps;
@@ -268,6 +269,7 @@ pub use session_group_admin::*;
 pub use session_history_window::MentionSearch;
 pub(crate) use session_history_window::WindowEdge;
 pub use session_links_boosts::*;
+pub use session_media_scope::*;
 pub use session_message_menu::{
     Audience, CustomEmojiAnswer, CustomEmojiAnswers, CustomEmojiPreview, MessageAudience,
     MessageReportFlow, MessageReportStage, PollOptionMenu, SetChange, SetChangeStage,

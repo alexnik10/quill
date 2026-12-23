@@ -100,6 +100,11 @@ impl QuillApp {
             fade: ModalFade::Open(glide),
         });
         self.open_info_panel_target(target, window, cx);
+        if let Some(live) = self.live.as_mut() {
+            live.driver.show_full_profile_media();
+        } else if let Some(session) = self.demo_session.as_mut() {
+            session.show_full_profile_media();
+        }
     }
 
     /// Whether the modal is the presenter of the open info panel.

@@ -36,17 +36,17 @@ fn a_superseded_username_check_failure_leaves_the_current_check_pending() {
 fn a_failed_media_count_is_asked_again_on_the_next_open() {
     let mut session = ready_session();
     let chat = ChatId(5);
-    session
-        .media
-        .chat_media_counts
-        .insert(chat.0, [(1u8, 4)].into_iter().collect());
+    session.media.chat_media_counts.insert(
+        (chat.0, crate::ids::TopicId::None),
+        [(1u8, 4)].into_iter().collect(),
+    );
     let extra = session.request(
         RequestPurpose::Users(UsersPurpose::GetChatMessageCounts { first: 0 }),
         Some(chat),
     );
     let lost = session.requests.take(extra).expect("registered");
     session.settle_lost_request(lost);
-    let counts = &session.media.chat_media_counts[&chat.0];
+    let counts = &session.media.chat_media_counts[&(chat.0, crate::ids::TopicId::None)];
     assert_eq!(counts.get(&1), Some(&4), "an older count stays shown");
     assert_eq!(counts.get(&2), None, "the failed one is unknown, not zero");
 }

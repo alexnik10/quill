@@ -16,7 +16,7 @@ fn open_user_gallery(session: &mut Session, seq: &AtomicU64, sink: &Arc<MemorySi
     session
         .media
         .chat_media_counts
-        .insert(6, Default::default());
+        .insert((6, crate::ids::TopicId::None), Default::default());
 }
 
 fn tab(session: &Session, tab: SharedMediaTab) -> &SharedMediaTabState {
@@ -270,7 +270,10 @@ fn received_gifts_fill_the_gifts_tab_without_touching_the_gifts_dialog() {
     assert!(matches!(gifts.items[0].visual, SharedMediaVisual::Gift(_)));
     assert_eq!(gifts.items[0].date, 1_700_000_000);
     assert!(!gifts.can_load_more());
-    assert_eq!(session.media.chat_media_counts[&6][&COUNT_KEY_GIFTS], 2);
+    assert_eq!(
+        session.media.chat_media_counts[&(6, crate::ids::TopicId::None)][&COUNT_KEY_GIFTS],
+        2
+    );
     // The Gifts dialog's own list is untouched.
     assert!(session.payments.hub.received.rows.is_empty());
 }
@@ -328,7 +331,10 @@ fn chat_page_stories_fill_the_stories_tab_and_a_failure_keeps_it_for_retry() {
     assert_eq!(stories.items[0].action, SharedMediaAction::Story(5));
     assert_eq!(stories.total_count, 3);
     assert!(stories.can_load_more());
-    assert_eq!(session.media.chat_media_counts[&6][&COUNT_KEY_STORIES], 3);
+    assert_eq!(
+        session.media.chat_media_counts[&(6, crate::ids::TopicId::None)][&COUNT_KEY_STORIES],
+        3
+    );
     assert!(
         session
             .shared_media_visible_tabs()
@@ -352,7 +358,8 @@ fn chat_page_stories_fill_the_stories_tab_and_a_failure_keeps_it_for_retry() {
     assert!(gifts.status.is_failed());
     assert!(!gifts.error().is_empty());
     assert!(
-        !session.media.chat_media_counts[&6].contains_key(&COUNT_KEY_GIFTS),
+        !session.media.chat_media_counts[&(6, crate::ids::TopicId::None)]
+            .contains_key(&COUNT_KEY_GIFTS),
         "no zero written for a failed page"
     );
     assert!(
@@ -424,7 +431,7 @@ fn gallery_message_counts_include_polls_and_round_videos() {
             ),
         );
     }
-    let counts = &session.media.chat_media_counts[&6];
+    let counts = &session.media.chat_media_counts[&(6, crate::ids::TopicId::None)];
     assert_eq!(counts.get(&2), None, "an unknown count is not a zero");
     assert_eq!(counts.get(&8), Some(&4));
     let tabs = session.shared_media_visible_tabs();

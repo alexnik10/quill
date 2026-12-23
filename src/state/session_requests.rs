@@ -104,6 +104,16 @@ impl Session {
         self.request_correlated(purpose, chat_id, Correlation::ForumTopic(forum_topic_id))
     }
 
+    /// Like [`Self::request`] for one topic of the chat.
+    pub fn request_in_topic(
+        &mut self,
+        purpose: RequestPurpose,
+        chat_id: ChatId,
+        topic: crate::ids::TopicId,
+    ) -> RequestId {
+        self.request_correlated(purpose, Some(chat_id), Correlation::Topic(topic))
+    }
+
     /// Phase 6: like `request`, but stamps the user id for user-scoped
     /// requests (`GetUserFullInfo` from the contacts panel, `AddContact`)
     /// so id-less responses correlate (`Correlation::user_id`).

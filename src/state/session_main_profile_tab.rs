@@ -8,6 +8,11 @@ impl Session {
     /// The shared-media tab a profile gallery opens on: the peer's main
     /// profile tab when it maps to a gallery tab, else Media.
     pub fn main_profile_gallery_tab(&self, chat_id: ChatId) -> SharedMediaTab {
+        // A topic has no profile of its own to have a main tab: its
+        // gallery starts on Media.
+        if self.media_scope(chat_id) != crate::ids::TopicId::None {
+            return SharedMediaTab::default();
+        }
         let tab = if let Some(user_id) = self.private_chat_user_id(chat_id) {
             self.user_full_info(user_id)
                 .and_then(|info| info.extras.main_profile_tab)

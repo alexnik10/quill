@@ -822,6 +822,7 @@ fn jump_to_date_request_shapes_match_1_8_67() {
     let calendar: Value = serde_json::from_str(&get_chat_message_calendar(
         RequestId(65),
         ChatId(14),
+        &TopicId::None,
         "searchMessagesFilterPhotoAndVideo",
         MessageId(77),
     ))

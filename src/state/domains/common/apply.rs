@@ -248,7 +248,9 @@ impl Session {
                     // Only into the entry `fetch_chat_media_counts` opened:
                     // one dropped meanwhile (a send failed, the chat is no
                     // longer kept) is asked for again in full.
-                    && let Some(counts) = self.media.chat_media_counts.get_mut(&chat_id.0)
+                    && let Some(topic) = pending.map(|p| p.topic_scope())
+                    && let Some(counts) =
+                        self.media.chat_media_counts.get_mut(&(chat_id.0, topic))
                 {
                     for (key, count) in (first..).zip(answered) {
                         // -1 is "unknown locally", never asked for here.

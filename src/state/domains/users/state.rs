@@ -210,6 +210,8 @@ pub struct UsersState {
     pub new_contact: NewContact,
     /// Phase 6: the open user / supergroup info panel, if any.
     pub open_info_panel: Option<InfoPanelTarget>,
+    /// Whether that panel follows the open topic or shows the whole chat.
+    pub panel_scope: crate::state::PanelScope,
     /// The QR box's backdrops, contact link and free-code answers.
     pub peer_qr: crate::peer_qr::session::PeerQrData,
 }
@@ -355,6 +357,7 @@ impl UsersState {
             secret_chat_fetch_queue: Vec::new(),
             new_contact: NewContact::Closed,
             open_info_panel: None,
+            panel_scope: Default::default(),
             peer_qr: crate::peer_qr::session::PeerQrData::default(),
         }
     }

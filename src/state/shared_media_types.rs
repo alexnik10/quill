@@ -501,6 +501,9 @@ pub enum SharedMediaView {
 pub struct SharedMediaState {
     /// The gallery, or the Playlist page over it, that is open.
     pub view: SharedMediaView,
+    /// The topic whose media the gallery lists; `TopicId::None` for the
+    /// whole chat. Set when it opens and cleared with it.
+    pub topic: crate::ids::TopicId,
     pub active_tab: SharedMediaTab,
     pub tabs: [SharedMediaTabState; SharedMediaTab::COUNT],
     /// Show Photos and Videos as two tabs instead of Media (tdesktop's
@@ -621,7 +624,25 @@ impl SharedMediaState {
                 .is_some_and(|state| state.more_page_waits_for(request))
     }
 
+    /// Open the gallery on the media of `topic` of `chat_id`; returns the
+    /// tab to fetch and whether it was already open on that list.
+    pub fn open_scoped(
+        &mut self,
+        chat_id: ChatId,
+        topic: crate::ids::TopicId,
+        initial: SharedMediaTab,
+    ) -> (SharedMediaTab, bool) {
+        if self.topic != topic {
+            self.close();
+        }
+        let reopening = self.chat_id() == Some(chat_id);
+        let tab = self.open_for_tab(chat_id, initial);
+        self.topic = topic;
+        (tab, reopening)
+    }
+
     pub fn close(&mut self) {
+        self.topic = crate::ids::TopicId::None;
         self.view = SharedMediaView::Closed;
         self.selection.clear();
         self.clear_all_tabs();

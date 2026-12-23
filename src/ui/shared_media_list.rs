@@ -297,6 +297,9 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         calendar_media(tab)?;
+        if !self.session()?.media.shared_media.has_calendar() {
+            return None;
+        }
         Some(
             Button::new("shared-media-calendar")
                 .icon(gpui_kit::assets::IconName::Calendar)
