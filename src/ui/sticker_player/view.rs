@@ -100,12 +100,14 @@ impl StickerView {
         )
     }
 
-    /// The first frame of its clip, exactly: `None` until it is drawn.
+    /// The first frame of its clip at this size, exactly: `None` until that
+    /// clip drew it. While it opens, [`Self::frame_now`] shows another
+    /// size's picture, which must not be kept as this one's.
     pub(super) fn first_frame(&self) -> Option<Arc<RenderImage>> {
         let image = self.frame_now()?;
         let inner = self.player.inner.try_borrow().ok()?;
-        let head = inner.heads.get(&(self.head, self.spec.file.0))?;
-        (head.shown == Some(0)).then_some(image)
+        let clip = inner.clips.get(&self.spec.key(self.edge))?;
+        matches!(&clip.shown, Some((0, own)) if Arc::ptr_eq(own, &image)).then_some(image)
     }
 
     fn state(&self, inner: &super::Inner) -> ViewState {

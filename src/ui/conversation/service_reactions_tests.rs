@@ -45,3 +45,70 @@ fn a_service_message_shows_its_reactions_centred_under_it(cx: &mut TestAppContex
     frames(vcx);
     assert!(vcx.debug_bounds("reaction-chips-210").is_none());
 }
+
+#[gpui_kit::test]
+fn a_click_on_a_tag_searches_it_and_keeps_it(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx, "ready-chats");
+    let vcx = &mut vcx;
+    open_group(&app, vcx);
+    let tagged = reactions(true)
+        .replace(r#""are_tags":false"#, r#""are_tags":true"#)
+        .replace(r#""is_chosen":false"#, r#""is_chosen":true"#);
+    apply(&app, vcx, &[JOINED, &tagged]);
+    app.update(vcx, |app, cx| {
+        app.demo_session
+            .as_mut()
+            .expect("demo")
+            .payments
+            .premium_option = Some(true);
+        app.jump_to_latest_messages(cx);
+    });
+    frames(vcx);
+    let chips = vcx.debug_bounds("reaction-chips-210").expect("the tag");
+    vcx.simulate_click(chips.center(), Default::default());
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        let session = app.session().expect("demo");
+        let searched = session.threads.saved.tag_search.as_ref().map(|s| &s.tag);
+        assert_eq!(
+            searched,
+            Some(&quill::telegram::envelope::ReactionType::emoji("🎉"))
+        );
+        let message = session
+            .loaded_message(quill::ids::ChatId(31), quill::ids::MessageId(210))
+            .expect("loaded");
+        assert!(message.chosen_emoji("🎉"), "the tag stays on");
+    });
+}
+
+#[gpui_kit::test]
+fn without_premium_a_click_on_a_tag_offers_it_and_keeps_the_tag(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx, "ready-chats");
+    let vcx = &mut vcx;
+    open_group(&app, vcx);
+    let tagged = reactions(true)
+        .replace(r#""are_tags":false"#, r#""are_tags":true"#)
+        .replace(r#""is_chosen":false"#, r#""is_chosen":true"#);
+    apply(&app, vcx, &[JOINED, &tagged]);
+    app.update(vcx, |app, cx| {
+        app.demo_session
+            .as_mut()
+            .expect("demo")
+            .payments
+            .premium_option = Some(false);
+        app.jump_to_latest_messages(cx);
+    });
+    frames(vcx);
+    let chips = vcx.debug_bounds("reaction-chips-210").expect("the tag");
+    vcx.simulate_click(chips.center(), Default::default());
+    frames(vcx);
+    app.read_with(vcx, |app, _| {
+        let session = app.session().expect("demo");
+        assert!(session.payments.hub.premium_box.is_some(), "offered");
+        assert!(session.threads.saved.tag_search.is_none());
+        let message = session
+            .loaded_message(quill::ids::ChatId(31), quill::ids::MessageId(210))
+            .expect("loaded");
+        assert!(message.chosen_emoji("🎉"), "the tag stays on");
+    });
+}

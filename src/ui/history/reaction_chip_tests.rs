@@ -438,3 +438,52 @@ fn a_play_seen_once_does_not_run_again_when_the_chat_reopens(cx: &mut TestAppCon
     settle(&app, &mut vcx);
     assert_eq!(position(&app, &vcx, COUNTS, "👍", 1), None);
 }
+
+#[gpui_kit::test]
+fn another_sizes_picture_is_not_kept_while_a_clip_opens(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open(cx);
+    // The same head at two sizes, as when a window moves to a display of
+    // another scale.
+    let still = |vcx: &mut VisualTestContext, side: f32| {
+        app.update(vcx, |app, cx| {
+            let head = crate::ui::sticker_player::HeadId::of(
+                crate::ui::sticker_player::Part::Chat,
+                "still-test",
+            );
+            let ask = crate::ui::sticker_player::ViewAsk::sticker(
+                quill::ids::FileId(CENTER_FILE),
+                quill::telegram::envelope::StickerFormat::Tgs,
+                head,
+                quill::sticker_playback::player::PlayMode::At(Duration::ZERO),
+                side,
+            );
+            app.sticker_still(ask, cx)
+        })
+    };
+    let _ = still(&mut vcx, 32.);
+    settle(&app, &mut vcx);
+    let small = still(&mut vcx, 32.).expect("drawn");
+    // The other size stays opening until the test lets it go.
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    app.read_with(&vcx, |app, _| {
+        app.players.stickers.set_fixture(
+            CENTER_FILE,
+            Arc::new(move |edge| {
+                if let Ok(held) = held.lock() {
+                    let _ = held.recv();
+                }
+                DecodedFrames {
+                    frames: vec![vec![7; (edge as usize).pow(2) * 4]],
+                    fps: 30.0,
+                }
+            }),
+        );
+    });
+    let early = still(&mut vcx, 48.);
+    drop(release);
+    assert!(early.is_none(), "the other size's picture");
+    settle(&app, &mut vcx);
+    let large = still(&mut vcx, 48.).expect("drawn");
+    assert!(large.size(0).width > small.size(0).width);
+}

@@ -196,6 +196,7 @@ fn reaction_chip_row(
             }
         };
         let tag_type = chip.reaction_type.clone();
+        let clicked_tag = chip.reaction_type.clone();
         // Hover names who reacted; right-click opens the full list.
         let hover_text = (!are_tags).then(|| {
             let names: Vec<String> = chip
@@ -261,7 +262,11 @@ fn reaction_chip_row(
                     .border_color(gpui_kit::transparent_black())
             })
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.toggle_reaction(chat_id, message_id, choice.clone(), cx);
+                if are_tags {
+                    this.open_saved_tag(clicked_tag.clone(), cx);
+                } else {
+                    this.toggle_reaction(chat_id, message_id, choice.clone(), cx);
+                }
             }))
             .child(glyph)
             .map(|this| {
@@ -318,4 +323,22 @@ fn reaction_chip_row(
         row = row.child(div().ml_auto().pl_2().child(footer));
     }
     row
+}
+
+impl QuillApp {
+    /// A click on a message's tag (tdesktop `Element::refreshReactions`):
+    /// it searches Saved Messages for the tag, or offers Premium. It never
+    /// takes the tag off; the chip's menu does that.
+    fn open_saved_tag(
+        &mut self,
+        tag: quill::telegram::envelope::ReactionType,
+        cx: &mut Context<Self>,
+    ) {
+        if self.session().is_some_and(|s| s.my_is_premium()) {
+            self.filter_saved_tag_ui(Some(tag), cx);
+            cx.notify();
+        } else {
+            self.show_saved_tags_preview(cx);
+        }
+    }
 }

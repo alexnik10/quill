@@ -705,7 +705,7 @@ impl QuillApp {
     }
 
     /// tdesktop `ShowPremiumPreviewBox(PremiumFeature::TagsForMessages)`.
-    fn show_saved_tags_preview(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn show_saved_tags_preview(&mut self, cx: &mut Context<Self>) {
         self.open_premium_at(quill::premium_hub::PremiumFeature::SavedMessagesTags, cx);
     }
 
