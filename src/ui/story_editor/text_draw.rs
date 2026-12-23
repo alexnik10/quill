@@ -7,7 +7,7 @@
 
 use crate::ui::widget_runtime::fonts;
 use cosmic_text::{
-    Attrs, Buffer, CacheKey, CacheKeyFlags, Family, Metrics, Shaping, Stretch, Style, Weight, Wrap,
+    Attrs, Buffer, CacheKey, CacheKeyFlags, Family, Metrics, Stretch, Style, Weight, Wrap,
 };
 use quill::story_scene::{Alignment, CANVAS_WIDTH, Rgba, TextItem, TextStyle, Typeface};
 use tiny_skia::{Color, FillRule, Paint, PathBuilder, Pixmap, PixmapPaint, Transform};
@@ -120,7 +120,7 @@ fn lay_out(text: &TextItem, scale: f32) -> Laid {
         let mut buffer = Buffer::new(system, Metrics::new(size, size * LINE_HEIGHT_FACTOR));
         buffer.set_wrap(Wrap::WordOrGlyph);
         buffer.set_size(Some(max_width), None);
-        buffer.set_text(shown, &attrs(text.typeface), Shaping::Advanced, None);
+        fonts::set_text(&mut buffer, shown, &attrs(text.typeface));
         buffer.shape_until_scroll(system, false);
         let mut lines = Vec::new();
         for run in buffer.layout_runs() {
@@ -178,7 +178,7 @@ impl Paragraph {
             let mut buffer = Buffer::new(system, Metrics::new(size, size * LINE_HEIGHT_FACTOR));
             buffer.set_wrap(Wrap::WordOrGlyph);
             buffer.set_size(Some(max_width.max(1.0)), None);
-            buffer.set_text(text, &attrs, Shaping::Advanced, None);
+            fonts::set_text(&mut buffer, text, &attrs);
             buffer.shape_until_scroll(system, false);
             let lines: Vec<Line> = buffer
                 .layout_runs()

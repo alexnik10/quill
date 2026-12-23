@@ -489,3 +489,10 @@ Changed by the Quill project in 2026 (`src/menu/context_menu.rs`):
   disambiguate by `bounds.contains(&position)`, and if no trigger claims the
   open menu during prepaint, a deferred check closes it and restores focus
   instead of stranding `open = true` invisible.
+
+## A flag is one initial on Windows
+
+Changed by the Quill project in 2026 for Quill issue #1705:
+`extract_text_initials` in `src/avatar/avatar.rs` takes a word's leading flag
+whole on Windows, where half of one draws as a letter. Other systems are
+unchanged.

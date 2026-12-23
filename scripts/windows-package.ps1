@@ -75,11 +75,13 @@ Copy-Item 'scripts/windows-package-README.txt' (Join-Path $pkg 'README.txt')
 # License and third-party notices (mirrors scripts/stage-licenses.sh).
 Copy-Item 'LICENSE', 'THIRD_PARTY.md', 'THIRD_PARTY_LICENSES.md' $pkg
 $licDir = Join-Path $pkg 'licenses'
-New-Item -ItemType Directory -Force (Join-Path $licDir 'thorvg'), (Join-Path $licDir 'unicode-emoji') | Out-Null
+New-Item -ItemType Directory -Force (Join-Path $licDir 'thorvg'), (Join-Path $licDir 'unicode-emoji'), (Join-Path $licDir 'twemoji-flags') | Out-Null
 Copy-Item 'licenses/*.txt' $licDir
 Copy-Item 'third_party/thorvg/LICENSE' (Join-Path $licDir 'thorvg/LICENSE')
 Copy-Item 'third_party/thorvg/src/modules/lottie/rapidjson/LICENSE' (Join-Path $licDir 'thorvg/rapidjson-LICENSE')
 Copy-Item 'assets/emoji/LICENSE.txt' (Join-Path $licDir 'unicode-emoji/LICENSE.txt')
+# The flag font is compiled into the Windows build only.
+Copy-Item 'crates/flag-font/assets/LICENSE.txt' (Join-Path $licDir 'twemoji-flags/LICENSE.txt')
 
 & "$PSScriptRoot/check-bundle-pe.ps1" $pkg
 if ($LASTEXITCODE -ne 0) { throw 'check-bundle-pe failed' }

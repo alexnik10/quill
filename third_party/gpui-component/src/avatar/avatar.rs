@@ -222,7 +222,13 @@ impl IdentityColor {
 fn extract_text_initials(text: &str) -> String {
     let mut result = text
         .split(" ")
-        .flat_map(|word| word.chars().next().map(|c| c.to_string()))
+        // QUILL: on Windows a word's initial may be a whole flag.
+        .flat_map(|word| {
+            #[cfg(target_os = "windows")]
+            return Some(quill_flag_font::initial(word).to_string()).filter(|i| !i.is_empty());
+            #[cfg(not(target_os = "windows"))]
+            word.chars().next().map(|c| c.to_string())
+        })
         .take(2)
         .collect::<Vec<String>>()
         .join("");

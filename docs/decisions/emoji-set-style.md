@@ -230,7 +230,8 @@ Users can build and load their own sprite packs through Settings → Chats →
   chat-list preview line and titles, reaction chips, the reaction picker
   and quick-reaction strip, and the emoji panel. The composer, dialog
   titles, toasts and the send-effect strip keep system glyphs (documented
-  deviation).
+  deviation). On Windows the system glyphs include flags from Quill's flag
+  font (`windows-flags.md`).
 - Packs are stored zips (WebP is already compressed), so the `zip` crate
   is used without compression features.
 

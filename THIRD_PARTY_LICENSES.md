@@ -13,7 +13,7 @@ under `licenses/`.
 
 ## Overview
 
-- MIT License: 661
+- MIT License: 662
 - Apache License 2.0: 42
 - Unicode License v3: 27
 - ISC License: 22
@@ -11381,6 +11381,7 @@ SOFTWARE.
 ### MIT License
 
 Used by:
+- [quill-flag-font 0.1.0](https://github.com/shinycake/quill)
 - [quill-panic-guard 0.1.0](https://github.com/shinycake/quill)
 - [quill-calls-sys 0.1.0](https://github.com/shinycake/quill)
 - [quill-webview-protocol 0.1.0](https://github.com/shinycake/quill)

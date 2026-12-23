@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "third_party/gpui-base", "crates/text-conformance", "crates/quill-calls-sys", "crates/webview-protocol", "crates/webview-host", "crates/panic-guard", "crates/quill-wasm-demo"]
+members = [".", "third_party/gpui-base", "crates/text-conformance", "crates/quill-calls-sys", "crates/webview-protocol", "crates/webview-host", "crates/panic-guard", "crates/flag-font", "crates/quill-wasm-demo"]
 resolver = "2"
 
 # Never crash (docs/contributing/panic-safety.md, phases A and B). Test code is
@@ -79,6 +79,7 @@ ui = [
     "dep:tiny-skia",
     "dep:gpui_platform_macos",
     "dep:gpui_platform_windows",
+    "dep:quill-flag-font",
     "dep:objc2-image-io",
     "dep:objc2-core-graphics",
     "dep:objc2-core-foundation",
@@ -360,6 +361,8 @@ cc = { version = "1", features = ["parallel"] }
 embed-resource = "3"
 
 [target.'cfg(windows)'.dependencies]
+# The flags Windows' emoji font lacks (docs/decisions/windows-flags.md).
+quill-flag-font = { path = "crates/flag-font", optional = true }
 # Wide strings for the agent pipe's security descriptor (src/pipe_security.rs).
 widestring = "1"
 # Local time zone offsets; secret chats kept out of screen capture.

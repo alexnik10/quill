@@ -37,6 +37,11 @@ fn system() -> &'static Mutex<System> {
     static SYSTEM: OnceLock<Mutex<System>> = OnceLock::new();
     SYSTEM.get_or_init(|| {
         let mut fonts = FontSystem::new();
+        // docs/decisions/windows-flags.md.
+        #[cfg(target_os = "windows")]
+        fonts
+            .db_mut()
+            .load_font_data(quill_flag_font::FONT.to_vec());
         // The generic families as each OS's own interface text, as browsers
         // pick them; fontdb's defaults (Arial, Times New Roman) otherwise.
         let sans = first_present(&fonts, quill::message_widget::SANS_FONTS);
@@ -75,6 +80,38 @@ pub(crate) fn with_font_system<R>(f: impl FnOnce(&mut FontSystem, &mut SwashCach
     let mut guard = quill::locks::lock_or_recover(system());
     let system = &mut *guard;
     f(&mut system.fonts, &mut system.glyphs)
+}
+
+/// `buffer.set_text` with shaping, except that on Windows each flag is shaped
+/// in the flag font: the system's emoji font has none
+/// (docs/decisions/windows-flags.md).
+pub(crate) fn set_text(buffer: &mut Buffer, text: &str, attrs: &Attrs<'_>) {
+    #[cfg(target_os = "windows")]
+    {
+        let ranges = quill_flag_font::flag_ranges(text);
+        if !ranges.is_empty() {
+            // The flag font's one face: asking for the text's weight or
+            // style would pass over it.
+            let flag = Attrs::new().family(Family::Name(quill_flag_font::FAMILY));
+            let mut spans = Vec::new();
+            let mut plain = 0;
+            for range in ranges {
+                if let (Some(before), Some(found)) =
+                    (text.get(plain..range.start), text.get(range.clone()))
+                {
+                    spans.push((before, attrs.clone()));
+                    spans.push((found, flag.clone()));
+                    plain = range.end;
+                }
+            }
+            if let Some(rest) = text.get(plain..) {
+                spans.push((rest, attrs.clone()));
+            }
+            buffer.set_rich_text(spans, attrs, Shaping::Advanced, None);
+            return;
+        }
+    }
+    buffer.set_text(text, attrs, Shaping::Advanced, None);
 }
 
 /// A CSS family, resolved.
@@ -233,7 +270,7 @@ fn shape(fonts: &mut FontSystem, face: &Face, text: &str) -> Buffer {
     let mut buffer = Buffer::new(fonts, Metrics::new(size, size * 1.25));
     buffer.set_wrap(Wrap::None);
     buffer.set_size(None, None);
-    buffer.set_text(text, &face.attrs(), Shaping::Advanced, None);
+    set_text(&mut buffer, text, &face.attrs());
     buffer.shape_until_scroll(fonts, false);
     buffer
 }
@@ -460,6 +497,47 @@ fn metrics(fonts: &mut FontSystem, face: &Face) -> FontMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_flag_draws_as_one_color_picture_in_widgets_and_story_text() {
+        let mut fonts = Fonts::default();
+        for (weight, italic) in [(400, false), (600, false), (400, true)] {
+            let (font, _) = fonts.create("sans-serif", 32.0, weight, italic, "");
+            for text in [
+                "🇦🇱",
+                "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+            ] {
+                let flag = fonts
+                    .shape(font, text, 1.0, &mut GlyphBudget::frame())
+                    .unwrap();
+                assert!(flag.outline.is_none(), "letters, not a flag");
+                assert_eq!(flag.color.len(), 1, "{text}");
+                assert!(
+                    flag.color[0]
+                        .rgba
+                        .chunks_exact(4)
+                        .any(|p| p[3] > 200 && p[0] > 150 && p[1] < 100 && p[2] < 100),
+                    "no red in {text}"
+                );
+            }
+        }
+    }
+
+    /// The flag font maps three domino tiles to its subdivision flags for
+    /// DirectWrite; a widget's own domino must still come from a system font.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_domino_tile_is_not_drawn_as_a_flag() {
+        let mut fonts = Fonts::default();
+        let (font, _) = fonts.create("sans-serif", 32.0, 400, false, "");
+        for tile in ["\u{1F030}", "\u{1F031}", "\u{1F032}"] {
+            let shaped = fonts
+                .shape(font, tile, 1.0, &mut GlyphBudget::frame())
+                .unwrap();
+            assert!(shaped.color.is_empty(), "{tile} drew in color");
+        }
+    }
 
     #[test]
     fn css_family_lists_resolve_generics_and_skip_unknown_names() {

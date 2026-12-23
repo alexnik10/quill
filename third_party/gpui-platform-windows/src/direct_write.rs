@@ -106,6 +106,10 @@ impl Drop for DirectWriteComponents {
 struct DirectWriteState {
     system_font_collection: IDWriteFontCollection1,
     custom_font_collection: IDWriteFontCollection1,
+    // QUILL: the flags Windows' emoji font lacks, apart from the app's fonts so
+    // no font list shows it and `add_fonts` can't drop it.
+    // `None` when it failed to load: flags then show as letters.
+    flag_font_collection: Option<IDWriteFontCollection1>,
     fonts: Vec<FontInfo>,
     font_to_font_id: FxHashMap<Font, FontId>,
     font_info_cache: FxHashMap<usize, FontId>,
@@ -117,6 +121,10 @@ struct DirectWriteState {
 
 impl DirectWriteTextSystem {
     pub(crate) fn new() -> Result<Self> {
+        Self::with_flag_font(quill_flag_font::FONT)
+    }
+
+    fn with_flag_font(flag_font: &'static [u8]) -> Result<Self> {
         let factory: IDWriteFactory5 = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? };
         // The `IDWriteInMemoryFontFileLoader` here is supported starting from
         // Windows 10 Creators Update, which consequently requires the entire
@@ -155,11 +163,17 @@ impl DirectWriteTextSystem {
                 .CreateFontCollectionFromFontSet(&custom_font_set)?
         };
 
+        // QUILL: see `crates/flag-font`. Quill starts without it too.
+        let flag_font_collection = load_flag_font(&components, flag_font)
+            .context("flags will show as letters: the flag font failed to load")
+            .log_err();
+
         Ok(Self {
             components,
             state: RwLock::new(DirectWriteState {
                 system_font_collection,
                 custom_font_collection,
+                flag_font_collection,
                 fonts: Vec::new(),
                 font_to_font_id: FxHashMap::default(),
                 font_info_cache: FxHashMap::default(),
@@ -169,6 +183,36 @@ impl DirectWriteTextSystem {
                 index_converter: StringIndexConverter::default(),
             }),
         })
+    }
+}
+
+/// QUILL: the flag font in a collection of its own, or an error when
+/// DirectWrite can't load it or finds no flag family in it.
+fn load_flag_font(
+    components: &DirectWriteComponents,
+    data: &'static [u8],
+) -> Result<IDWriteFontCollection1> {
+    unsafe {
+        let file = components.in_memory_loader.CreateInMemoryFontFileReference(
+            &components.factory,
+            data.as_ptr().cast(),
+            data.len() as _,
+            None,
+        )?;
+        let builder = components.factory.CreateFontSetBuilder()?;
+        builder.AddFontFile(&file)?;
+        let collection = components
+            .factory
+            .CreateFontCollectionFromFontSet(&builder.CreateFontSet()?)?;
+        let mut index = 0;
+        let mut exists = BOOL(0);
+        collection.FindFamilyName(
+            &HSTRING::from(quill_flag_font::FAMILY),
+            &mut index,
+            &mut exists,
+        )?;
+        anyhow::ensure!(exists.as_bool(), "no {} family", quill_flag_font::FAMILY);
+        Ok(collection)
     }
 }
 
@@ -256,8 +300,14 @@ impl DirectWriteState {
         font: &Font,
     ) -> Option<FontId> {
         let select_font = |this: &mut DirectWriteState, font: &Font| -> Option<FontId> {
-            let info = [&this.custom_font_collection, &this.system_font_collection]
+            let info = [
+                Some(&this.custom_font_collection),
+                Some(&this.system_font_collection),
+                // QUILL: a shaped flag's face is selected from here.
+                this.flag_font_collection.as_ref(),
+            ]
                 .into_iter()
+                .flatten()
                 .find_map(|font_collection| unsafe {
                     DirectWriteState::make_font_from_font_collection(
                         font,
@@ -583,6 +633,28 @@ impl DirectWriteState {
                     0x2028 | 0x2029 => 0x200B,
                     unit => unit,
                 }));
+            // QUILL: subdivision flags are shaped as the flag font's stand-in
+            // (`quill_flag_font::stand_in`), which keeps every UTF-16 position.
+            // Without the flag font the text stays as it is.
+            let flags = match self.flag_font_collection {
+                Some(_) => quill_flag_font::flag_ranges(text),
+                None => Vec::new(),
+            };
+            for range in &flags {
+                let (Some(before), Some(stand_in)) = (
+                    text.get(..range.start),
+                    text.get(range.clone())
+                        .and_then(quill_flag_font::stand_in),
+                ) else {
+                    continue;
+                };
+                let at = before.encode_utf16().count();
+                let mut units = [0; 2];
+                let units = stand_in.encode_utf16(&mut units);
+                if let Some(slot) = self.layout_line_scratch.get_mut(at..at + units.len()) {
+                    slot.copy_from_slice(units);
+                }
+            }
             let text_wide = &*self.layout_line_scratch;
 
             // DirectWrite lays a paragraph out left to right unless told otherwise; `rtl`
@@ -674,6 +746,29 @@ impl DirectWriteState {
                 text_layout.SetTypography(&font_info.features, text_range)?;
 
                 break_ligatures = !break_ligatures;
+            }
+
+            // QUILL: draw flags with the flag font, whatever font the text is in
+            // (docs/decisions/windows-flags.md). After the line metrics are read, so
+            // a flag leaves the line's height as it was.
+            // The font has one face, so bold or italic text asks for it upright
+            // and regular: DirectWrite would thicken or slant it otherwise.
+            for range in flags {
+                let (Some(collection), Some(before), Some(flag)) = (
+                    self.flag_font_collection.as_ref(),
+                    text.get(..range.start),
+                    text.get(range),
+                ) else {
+                    continue;
+                };
+                let text_range = DWRITE_TEXT_RANGE {
+                    startPosition: before.encode_utf16().count() as u32,
+                    length: flag.encode_utf16().count() as u32,
+                };
+                text_layout.SetFontCollection(collection, text_range)?;
+                text_layout.SetFontFamilyName(&HSTRING::from(quill_flag_font::FAMILY), text_range)?;
+                text_layout.SetFontWeight(DWRITE_FONT_WEIGHT_NORMAL, text_range)?;
+                text_layout.SetFontStyle(DWRITE_FONT_STYLE_NORMAL, text_range)?;
             }
 
             self.index_converter.reset(text);
@@ -2005,6 +2100,30 @@ mod tests {
         DWRITE_FONT_STRETCH_NORMAL, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT, DWRITE_TEXT_METRICS,
         DWRITE_WORD_WRAPPING_NO_WRAP,
     };
+
+    #[test]
+    fn a_flag_font_that_will_not_load_leaves_letters() -> Result<()> {
+        let text_system = DirectWriteTextSystem::with_flag_font(b"not a font")?;
+        let font_id = text_system.font_id(&gpui::font("Segoe UI"))?;
+        let glyphs = |text: &str| {
+            let layout = text_system.layout_line(
+                text,
+                gpui::px(16.),
+                &[FontRun {
+                    len: text.len(),
+                    font_id,
+                }],
+            );
+            layout.runs.iter().map(|run| run.glyphs.len()).sum::<usize>()
+        };
+        assert_eq!(glyphs("🇦🇱"), 2);
+        // Segoe UI Emoji's black flag, not the flag font's stand-in.
+        assert_eq!(
+            glyphs("\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"),
+            1
+        );
+        Ok(())
+    }
 
     #[test]
     fn tab_intervals_are_cached_by_font_and_size() -> Result<()> {

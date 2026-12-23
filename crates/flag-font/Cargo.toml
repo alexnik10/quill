@@ -1,0 +1,15 @@
+[package]
+name = "quill-flag-font"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+description = "The flags Windows' emoji font lacks, as a font, shared by Quill and its vendored GPUI Windows platform"
+repository = "https://github.com/shinycake/quill"
+publish = false
+
+[dev-dependencies]
+unicode-bidi = "0.3.18"
+
+[lints]
+workspace = true

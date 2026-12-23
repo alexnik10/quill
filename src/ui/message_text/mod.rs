@@ -462,19 +462,21 @@ fn initials_circle(name: &str, size: Pixels) -> AnyElement {
         .into_any_element()
 }
 
+/// One word's initial. On Windows a flag is taken whole
+/// (docs/decisions/windows-flags.md).
+fn initial(word: &str) -> &str {
+    #[cfg(target_os = "windows")]
+    return quill_flag_font::initial(word);
+    #[cfg(not(target_os = "windows"))]
+    word.get(..word.chars().next().map_or(0, char::len_utf8))
+        .unwrap_or_default()
+}
+
 /// Up to two initials: first letters of the first two words, or the first
 /// two characters of a single word (gpui-kit's rule), uppercased.
 pub(in crate::ui) fn avatar_initials(name: &str) -> String {
     let words: Vec<&str> = name.split_whitespace().collect();
-    let initials: String = match words.as_slice() {
-        [] => String::new(),
-        [single] => single.chars().take(1).collect(),
-        [first, second, ..] => first
-            .chars()
-            .take(1)
-            .chain(second.chars().take(1))
-            .collect(),
-    };
+    let initials: String = words.iter().take(2).map(|word| initial(word)).collect();
     initials.to_uppercase()
 }
 
@@ -960,5 +962,18 @@ mod footer_alpha_tests {
     fn outgoing_meta_is_opaque() {
         assert_eq!(super::footer_alpha(true), 1.0);
         assert!(super::footer_alpha(false) < 1.0);
+    }
+}
+
+#[cfg(test)]
+mod avatar_flag_tests {
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn avatar_initials_take_a_flag_whole() {
+        use super::avatar_initials;
+
+        assert_eq!(avatar_initials("🇦🇱 Demo chat"), "🇦🇱D");
+        assert_eq!(avatar_initials("Demo 🇦🇴"), "D🇦🇴");
+        assert_eq!(avatar_initials("Demo chat"), "DC");
     }
 }
