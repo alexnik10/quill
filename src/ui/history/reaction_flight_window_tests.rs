@@ -137,7 +137,7 @@ fn a_chip_scrolled_into_view_later_shows_its_emoji(cx: &mut TestAppContext) {
     only(&app, &mut vcx, &[COUNTS, STICKER]);
     vcx.update(|window, _| window.activate_window());
     // Too short for both: the history rests at its end, past the chips.
-    vcx.simulate_resize(size(px(1000.), px(260.)));
+    vcx.simulate_resize(size(px(1000.), px(320.)));
     settle(&app, &mut vcx);
     pick_in(&app, &mut vcx, None);
     clock(&app, &mut vcx);

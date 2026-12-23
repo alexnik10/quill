@@ -181,6 +181,13 @@ impl QuillApp {
             user_json(ME, "Me", FILE + 10, "demo-video-avatar-still.jpg"),
         );
         apply(session, user_json(CHAT, "Ada", FILE + 11, "demo-gif-2.png"));
+        // A group, where chips show counts; a private chat shows photos.
+        apply(
+            session,
+            format!(
+                r#"{{"@type":"updateNewChat","chat":{{"id":{CHAT},"title":"Demo chat A","type":{{"@type":"chatTypeBasicGroup","basic_group_id":{CHAT}}},"unread_count":0}}}}"#
+            ),
+        );
         let custom = format!(
             r#"{{"@type":"reactionTypeCustomEmoji","custom_emoji_id":"{CHIPS_CUSTOM_ID}"}}"#
         );
