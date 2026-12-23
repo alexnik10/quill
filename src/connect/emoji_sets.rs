@@ -198,7 +198,10 @@ impl<S: JsonSender> ConnectDriver<S> {
     }
 
     /// Sends the lookup for `ids` and records it as out.
-    fn send_custom_emoji_lookup(&mut self, ids: &[i64]) -> Result<RequestId, ConnectSendError> {
+    pub(super) fn send_custom_emoji_lookup(
+        &mut self,
+        ids: &[i64],
+    ) -> Result<RequestId, ConnectSendError> {
         let extra = self
             .session
             .request(RequestPurpose::GetCustomEmojiStickers, None);

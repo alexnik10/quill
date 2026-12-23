@@ -247,6 +247,9 @@ pub struct SettingsState {
     /// Phase 8.1: notifications decided by the reducer, drained by the UI for
     /// OS dispatch. Same-chat bursts coalesce into one entry ("N new messages").
     pub pending_notifications: Vec<QueuedNotification>,
+    /// Reaction notifications waiting for what they name, and when each
+    /// message was last notified about.
+    pub reaction_notices: crate::state::ReactionNotices,
     /// OS alerts queued for the notifier, oldest first, each once: a
     /// notification-worthy message arrived and the UI bounces the Dock icon
     /// / flashes the taskbar (when the user wants it and the OS is not in
@@ -673,6 +676,7 @@ impl SettingsState {
             inapp_sounds_enabled: true,
             desktop_notifications: true,
             pending_notifications: Vec::new(),
+            reaction_notices: Default::default(),
             pending_alerts: Vec::new(),
             disable_contact_registered_notifications: false,
             notified: ShownNotifications::default(),

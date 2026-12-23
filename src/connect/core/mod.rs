@@ -128,9 +128,9 @@ impl<S: JsonSender> ConnectDriver<S> {
             EnvelopePayload::Messages(MessagesPayload::Messages { .. }) => true,
             EnvelopePayload::Messages(MessagesPayload::UpdateNewMessage(_)) => shown_message,
             EnvelopePayload::Messages(MessagesPayload::UpdateMessageUnreadReactions {
-                newest: Some(_),
+                unread,
                 ..
-            }) => true,
+            }) => !unread.is_empty(),
             EnvelopePayload::Ok | EnvelopePayload::Error(_)
                 if view_purpose == Some(RequestPurpose::ViewMessages) =>
             {

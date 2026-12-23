@@ -91,6 +91,10 @@ impl QuillApp {
             window.activate_window();
             return;
         }
+        // A reaction's notification goes to the message reacted to.
+        let reacted = self
+            .current_account()
+            .and_then(|account| self.delivery.reaction_targets.remove(&(account, chat_id)));
         // A chat with a window of its own takes the click (Telegram
         // Desktop `windowForShowingHistory`); the main window stays behind.
         if self.routed_to_chat_window(chat_id, cx) {
@@ -98,6 +102,11 @@ impl QuillApp {
             if let Some(account) = self.current_account() {
                 self.in_window_scope(Some(chat_id), cx, |app, cx| {
                     app.compose_unsent_reply(&account, chat_id, None, cx);
+                });
+            }
+            if let Some(message_id) = reacted {
+                self.in_window_scope(Some(chat_id), cx, |app, cx| {
+                    app.jump_to_message_from_outside(message_id, cx);
                 });
             }
             return;
@@ -109,6 +118,11 @@ impl QuillApp {
             self.close_media_viewer(cx);
         }
         self.select_listed_chat(chat_id, window, cx);
+        if let Some(message_id) = reacted
+            && self.open_chat_id() == Some(chat_id)
+        {
+            self.jump_to_message_from_outside(message_id, cx);
+        }
         // A kit dialog keeps the keys until it closes.
         if let Some(account) = self.current_account() {
             self.compose_unsent_reply(&account, chat_id, Some(window), cx);
@@ -141,6 +155,7 @@ impl QuillApp {
         let account = self.notification_account(account);
         let key = (account, chat_id);
         self.delivery.reply_targets.remove(&key);
+        self.delivery.reaction_targets.remove(&key);
         // One still waiting for its photo never shows.
         self.delivery.preview_waits.remove(&key);
         let (account, chat_id) = key;
@@ -292,6 +307,11 @@ impl QuillApp {
         let on_screen = self.session().is_some_and(|s| s.account == account);
         let offers_actions = notification.offers_actions(locked);
         let reply_field = on_screen && offers_actions;
+        let key = (account.clone(), chat_id);
+        match notification.reacted_message {
+            Some(message_id) => self.delivery.reaction_targets.insert(key, message_id),
+            None => self.delivery.reaction_targets.remove(&key),
+        };
         // An inline reply answers the newest notified message.
         if on_screen {
             let key = (account.clone(), chat_id);

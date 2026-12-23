@@ -152,11 +152,11 @@ pub(crate) fn parse_messages_payload(
                     .and_then(Value::as_i64)
                     .unwrap_or(0)
                     .sat_i32(),
-                newest: value
+                unread: value
                     .get("unread_reactions")
                     .and_then(Value::as_array)
-                    .and_then(|list| list.last())
-                    .and_then(parse_unread_reaction),
+                    .map(|list| list.iter().filter_map(parse_unread_reaction).collect())
+                    .unwrap_or_default(),
             },
         )),
         // Message menu "N Seen" / "N Reacted" rows (schema lines 2859-2879,

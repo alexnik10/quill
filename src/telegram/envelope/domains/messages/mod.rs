@@ -107,14 +107,14 @@ pub enum MessagesPayload {
         seconds: i32,
     },
     /// `updateMessageUnreadReactions` (schema 1.8.67, line 10450): the
-    /// chat's new reaction counter plus the newest unread reaction (the
-    /// notification source). `newest` is `None` when the list is empty
-    /// (a reaction was read).
+    /// chat's new reaction counter plus the message's unread reactions,
+    /// newest last (the notification source). Empty when they were read or
+    /// taken back.
     UpdateMessageUnreadReactions {
         chat_id: ChatId,
         message_id: MessageId,
         unread_reaction_count: i32,
-        newest: Option<UnreadReaction>,
+        unread: Vec<UnreadReaction>,
     },
     /// `updateChatDraftMessage`. Positions are the new chat-list orders.
     UpdateChatDraftMessage {

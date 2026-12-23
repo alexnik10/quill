@@ -154,6 +154,8 @@ impl RequestPurpose {
                 | RequestPurpose::LoadActiveStories
                 | RequestPurpose::LoadHiddenStories
                 | RequestPurpose::Messages(MessagesPurpose::GetComposerReplyTarget { .. })
+                // A reaction notification waits for it.
+                | RequestPurpose::Messages(MessagesPurpose::GetReactedMessage)
                 // Panels that draw "Loading" for these end in their error
                 // state (with Retry) when the answer is lost.
                 | RequestPurpose::Messages(MessagesPurpose::GetPollVoters { .. })

@@ -125,6 +125,9 @@ pub enum MessagesPurpose {
         chat_id: ChatId,
         message_id: MessageId,
     },
+    /// `getMessage` for the message a reaction notification is about, when
+    /// it is not loaded ([`crate::state::NoticeStage::FetchingMessage`]).
+    GetReactedMessage,
     /// `getMessageProperties` for the open message context menu; the
     /// answer lands in `Session::message_menu_actions`.
     GetMessageMenuActions {

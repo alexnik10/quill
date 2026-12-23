@@ -25,6 +25,7 @@ impl MessagesPurpose {
             | Self::GetMessageLink
             | Self::GetMessageLinkProperties { .. }
             | Self::GetComposerReplyTarget { .. }
+            | Self::GetReactedMessage
             | Self::GetMessageMenuActions { .. }
             | Self::GetSharingProtection { .. }
             | Self::GetMessageAuthor { .. }

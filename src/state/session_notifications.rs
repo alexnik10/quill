@@ -260,60 +260,16 @@ impl Session {
     /// notifications: drop what is still queued and ask the UI to
     /// withdraw anything already shown.
     pub(crate) fn clear_chat_notifications(&mut self, chat_id: ChatId) {
-        self.settings
-            .pending_notifications
-            .retain(|queued| queued.chat_id != chat_id);
-        self.settings.notified.clear(chat_id);
-    }
-
-    /// A new unread reaction on one of our messages: notify when the
-    /// reaction settings allow it (`updateReactionNotificationSettings`;
-    /// nothing is shown until they have arrived, as their default source
-    /// is "none").
-    pub(crate) fn queue_reaction_notification(
-        &mut self,
-        chat_id: ChatId,
-        reaction: &crate::telegram::envelope::UnreadReaction,
-    ) {
-        // tdesktop drops reaction toasts that may not name anyone.
-        if !self.settings.desktop_notifications || !self.settings.notify_view.shows_name() {
-            return;
-        }
-        let (Some(settings), Some(chat)) = (
-            self.settings.reaction_notification_settings.as_ref(),
-            self.chats.get(&chat_id.0),
-        ) else {
-            return;
-        };
-        let (sender_name, sender_is_contact) = match reaction.sender {
-            Some(MessageSender::User { user_id }) => match self.user(user_id) {
-                Some(user) => (Some(user.display_name()), user.is_contact),
-                None => (None, false),
-            },
-            Some(MessageSender::Chat { .. }) | None => (None, false),
-        };
-        let notification = notify::decide_reaction_notify(&notify::ReactionNotifyInput {
-            chat_id,
-            chat_title: &chat.title,
-            source: settings.message_reaction_source,
-            sender_name: sender_name.as_deref(),
-            sender_is_contact,
-            emoji: reaction.reaction_type.emoji_text(),
-            show_preview: settings.show_preview && self.settings.notify_view.shows_text(),
-            chat_muted: self.effective_muted(chat),
-            app_active: self.app_active,
-            // view-in-place: as for messages above.
-            open_chat: self.open_chat_id(),
-            shown_in_active_window: self.active_window_chats.contains(&chat_id),
+        let notices = &mut self.settings.reaction_notices;
+        self.settings.pending_notifications.retain(|queued| {
+            let keep = queued.chat_id != chat_id;
+            if let (false, Some(message_id)) = (keep, queued.reacted_message) {
+                notices.not_shown(chat_id, message_id);
+            }
+            keep
         });
-        if let Some(notification) = notification {
-            // The reaction sound follows `reactionNotificationSettings`:
-            // 0 = silent, anything else the default tone.
-            let sound =
-                (self.settings.inapp_sounds_enabled && settings.sound_id != 0 && !self.app_active)
-                    .then_some(notify::NotificationSoundKind::Default);
-            self.queue_notification_with_sound(notification, sound, None);
-        }
+        self.settings.reaction_notices.clear_chat(chat_id);
+        self.settings.notified.clear(chat_id);
     }
 }
 

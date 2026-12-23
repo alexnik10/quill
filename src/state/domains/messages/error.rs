@@ -92,6 +92,11 @@ impl Session {
         {
             self.reject_composer_reply_target(chat_id, message_id, p.id, err);
         }
+        if let Some(p) = pending
+            && let RequestPurpose::Messages(MessagesPurpose::GetReactedMessage) = p.purpose
+        {
+            self.accept_reacted_message(p.id, None);
+        }
         // The option menu's facts: a refusal leaves `Loading` so the page
         // stops waiting for rows that will not come.
         if let Some(RequestPurpose::Messages(MessagesPurpose::GetPollOptionProperties {

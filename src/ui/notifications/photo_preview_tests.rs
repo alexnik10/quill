@@ -94,6 +94,7 @@ fn a_wait_settled_after_a_switch_shows_under_its_own_account(cx: &mut TestAppCon
                 notification: quill::notify::OsNotification {
                     chat_id: ChatId(5),
                     message_id: None,
+                    reacted_message: None,
                     topic_id: None,
                     title: "Ada".into(),
                     body: "Hello".into(),

@@ -206,6 +206,7 @@ fn bursts_in_two_forum_topics_stay_two_entries() {
     let in_topic = |topic: Option<i32>, id: i64| OsNotification {
         chat_id: ChatId(7),
         message_id: Some(MessageId(id)),
+        reacted_message: None,
         topic_id: topic,
         title: "Forum".into(),
         body: format!("m{id}"),
@@ -228,6 +229,7 @@ fn locked_notifications_reveal_no_sender_or_text() {
         OsNotification {
             chat_id: ChatId(7),
             message_id: None,
+            reacted_message: None,
             topic_id: None,
             title: "Ada".into(),
             body: "my secret".into(),
@@ -241,6 +243,7 @@ fn locked_notifications_reveal_no_sender_or_text() {
         OsNotification {
             chat_id: ChatId(7),
             message_id: None,
+            reacted_message: None,
             topic_id: None,
             title: "Ada".into(),
             body: "more".into(),
@@ -255,6 +258,7 @@ fn coalesce_bursts_into_summary() {
     let first = OsNotification {
         chat_id: ChatId(7),
         message_id: None,
+        reacted_message: None,
         topic_id: None,
         title: "Ada".into(),
         body: "one".into(),
@@ -265,6 +269,7 @@ fn coalesce_bursts_into_summary() {
         OsNotification {
             chat_id: ChatId(7),
             message_id: None,
+            reacted_message: None,
             topic_id: None,
             title: "Ada".into(),
             body: "two".into(),
@@ -275,6 +280,7 @@ fn coalesce_bursts_into_summary() {
         OsNotification {
             chat_id: ChatId(8),
             message_id: None,
+            reacted_message: None,
             topic_id: None,
             title: "Noor".into(),
             body: "hi".into(),
@@ -293,6 +299,7 @@ fn linux_command_shape() {
     let notification = OsNotification {
         chat_id: ChatId(7),
         message_id: None,
+        reacted_message: None,
         topic_id: None,
         title: "Ada".into(),
         body: "hello".into(),
@@ -340,6 +347,7 @@ fn native_backend_spawns_no_command() {
     let notification = OsNotification {
         chat_id: ChatId(7),
         message_id: None,
+        reacted_message: None,
         topic_id: None,
         title: "Ada".into(),
         body: "hello".into(),
@@ -356,6 +364,7 @@ fn linux_command_passes_the_avatar_icon_before_the_separator() {
     let notification = OsNotification {
         chat_id: ChatId(7),
         message_id: None,
+        reacted_message: None,
         topic_id: None,
         title: "Ann".to_string(),
         body: "hi".to_string(),
@@ -487,6 +496,7 @@ fn locked_apps_offer_no_buttons() {
     let chat = OsNotification {
         chat_id: ChatId(7),
         message_id: None,
+        reacted_message: None,
         topic_id: None,
         title: "Ada".into(),
         body: "hello".into(),
@@ -542,11 +552,12 @@ fn notify_send_output_picks_the_action() {
 fn reaction_input<'a>(source: ReactionNotificationSource) -> ReactionNotifyInput<'a> {
     ReactionNotifyInput {
         chat_id: ChatId(7),
+        message_id: MessageId(5),
         chat_title: "Ada",
         source,
         sender_name: Some("Grace"),
         sender_is_contact: true,
-        emoji: Some("\u{2764}"),
+        phrase: "\u{2764} to your message",
         show_preview: true,
         chat_muted: false,
         app_active: false,
@@ -560,7 +571,8 @@ fn reaction_source_gates_the_notification() {
     assert!(decide_reaction_notify(&reaction_input(ReactionNotificationSource::None)).is_none());
     let all = decide_reaction_notify(&reaction_input(ReactionNotificationSource::All)).unwrap();
     assert_eq!(all.title, "Ada");
-    assert_eq!(all.body, "Grace reacted \u{2764} to your message");
+    assert_eq!(all.body, "Grace: \u{2764} to your message");
+    assert_eq!(all.reacted_message, Some(MessageId(5)));
     let mut stranger = reaction_input(ReactionNotificationSource::Contacts);
     stranger.sender_is_contact = false;
     assert!(decide_reaction_notify(&stranger).is_none());
@@ -589,10 +601,10 @@ fn reaction_respects_mute_focus_and_preview() {
         "New reaction to your message"
     );
     let mut custom = reaction_input(ReactionNotificationSource::All);
-    custom.emoji = None;
+    custom.phrase = "";
     assert_eq!(
         decide_reaction_notify(&custom).unwrap().body,
-        "Grace reacted to your message"
+        "New reaction to your message"
     );
 }
 
@@ -778,6 +790,7 @@ fn a_burst_keeps_its_first_photo() {
     let notification = |body: &str| OsNotification {
         chat_id: ChatId(7),
         message_id: None,
+        reacted_message: None,
         topic_id: None,
         title: "Ada".into(),
         body: body.into(),
@@ -794,6 +807,7 @@ fn a_zalgo_name_and_tags_are_not_drawn_in_a_notification() {
     let shown = OsNotification {
         chat_id: ChatId(7),
         message_id: None,
+        reacted_message: None,
         topic_id: None,
         title: format!("Ada{}", "\u{0301}".repeat(40)),
         body: "hi \u{1F4DA}\u{E0069}\u{E007F} there".into(),

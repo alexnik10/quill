@@ -25,6 +25,10 @@ pub(crate) struct NotifyDelivery {
     /// Phase 8.1: in-flight OS notification workers; capped so a message
     /// burst cannot stack threads.
     pub(super) notify_inflight: Arc<AtomicUsize>,
+    /// Per account and chat, the message the newest notification's reaction
+    /// is on: a click on it goes there.
+    pub(super) reaction_targets:
+        std::collections::HashMap<(quill::ids::AccountKey, ChatId), quill::ids::MessageId>,
     /// The message each shown notification announces, by the account it
     /// was shown for and the chat: an inline reply typed into it answers
     /// that message (`quill::notify::plan_inline_reply`).
@@ -60,6 +64,8 @@ impl NotifyDelivery {
     /// goes with it.
     pub(super) fn forget_account(&mut self, account: &quill::ids::AccountKey) {
         self.reply_targets.retain(|(owner, _), _| owner != account);
+        self.reaction_targets
+            .retain(|(owner, _), _| owner != account);
         self.unsent_replies.retain(|(owner, _), _| owner != account);
         self.preview_waits.retain(|(owner, _), _| owner != account);
         for decode in self.avatar_decodes.values_mut() {
@@ -73,6 +79,7 @@ impl NotifyDelivery {
             pending_open_clicks: Vec::new(),
             notify_inflight: Arc::new(AtomicUsize::new(0)),
             reply_targets: std::collections::HashMap::new(),
+            reaction_targets: std::collections::HashMap::new(),
             unsent_replies: std::collections::HashMap::new(),
             preview_waits: std::collections::HashMap::new(),
             avatar_decodes: std::collections::HashMap::new(),

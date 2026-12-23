@@ -150,8 +150,10 @@ impl Session {
                 chat_id,
                 message_id,
                 unread_reaction_count,
-                newest,
+                unread,
             } => {
+                self.keep_unread_reaction_notices(chat_id, message_id, &unread);
+                let newest = unread.into_iter().next_back();
                 if newest.is_some() {
                     self.reaction_unread(chat_id, message_id);
                 }
@@ -168,7 +170,12 @@ impl Session {
                 if unread_reaction_count > previous
                     && let Some(reaction) = newest
                 {
-                    self.queue_reaction_notification(chat_id, &reaction);
+                    self.queue_reaction_notification(
+                        chat_id,
+                        message_id,
+                        &reaction,
+                        crate::clock::Instant::now(),
+                    );
                     // Its chip plays once, when it is next seen
                     // (tdesktop `Element::animateUnreadReactions`).
                     if let Some(choice) = ReactionChoice::from_type(&reaction.reaction_type) {
@@ -618,6 +625,12 @@ impl Session {
                     }) = p.purpose
                 {
                     self.accept_composer_reply_target(chat_id, message_id, p.id, message);
+                    return;
+                }
+                if let Some(p) = pending
+                    && let RequestPurpose::Messages(MessagesPurpose::GetReactedMessage) = p.purpose
+                {
+                    self.accept_reacted_message(p.id, Some(&message));
                     return;
                 }
                 // M1 fix-up: editing a scheduled send returns the edited

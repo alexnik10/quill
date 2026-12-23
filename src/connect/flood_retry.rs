@@ -191,6 +191,12 @@ impl<S: JsonSender> ConnectDriver<S> {
             .iter()
             .map(|r| r.due.saturating_duration_since(now))
             .min();
+        let reaction_notice = self
+            .session
+            .settings
+            .reaction_notices
+            .next_due()
+            .map(|due| due.saturating_duration_since(now));
         let emoji_hold = self
             .custom_emoji_hold
             .map(|until| until.saturating_duration_since(now));
@@ -238,6 +244,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         [
             retry,
             emoji_hold,
+            reaction_notice,
             bot,
             levels,
             hint,

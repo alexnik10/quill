@@ -28,9 +28,10 @@
 pub mod avatar;
 pub mod custom;
 pub mod dbus;
+pub mod reacted;
 
 use crate::ids::{ChatId, FileId, MessageId};
-use crate::lang::{keys, tr};
+use crate::lang::{keys, tr, tr_with};
 use crate::telegram::envelope::{ParsedMessage, ReactionNotificationSource, effective_content};
 
 /// Generic body used when the message text is hidden (the "Show message
@@ -101,6 +102,9 @@ pub struct OsNotification {
     /// typed into the notification answers it in a group
     /// ([`plan_inline_reply`]). `None` for reaction notifications.
     pub message_id: Option<MessageId>,
+    /// For a reaction notification, the message reacted to: a click on the
+    /// notification goes there.
+    pub reacted_message: Option<MessageId>,
     /// The forum topic the message is in, when it is in one: bursts merge
     /// per chat and topic (tdesktop keys its waiters by thread).
     pub topic_id: Option<i32>,
@@ -115,6 +119,7 @@ impl OsNotification {
         Self {
             chat_id: APP_NOTICE_CHAT,
             message_id: None,
+            reacted_message: None,
             topic_id: None,
             title,
             body,
@@ -135,6 +140,7 @@ impl OsNotification {
         OsNotification {
             chat_id: self.chat_id,
             message_id: self.message_id,
+            reacted_message: self.reacted_message,
             topic_id: self.topic_id,
             title: APP_TITLE.to_string(),
             body: GENERIC_BODY.to_string(),
@@ -161,6 +167,9 @@ pub struct QueuedNotification {
     pub chat_id: ChatId,
     /// The newest message of the burst (see [`OsNotification::message_id`]).
     pub message_id: Option<MessageId>,
+    /// Set while the newest of the burst is a reaction
+    /// ([`OsNotification::reacted_message`]).
+    pub reacted_message: Option<MessageId>,
     /// The forum topic of the burst; a burst never spans two topics.
     pub topic_id: Option<i32>,
     pub title: String,
@@ -186,6 +195,7 @@ impl QueuedNotification {
         OsNotification {
             chat_id: self.chat_id,
             message_id: self.message_id,
+            reacted_message: self.reacted_message,
             topic_id: self.topic_id,
             title: APP_TITLE.to_string(),
             body: if self.count > 1 {
@@ -205,6 +215,7 @@ impl QueuedNotification {
         OsNotification {
             chat_id: self.chat_id,
             message_id: self.message_id,
+            reacted_message: self.reacted_message,
             topic_id: self.topic_id,
             title: self.title.clone(),
             body,
@@ -237,10 +248,12 @@ pub fn coalesce_notification_with_sound(
         if notification.message_id.is_some() {
             existing.message_id = notification.message_id;
         }
+        existing.reacted_message = notification.reacted_message;
     } else {
         queue.push(QueuedNotification {
             chat_id: notification.chat_id,
             message_id: notification.message_id,
+            reacted_message: notification.reacted_message,
             topic_id: notification.topic_id,
             title: notification.title,
             body: notification.body,
@@ -355,7 +368,8 @@ pub fn decide_notify(input: &NotifyInput) -> Option<OsNotification> {
     }
     let body = if input.view.shows_text() {
         let content = effective_content(&message.content, message.ephemeral.as_ref());
-        let preview = wallet_transfer_body(content, chat_id).unwrap_or_else(|| content.preview());
+        let preview = wallet_transfer_body(content, chat_id)
+            .unwrap_or_else(|| reacted::masked_preview(content));
         if preview.trim().is_empty() {
             GENERIC_BODY.to_string()
         } else {
@@ -376,6 +390,7 @@ pub fn decide_notify(input: &NotifyInput) -> Option<OsNotification> {
     Some(OsNotification {
         chat_id,
         message_id: Some(message.id),
+        reacted_message: None,
         topic_id: message.topic_id(),
         title,
         body,
@@ -599,14 +614,18 @@ pub fn plan_inline_reply(
 /// Pure inputs for a reaction notification ("X reacted to your message").
 pub struct ReactionNotifyInput<'a> {
     pub chat_id: ChatId,
+    /// The message reacted to.
+    pub message_id: MessageId,
     pub chat_title: &'a str,
     /// `reactionNotificationSettings.message_reaction_source`.
     pub source: ReactionNotificationSource,
+    /// Who reacted, when the title does not already say it.
     pub sender_name: Option<&'a str>,
     pub sender_is_contact: bool,
-    /// The emoji, when the reaction is a plain emoji.
-    pub emoji: Option<&'a str>,
-    /// `reactionNotificationSettings.show_preview`.
+    /// What the reaction was and what it was on ([`reacted::reaction_phrase`]);
+    /// empty when the reaction's character is not known.
+    pub phrase: &'a str,
+    /// `reactionNotificationSettings.show_preview`, "Show sender and emoji".
     pub show_preview: bool,
     pub chat_muted: bool,
     pub app_active: bool,
@@ -631,15 +650,21 @@ pub fn decide_reaction_notify(input: &ReactionNotifyInput) -> Option<OsNotificat
     {
         return None;
     }
-    let body = match (input.show_preview, input.sender_name, input.emoji) {
-        (true, Some(name), Some(emoji)) => format!("{name} reacted {emoji} to your message"),
-        (true, Some(name), None) => format!("{name} reacted to your message"),
-        (true, None, Some(emoji)) => format!("Reacted {emoji} to your message"),
-        _ => "New reaction to your message".to_string(),
+    let body = if !input.show_preview || input.phrase.is_empty() {
+        "New reaction to your message".to_string()
+    } else {
+        match input.sender_name {
+            Some(name) => tr_with(
+                keys::DIALOGS_TEXT_WITH_FROM,
+                &[("from", name), ("message", input.phrase)],
+            ),
+            None => input.phrase.to_string(),
+        }
     };
     Some(OsNotification {
         chat_id: input.chat_id,
         message_id: None,
+        reacted_message: Some(input.message_id),
         topic_id: None,
         title: input.chat_title.to_string(),
         body,

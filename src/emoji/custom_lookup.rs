@@ -52,6 +52,11 @@ impl CustomEmojiLookups {
         )
     }
 
+    /// A lookup for `id` is out.
+    pub fn asking(&self, id: i64) -> bool {
+        matches!(self.ids.get(&id), Some(IdLookup::Asking { .. }))
+    }
+
     /// The cache dropped `id`'s sticker: ask for it again when it shows.
     /// (A drop during the answer that brought it lands before the answer
     /// is marked, so the answer leaves the id free.)

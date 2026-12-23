@@ -167,6 +167,7 @@ mod session_permissions_box;
 mod session_privacy_data;
 mod session_profile_panels;
 mod session_proxy;
+mod session_reaction_notices;
 mod session_reply;
 mod session_reply_keyboard;
 mod session_requests;
@@ -280,6 +281,7 @@ pub use session_message_story::{
     StoryCardView, StoryPreview, media_unlocked_note, message_story_key,
 };
 pub use session_privacy_data::{NetworkReset, PasswordCheck, PrivacyControl, PrivacyData};
+pub use session_reaction_notices::{NoticeStage, ReactionNotice, ReactionNotices};
 pub use session_reply::story_thumb_candidates;
 pub use session_reply::{
     ForwardHeader, ForwardLink, MAX_REPLY_TARGETS_OUTSIDE_WINDOW, ReplyHeader, ReplyTarget,

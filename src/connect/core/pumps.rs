@@ -28,7 +28,11 @@ impl<S: JsonSender> ConnectDriver<S> {
         let parameters = self.maybe_send_parameters();
         let membership = self.probe_membership_everywhere();
         self.claim_account_owner(now);
-        call.and(group_call).and(parameters).and(membership)
+        let notices = self.pump_reaction_notices();
+        call.and(group_call)
+            .and(parameters)
+            .and(membership)
+            .and(notices)
     }
 
     /// The own membership probe for the main window's chat and for every
