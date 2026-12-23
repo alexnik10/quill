@@ -248,6 +248,8 @@ pub enum GroupsPayload {
     /// the per-user reaction limits are kept.
     ApplicationConfig {
         boosts_per_gift: i32,
+        /// `forum_upgrade_participants_min`, when the config names it.
+        forum_min_members: Option<i32>,
         ton_explorer_url: Option<String>,
         ton_usd_rate: Option<f64>,
         /// `stars_usd_withdraw_rate_x1000` / 1000.

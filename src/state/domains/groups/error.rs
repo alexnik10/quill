@@ -308,6 +308,15 @@ impl Session {
                     false,
                 );
             }
+            // The last answer (or tdesktop's 200) stands; the next "Edit
+            // group" asks again.
+            Some(RequestPurpose::GetForumMinMembers) => {
+                self.groups.forum_min_members.failed(
+                    pending.map(|p| p.id),
+                    call_request_error_line(err, "Could not load the group settings"),
+                    false,
+                );
+            }
             Some(RequestPurpose::GetChatInviteLinks) => {
                 // An older request's error leaves a newer one waiting, and a
                 // list that already loaded stays.

@@ -47,6 +47,7 @@ mod find_in_history;
 mod flood_retry;
 mod flood_retry_lost;
 mod folder_followups;
+mod forum_min_members;
 mod forum_saved;
 mod forum_topic_list;
 mod forum_window;

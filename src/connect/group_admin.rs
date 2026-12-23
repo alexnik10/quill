@@ -160,6 +160,29 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.send_group_toggle(chat_id, GroupToggle::HistoryVisible, visible)
     }
 
+    /// `getApplicationConfig` for the member limit of topics, when this
+    /// group's topics switch is shown and off. One ask is out at a time.
+    pub fn fetch_forum_min_members(&mut self, chat_id: ChatId) -> Result<(), ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let off = self
+            .session
+            .group_admin_controls(chat_id)
+            .topics
+            .is_some_and(|topics| !topics.enabled);
+        if !off || self.session.groups.forum_min_members.is_loading() {
+            return Ok(());
+        }
+        let extra = self
+            .session
+            .request(RequestPurpose::GetForumMinMembers, None);
+        let json = crate::telegram::requests::get_application_config(extra);
+        self.send_json_request(extra, &json)?;
+        self.session.groups.forum_min_members.begin_with(extra);
+        Ok(())
+    }
+
     /// `toggleSupergroupIsForum` (owner only). Turning topics on is
     /// refused while the group is locked (too few members or a channel's
     /// discussion group); a basic group is upgraded first.

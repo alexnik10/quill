@@ -215,6 +215,10 @@ pub struct GroupsState {
     /// subscription gives. Asked once; the answer of that request alone
     /// fills it, and a refused or unsent ask is `Failed` (asked again).
     pub boosts_per_gift: crate::state::fetch::Fetch<i32>,
+    /// `forum_upgrade_participants_min` of the app config, asked again each
+    /// time "Edit group" opens on a group whose topics are off; the last
+    /// answer stands meanwhile.
+    pub forum_min_members: crate::state::fetch::Fetch<i32>,
     /// Parity slice: first active username per supergroup (`supergroup`
     /// object / `updateSupergroup`, schema 1.8.67 line 2746), keyed by
     /// supergroup id. Feeds the channel/supergroup header's @username.
@@ -491,6 +495,7 @@ impl GroupsState {
             stars_usd_rate: None,
             boost_box: None,
             boosts_per_gift: crate::state::fetch::Fetch::Idle,
+            forum_min_members: crate::state::fetch::Fetch::Idle,
             supergroup_usernames: HashMap::new(),
             supergroup_verification: HashMap::new(),
             supergroup_boost_levels: HashMap::new(),

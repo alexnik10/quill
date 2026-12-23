@@ -17,7 +17,7 @@ use quill::group_manage::{ReactionsValue, positive_count};
 use quill::group_type::type_row_value;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr, tr_with};
-use quill::state::{DiscussionControl, FORUM_MIN_MEMBERS, ManageRows, TopicsLock};
+use quill::state::{DEFAULT_FORUM_MIN_MEMBERS, DiscussionControl, ManageRows, TopicsLock};
 use quill::telegram::envelope::ChatKind;
 
 impl QuillApp {
@@ -52,7 +52,12 @@ impl QuillApp {
             let about = match topics.locked {
                 Some(TopicsLock::TooFewMembers) => tr_with(
                     keys::Q_PEOPLE_ONLY_GROUPS_WITH_MORE_THAN,
-                    &[("forum_min_members", &FORUM_MIN_MEMBERS.to_string())],
+                    &[(
+                        "forum_min_members",
+                        &session
+                            .map_or(DEFAULT_FORUM_MIN_MEMBERS, |s| s.forum_min_members())
+                            .to_string(),
+                    )],
                 ),
                 Some(TopicsLock::LinkedDiscussion) => tr(keys::FORUM_TOPICS_NO_DISCUSSION).into(),
                 None if topics.needs_upgrade => tr(keys::Q_PEOPLE_THE_GROUP_CHAT_WILL_BE).into(),

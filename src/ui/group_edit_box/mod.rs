@@ -269,6 +269,7 @@ impl QuillApp {
                 }
                 _ => live.driver.fetch_basic_group_members(chat_id),
             };
+            let _ = live.driver.fetch_forum_min_members(chat_id);
             let _ = live.driver.fetch_chat_invite_links(chat_id);
             let _ = live.driver.fetch_chat_join_requests(chat_id);
             if is_channel {
@@ -702,3 +703,6 @@ mod demo;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod ui_tests;
+
+#[cfg(test)]
+mod topics_limit_tests;

@@ -467,6 +467,7 @@ pub(crate) fn parse_groups_payload(
             let (starref_join, starref_setup) = crate::earn::starref_flags(value);
             Ok(EnvelopePayload::Groups(GroupsPayload::ApplicationConfig {
                 boosts_per_gift: boosts_per_gift(value),
+                forum_min_members: forum_min_members(value),
                 ton_explorer_url: crate::ton_wallet::address::explorer_url_from_config(value),
                 ton_usd_rate: crate::ton_wallet::fiat::ton_usd_rate_from_config(value),
                 stars_usd_rate: crate::invite_link_form::stars_usd_rate_from_config(value),
@@ -726,4 +727,21 @@ fn basic_group_description(info: Option<&Value>) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string()
+}
+
+/// `forum_upgrade_participants_min` of a `jsonValueObject` app config
+/// (TDLib does not turn it into an option: `ConfigManager.cpp` ignores it).
+fn forum_min_members(config: &Value) -> Option<i32> {
+    config
+        .get("members")?
+        .as_array()?
+        .iter()
+        .find(|member| {
+            member.get("key").and_then(Value::as_str) == Some("forum_upgrade_participants_min")
+        })?
+        .get("value")?
+        .get("value")?
+        .as_f64()
+        .filter(|count| count.is_finite() && *count >= 0.0)
+        .map(|count| count.round().min(f64::from(i32::MAX)) as i32)
 }

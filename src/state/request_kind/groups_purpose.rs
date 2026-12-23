@@ -35,6 +35,7 @@ impl GroupsPurpose {
             | Self::GetChatBoostStatus
             | Self::GetChatBoostFeatures
             | Self::GetBoostsPerGift
+            | Self::GetForumMinMembers
             | Self::GetBoostSlotsForBoost
             | Self::LoadChatWelcomeMessages
             | Self::GetCommunityFullInfo => RequestKind::Lookup,

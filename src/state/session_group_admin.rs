@@ -5,9 +5,11 @@
 use super::*;
 use crate::telegram::envelope::{ChatAvailableReactions, ReactionType};
 
-/// tdesktop's `forum_upgrade_participants_min` default (200): a group with
-/// fewer members can't turn topics on. The server has the final say.
-pub const FORUM_MIN_MEMBERS: i32 = 200;
+/// A group with fewer members than the server's
+/// `forum_upgrade_participants_min` can't turn topics on. This is tdesktop's
+/// value while the app config has not told (`EnableForumMinMembers`,
+/// `boxes/peers/edit_peer_info_box.cpp`). The server has the final say.
+pub const DEFAULT_FORUM_MIN_MEMBERS: i32 = 200;
 
 /// Which supergroup toggle a rollback restores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,7 +43,7 @@ pub enum AdminFollowup {
 /// Why the Topics control can't be switched on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TopicsLock {
-    /// Fewer than `FORUM_MIN_MEMBERS` members.
+    /// Fewer than `Session::forum_min_members` members.
     TooFewMembers,
     /// The group is a channel's discussion group.
     LinkedDiscussion,
@@ -104,6 +106,15 @@ impl GroupAdminControls {
 }
 
 impl Session {
+    /// The members a group needs before topics can be turned on.
+    pub fn forum_min_members(&self) -> i32 {
+        self.groups
+            .forum_min_members
+            .data()
+            .copied()
+            .unwrap_or(DEFAULT_FORUM_MIN_MEMBERS)
+    }
+
     fn chat_member_total(&self, chat_id: ChatId) -> i32 {
         self.chats
             .get(&chat_id.0)
@@ -205,7 +216,7 @@ impl Session {
                 if self.groups.basic_group_active.get(&basic_group_id) == Some(&false) {
                     return GroupAdminControls::default();
                 }
-                let too_few = self.chat_member_total(chat_id) < FORUM_MIN_MEMBERS;
+                let too_few = self.chat_member_total(chat_id) < self.forum_min_members();
                 GroupAdminControls {
                     // tdesktop `canEditForum` / `canEditPreHistoryHidden`:
                     // the creator; saving migrates the group first.
@@ -263,7 +274,7 @@ impl Session {
                         None
                     } else if linked.is_some() {
                         Some(TopicsLock::LinkedDiscussion)
-                    } else if self.chat_member_total(chat_id) < FORUM_MIN_MEMBERS {
+                    } else if self.chat_member_total(chat_id) < self.forum_min_members() {
                         Some(TopicsLock::TooFewMembers)
                     } else {
                         None

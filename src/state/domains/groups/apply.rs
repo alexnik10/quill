@@ -214,6 +214,7 @@ impl Session {
             }
             GroupsPayload::ApplicationConfig {
                 boosts_per_gift,
+                forum_min_members,
                 ton_explorer_url,
                 ton_usd_rate,
                 stars_usd_rate,
@@ -231,6 +232,11 @@ impl Session {
                 }
                 let asked = pending.map(|p| p.id);
                 self.groups.boosts_per_gift.answered(asked, boosts_per_gift);
+                // A config without the key means tdesktop's default.
+                self.groups.forum_min_members.answered(
+                    asked,
+                    forum_min_members.unwrap_or(crate::state::DEFAULT_FORUM_MIN_MEMBERS),
+                );
                 self.ton_wallet.explorer_answered(asked, ton_explorer_url);
                 if ton_usd_rate.is_some() {
                     self.ton_wallet.ton_usd_rate = ton_usd_rate;

@@ -256,6 +256,8 @@ pub enum GroupsPurpose {
     /// `getApplicationConfig` (schema 1.8.68, line 16789), asked for
     /// `boosts_per_sent_gift` only.
     GetBoostsPerGift,
+    /// `getApplicationConfig`, asked for `forum_upgrade_participants_min`.
+    GetForumMinMembers,
     /// `setSupergroupUnrestrictBoostCount` (schema 1.8.68, line 15571).
     /// Response `ok`; the value is applied then, see
     /// `GroupsState::unrestrict_boost_saves`.
@@ -389,6 +391,7 @@ flat_purposes!(Groups(GroupsPurpose) {
     GetChatBoostStatus,
     GetChatBoostFeatures,
     GetBoostsPerGift,
+    GetForumMinMembers,
     SetSupergroupUnrestrictBoostCount,
     GetBoostSlotsForBoost,
     BoostChat,
