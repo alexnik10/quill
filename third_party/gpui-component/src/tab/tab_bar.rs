@@ -110,6 +110,12 @@ impl TabBar {
         }
     }
 
+    /// Set the accessible label for the tab list.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.base = self.base.aria_label(label);
+        self
+    }
+
     /// Set the Tab variant, all children will inherit the variant.
     pub fn with_variant(mut self, variant: TabVariant) -> Self {
         self.variant = variant;
@@ -1036,7 +1042,8 @@ impl RenderOnce for TabBar {
             }
         });
 
-        tabs.group("tab-bar")
+        tabs.on_focus_tab(move |ix, _, cx| reveal.reveal(ix, cx))
+            .group("tab-bar")
             .relative()
             // Prefix, tabs, overflow menu and suffix read from the start edge.
             .flex_row_dir(cx)
@@ -1183,10 +1190,11 @@ impl Render for TabBarDragPreview {
     }
 }
 
-/// Scrolls a clicked tab into view, the way an `NSScrollView` reveals a
-/// clicked row, and leaves part of the tab beyond it showing so the strip
-/// visibly continues. Only a click starts this; selection, tab and layout
-/// changes leave the offset where the user put it.
+/// Scrolls a clicked or keyboard-focused tab into view, the way an
+/// `NSScrollView` reveals a row, and leaves part of the tab beyond it showing
+/// so the strip visibly continues. Only a click or keyboard focus move starts
+/// this; selection, tab and layout changes leave the offset where the user put
+/// it.
 #[derive(Clone)]
 struct TabReveal {
     spring_id: SharedString,

@@ -399,6 +399,7 @@ mod folder_tabs_drag;
 mod folder_tabs_fit;
 mod folder_tabs_underline;
 mod folders;
+mod folders_stories_a11y_tests;
 mod forum_extras;
 mod forward;
 mod forward_box;

@@ -430,6 +430,7 @@ fn default_bindings() -> Vec<KeyBinding> {
     bindings.extend(app_menu_bindings());
     bindings.extend(composer_scoped_bindings());
     bindings.extend(super::chat_list_keys::chat_list_bindings());
+    bindings.extend(super::stories_strip_ui::story_tray_bindings());
     bindings.extend(quick_look_bindings());
     bindings
 }
@@ -750,6 +751,7 @@ pub fn apply_custom_bindings(cx: &mut App, customs: &[CustomKeybinding]) -> bool
     // switch on depth and the later binding wins.
     bindings.extend(composer_bindings());
     bindings.extend(super::chat_list_keys::chat_list_bindings());
+    bindings.extend(super::stories_strip_ui::story_tray_bindings());
     bindings.extend(quick_look_bindings());
     cx.clear_key_bindings();
     cx.bind_keys(bindings);

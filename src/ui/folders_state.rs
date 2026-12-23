@@ -34,6 +34,10 @@ pub(crate) struct FolderUi {
     pub(super) tabs_scroll: gpui_kit::ScrollHandle,
     /// What the selected tab was last scrolled into view for.
     pub(super) tabs_revealed: std::cell::Cell<Option<super::folder_tabs_fit::RevealKey>>,
+    /// Scroll state of the vertical folder rail, shared with `gpui_base::Tabs`.
+    pub(super) rail_scroll: gpui_kit::ScrollHandle,
+    /// `(selected, slot_count)` last revealed in the vertical folder rail.
+    pub(super) rail_revealed: std::cell::Cell<Option<(usize, usize)>>,
     /// Classic underline motion drawn on `Sidebar`'s `AnimationLayer`.
     pub(super) tabs_underline: super::folder_tabs_underline::UnderlineTrack,
     /// Left folder-rail active bar motion drawn on `Sidebar`'s `AnimationLayer`.
@@ -54,6 +58,8 @@ impl FolderUi {
             limit_box: None,
             tabs_scroll: gpui_kit::ScrollHandle::new(),
             tabs_revealed: std::cell::Cell::new(None),
+            rail_scroll: gpui_kit::ScrollHandle::new(),
+            rail_revealed: std::cell::Cell::new(None),
             tabs_underline: super::folder_tabs_underline::UnderlineTrack::default(),
             rail_indicator: super::folder_rail_indicator::RailIndicatorTrack::default(),
         }

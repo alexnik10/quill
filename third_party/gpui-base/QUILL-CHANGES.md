@@ -486,3 +486,20 @@ lands on go down to a cluster boundary too (`grapheme_floor`); arrows,
 Backspace and Delete already stepped by clusters. `TextView`'s own projection
 (`src/text/inline.rs`) grows its range the same way, for a row that wraps
 inside a character.
+
+## Tab focus callback and `set_position` logical ordering
+
+Changed by the Quill project in 2026 (`src/tabs.rs`):
+- Adds `Tabs::on_focus_tab`, invoked with a tab's zero-based logical index when
+  non-pointer focus arrives (`Tab`/`Shift+Tab`, arrows/`Home`/`End`, or
+  AccessKit `Action::Focus`), excluding pointer presses (`Left`/`Right`/`Middle`)
+  so scrolling tab bars and rails reveal off-screen tabs on keyboard and screen-
+  reader focus without snapping on pointer clicks or context-menu right-clicks.
+  Non-left mouse presses on `Tab` call `window.prevent_default()` without
+  stopping propagation so `Div`'s automatic focus listener does not focus the
+  tab while context-menu listeners still receive the press.
+- When every `Tab` in a `Tabs` list declares `set_position`, `TabListScope`
+  sorts the registered entries by `position_in_set` during `request_layout` so
+  arrow keys, `Home`/`End`, fallback tab-stop selection, and `on_focus_tab`
+  indices stay in logical order even when DOM children are reversed for RTL
+  scrolling.

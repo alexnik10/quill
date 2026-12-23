@@ -204,7 +204,7 @@ fn archive_row_and_collapsed_archive_bar_both_have_archive_tag_and_labels(cx: &m
     let expanded_node = node_by_tag(&expanded, "archive");
     assert_eq!(
         expanded_node.label.as_deref(),
-        Some("Archived chats, 1 unread chat, Old Project, Receipts")
+        Some("Archived chats, 1 unread, Old Project, Receipts")
     );
 
     app.update_in(&mut vcx, |app, _, cx| {
@@ -217,7 +217,7 @@ fn archive_row_and_collapsed_archive_bar_both_have_archive_tag_and_labels(cx: &m
     let collapsed_node = node_by_tag(&collapsed, "archive");
     assert_eq!(
         collapsed_node.label.as_deref(),
-        Some("Archived chats, 1 unread chat")
+        Some("Archived chats, 1 unread")
     );
 }
 
@@ -239,7 +239,7 @@ fn community_row_label_and_community_mode_clear_label(cx: &mut TestAppContext) {
         .unwrap_or_else(|| panic!("missing collapsed community row in {:?}", tree.nodes));
     let label = community_node.label.as_deref().expect("community label");
     let date_tail = label
-        .strip_prefix("Community, Rustaceans, 1 unread chat, Rust Weekly, Rust Help, ")
+        .strip_prefix("Community, Rustaceans, 1 unread, Rust Weekly, Rust Help, ")
         .unwrap_or_else(|| panic!("unexpected community label: {label}"));
     assert!(
         date_tail.contains(" at "),

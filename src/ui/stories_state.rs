@@ -577,7 +577,7 @@ impl StoryUi {
                 .submit_on_enter(false)
         });
         Self {
-            strip: Default::default(),
+            strip: super::stories_strip_ui::StoryStripState::new(window, cx),
             reply_input: story_reply_input,
             live: super::story_viewer::LiveStoryUi::new(window, cx),
             viewers_scroll: ScrollHandle::new(),
