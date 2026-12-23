@@ -207,7 +207,11 @@ fn helper_live_a_teardown_ends_what_holds_the_folder() {
         .unwrap();
     generation.hold(&holder);
     assert!(!remove_tree(&dir), "the folder should be in use");
-    generation.tear_down(RETRY_FOR);
+    // No retrying: ending the processes is done only once they are gone.
+    generation.tear_down(Duration::ZERO);
     assert!(!dir.exists(), "the teardown left a folder that was in use");
-    holder.wait().unwrap();
+    assert!(
+        holder.try_wait().unwrap().is_some(),
+        "the holder has exited"
+    );
 }

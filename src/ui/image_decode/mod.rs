@@ -34,11 +34,16 @@
 use std::path::Path;
 
 mod complete;
+mod jxl_boxes;
 mod rust_codecs;
 #[cfg(target_os = "macos")]
 pub(crate) use complete::file_cut_short;
 #[cfg(target_arch = "wasm32")]
 mod wasm_fixtures;
+#[cfg(any(windows, test))]
+pub(crate) use jxl_boxes::picture_only as jxl_picture_only;
+#[cfg(all(not(target_arch = "wasm32"), any(windows, test)))]
+pub(crate) use rust_codecs::read_jxl;
 #[cfg(any(windows, test))]
 pub(crate) use rust_codecs::to_srgb;
 
@@ -71,7 +76,7 @@ mod tests;
 mod cut_tests;
 
 #[cfg(test)]
-mod jxl_tests;
+pub(crate) mod jxl_tests;
 
 #[cfg(test)]
 mod damaged_tests;

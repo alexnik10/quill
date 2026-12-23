@@ -167,7 +167,7 @@ pub(super) fn decode_jxl(
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn decode_jxl(bytes: &[u8], size: DecodeSize) -> Result<image::RgbaImage, DecodeError> {
     contained(|| {
-        let mut image = read_jxl(bytes)?;
+        let mut image = read_jxl(bytes, JXL_MEMORY_LIMIT)?;
         area_allowed(image.width(), image.height())?;
         image.set_cms(jxl_oxide::Moxcms);
         image.request_color_encoding(jxl_oxide::EnumColourEncoding::srgb(
@@ -195,20 +195,24 @@ pub(super) fn decode_jxl(bytes: &[u8], size: DecodeSize) -> Result<image::RgbaIm
     })
 }
 
-/// The picture in `bytes`, ready to render.
+/// The picture in `bytes`, ready to render, with at most `memory_limit` of
+/// jxl-oxide's buffers.
 ///
 /// The file is fed in one piece and the header initialised once, as in
 /// `complete::jxl_cut_short`: `JxlImageBuilder::read` feeds 4 KB at a time and
 /// parses the header and the whole ICC profile again after each piece.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_jxl(bytes: &[u8]) -> Result<jxl_oxide::JxlImage, DecodeError> {
+pub(crate) fn read_jxl(
+    bytes: &[u8],
+    memory_limit: usize,
+) -> Result<jxl_oxide::JxlImage, DecodeError> {
     // jxl-oxide works in f32 planes: cap its memory so a huge file fails
     // instead of aborting on allocation.
     let mut image = jxl_oxide::JxlImage::builder()
-        .alloc_tracker(jxl_oxide::AllocTracker::with_limit(JXL_MEMORY_LIMIT))
+        .alloc_tracker(jxl_oxide::AllocTracker::with_limit(memory_limit))
         .build_uninit();
     // Held back: an error past the end of the picture does not matter.
-    let fed = image.feed_bytes(bytes);
+    let fed = image.feed_bytes(&super::jxl_boxes::picture_only(bytes));
     let mut image = match image.try_init().map_err(failed)? {
         jxl_oxide::InitializeResult::Initialized(image) => image,
         jxl_oxide::InitializeResult::NeedMoreData(_) => {

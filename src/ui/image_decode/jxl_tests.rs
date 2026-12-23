@@ -116,10 +116,76 @@ impl subscriber::Subscriber for IccReads {
 #[test]
 fn a_decode_reads_the_icc_profile_once() {
     let bytes = cut_fixture("icc.jxl");
+    let reads = icc_reads(|| {
+        decode_jxl(&bytes, DecodeSize::FULL).unwrap();
+    });
+    assert_eq!(reads, 1);
+}
+
+/// A file of the cut-short fixtures, for the other JPEG XL reader's tests.
+pub(crate) fn fixture(name: &str) -> Vec<u8> {
+    cut_fixture(name)
+}
+
+/// How often `decode` has jxl-oxide read an embedded ICC profile.
+pub(crate) fn icc_reads(decode: impl FnOnce()) -> usize {
     let reads = Arc::new(AtomicUsize::new(0));
     subscriber::with_default(IccReads(reads.clone()), || {
         tracing::callsite::rebuild_interest_cache();
-        decode_jxl(&bytes, DecodeSize::FULL).unwrap();
+        decode();
     });
-    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    reads.load(Ordering::Relaxed)
+}
+
+/// A picture with, between its two pieces, a `brob` box that is not Brotli
+/// at all: whoever unpacks it fails.
+pub(crate) fn split_with_unreadable_brob() -> Vec<u8> {
+    let brob = boxed(b"brob", &[b"xml ".as_slice(), &[0xff; 64]].concat());
+    split_container(&brob).0
+}
+
+/// Metadata jxl-oxide would unpack without a size limit is not handed to
+/// it, so this file opens as the picture it is.
+#[test]
+fn a_brob_box_is_never_unpacked() {
+    let file = split_with_unreadable_brob();
+    assert_eq!(
+        decode_jxl(&file, DecodeSize::FULL).unwrap(),
+        decode_jxl(&cut_fixture("opaque.jxl"), DecodeSize::FULL).unwrap()
+    );
+    assert!(!cut_short(&file, Sniffed::JpegXl));
+    let kept = super::jxl_boxes::picture_only(&file);
+    assert!(!kept.windows(4).any(|kind| kind == b"brob"));
+}
+
+/// Files with nothing to leave out are handed over as they are.
+#[test]
+fn an_ordinary_file_is_not_copied() {
+    for name in ["opaque.jxl", "icc.jxl"] {
+        let bytes = cut_fixture(name);
+        assert!(matches!(
+            super::jxl_boxes::picture_only(&bytes),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
+    let (plain, _) = split_container(&[]);
+    assert!(matches!(
+        super::jxl_boxes::picture_only(&plain),
+        std::borrow::Cow::Borrowed(_)
+    ));
+}
+
+/// jxl-oxide 0.12.6 on a thread pool can wait for ever: a worker that is
+/// still rendering a reference frame takes, while it waits for its own
+/// jobs, the job that waits for that frame. Without the pool there is no
+/// other job to take. Every reader is covered, so the default is checked.
+#[test]
+fn jpeg_xl_is_never_rendered_on_a_thread_pool() {
+    let bytes = cut_fixture("progressive.jxl");
+    let ours = super::rust_codecs::read_jxl(&bytes, 64 << 20).expect("read");
+    assert!(!ours.pool().is_multithreaded());
+    let by_default = jxl_oxide::JxlImage::builder()
+        .read(bytes.as_slice())
+        .expect("read");
+    assert!(!by_default.pool().is_multithreaded());
 }

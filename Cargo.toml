@@ -214,7 +214,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 ring = { version = "0.17", default-features = false, features = ["alloc"] }
 webpki-roots = "1"
 interprocess = { version = "2", default-features = false }
-jxl-oxide = { version = "0.12", optional = true, default-features = false, features = ["rayon", "moxcms"] }
+# Without `rayon`: on a thread pool jxl-oxide 0.12.6 can deadlock a decode.
+jxl-oxide = { version = "0.12", optional = true, default-features = false, features = ["moxcms"] }
 rodio = { version = "0.23", optional = true, default-features = false, features = ["playback", "flac", "mp3", "mp4", "vorbis", "wav"] }
 ogg = { version = "0.9", optional = true }
 opus-decoder = { version = "0.1", optional = true }

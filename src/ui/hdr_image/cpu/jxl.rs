@@ -6,10 +6,9 @@
 //! (203 nits) gives 1.0 = SDR white.
 
 use super::{LinearImage, target_size};
-use crate::ui::image_decode::{DecodeError, area_allowed};
+use crate::ui::image_decode::{DecodeError, area_allowed, jxl_picture_only, read_jxl};
 use jxl_oxide::color::{ColourSpace, Primaries, TransferFunction, WhitePoint};
 use jxl_oxide::{EnumColourEncoding, InitializeResult, JxlImage, RenderingIntent};
-use std::io::Cursor;
 
 /// BT.2408's reference white for HDR, in nits.
 const SDR_WHITE_NITS: f32 = 203.0;
@@ -42,7 +41,7 @@ fn is_hdr(image: &JxlImage) -> bool {
 /// Whether the JPEG XL whose first bytes are `head` is HDR (header only).
 pub(super) fn probe(head: &[u8]) -> bool {
     let mut uninit = JxlImage::builder().build_uninit();
-    if uninit.feed_bytes(head).is_err() {
+    if uninit.feed_bytes(&jxl_picture_only(head)).is_err() {
         return false;
     }
     match uninit.try_init() {
@@ -54,10 +53,7 @@ pub(super) fn probe(head: &[u8]) -> bool {
 /// The HDR rendition of `bytes`, long edge at most `long_edge`;
 /// `Ok(None)` for an SDR file.
 pub(super) fn decode(bytes: &[u8], long_edge: u32) -> Result<Option<LinearImage>, DecodeError> {
-    let mut image = JxlImage::builder()
-        .alloc_tracker(jxl_oxide::AllocTracker::with_limit(MEMORY_LIMIT))
-        .read(Cursor::new(bytes))
-        .map_err(failed)?;
+    let mut image = read_jxl(bytes, MEMORY_LIMIT)?;
     if !is_hdr(&image) {
         return Ok(None);
     }
@@ -162,5 +158,32 @@ fn scaled(image: LinearImage, long_edge: u32) -> LinearImage {
         width: target_width,
         height: target_height,
         pixels,
+    }
+}
+
+#[cfg(test)]
+mod reader_tests {
+    use super::decode;
+    use crate::ui::image_decode::jxl_tests::{fixture, icc_reads, split_with_unreadable_brob};
+
+    /// The HDR reader feeds the file as the SDR one does: a large profile
+    /// is read once, not again after every 4 KB.
+    #[test]
+    fn the_hdr_reader_reads_the_icc_profile_once() {
+        let bytes = fixture("icc.jxl");
+        assert_eq!(
+            icc_reads(|| {
+                assert!(matches!(decode(&bytes, 4096), Ok(None)), "an SDR file");
+            }),
+            1
+        );
+    }
+
+    #[test]
+    fn the_hdr_reader_never_unpacks_a_brob_box() {
+        assert!(matches!(
+            decode(&split_with_unreadable_brob(), 4096),
+            Ok(None)
+        ));
     }
 }

@@ -65,7 +65,10 @@ fn jxl_cut_short(bytes: &[u8]) -> bool {
             ))
             .build_uninit();
         // An error from here on is a file jxl-oxide cannot follow.
-        if image.feed_bytes(bytes).is_err() {
+        if image
+            .feed_bytes(&super::jxl_boxes::picture_only(bytes))
+            .is_err()
+        {
             return Ok(false);
         }
         Ok(match image.try_init() {
