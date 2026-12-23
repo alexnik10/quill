@@ -38,6 +38,7 @@ impl StickersPurpose {
             | Self::GetAttachedStickerSets { .. }
             | Self::GetGreetingStickers
             | Self::GetEmojiReaction
+            | Self::GetReactionAnimations
             | Self::GetStickerCategories
             | Self::GetInstalledEmojiSets
             | Self::GetTrendingEmojiSets

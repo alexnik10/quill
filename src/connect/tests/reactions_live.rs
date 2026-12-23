@@ -459,3 +459,87 @@ fn a_shown_reaction_asks_for_its_stickers_once() {
     feed(&mut driver, &seq, &sink, &message(5, "🔥"));
     assert_eq!(count(&recorder, "getEmojiReaction"), 3);
 }
+
+#[test]
+fn a_shown_custom_reaction_asks_for_the_effects_once() {
+    let (mut driver, recorder, sink, seq) = driver();
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        r#"{"@type":"updateNewChat","chat":{"id":7,"title":"Ada","type":{"@type":"chatTypePrivate","user_id":7}}}"#,
+    );
+    driver.session.open_chat(ChatId(7));
+    let message = |id: i64| {
+        format!(
+            r#"{{"@type":"updateNewMessage","message":{{"id":{id},"chat_id":7,"is_outgoing":false,"date":1,"content":{{"@type":"messageText","text":{{"@type":"formattedText","text":"hi","entities":[]}}}},"interaction_info":{{"@type":"messageInteractionInfo","reactions":{{"@type":"messageReactions","reactions":[{{"@type":"messageReaction","type":{{"@type":"reactionTypeCustomEmoji","custom_emoji_id":"55"}},"total_count":1,"is_chosen":false,"recent_sender_ids":[]}}],"are_tags":false,"paid_reactors":[],"can_get_added_reactions":false}}}}}}}}"#
+        )
+    };
+    feed(&mut driver, &seq, &sink, &message(1));
+    feed(&mut driver, &seq, &sink, &message(2));
+    assert_eq!(count(&recorder, "getCustomEmojiReactionAnimations"), 1);
+    let sent = sent_request(&recorder, "getCustomEmojiReactionAnimations");
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        &format!(
+            r#"{{"@type":"stickers","@extra":{},"stickers":[{{"@type":"sticker","id":"5","set_id":"0","width":512,"height":512,"emoji":"⭐","format":{{"@type":"stickerFormatTgs"}},"full_type":{{"@type":"stickerFullTypeRegular"}},"sticker":{{"@type":"file","id":90,"size":1,"local":{{"@type":"localFile","path":"","can_be_downloaded":true}},"remote":{{"@type":"remoteFile","id":"r"}}}}}}]}}"#,
+            sent["@extra"]
+        ),
+    );
+    let effects = driver.session.stickers.reaction_art.generic();
+    assert_eq!(effects.first().map(|s| s.file_id), Some(FileId(90)));
+    assert!(
+        driver.session.file(FileId(90)).is_some(),
+        "its file is known"
+    );
+}
+
+/// A chat with one custom emoji reaction, its generic effects (file 90,
+/// not here yet) answered; how often that file was asked for.
+fn effect_downloads(effects_on: bool) -> usize {
+    crate::power_saving::isolate_for_tests();
+    let off = crate::power_saving::Flag::ChatEffects.bit();
+    crate::power_saving::set(if effects_on { 0 } else { off });
+    let (mut driver, recorder, sink, seq) = driver();
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        r#"{"@type":"updateNewChat","chat":{"id":7,"title":"Ada","type":{"@type":"chatTypePrivate","user_id":7}}}"#,
+    );
+    driver.session.open_chat(ChatId(7));
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        r#"{"@type":"updateNewMessage","message":{"id":1,"chat_id":7,"is_outgoing":false,"date":1,"content":{"@type":"messageText","text":{"@type":"formattedText","text":"hi","entities":[]}},"interaction_info":{"@type":"messageInteractionInfo","reactions":{"@type":"messageReactions","reactions":[{"@type":"messageReaction","type":{"@type":"reactionTypeCustomEmoji","custom_emoji_id":"55"},"total_count":1,"is_chosen":false,"recent_sender_ids":[]}],"are_tags":false,"paid_reactors":[],"can_get_added_reactions":false}}}}"#,
+    );
+    let sent = sent_request(&recorder, "getCustomEmojiReactionAnimations");
+    feed(
+        &mut driver,
+        &seq,
+        &sink,
+        &format!(
+            r#"{{"@type":"stickers","@extra":{},"stickers":[{{"@type":"sticker","id":"5","set_id":"0","width":512,"height":512,"emoji":"⭐","format":{{"@type":"stickerFormatTgs"}},"full_type":{{"@type":"stickerFullTypeRegular"}},"sticker":{{"@type":"file","id":90,"size":1,"local":{{"@type":"localFile","path":"","can_be_downloaded":true}},"remote":{{"@type":"remoteFile","id":"r"}}}}}}]}}"#,
+            sent["@extra"]
+        ),
+    );
+    recorder
+        .snapshot()
+        .iter()
+        .filter_map(|json| serde_json::from_str::<Value>(json).ok())
+        .filter(|v| v["@type"] == "downloadFile" && v["file_id"] == 90)
+        .count()
+}
+
+#[test]
+fn a_custom_reaction_on_screen_fetches_its_effect_ahead() {
+    assert_eq!(effect_downloads(true), 1);
+}
+
+#[test]
+fn with_effects_off_no_effect_is_fetched() {
+    assert_eq!(effect_downloads(false), 0);
+}

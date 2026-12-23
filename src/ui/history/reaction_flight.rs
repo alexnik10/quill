@@ -10,6 +10,7 @@ use gpui_kit::*;
 use quill::clock::Instant;
 use quill::ids::{ChatId, MessageId};
 use quill::power_saving;
+use quill::reaction_copies::parabola;
 use quill::state::ReactionChoice;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -52,26 +53,6 @@ pub(crate) struct ReactionFlight {
     viewport: Rc<Cell<Option<HistoryViewport>>>,
     /// Drops the flight if it never finds its chip.
     _aim: Rc<Task<()>>,
-}
-
-/// The height of the path at `t` in `0..=1`
-/// (`Ui::ComputeFlyParabola`): from `from` to `to`, peaking `up` above.
-fn parabola(from: f32, to: f32, up: f32, t: f32) -> f32 {
-    let rise = to - from;
-    let (a, b) = if rise == 0. {
-        (4. * up, -4. * up)
-    } else {
-        let ratio = (rise.min(0.) - up) / rise;
-        let root = (ratio * (ratio - 1.)).sqrt();
-        let peak = if rise > 0. {
-            ratio + root
-        } else {
-            ratio - root
-        };
-        let a = rise / (1. - 2. * peak);
-        (a, rise - a)
-    };
-    a * t * t + b * t + from
 }
 
 /// The cell pressed, for [`QuillApp::pick_reaction`] to fly from.
@@ -287,25 +268,5 @@ impl QuillApp {
                 }))
                 .into_any_element(),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parabola;
-
-    #[test]
-    fn the_path_ends_where_it_aims_and_peaks_above() {
-        for (from, to) in [(400., 300.), (300., 400.), (300., 300.)] {
-            assert!((parabola(from, to, 50., 0.) - from).abs() < 0.01);
-            assert!((parabola(from, to, 50., 1.) - to).abs() < 0.01);
-            let peak = (0..=100)
-                .map(|i| parabola(from, to, 50., i as f32 / 100.))
-                .fold(f32::MAX, f32::min);
-            assert!(
-                (peak - (from.min(to) - 50.)).abs() < 0.5,
-                "{from} {to} {peak}"
-            );
-        }
     }
 }

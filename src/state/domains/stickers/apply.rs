@@ -193,6 +193,10 @@ impl Session {
                     {
                         self.accept_sticker_suggestions(stickers);
                     }
+                } else if purpose == Some(RequestPurpose::GetReactionAnimations) {
+                    self.stickers
+                        .reaction_art
+                        .generic_answered(pending.map(|p| p.id), Some(stickers));
                 } else if purpose == Some(RequestPurpose::GetFavoriteStickers) {
                     if current {
                         self.accept_favorite_stickers(stickers);

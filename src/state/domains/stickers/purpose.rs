@@ -175,6 +175,9 @@ pub enum StickersPurpose {
     /// `getEmojiReaction`: the stickers of a standard reaction shown under
     /// a message. The request id says which emoji it was.
     GetEmojiReaction,
+    /// `getCustomEmojiReactionAnimations`: the effects custom emoji
+    /// reactions burst with.
+    GetReactionAnimations,
     /// Edits of an owned sticker or emoji set (the set box's creator
     /// tools); see `creator.rs`.
     Creator(StickerCreatorPurpose),
@@ -214,6 +217,7 @@ flat_purposes!(Stickers(StickersPurpose) {
     GetGreetingStickers,
     ClearRecentReactions,
     GetEmojiReaction,
+    GetReactionAnimations,
     GetStickerCategories,
     GetInstalledEmojiSets,
     GetTrendingEmojiSets,

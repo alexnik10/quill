@@ -4,7 +4,7 @@
 
 use super::{ConnectDriver, ConnectSendError, JsonSender};
 use crate::state::RequestPurpose;
-use crate::telegram::requests::get_emoji_reaction;
+use crate::telegram::requests::{get_custom_emoji_reaction_animations, get_emoji_reaction};
 
 impl<S: JsonSender> ConnectDriver<S> {
     pub(super) fn request_shown_reaction_stickers(&mut self) -> Result<(), ConnectSendError> {
@@ -18,6 +18,20 @@ impl<S: JsonSender> ConnectDriver<S> {
                 return Err(err);
             }
             self.session.stickers.reaction_art.asked(&emoji, extra);
+        }
+        if self.session.reaction_generic_needed() {
+            let extra = self
+                .session
+                .request(RequestPurpose::GetReactionAnimations, None);
+            let line = get_custom_emoji_reaction_animations(extra);
+            if let Err(err) = self.sender.send_json(&line) {
+                self.session.requests.take(extra);
+                return Err(err);
+            }
+            self.session.stickers.reaction_art.asked_generic(extra);
+        }
+        for file in self.session.reaction_effects_to_fetch() {
+            self.download_file(file, 1)?;
         }
         Ok(())
     }

@@ -3,6 +3,7 @@
 //! of its `center_animation`, played once when added; a custom emoji loops.
 #![deny(clippy::indexing_slicing)]
 
+use super::reaction_copies_paint::copies_around;
 use super::reaction_flight::{ReactionFlight, landing_spot};
 use super::*;
 use crate::ui::sticker_player::{HeadId, Part, StickerView, ViewAsk};
@@ -29,7 +30,7 @@ const CLEAR_FPS: u32 = 30;
 const FIRST_FRAME: PlayMode = PlayMode::At(Duration::ZERO);
 /// The around animation, twice the center one (`ReactionFlyAnimation`
 /// resolves it at `size * 2`).
-const AROUND_SIDE: f32 = CENTER_SIDE * 2.;
+pub(super) const AROUND_SIDE: f32 = CENTER_SIDE * 2.;
 /// `AdjustCustomEmojiSize(emojiSize)`.
 pub(super) const CUSTOM_SIDE: f32 = 20.;
 
@@ -46,6 +47,29 @@ pub(in crate::ui) struct ChipArt {
     pub(super) side: f32,
     /// The effect bursting around the chip while an add plays.
     pub(super) around: Option<StickerView>,
+    /// The emoji its small copies are painted from, and their seed.
+    pub(super) copies: Option<(StickerView, u64)>,
+}
+
+/// A play being painted: what the first paint tells its mark.
+#[derive(Clone)]
+pub(super) struct Playing {
+    pub(super) mark: PlayMark,
+    pub(super) effect: Option<i32>,
+    pub(super) copies: bool,
+}
+
+impl Playing {
+    /// Whether no Quill window has focus; what bursts out of the chip then
+    /// ends. Asked of the platform: moving between two Quill windows is not
+    /// losing focus.
+    pub(super) fn stopped(&self, cx: &App) -> bool {
+        let stopped = cx.active_window().is_none() && !crate::ui::frame_clock::assume_active();
+        if stopped {
+            self.mark.end_effects();
+        }
+        stopped
+    }
 }
 
 pub(super) enum ChipDraw {
@@ -53,8 +77,8 @@ pub(super) enum ChipDraw {
     /// when a one-time play is painted.
     Moving {
         view: StickerView,
-        /// The play, and whether it has an effect.
-        mark: Option<(PlayMark, bool)>,
+        /// The one-time play it is on.
+        playing: Option<Playing>,
     },
     /// The picked emoji is on its way: nothing yet.
     Awaiting {
@@ -104,7 +128,7 @@ pub(super) fn around_head(
 
 /// `view` over the chip, drawn only while it plays (tdesktop paints the
 /// effect only while it animates).
-fn burst(name: String, view: StickerView, mark: Option<PlayMark>) -> Div {
+fn burst(name: String, view: StickerView, playing: Option<Playing>) -> Div {
     let inset = px((GLYPH_BOX - AROUND_SIDE) / 2.);
     // Set once a draw left it out, after which it needs no more: not even a
     // paint, which would open a clip closed since.
@@ -129,12 +153,14 @@ fn burst(name: String, view: StickerView, mark: Option<PlayMark>) -> Div {
                 },
                 move |bounds, window, cx| {
                     // Past the play's limit too: a clip that cannot reopen
-                    // never says it ended.
+                    // never says it ended. Out of focus no tick would move
+                    // it again.
                     let showing = !cleared.get()
                         && view.ended() != Some(true)
-                        && !mark
-                            .as_ref()
-                            .is_some_and(|mark| mark.expired(cx.background_executor().now()));
+                        && !playing.as_ref().is_some_and(|playing| {
+                            playing.stopped(cx)
+                                || playing.mark.expired(cx.background_executor().now())
+                        });
                     if showing {
                         view.paint(bounds, window);
                     } else {
@@ -209,6 +235,7 @@ impl QuillApp {
                                 draw,
                                 side,
                                 around: None,
+                                copies: None,
                             },
                         );
                         continue;
@@ -222,23 +249,29 @@ impl QuillApp {
                                 .is_some()
                         })
                         .and_then(|(generation, mark)| {
-                            let has_effect = mark.started().map_or(effect_here, |s| s.effect);
+                            let chosen = around
+                                .filter(|_| effect_here)
+                                .map(|around| around.file_id.0);
+                            let effect_file = mark.started().map_or(chosen, |s| s.effect);
                             let burst_head =
                                 around_head(message.chat_id, message.id, emoji, generation);
                             let mode = PlayMode::Once(Rest::First);
                             let ask =
                                 ViewAsk::sticker(file, item.format, head(generation), mode, side);
                             let view = self.sticker_view(ask, cx)?;
-                            let effect = around.filter(|_| has_effect).and_then(|around| {
-                                let ask = ViewAsk::sticker(
-                                    around.file_id,
-                                    around.format,
-                                    burst_head,
-                                    PlayMode::Once(Rest::Last),
-                                    AROUND_SIDE,
-                                );
-                                self.sticker_view(ask, cx)
-                            });
+                            let gone = mark.effects_ended();
+                            let effect = around
+                                .filter(|_| effect_file.is_some() && !gone)
+                                .and_then(|around| {
+                                    let ask = ViewAsk::sticker(
+                                        around.file_id,
+                                        around.format,
+                                        burst_head,
+                                        PlayMode::Once(Rest::Last),
+                                        AROUND_SIDE,
+                                    );
+                                    self.sticker_view(ask, cx)
+                                });
                             // Over once the emoji ended and no effect still
                             // runs; one that never started does not count.
                             let bursting = effect
@@ -251,7 +284,11 @@ impl QuillApp {
                             burst = effect;
                             Some(ChipDraw::Moving {
                                 view,
-                                mark: Some((mark, has_effect)),
+                                playing: Some(Playing {
+                                    mark,
+                                    effect: effect_file,
+                                    copies: false,
+                                }),
                             })
                         });
                     playing
@@ -260,6 +297,7 @@ impl QuillApp {
                             draw,
                             side,
                             around: burst,
+                            copies: None,
                         })
                 }
                 ReactionChoice::CustomEmoji(id) => {
@@ -293,20 +331,37 @@ impl QuillApp {
                                 draw,
                                 side: CUSTOM_SIDE,
                                 around: None,
+                                copies: None,
                             },
                         );
                         continue;
                     }
-                    let looping = (!still)
-                        .then(|| self.sticker_view(ask, cx))
-                        .flatten()
-                        .map(|view| ChipDraw::Moving { view, mark: None });
+                    let looping = (!still).then(|| self.sticker_view(ask, cx)).flatten();
+                    if still {
+                        session
+                            .stickers
+                            .reaction_art
+                            .skip(message.chat_id, message.id, &choice);
+                    }
+                    let add = looping.as_ref().and_then(|_| {
+                        self.custom_reaction_play(message, &choice, *id, &item.emoji, cx)
+                    });
+                    let (playing, around, copies) = match (add, &looping) {
+                        (Some(add), Some(view)) => (
+                            Some(add.playing),
+                            add.around,
+                            add.copies.map(|seed| (view.clone(), seed)),
+                        ),
+                        _ => (None, None, None),
+                    };
                     looping
+                        .map(|view| ChipDraw::Moving { view, playing })
                         .or_else(|| rest.map(ChipDraw::Still))
                         .map(|draw| ChipArt {
                             draw,
                             side: CUSTOM_SIDE,
-                            around: None,
+                            around,
+                            copies,
                         })
                 }
             };
@@ -358,9 +413,14 @@ pub(super) fn chip_glyph(
     };
     let inset = px((GLYPH_BOX - art.side) / 2.);
     let play = match &art.draw {
-        ChipDraw::Moving { mark, .. } => mark.as_ref().map(|(mark, _)| mark.clone()),
+        ChipDraw::Moving { playing, .. } => playing.clone(),
         ChipDraw::Awaiting { .. } | ChipDraw::Still(_) => None,
     };
+    let copies = art
+        .copies
+        .clone()
+        .zip(play.clone())
+        .map(|((view, seed), playing)| copies_around(name.clone(), view, playing, seed));
     let around = art
         .around
         .clone()
@@ -373,12 +433,15 @@ pub(super) fn chip_glyph(
         .left(inset)
         .size(px(art.side));
     cell.child(match &art.draw {
-        ChipDraw::Moving { view, mark } => place
-            .children(mark.clone().map(|(mark, effect)| {
+        ChipDraw::Moving { view, playing } => place
+            .children(playing.clone().map(|playing| {
                 // Painted only when the row is on screen.
                 canvas(
                     |_, _, _| {},
-                    move |_, _, _, cx| mark.drawn(cx.background_executor().now(), effect),
+                    move |_, _, _, cx| {
+                        let now = cx.background_executor().now();
+                        playing.mark.drawn(now, playing.effect, playing.copies);
+                    },
                 )
                 .absolute()
                 .size_full()
@@ -399,6 +462,7 @@ pub(super) fn chip_glyph(
     })
     // Over the glyph.
     .children(around)
+    .children(copies)
 }
 
 impl QuillApp {

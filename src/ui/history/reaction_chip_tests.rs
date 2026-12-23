@@ -87,6 +87,9 @@ pub(super) fn open_with(
     });
     let app = slot.borrow().clone().expect("app");
     let mut vcx = VisualTestContext::from_window(handle.into(), cx);
+    // In focus, as a window a reaction is picked in: what bursts out of a
+    // chip ends at once in one that is not.
+    vcx.update(|window, _| window.activate_window());
     settle(&app, &mut vcx);
     (app, vcx)
 }

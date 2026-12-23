@@ -280,3 +280,16 @@ fn a_finished_effect_is_not_opened_again(cx: &mut TestAppContext) {
     let open = app.read_with(&vcx, |app, _| app.players.stickers.clips_of(AROUND_FILE));
     assert_eq!(open, 0);
 }
+
+#[gpui_kit::test]
+fn the_effect_goes_when_quill_loses_focus(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open_with(cx, true);
+    only(&app, &mut vcx, &[COUNTS]);
+    vcx.update(|window, _| window.activate_window());
+    add_thumb(&app, &mut vcx);
+    let showing = || super::reaction_chip_art::EFFECT_SHOWING.get();
+    assert!(showing(), "playing");
+    vcx.deactivate_window();
+    let _ = crate::ui::frame_clock::frames_over(&mut vcx, 1);
+    assert!(!showing(), "stopped on screen");
+}

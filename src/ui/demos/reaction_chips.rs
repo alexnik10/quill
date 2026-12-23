@@ -121,6 +121,21 @@ fn answer_emoji_reactions(session: &mut Session, apply: &impl Fn(&mut Session, S
     }
 }
 
+/// The effects custom emoji reactions burst with, as TDLib answers
+/// `getCustomEmojiReactionAnimations`.
+fn answer_generic_animations(session: &mut Session, apply: &impl Fn(&mut Session, String)) {
+    let extra = session.request(RequestPurpose::GetReactionAnimations, None);
+    session.stickers.reaction_art.asked_generic(extra);
+    let burst = sticker_json(CHIPS_AROUND_FILE, "demo-star-burst.tgs", "⭐");
+    apply(
+        session,
+        format!(
+            r#"{{"@type":"stickers","@extra":"{}","stickers":[{burst}]}}"#,
+            extra.0
+        ),
+    );
+}
+
 impl QuillApp {
     /// `QUILL_DEMO_LAYOUT=floating`, `QUILL_DEMO_GLASS=on`,
     /// `QUILL_DEMO_DENSITY=compact`.
@@ -228,13 +243,22 @@ impl QuillApp {
             apply(session, json);
         }
         answer_emoji_reactions(session, &apply);
+        answer_generic_animations(session, &apply);
         // `QUILL_DEMO_REACTION_ADD=1`: the 👍 under the counts was just
-        // added, so it plays as the window opens.
-        if std::env::var_os("QUILL_DEMO_REACTION_ADD").is_some() {
+        // added, so it plays as the window opens; `=custom`, the custom
+        // emoji.
+        if let Ok(add) = std::env::var("QUILL_DEMO_REACTION_ADD") {
+            let (message, choice) = if add == "custom" {
+                let choice = quill::state::ReactionChoice::CustomEmoji(CHIPS_CUSTOM_ID);
+                (CHIPS_MESSAGE + 1, choice)
+            } else {
+                let choice = quill::state::ReactionChoice::Emoji("👍".into());
+                (CHIPS_MESSAGE + 2, choice)
+            };
             session.stickers.reaction_art.added(
                 quill::ids::ChatId(CHAT),
-                quill::ids::MessageId(CHIPS_MESSAGE + 2),
-                quill::state::ReactionChoice::Emoji("👍".into()),
+                quill::ids::MessageId(message),
+                choice,
             );
         }
         if let Some(history) = session.histories.get_mut(&CHAT) {

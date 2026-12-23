@@ -27,6 +27,11 @@ impl Session {
             Some(RequestPurpose::GetEmojiReaction) => {
                 self.stickers.reaction_art.failed(pending.map(|p| p.id));
             }
+            Some(RequestPurpose::GetReactionAnimations) => {
+                self.stickers
+                    .reaction_art
+                    .generic_answered(pending.map(|p| p.id), None);
+            }
             Some(RequestPurpose::EmojiAnimations) => self.stickers.animations.failed(),
             Some(RequestPurpose::GetStickerCategories) => {
                 self.stickers.emoji.sticker_categories.failed(

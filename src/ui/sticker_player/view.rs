@@ -70,7 +70,19 @@ impl StickerView {
     /// this window.
     pub(in crate::ui) fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window) {
         let square = Self::square(bounds);
-        let edge = edge_for(f32::from(square.size.width) * window.scale_factor());
+        self.paint_sized(square, square.size.width, window);
+    }
+
+    /// Paint the frame drawn for a `side` wide square into `square`, which
+    /// may be larger or smaller: a copy growing or shrinking asks for no
+    /// clip of its own.
+    pub(in crate::ui) fn paint_sized(
+        &self,
+        square: Bounds<Pixels>,
+        side: Pixels,
+        window: &mut Window,
+    ) {
+        let edge = edge_for(f32::from(side) * window.scale_factor());
         let active = window.is_window_active() || super::super::frame_clock::assume_active();
         let shown = self.player.frame(
             &self.spec,
