@@ -77,7 +77,7 @@ pub(in crate::ui) fn message_reactions_row(
     if !has_reactions(message) {
         return None;
     }
-    let chips = message.reaction_chips();
+    let mut chips = message.reaction_chips();
     // Telegram Desktop shows who reacted (small avatars) instead of a
     // count when there are at most three known reactors, outside channels.
     let in_channel = session
@@ -99,6 +99,11 @@ pub(in crate::ui) fn message_reactions_row(
     // tag's emoji, without a count or who reacted.
     let are_tags = reactions.is_some_and(|reactions| reactions.are_tags);
     let can_list_reactors = reactions.is_some_and(|reactions| reactions.can_get_added_reactions);
+    // Tags keep TDLib's order.
+    if !are_tags {
+        let known = session.map_or(&[][..], |s| &s.stickers.active_reactions);
+        quill::reaction_order::sort_chips(&mut chips, known);
+    }
     Some(reaction_chip_row(
         message,
         &chips,
