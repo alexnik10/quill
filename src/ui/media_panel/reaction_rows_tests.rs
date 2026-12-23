@@ -164,7 +164,7 @@ fn a_locked_reaction_in_the_selector_opens_the_premium_preview(cx: &mut TestAppC
     });
     frames(vcx);
     let picked = app.update(vcx, |app, cx| {
-        app.react_from_panel(ReactionChoice::CustomEmoji(77), cx)
+        app.react_from_panel(ReactionChoice::CustomEmoji(77), Default::default(), cx)
     });
     frames(vcx);
     assert!(picked);

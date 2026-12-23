@@ -357,21 +357,6 @@ impl QuillApp {
                             cx.notify();
                         }),
                     )
-                    .when_some(
-                        self.reaction_fly_for(row_chat.0, row_msg.0, cx),
-                        |this, (glyph, frame)| {
-                            this.child(
-                                div()
-                                    .absolute()
-                                    .bottom(px(12. + frame.rise))
-                                    .when(right, |this| this.right(px(56.)))
-                                    .when(!right, |this| this.left(px(64.)))
-                                    .opacity(frame.alpha)
-                                    .text_size(px(26. * frame.scale))
-                                    .child(glyph),
-                            )
-                        },
-                    )
                     // Selecting slides an outgoing bubble aside for the check.
                     .child(if right && selection_slide > 0. {
                         div()

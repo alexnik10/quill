@@ -61,7 +61,7 @@ MessageUi.poll_add_option * | carries its chat and message
 MessageUi.fact_check_dialog * | carries its chat and message
 HistoryUi.rows * | rebuilt whenever `rows_key` (with its chat) changes; the ids inside are emoji status and album ids
 HistoryUi.rows_key * | what the rows were built from, its chat included: the check that rebuilds them on a change
-HistoryUi.reaction_fly * | carries its chat and message; drawn only on that row (`reaction_fly_for`)
+HistoryUi.reaction_flight * | carries its chat and message; drawn in window coordinates, aimed by that row's chip
 HistoryUi.aim * | a landing is ended by the history's sync when the chat or topic shown changes (`end_landing`); a goal is a thread root, dropped when the thread closes
 PickerUi.media_panel * | sticker set and emoji status ids; the reaction target carries its chat and message
 ViewerUi.photo_editor * | the editor's target carries its own chat or sticker set; it is not opened from a chat's history

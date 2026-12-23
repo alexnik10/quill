@@ -277,6 +277,23 @@ impl super::Player {
 
 #[cfg(test)]
 impl super::Player {
+    /// Close `file`'s clips, at every size, as a long rest would.
+    pub(in crate::ui) fn close_file(&self, file: i32) {
+        let Ok(mut inner) = self.inner.try_borrow_mut() else {
+            return;
+        };
+        let keys: Vec<_> = inner
+            .clips
+            .keys()
+            .filter(|k| k.file == file)
+            .copied()
+            .collect();
+        for key in &keys {
+            inner.clips.remove(key);
+            self.engine.close(key);
+        }
+    }
+
     /// The frame `head` of `file` showed last.
     pub(in crate::ui) fn head_shown(&self, head: super::HeadId, file: i32) -> Option<u32> {
         let inner = self.inner.try_borrow().ok()?;

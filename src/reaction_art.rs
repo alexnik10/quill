@@ -77,11 +77,14 @@ impl PlayMark {
         self.0.over.store(true, Ordering::Relaxed);
     }
 
-    fn is_over(&self, now: Instant) -> bool {
-        if self
-            .started()
+    /// Painted longer ago than a play can last, whatever its clips say.
+    pub fn expired(&self, now: Instant) -> bool {
+        self.started()
             .is_some_and(|start| now.saturating_duration_since(start.at) > PLAY_LIMIT)
-        {
+    }
+
+    fn is_over(&self, now: Instant) -> bool {
+        if self.expired(now) {
             self.finish();
         }
         self.0.over.load(Ordering::Relaxed)

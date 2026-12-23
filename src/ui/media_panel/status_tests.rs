@@ -203,7 +203,7 @@ fn a_click_sets_the_status_forever_and_closes_the_selector(cx: &mut TestAppConte
             .expect("a resolved status")
     });
     app.update_in(vcx, |app, window, cx| {
-        app.insert_panel_custom_emoji(&item, window, cx)
+        app.insert_panel_custom_emoji(&item, Default::default(), window, cx)
     });
     frames(vcx);
     assert_eq!(my_status(&app, vcx), 5001, "the first themed status");

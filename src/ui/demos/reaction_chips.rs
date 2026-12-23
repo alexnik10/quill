@@ -146,7 +146,7 @@ impl QuillApp {
         }
     }
 
-    fn demo_reaction_chips(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    fn demo_reaction_chips(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.reaction_chips_appearance(cx);
         let Some(session) = self.demo_session.as_mut() else {
             return;
@@ -241,6 +241,29 @@ impl QuillApp {
             history
                 .messages
                 .retain(|id, _| (CHIPS_MESSAGE..CHIPS_MESSAGE + 5).contains(id));
+        }
+        // `QUILL_DEMO_REACTION_FLY=1`: 👍 is picked once the window is up,
+        // and flies to its chip.
+        if std::env::var_os("QUILL_DEMO_REACTION_FLY").is_some() {
+            self.spawn_screen_in(window, cx, async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(700))
+                    .await;
+                let _ = this.update_in(cx, |this, _, cx| {
+                    this.in_window_scope(None, cx, |this, cx| {
+                        this.as_asked_by(None, |this| {
+                            this.pick_reaction(
+                                quill::ids::ChatId(CHAT),
+                                quill::ids::MessageId(CHIPS_MESSAGE + 2),
+                                quill::state::ReactionChoice::Emoji("👍".into()),
+                                point(px(900.), px(260.)),
+                                cx,
+                            );
+                        });
+                    });
+                });
+            })
+            .detach();
         }
         cx.notify();
     }

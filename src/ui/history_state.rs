@@ -163,10 +163,8 @@ pub(crate) struct HistoryUi {
     pub(super) sponsored: super::sponsored_spots::SponsoredInHistory,
     /// Active jump-highlight pulse for the current jump serial.
     pub(super) highlight_fade: std::cell::Cell<Option<super::history_fx::JumpHighlight>>,
-    /// B11: the reaction that just flew from the message (message, glyph,
-    /// start). The first frame after the fly's run takes it out
-    /// (`reaction_fly_for`), so none outlives its animation.
-    pub(super) reaction_fly: std::cell::Cell<Option<super::history_fx::ReactionFly>>,
+    /// The picked reaction on its way to its chip.
+    pub(super) reaction_flight: std::cell::Cell<Option<super::history::ReactionFlight>>,
     /// Floating date pill state (shown while scrolling the history).
     pub(super) scroll_date: super::history_fx::ScrollDate,
     /// Rows painted this frame: `(row, bounds, starts its day)`.
@@ -307,7 +305,7 @@ impl HistoryUi {
             media_signature: (0, 0),
             sponsored: Default::default(),
             highlight_fade: std::cell::Cell::new(None),
-            reaction_fly: Default::default(),
+            reaction_flight: Default::default(),
             scroll_date: Default::default(),
             scroll_probe: Default::default(),
             scroll_top_probe: Default::default(),

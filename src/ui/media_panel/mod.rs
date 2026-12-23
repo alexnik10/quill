@@ -353,6 +353,7 @@ impl QuillApp {
     pub(super) fn react_from_panel(
         &mut self,
         choice: quill::state::ReactionChoice,
+        from: Point<Pixels>,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(target) = self.pickers.media_panel.reaction() else {
@@ -360,7 +361,7 @@ impl QuillApp {
         };
         // React first: the Premium gate reads the message's options, which
         // closing the panel forgets.
-        self.toggle_reaction(target.chat_id, target.message_id, choice, cx);
+        self.pick_reaction(target.chat_id, target.message_id, choice, from, cx);
         self.close_media_panel(cx);
         true
     }
@@ -844,8 +845,11 @@ impl QuillApp {
             });
         let owner = cx.entity().downgrade();
         let this_emoji = emoji.to_string();
+        let pressed = crate::ui::history::PressedCell::default();
+        let probe = crate::ui::history::press_probe(&pressed);
         let cell = div()
             .id(("panel-emoji", id))
+            .relative()
             .size(px(EMOJI_CELL))
             .flex()
             .items_center()
@@ -858,8 +862,12 @@ impl QuillApp {
             .aria_label(emoji.clone())
             .on_click(cx.listener({
                 let emoji = emoji.clone();
-                move |this, _, window, cx| this.insert_panel_emoji(emoji.clone(), window, cx)
+                move |this, _, window, cx| {
+                    let from = pressed.get().unwrap_or_else(|| window.mouse_position());
+                    this.insert_panel_emoji(emoji.clone(), from, window, cx)
+                }
             }))
+            .child(probe)
             .child(
                 super::emoji_sprites::glyph(&emoji, super::emoji_sprites::edge_for(px(26.)))
                     .unwrap_or_else(|| emoji.clone().into_any_element()),

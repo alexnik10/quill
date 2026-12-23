@@ -233,8 +233,6 @@ fn a_custom_emoji_loops(cx: &mut TestAppContext) {
 fn a_playing_chip_leaves_the_history_alone(cx: &mut TestAppContext) {
     let (app, mut vcx) = open_with(cx, true);
     add_thumb(&app, &mut vcx);
-    // The old fly-up over the message redraws the history while it runs.
-    app.read_with(&vcx, |app, _| app.history.reaction_fly.set(None));
     for _ in 0..3 {
         vcx.update(|window, cx| {
             window.activate_window();

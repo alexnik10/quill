@@ -398,21 +398,10 @@ impl QuillApp {
             self.open_premium_at(feature, cx);
             return false;
         }
-        // The reaction flies up from the message when it is added, once the
-        // change went out.
         let adding = self
             .session()
             .and_then(|s| s.loaded_message(chat_id, message_id))
             .is_some_and(|m| !m.chosen_reaction(&choice));
-        let fly = match &choice {
-            ReactionChoice::Emoji(emoji) if adding => Some(super::history_fx::ReactionFly {
-                chat_id: chat_id.0,
-                message_id: message_id.0,
-                glyph: emoji_presentation(emoji).into(),
-                started: quill::clock::Instant::now(),
-            }),
-            _ => None,
-        };
         if let Some(live) = self.live.as_mut() {
             let sent = live
                 .driver
@@ -426,9 +415,6 @@ impl QuillApp {
                     .reaction_art
                     .added(chat_id, message_id, choice);
             }
-            if sent && fly.is_some() {
-                self.history.reaction_fly.set(fly);
-            }
             self.screen.connection.set_note_for(
                 &self.screen.windows,
                 if sent {
@@ -439,9 +425,6 @@ impl QuillApp {
             );
             cx.notify();
             return sent;
-        }
-        if fly.is_some() {
-            self.history.reaction_fly.set(fly);
         }
         if adding && let Some(session) = self.demo_session.as_mut() {
             session
@@ -559,14 +542,19 @@ impl QuillApp {
         chosen: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let selector = id.to_string();
         let label = match &choice {
             ReactionChoice::Emoji(emoji) => {
                 tr_with(keys::Q_MISC_REACT, &[("emoji", &emoji.to_string())])
             }
             ReactionChoice::CustomEmoji(_) => tr(keys::Q_MISC_REACT_WITH_CUSTOM_EMOJI).to_string(),
         };
+        let pressed = crate::ui::history::PressedCell::default();
+        let probe = crate::ui::history::press_probe(&pressed);
         div()
             .id(id)
+            .debug_selector(move || selector)
+            .relative()
             .size(px(STRIP_CELL))
             .flex_none()
             .flex()
@@ -579,10 +567,12 @@ impl QuillApp {
             .role(gpui_kit::Role::Button)
             .aria_label(label)
             .child(self.reaction_glyph(&choice, STRIP_GLYPH))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .child(probe)
+            .on_click(cx.listener(move |this, _, window, cx| {
                 // Toggle first: closing the menu resets the strip's
                 // options, which a locked emoji's Premium upsell reads.
-                this.toggle_reaction(chat_id, message_id, choice.clone(), cx);
+                let from = pressed.get().unwrap_or_else(|| window.mouse_position());
+                this.pick_reaction(chat_id, message_id, choice.clone(), from, cx);
                 this.close_message_menu();
             }))
             .test_support()

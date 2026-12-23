@@ -161,6 +161,7 @@ impl QuillApp {
             })
             // A call pressed here that failed to start, or its rating.
             .when_some(self.call_overlay(cx), |this, overlay| this.child(overlay))
+            .children(self.reaction_flight_layer(cx))
             .into_any_element()
     }
 }

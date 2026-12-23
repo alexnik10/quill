@@ -628,6 +628,7 @@ impl Render for QuillApp {
             // the shell sync — render wiring deleted.
             // Phase C1: call overlay above everything else.
             .when_some(self.call_overlay(cx), |this, overlay| this.child(overlay))
+            .children(self.reaction_flight_layer(cx))
             // Phase C3a: group-call (voice chat) overlay above the call
             // overlay.
             .when_some(self.group_call_overlay(cx), |this, overlay| {

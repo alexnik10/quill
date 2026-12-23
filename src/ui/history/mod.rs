@@ -585,6 +585,7 @@ pub(in crate::ui) mod bubble_width;
 #[path = "demo_chat_tests.rs"]
 pub(in crate::ui) mod demo_chat;
 mod reaction_chip_row;
+mod reaction_flight;
 mod row_parts;
 pub(in crate::ui) use row_parts::row_header;
 use row_parts::{row_footer_meta, row_reply_bar};
@@ -594,6 +595,8 @@ pub(in crate::ui) mod text_measure;
 pub(in crate::ui) use reaction_chip_art::ReactionChipArt;
 use reaction_chip_row::album_reactions_owner;
 pub(in crate::ui) use reaction_chip_row::{ChipPlace, chip_box, message_reactions_row};
+pub(crate) use reaction_flight::ReactionFlight;
+pub(in crate::ui) use reaction_flight::{PressedCell, press_probe};
 pub(crate) use reaction_stills::ReactionStills;
 mod album_tile;
 pub(in crate::ui) use album_tile::{AlbumSelect, album_tile};
@@ -609,6 +612,12 @@ mod reaction_chip_art;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod reaction_chip_tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod reaction_flight_tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod reaction_flight_window_tests;
 mod reaction_stills;
 mod reaction_userpics;
 mod session_history_row;

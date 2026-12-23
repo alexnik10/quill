@@ -62,8 +62,11 @@ impl QuillApp {
         let fallback: SharedString = item.emoji.clone().into();
         let custom_emoji_id = item.custom_emoji_id;
         let status_id = self.pickers.media_panel.status().and(custom_emoji_id);
+        let pressed = crate::ui::history::PressedCell::default();
+        let probe = crate::ui::history::press_probe(&pressed);
         let cell = div()
             .id(("panel-custom-emoji", id))
+            .relative()
             .size(px(EMOJI_CELL))
             .flex()
             .items_center()
@@ -78,8 +81,10 @@ impl QuillApp {
             ))
             .when(!premium, |this| this.opacity(0.55))
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.insert_panel_custom_emoji(&item, window, cx)
+                let from = pressed.get().unwrap_or_else(|| window.mouse_position());
+                this.insert_panel_custom_emoji(&item, from, window, cx)
             }))
+            .child(probe)
             .child(layered.unwrap_or_else(|| {
                 match animated
                     .map(ImageSource::from)
@@ -287,10 +292,15 @@ impl QuillApp {
     pub(super) fn insert_panel_emoji(
         &mut self,
         emoji: SharedString,
+        from: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.react_from_panel(quill::state::ReactionChoice::Emoji(emoji.to_string()), cx) {
+        if self.react_from_panel(
+            quill::state::ReactionChoice::Emoji(emoji.to_string()),
+            from,
+            cx,
+        ) {
             return;
         }
         if self.route_story_reply_emoji(emoji.as_ref(), window, cx)
@@ -323,6 +333,7 @@ impl QuillApp {
     pub(super) fn insert_panel_custom_emoji(
         &mut self,
         item: &StickerItem,
+        from: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -333,7 +344,7 @@ impl QuillApp {
             return;
         }
         if let Some(id) = item.custom_emoji_id
-            && self.react_from_panel(quill::state::ReactionChoice::CustomEmoji(id), cx)
+            && self.react_from_panel(quill::state::ReactionChoice::CustomEmoji(id), from, cx)
         {
             return;
         }
