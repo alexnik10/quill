@@ -27,6 +27,10 @@ mod selection_start;
 use selection_record::{WindowSelected, with_selected};
 pub(super) use selection_start::selected_occurrence;
 
+mod copy_order;
+use copy_order::ORDER_BITS;
+pub(super) use copy_order::{CopyBreaks, message_order};
+
 /// Called with the index of the clicked range.
 type ClickHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -98,6 +102,7 @@ pub(super) struct SelectableRichText {
     emoji: Vec<InlineEmoji>,
     /// What the shaped text dropped from the message: a copy puts it back.
     source: Option<quill::display_text::SourceMap>,
+    breaks: CopyBreaks,
     /// The text is appearing line by line (`text_reveal`).
     reveal: Option<super::text_reveal::RevealPaint>,
 }
@@ -161,6 +166,7 @@ impl SelectableRichText {
             paragraph: None,
             emoji: Vec::new(),
             source: None,
+            breaks: CopyBreaks::default(),
             reveal: super::text_reveal::current(),
         }
     }
@@ -169,6 +175,11 @@ impl SelectableRichText {
     /// shaped text dropped comes back.
     pub(super) fn source_map(mut self, map: quill::display_text::SourceMap) -> Self {
         self.source = Some(map);
+        self
+    }
+
+    pub(super) fn copy_breaks(mut self, breaks: CopyBreaks) -> Self {
+        self.breaks = breaks;
         self
     }
 
@@ -652,18 +663,10 @@ impl Element for SelectableRichText {
             })
             .flatten();
         with_selected(window, cx, |selected| selected.start.note(order, before));
-        if let Some(map) = self.source.take() {
+        let (map, breaks) = (self.source.take(), self.breaks);
+        if map.is_some() || breaks != CopyBreaks::default() {
             let (text, ranges) = (self.text.clone(), projection.ranges().to_vec());
-            handle.copy_with(
-                move |_| {
-                    ranges
-                        .iter()
-                        .flatten()
-                        .filter_map(|range| map.source_of(&text, range.clone()))
-                        .collect()
-                },
-                cx,
-            );
+            handle.copy_with(move |_| breaks.copied(map.as_ref(), &text, &ranges), cx);
         }
         let picked = selected_fallbacks(&self.emoji, projection.ranges());
         with_selected(window, cx, |selected| {
@@ -906,7 +909,7 @@ pub(super) fn selected_message_text(
         let fallbacks: Vec<String> = selected
             .emoji
             .iter()
-            .filter(|((order, _), _)| order >> 10 == message.1)
+            .filter(|((order, _), _)| order >> ORDER_BITS == message.1)
             .map(|(_, fallback)| fallback.clone())
             .collect();
         Some((message, fallbacks))

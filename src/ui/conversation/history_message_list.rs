@@ -431,6 +431,7 @@ impl QuillApp {
         self.note_history_insets(insets, cx);
         let history_focus = self.message_ui.history_focus.clone();
         let drag_app = cx.weak_entity();
+        let hover_app = cx.weak_entity();
         let reveal = self.history_reveal(cx);
         // The pull to the next channel lifts the rows over its indicator.
         let (pull_shift, pull_indicator, pull_listener) = self.pull_layer(cx);
@@ -630,6 +631,12 @@ impl QuillApp {
                     |_, _, _| {},
                     move |bounds, _, window, cx| {
                         row_hover.rows_painted(window, cx);
+                        super::super::hover_reaction::listen(
+                            hover_app.clone(),
+                            window_chat,
+                            window,
+                            cx,
+                        );
                         // Take the rows out so no guard is held across the
                         // calls below; a re-entrant borrow skips one frame.
                         let Ok(mut slot) = probe.try_borrow_mut() else {

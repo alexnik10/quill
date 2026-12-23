@@ -1,8 +1,10 @@
 //! Methods moved out of `message_text.rs` to keep files under 1000 lines.
 
 use super::*;
+use crate::ui::selectable_text::CopyBreaks;
 use crate::ui::status_note::StatusNote;
 use quill::lang::{keys, tr};
+use std::cell::Cell;
 
 /// `rich_text_line`, optionally ending the last paragraph with `reserve`
 /// of invisible trailing space. The bubble paints its time/receipt footer
@@ -22,6 +24,7 @@ pub(in crate::ui) fn rich_text_reserving(
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     text_at(
+        &Cell::new(0),
         0,
         text,
         entities,
@@ -52,6 +55,7 @@ pub(in crate::ui) fn rich_text_full_width(
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     text_at(
+        &Cell::new(0),
         0,
         text,
         entities,
@@ -70,7 +74,7 @@ pub(in crate::ui) fn rich_text_full_width(
 /// One text of a rich message's block: its runs get reveal keys of their
 /// own, since a message has many such texts and a spoiler reveals alone.
 pub(super) fn rich_part_line(
-    part: RichPart,
+    part: RichPart<'_>,
     text: &str,
     entities: &[TextEntity],
     msg_key: (i64, u64),
@@ -79,6 +83,7 @@ pub(super) fn rich_part_line(
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     text_at(
+        part.pieces,
         part.first_run(),
         text,
         entities,
@@ -99,12 +104,14 @@ pub(super) fn rich_part_line(
 /// Which text of a rich message this is: a block, and within it a list item
 /// or the header or body of a collapsible block.
 #[derive(Clone, Copy)]
-pub(super) struct RichPart {
+pub(super) struct RichPart<'a> {
+    /// The message's count of texts painted so far: their reading order.
+    pub(super) pieces: &'a Cell<u64>,
     pub(super) block: usize,
     pub(super) part: usize,
 }
 
-impl RichPart {
+impl RichPart<'_> {
     /// The first run index of this text; [`RUN_BITS`] leaves room for its runs.
     pub(super) fn first_run(self) -> usize {
         #[cfg(target_pointer_width = "32")]
@@ -127,6 +134,7 @@ pub(super) const RUN_BITS: u32 = 20;
 /// Lays out `text` with its runs numbered from `first_run`.
 #[allow(clippy::too_many_arguments)]
 fn text_at(
+    pieces: &Cell<u64>,
     first_run: usize,
     text: &str,
     entities: &[TextEntity],
@@ -155,6 +163,11 @@ fn text_at(
     let mut index = 0;
     while let Some(run) = runs.get(index) {
         let start = index;
+        let order = || {
+            let piece = pieces.get();
+            pieces.set(piece + 1);
+            super::super::selectable_text::message_order(msg_key.1, piece, is_caption)
+        };
         if run.style.quote {
             while runs.get(index).is_some_and(|run| run.style.quote) {
                 index += 1;
@@ -163,6 +176,8 @@ fn text_at(
                 break;
             };
             column = column.child(quote_block(
+                order(),
+                block_breaks(&runs, index),
                 block,
                 first_run + start,
                 msg_key,
@@ -178,6 +193,8 @@ fn text_at(
         }
         if run.style.pre {
             column = column.child(paint_text_run(
+                order(),
+                block_breaks(&runs, index + 1),
                 run,
                 first_run + index,
                 msg_key,
@@ -201,7 +218,14 @@ fn text_at(
         let Some(paragraph) = runs.get(start..index) else {
             break;
         };
+        let breaks = CopyBreaks {
+            strip_leading: start > 0,
+            strip_trailing: !last,
+            after: 0,
+        };
         column = column.child(inline_paragraph(
+            order(),
+            breaks,
             paragraph,
             first_run + start,
             msg_key,
@@ -226,6 +250,26 @@ fn text_at(
     column.into_any_element()
 }
 
+/// The blank lines between the block ending before run `next` and another
+/// block, which no selectable piece will copy.
+fn block_breaks(runs: &[TextRun], next: usize) -> CopyBreaks {
+    let rest = runs.get(next..).unwrap_or_default();
+    let gap = rest
+        .iter()
+        .take_while(|run| !run.style.quote && !run.style.pre)
+        .count();
+    let between: String = rest.iter().take(gap).map(|run| run.text.as_str()).collect();
+    let blank = gap > 0 && gap < rest.len() && between.chars().all(|c| c == '\n');
+    CopyBreaks {
+        after: if blank {
+            between.len().saturating_sub(1)
+        } else {
+            0
+        },
+        ..CopyBreaks::default()
+    }
+}
+
 /// One flowing paragraph of inline runs as a single `StyledText`, so
 /// mixed formatting wraps like prose (a bold word mid-sentence stays on
 /// its line). A resolved custom emoji is one invisible em-wide glyph in
@@ -233,6 +277,8 @@ fn text_at(
 /// (`InlineEmoji`), so it wraps and aligns like any other character.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn inline_paragraph(
+    order: u64,
+    breaks: CopyBreaks,
     runs: &[TextRun],
     first_index: usize,
     msg_key: (i64, u64),
@@ -307,11 +353,8 @@ pub(super) fn inline_paragraph(
     .selection_color(accent().opacity(0.35).into())
     .message(msg_key)
     // Messages read top to bottom by id; paragraphs within one in order.
-    .document_order(
-        msg_key.1.saturating_mul(1024)
-            + (first_index & ((1 << RUN_BITS) - 1)) as u64 * 2
-            + is_caption as u64,
-    )
+    .document_order(order)
+    .copy_breaks(breaks)
     .on_click(click_ranges, move |ix, _, cx| {
         let Some(action) = actions.get(ix).cloned() else {
             return;
@@ -352,6 +395,7 @@ pub(super) fn inline_paragraph(
             "msg-par-wrap-{}-{}-{first_index}",
             msg_key.1, is_caption as u8
         ))
+        .debug_selector(move || format!("msg-par-{}-{}-{first_index}", msg_key.1, is_caption as u8))
         .role(Role::Label)
         .aria_label(label)
         .min_w_0()
@@ -791,9 +835,10 @@ pub(in crate::ui) fn message_rich_block(
         .flex()
         .flex_col()
         .gap_2();
+    let pieces = Cell::new(0);
     for (index, block) in rich.blocks.iter().enumerate() {
         if let Some(child) = rich_block_element(
-            index, block, msg_key, chat_id, message_id, revealed, font, cx,
+            &pieces, index, block, msg_key, chat_id, message_id, revealed, font, cx,
         ) {
             stack = stack.child(child);
         }

@@ -171,6 +171,7 @@ impl QuillApp {
             .track_scroll(&self.composer_ui.rich_draft.preview_scroll);
         for (index, block) in blocks.iter().enumerate() {
             if let Some(child) = rich_block_element(
+                &std::cell::Cell::new(0),
                 index,
                 block,
                 (0, 0),

@@ -62,7 +62,8 @@ fn shared_media_empty_ready_failed_and_stale_drop() {
         files.items[0].meta,
         SharedMediaMeta::File {
             name: "report.pdf".into(),
-            size: 1
+            size: 1,
+            picture: None
         }
     );
     // Stale generation → dropped, tab keeps its old state.
@@ -369,7 +370,7 @@ fn a_date_jump_page_starts_at_the_picked_day() {
 }
 
 #[test]
-fn photo_and_video_pages_become_tiles_and_queue_their_thumbnails() {
+fn photo_and_video_pages_become_tiles() {
     let (mut session, sink) = session();
     let seq = AtomicU64::new(1);
     let chat = ChatId(11);
@@ -414,7 +415,8 @@ fn photo_and_video_pages_become_tiles_and_queue_their_thumbnails() {
     let second = items[1].meta.tile().expect("video tile");
     assert_eq!(second.thumbs, vec![FileId(72)]);
     assert_eq!(second.badge, TileBadge::Duration(83));
-    assert_eq!(session.take_profile_thumbs(), vec![FileId(71), FileId(72)]);
+    // The list asks for what is on screen; a page queues nothing itself.
+    assert!(session.take_profile_thumbs().is_empty());
 }
 
 #[test]
@@ -478,8 +480,6 @@ fn videos_and_gifs_keep_their_blur_and_hidden_media_leaks_nothing() {
     assert_eq!(animation.thumbs, vec![FileId(83)]);
     assert!(animation.mini.is_some());
     assert_eq!(animation.badge, TileBadge::None);
-    // Only the pictures that may show are queued, each once.
-    assert_eq!(session.take_profile_thumbs(), vec![FileId(81), FileId(83)]);
 }
 
 #[test]
@@ -518,9 +518,8 @@ fn an_mpeg4_thumbnail_keeps_the_blur_and_load_more_appends_tiles() {
     let clip = items[0].meta.tile().expect("gif tile");
     assert!(clip.thumbs.is_empty() && clip.mini.is_some());
     assert_eq!(items[1].meta.tile().expect("tile").thumbs, vec![FileId(92)]);
-    assert_eq!(session.take_profile_thumbs(), vec![FileId(92)]);
 
-    // Load more appends the next page's tiles and queues their pictures.
+    // The next page appends its tiles.
     let _from = session
         .media
         .shared_media
@@ -544,7 +543,7 @@ fn an_mpeg4_thumbnail_keeps_the_blur_and_load_more_appends_tiles() {
     let items = &session.media.shared_media.tabs[tab.index()].items;
     let ids: Vec<i64> = items.iter().map(|item| item.message_id.0).collect();
     assert_eq!(ids, vec![402, 401, 300]);
-    assert_eq!(session.take_profile_thumbs(), vec![FileId(93)]);
+    assert_eq!(items[2].meta.tile().expect("tile").thumbs, vec![FileId(93)]);
 }
 
 /// Give `tab` a Ready first page of two files.

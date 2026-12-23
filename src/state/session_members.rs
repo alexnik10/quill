@@ -51,8 +51,6 @@ impl Session {
         })
     }
 
-    /// `message` may get a reaction: it is sent, and its chat has them
-    /// (TDLib `get_dialog_active_reactions` is empty for a secret chat).
     /// TDLib's name of the standard reaction drawn as `shown` (which may
     /// carry U+FE0F): from `message`'s options, else the active reactions,
     /// else `shown` without it.
@@ -115,6 +113,8 @@ impl Session {
         }
     }
 
+    /// `message` may get a reaction: it is sent, and its chat has them
+    /// (TDLib `get_dialog_active_reactions` is empty for a secret chat).
     pub fn can_react_to(&self, message: &HistoryMessage) -> bool {
         message.can_react() && !self.is_secret_chat(message.chat_id)
     }

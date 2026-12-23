@@ -722,3 +722,36 @@ fn the_down_button_cancels_a_jump_still_loading() {
         assert!(!loading(&s), "thread {thread_view}");
     }
 }
+
+/// The heart button in a topic jumps to a message not loaded yet: its unread
+/// reaction is noted from the page, as from any other.
+#[test]
+fn a_jump_in_a_topic_notes_the_unread_reactions_of_its_page() {
+    let mut s = Server::forum();
+    s.open(Some(3));
+    drive_to_page(&mut s, 1_001);
+    let ask = asked(&s, "getForumTopicHistory");
+    let mut answer = s.answer(&ask).unwrap();
+    answer["@extra"] = ask["@extra"].clone();
+    let target = answer["messages"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|message| message["id"] == 1_001)
+        .expect("the page holds the target");
+    target["unread_reactions"] = json!([{"@type": "unreadReaction",
+        "type": {"@type": "reactionTypeEmoji", "emoji": "👍"},
+        "sender_id": {"@type": "messageSenderUser", "user_id": 7}, "is_big": false}]);
+    s.served = s.recorder.snapshot().len();
+    s.ingest(&answer);
+    assert!(shown(&s).contains(&1_001), "the jump landed");
+    let thumb = crate::state::ReactionChoice::Emoji("👍".into());
+    let play = s.driver.session.stickers.reaction_art.play(
+        ChatId(s.chat),
+        MessageId(1_001),
+        &thumb,
+        crate::clock::Instant::now(),
+        |_| true,
+    );
+    assert!(play.is_some(), "due to play");
+}

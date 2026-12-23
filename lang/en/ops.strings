@@ -695,7 +695,6 @@
 "qll_ops_load_a_collectible_by_its" = "Load a collectible by its Telegram gift name, then review the recipient and price before buying.";
 "qll_ops_load_gift" = "Load gift";
 "qll_ops_load_more" = "Load more";
-"qll_ops_load_more_shared_media" = "Load more shared media";
 "qll_ops_load_more_tracks" = "Load more tracks";
 "qll_ops_load_the_newly_entered_gift" = "Load the newly entered gift before buying.";
 "qll_ops_loading" = "Loading…";

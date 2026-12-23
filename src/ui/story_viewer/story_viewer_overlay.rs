@@ -357,6 +357,7 @@ impl QuillApp {
             )
             .children(reply_panel)
             .children(self.story_stealth_toast())
+            .children(self.story_flight_layer(cx))
     }
 
     /// tdesktop's story header (`media_stories_header.cpp`): the poster's

@@ -219,6 +219,7 @@ impl QuillApp {
         // The Report and viewers panels are about the story they opened on:
         // a reason picked after a move would report the next story.
         self.close_story_item_panels();
+        self.stories.reaction_fx.leave_story();
         self.stories.leave_item();
     }
 }

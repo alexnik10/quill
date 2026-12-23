@@ -5,6 +5,7 @@
 
 use super::reaction_copies_paint::copies_around;
 use super::reaction_flight::{ReactionFlight, landing_spot};
+use super::star_reaction::StarBurst;
 use super::*;
 use crate::ui::sticker_player::{HeadId, Part, StickerView, ViewAsk};
 use quill::ids::{ChatId, MessageId};
@@ -64,7 +65,7 @@ impl Playing {
     /// ends. Asked of the platform: moving between two Quill windows is not
     /// losing focus.
     pub(super) fn stopped(&self, cx: &App) -> bool {
-        let stopped = cx.active_window().is_none() && !crate::ui::frame_clock::assume_active();
+        let stopped = !crate::ui::frame_clock::focused(cx);
         if stopped {
             self.mark.end_effects();
         }
@@ -89,9 +90,20 @@ pub(super) enum ChipDraw {
     Still(Arc<RenderImage>),
 }
 
-/// The chips of one message that have art ready, by choice. The others draw
-/// the emoji.
-pub(in crate::ui) type ReactionChipArt = HashMap<ReactionChoice, ChipArt>;
+/// What the chips of one message draw.
+#[derive(Default)]
+pub(in crate::ui) struct ReactionChipArt {
+    /// The chips that have art ready, by choice. The others draw the emoji.
+    chips: HashMap<ReactionChoice, ChipArt>,
+    /// The burst around the Star chip.
+    pub(super) star: Option<StarBurst>,
+}
+
+impl ReactionChipArt {
+    pub(super) fn get(&self, choice: &ReactionChoice) -> Option<&ChipArt> {
+        self.chips.get(choice)
+    }
+}
 
 /// The play head of a standard reaction's chip: a new one for each add
 /// (`generation`), and 0 for the chip at rest.
@@ -128,7 +140,7 @@ pub(super) fn around_head(
 
 /// `view` over the chip, drawn only while it plays (tdesktop paints the
 /// effect only while it animates).
-fn burst(name: String, view: StickerView, playing: Option<Playing>) -> Div {
+pub(super) fn burst(name: String, view: StickerView, playing: Option<Playing>) -> Div {
     let inset = px((GLYPH_BOX - AROUND_SIDE) / 2.);
     // Set once a draw left it out, after which it needs no more: not even a
     // paint, which would open a clip closed since.
@@ -180,10 +192,11 @@ impl QuillApp {
         message: &HistoryMessage,
         cx: &mut Context<QuillApp>,
     ) -> ReactionChipArt {
-        let mut out = ReactionChipArt::new();
+        let mut out = ReactionChipArt::default();
         let Some(session) = self.session() else {
             return out;
         };
+        out.star = self.star_burst_art(message, cx);
         // Still chips: reduced motion, and "Animated emoji" in chats off.
         let still = cx.reduce_motion() || power_saving::on(power_saving::Flag::EmojiChat);
         for chip in message.reaction_chips() {
@@ -229,7 +242,7 @@ impl QuillApp {
                             flight,
                             picture: rest,
                         };
-                        out.insert(
+                        out.chips.insert(
                             choice,
                             ChipArt {
                                 draw,
@@ -325,7 +338,7 @@ impl QuillApp {
                             flight,
                             picture: rest,
                         };
-                        out.insert(
+                        out.chips.insert(
                             choice,
                             ChipArt {
                                 draw,
@@ -366,7 +379,7 @@ impl QuillApp {
                 }
             };
             if let Some(art) = art {
-                out.insert(choice, art);
+                out.chips.insert(choice, art);
             }
         }
         out

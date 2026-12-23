@@ -115,6 +115,7 @@ impl Session {
         };
         for message in &info.messages {
             self.remember_files(&message.files);
+            self.note_unread_reactions(message);
         }
         let open_chat = self.open_chat_id();
         // `messageThreadInfo.draft_message`: the thread's own draft. An
@@ -186,6 +187,7 @@ impl Session {
         let origin_chat = pending.chat_id;
         for message in &messages {
             self.remember_files(&message.files);
+            self.note_unread_reactions(message);
             self.index_poll_parsed(message);
         }
         let Some(thread) = self.threads.thread.as_mut() else {

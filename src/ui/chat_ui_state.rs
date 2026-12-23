@@ -232,6 +232,8 @@ pub(crate) struct ChatUi {
     /// The address tooltip of the link under the pointer. It goes with the
     /// chat: another chat under a resting pointer shows none.
     pub(super) link_tooltip: Option<super::entity_links::LinkTooltip>,
+    /// The reaction button on the hovered message.
+    pub(super) hover_reaction: super::hover_reaction::HoverReaction,
     /// A topic menu action whose note waits for its answer. It goes with
     /// the chat, so another chat never shows it.
     pub(super) topic_action: super::forum_extras::TopicAction,
@@ -681,7 +683,7 @@ impl QuillApp {
         {
             live.driver.session.acks.forget(request);
         }
-        self.replace_chat_ui(next);
+        self.replace_chat_ui(next, cx);
     }
 
     /// What other owners hold for the chat the view leaves for `chat`, ended
@@ -700,8 +702,15 @@ impl QuillApp {
     /// The one writer of the value in place: the visit it ends takes with
     /// it a round video or GIF parked to play during it, so it neither
     /// starts with sound when the chat shows again nor holds the slot.
-    fn replace_chat_ui(&mut self, next: ChatUi) {
+    fn replace_chat_ui(&mut self, next: ChatUi, cx: &mut Context<Self>) {
         let mut old = std::mem::replace(&mut *self.screen.chat_ui, next);
+        // A drag begun over the old rows must not select in the new ones.
+        self.message_ui.selection_drag.clear();
+        // The reaction button goes with its chat, and so do its options.
+        if let Some(at) = old.hover_reaction.target() {
+            old.hover_reaction = Default::default();
+            self.hover_reaction_forget(at, cx);
+        }
         // The send menu (and its effect card) was opened over the old
         // value's composer; its popup and subscriptions go with it.
         self.composer_ui.send_menu.open = None;
@@ -779,8 +788,8 @@ impl QuillApp {
     }
 
     /// The view in place shows no chat any more (`leave_open_chat`).
-    pub(super) fn leave_chat_ui(&mut self) {
-        self.replace_chat_ui(ChatUi::for_chat(None));
+    pub(super) fn leave_chat_ui(&mut self, cx: &mut Context<Self>) {
+        self.replace_chat_ui(ChatUi::for_chat(None), cx);
     }
 
     /// Frame upkeep: the value follows the chat and topic the view shows,
@@ -799,7 +808,7 @@ impl QuillApp {
             if self.session().is_some() && self.chat_ui.chat.is_some() {
                 self.close_ttl_picker_of_left_chat(None);
                 self.close_group_confirm_of_left_chat(None);
-                self.leave_chat_ui();
+                self.leave_chat_ui(cx);
             }
             return;
         };
@@ -811,7 +820,7 @@ impl QuillApp {
             }
             Some(made_for) if made_for != chat => {
                 self.end_leftovers_of_left_chat(chat, cx);
-                self.replace_chat_ui(ChatUi::for_topic(chat, topic));
+                self.replace_chat_ui(ChatUi::for_topic(chat, topic), cx);
             }
             Some(_) if self.chat_ui.topic != topic => {
                 let mut next = ChatUi::for_topic(chat, topic);
@@ -824,7 +833,7 @@ impl QuillApp {
                 // keeps the draft slot, so no switch path restores it.
                 let field_is_not_the_draft =
                     self.chat_ui.is_editing() || self.chat_ui.rich.editor_open();
-                self.replace_chat_ui(next);
+                self.replace_chat_ui(next, cx);
                 if field_is_not_the_draft {
                     self.request_draft_restore();
                 }

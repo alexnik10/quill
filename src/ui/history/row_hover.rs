@@ -55,6 +55,11 @@ impl RowHover {
         }
     }
 
+    /// The row the pointer is on.
+    pub(in crate::ui) fn under(&self) -> Option<MessageId> {
+        self.under.get()
+    }
+
     pub(in crate::ui) fn area(&self, id: MessageId, row: AnyElement) -> AnyElement {
         let painted = self.painted.clone();
         let hitbox = canvas(

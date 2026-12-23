@@ -2,13 +2,15 @@
 //! headers (tdesktop `Info::Media` with `Overview::Layout::{Photo, Video,
 //! Gif}`): the minithumbnail blur shows at once, the downloaded thumbnail
 //! replaces it, and videos carry their length. The grid is a virtual list of
-//! rows (month header, row of tiles, Load more), so only the tiles on screen
-//! are built and ask for their pictures.
+//! rows (month header, row of tiles, loading or retry), so only the tiles on
+//! screen are built; `shared_media_upkeep` asks for their pictures.
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
 use super::mini_image::mini_image;
+use super::scroll_load::watch_scroll;
 use super::shared_media_grid_state::PageKey;
+use super::shared_media_upkeep::has_last_row;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::*;
 use gpui_kit::gpui::Size as ItemSize;
@@ -20,7 +22,7 @@ use quill::state::{
     GRID_GAP, GRID_PAD, GridLayout, GridRow, SharedMediaAction, SharedMediaItem, SharedMediaTab,
     SharedMediaTile, TileBadge, grid_rows, month_sections,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 /// The shared-media panel's width (`shell_layout`).
@@ -43,7 +45,7 @@ impl QuillApp {
         let rows = Rc::new(grid_rows(
             &month_sections(&state.items),
             layout.per_row,
-            state.more_askable(),
+            has_last_row(state),
         ));
         let sizes: Rc<Vec<ItemSize<Pixels>>> = Rc::new(
             rows.iter()
@@ -76,6 +78,7 @@ impl QuillApp {
             .flex_col()
             .children(self.shared_media_date_bar(tab, cx))
             .child(list)
+            .on_scroll(watch_scroll(cx, Self::shared_media_upkeep))
             .into_any_element()
     }
 
@@ -122,12 +125,10 @@ impl QuillApp {
                     )
                     .into_any_element()
             }
-            GridRow::LoadMore => div()
+            GridRow::More => div()
                 .h(px(row.height(layout)))
-                .flex()
-                .items_center()
-                .child(self.shared_media_load_more(tab, cx))
                 .w_full()
+                .children(self.shared_media_last_row(tab, cx))
                 .into_any_element(),
         }
     }
@@ -164,32 +165,8 @@ impl QuillApp {
             .aria_label(tile_label(item, tile))
             .tab_index(0)
             .cursor_pointer();
-        // The blur lies under the picture, so a tile that scrolled back in
-        // shows it while the picture decodes.
-        let blur = tile
-            .and_then(|tile| tile.mini.as_ref())
-            .filter(|mini| !mini.data.is_empty())
-            .map(|mini| {
-                img(mini_image(mini))
-                    .absolute()
-                    .inset_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Cover)
-                    .into_any_element()
-            });
-        let picture = path.map(|path| {
-            img(super::image_budget::sized_media(
-                &path,
-                (px(side), px(side)),
-                tile.map(|t| (t.width, t.height))
-                    .filter(|(w, h)| *w > 0 && *h > 0),
-                super::image_budget::Fit::Cover,
-            ))
-            .absolute()
-            .inset_0()
-            .size_full()
-            .object_fit(ObjectFit::Cover)
-            .into_any_element()
+        let (blur, picture) = tile.map_or((None, None), |tile| {
+            tile_pictures(tile, path.as_deref(), side)
         });
         let badge = tile.and_then(|tile| badge_text(tile.badge));
         let tile_view = base
@@ -237,6 +214,42 @@ impl QuillApp {
             tile_view.into_any_element()
         }
     }
+}
+
+/// The blur and the picture of a tile `side` wide. The blur lies under the
+/// picture, so a tile that scrolled back in shows it while the picture
+/// decodes.
+pub(super) fn tile_pictures(
+    tile: &SharedMediaTile,
+    path: Option<&Path>,
+    side: f32,
+) -> (Option<AnyElement>, Option<AnyElement>) {
+    let blur = tile
+        .mini
+        .as_ref()
+        .filter(|mini| !mini.data.is_empty())
+        .map(|mini| {
+            img(mini_image(mini))
+                .absolute()
+                .inset_0()
+                .size_full()
+                .object_fit(ObjectFit::Cover)
+                .into_any_element()
+        });
+    let picture = path.map(|path| {
+        img(super::image_budget::sized_media(
+            path,
+            (px(side), px(side)),
+            Some((tile.width, tile.height)).filter(|(w, h)| *w > 0 && *h > 0),
+            super::image_budget::Fit::Cover,
+        ))
+        .absolute()
+        .inset_0()
+        .size_full()
+        .object_fit(ObjectFit::Cover)
+        .into_any_element()
+    });
+    (blur, picture)
 }
 
 fn badge_text(badge: TileBadge) -> Option<String> {

@@ -345,7 +345,8 @@ pub struct SharedMediaTabState {
     /// Local day number the list starts at after a calendar jump; `None`
     /// for the newest media.
     pub anchor_day: Option<i64>,
-    /// `receivedGifts.next_offset` of the Gifts tab; empty at the end.
+    /// `receivedGifts.next_offset` of the Gifts tab, or the last story of the
+    /// Stories tab's last page; empty at the end.
     pub next_offset: String,
     /// A profile tab (Stories, Gifts, Playlist) has more pages.
     pub has_more: bool,
@@ -511,6 +512,10 @@ pub struct SharedMediaState {
     pub media_split: bool,
     /// The ticked rows and tiles, in the order they were ticked.
     pub selection: Vec<SelectedMedia>,
+    /// The thumbnails the list asked for that may still be on their way:
+    /// the ones it no longer shows are cancelled. Kept across `close`, so
+    /// closing the gallery cancels them too.
+    pub asked_thumbs: std::collections::HashSet<crate::ids::FileId>,
 }
 
 impl SharedMediaState {

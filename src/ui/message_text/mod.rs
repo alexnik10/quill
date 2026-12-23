@@ -6,6 +6,7 @@ use super::demo::{demo_file_json, demo_thumb_png_path};
 use super::message_media::{file_is_downloading, photo_display_path};
 use super::message_payments::inline_keyboard_button;
 use super::pressable::PressableDiv;
+use super::selectable_text::CopyBreaks;
 use super::sticker_player::StickerView;
 use super::*;
 use gpui_kit::component::avatar::Avatar;
@@ -570,6 +571,8 @@ pub(in crate::ui) fn custom_emoji_paths(
 /// carrying an id renders the image inline (1.25× the text size) and falls
 /// back to its text while unresolved.
 fn paint_text_run(
+    order: u64,
+    breaks: CopyBreaks,
     run: &TextRun,
     index: usize,
     msg_key: (i64, u64),
@@ -707,7 +710,7 @@ fn paint_text_run(
         el = el.font_family(MONO_FONT);
     }
     if style.pre {
-        return pre_block(run, &run_id_for_pre(msg_key, is_caption, index), font, cx);
+        return pre_block(order, breaks, run, msg_key, is_caption, index, font, cx);
     } else if style.code {
         el = el.bg(fill_muted()).rounded_sm().px_1();
     }
@@ -733,7 +736,17 @@ fn run_id_for_pre(msg_key: (i64, u64), is_caption: bool, index: usize) -> String
 /// A `pre` / `preCode` block like Telegram Desktop's: the language (when
 /// there is one) above the code, and a copy button in the corner that shows
 /// while the pointer is over the block.
-fn pre_block(run: &TextRun, id: &str, font: Pixels, cx: &mut Context<QuillApp>) -> AnyElement {
+fn pre_block(
+    order: u64,
+    breaks: CopyBreaks,
+    run: &TextRun,
+    msg_key: (i64, u64),
+    is_caption: bool,
+    index: usize,
+    font: Pixels,
+    cx: &mut Context<QuillApp>,
+) -> AnyElement {
+    let id = run_id_for_pre(msg_key, is_caption, index);
     let group: SharedString = format!("{id}-group").into();
     let code = run.text.trim_end_matches('\n').to_string();
     let copy_text = code.clone();
@@ -744,23 +757,37 @@ fn pre_block(run: &TextRun, id: &str, font: Pixels, cx: &mut Context<QuillApp>) 
         .filter(|language| !language.trim().is_empty());
     // Highlighted by language off the main thread; plain until ready.
     let background = bg_code();
-    let body: AnyElement = match super::code_highlight::lookup(
+    let styled = match super::code_highlight::lookup(
         run.style.language.as_deref().unwrap_or_default(),
         &code,
     ) {
         (super::code_highlight::LookupView::Ready(spans), _) => {
-            super::code_highlight::styled(&code, &spans, background).into_any_element()
+            super::code_highlight::styled(&code, &spans, background)
         }
         (_, job) => {
             if let Some(job) = job {
                 super::code_highlight::start(job, cx);
             }
-            code.clone().into_any_element()
+            StyledText::new(code.clone())
         }
     };
+    // The code takes part in the text selection like any paragraph.
+    let body = super::selectable_text::SelectableRichText::new(
+        format!("{id}-text"),
+        code.clone().into(),
+        styled,
+    )
+    .selection_color(accent().opacity(0.35).into())
+    .message(msg_key)
+    .document_order(order)
+    .copy_breaks(breaks);
     div()
-        .id(id.to_string())
+        .id(id.clone())
         .group(group.clone())
+        .debug_selector({
+            let id = id.clone();
+            move || id
+        })
         .relative()
         .w_full()
         .bg(background)
@@ -770,10 +797,17 @@ fn pre_block(run: &TextRun, id: &str, font: Pixels, cx: &mut Context<QuillApp>) 
         .my_1()
         .font_family(MONO_FONT)
         .when_some(language, |this, language| {
+            // tdesktop copies the block on a click on this line.
+            let text = copy_text.clone();
             this.child(
                 div()
+                    .id(format!("{id}-language"))
                     .text_size(font * 0.8)
                     .text_color(text_muted())
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.copy_entity_text(text.clone(), cx);
+                    }))
                     .child(language),
             )
         })
@@ -806,6 +840,8 @@ fn pre_block(run: &TextRun, id: &str, font: Pixels, cx: &mut Context<QuillApp>) 
 /// index; expansion state is the quotes half of `Revealed`.
 #[allow(clippy::too_many_arguments)]
 fn quote_block(
+    order: u64,
+    breaks: CopyBreaks,
     group: &[TextRun],
     start: usize,
     msg_key: (i64, u64),
@@ -843,6 +879,8 @@ fn quote_block(
         group.to_vec()
     };
     let runs_row = inline_paragraph(
+        order,
+        breaks,
         &shown,
         start,
         msg_key,

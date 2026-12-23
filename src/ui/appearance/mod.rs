@@ -23,7 +23,7 @@ use gpui_kit::*;
 use quill::lang::{Key, keys, tr};
 use quill::settings::{
     AccountPaths, AppearancePrefs, AutoNight, ChatPrefs, ThemeChoice, clamp_font_size,
-    load_appearance_prefs, load_chat_prefs, safe_app_root, save_appearance_prefs, save_chat_prefs,
+    load_appearance_prefs, load_chat_prefs, save_appearance_prefs, save_chat_prefs,
 };
 /// Accent presets (0xRRGGBB); the "Default" chip keeps the theme accent.
 /// The kit's unscaled rem size (gpui-component `Theme::font_size`).
@@ -94,23 +94,24 @@ impl QuillApp {
     /// lives outside every account's folder and survives removing one.
     pub(crate) fn appearance_paths() -> AccountPaths {
         #[cfg(test)]
-        if let Some(root) = test_prefs::root() {
-            return quill::settings::app_prefs_paths(&root);
+        return quill::settings::app_prefs_paths(&test_prefs::root());
+        #[cfg(not(test))]
+        {
+            // `safe_app_root` has no `./quill-data` fallback (security: never
+            // scatter account state under the launch directory); without a
+            // platform data dir the prefs fall back to the temp dir.
+            let root = quill::settings::safe_app_root().unwrap_or_else(|| {
+                #[cfg(target_arch = "wasm32")]
+                {
+                    std::path::PathBuf::from("/wasm-appearance")
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    std::env::temp_dir().join("quill-appearance")
+                }
+            });
+            quill::settings::app_prefs_paths(&root)
         }
-        // `safe_app_root` has no `./quill-data` fallback (security: never
-        // scatter account state under the launch directory); without a
-        // platform data dir the prefs fall back to the temp dir.
-        let root = safe_app_root().unwrap_or_else(|| {
-            #[cfg(target_arch = "wasm32")]
-            {
-                std::path::PathBuf::from("/wasm-appearance")
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                std::env::temp_dir().join("quill-appearance")
-            }
-        });
-        quill::settings::app_prefs_paths(&root)
     }
 
     /// Load persisted prefs (defaults when the file is missing/corrupt).

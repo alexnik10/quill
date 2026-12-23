@@ -158,7 +158,7 @@ pub(in crate::ui) fn file_album_history_row(
     let chip_row = album_reactions_owner(messages).and_then(|owner| {
         message_reactions_row(
             owner,
-            ChipPlace::InBubble(&footer_meta),
+            ChipPlace::InBubble(&footer_meta, (!look.plain).then(|| look.outgoing_fill())),
             session,
             files,
             media_roots,

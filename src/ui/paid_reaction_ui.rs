@@ -64,6 +64,20 @@ impl QuillApp {
         } else {
             Ok(())
         };
+        // Its chip bursts (tdesktop `animateReaction` on a paid add).
+        if result.is_ok() {
+            let session = self
+                .live
+                .as_mut()
+                .map(|live| &mut live.driver.session)
+                .or(self.demo_session.as_deref_mut());
+            if let Some(session) = session {
+                session
+                    .stickers
+                    .reaction_art
+                    .added_star(chat_id, message_id);
+            }
+        }
         cx.notify();
         result
     }
@@ -86,14 +100,17 @@ impl QuillApp {
         &self,
         chat_id: ChatId,
         message_id: MessageId,
+        strip: &std::rc::Rc<super::reaction_strip::StripState>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if !self.session()?.paid_reaction_offered(chat_id, message_id) {
             return None;
         }
+        let ring = super::pressable::focus_ring(cx.theme());
         Some(
             div()
                 .id("reaction-strip-paid")
+                .debug_selector(|| "reaction-strip-paid".into())
                 .size(px(34.))
                 .flex_none()
                 .flex()
@@ -102,9 +119,14 @@ impl QuillApp {
                 .rounded_full()
                 .cursor_pointer()
                 .hover(|style| style.bg(bg_subtle()))
+                .track_focus(&strip.claim_row(cx))
+                .focus_visible(move |style| style.shadow(vec![ring]))
                 .role(gpui_kit::Role::Button)
                 .aria_label(tr(keys::PAID_REACTION_TITLE))
-                .child(div().text_size(px(22.)).child("\u{2B50}"))
+                .child(super::history::star_picture(
+                    "reaction-strip-paid-star",
+                    22.,
+                ))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.close_message_menu();
                     this.open_paid_box(chat_id, message_id, cx);

@@ -319,6 +319,8 @@ pub(crate) struct StoryUi {
     /// story, the ids it needs, how many stickers were known): the work
     /// repeats only when this changes.
     pub(super) emoji_warm: Option<EmojiWarm>,
+    /// The selector's animations and the flight to the heart.
+    pub(super) reaction_fx: super::story_viewer::StoryReactionFx,
     /// Phase 9.2: reply-to-story draft (the viewer overlay's reply row).
     pub(super) reply_input: Entity<TextareaState>,
     /// The live story the viewer plays (its picture, field and boxes).
@@ -605,6 +607,7 @@ impl StoryUi {
             playback: StoryPlayback::default(),
             clock: Default::default(),
             emoji_warm: None,
+            reaction_fx: Default::default(),
             open: None,
             media_saves: std::collections::HashMap::new(),
             manage_calls: Vec::new(),

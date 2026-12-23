@@ -38,6 +38,7 @@ impl QuillApp {
         can_preview: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        self.schedule_shared_media_upkeep(cx);
         let shared = &self.session()?.media.shared_media;
         if shared.playlist_user().is_none() && !shared.open() {
             return None;

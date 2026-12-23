@@ -614,6 +614,10 @@ impl Session {
             }
         }
         let older_than = ids.iter().copied().find(|id| *id > 0);
+        // The page is used from here on.
+        for message in &messages {
+            self.note_unread_reactions(message);
+        }
         let rows: Vec<HistoryMessage> = messages
             .into_iter()
             .map(|message| history_message(message, false))

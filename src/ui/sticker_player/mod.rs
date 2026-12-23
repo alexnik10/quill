@@ -421,7 +421,6 @@ impl Player {
     }
 
     /// Whether `key` failed to open.
-    #[cfg(feature = "demo-capture")]
     pub(super) fn failed_key(&self, key: &ClipKey) -> bool {
         matches!(self.engine.state(key), Some(ClipView::Failed(_)))
     }

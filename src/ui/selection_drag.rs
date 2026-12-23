@@ -1,6 +1,6 @@
 //! Drag selection over history rows, as in Telegram Desktop's
-//! `HistoryInner`: a press on a row that is not on text, moved onto other
-//! rows, selects (or deselects) the contiguous range between the press row
+//! `HistoryInner`: a press on a row, moved onto other rows (from text too,
+//! once it leaves its message), selects (or deselects) the contiguous range between the press row
 //! and the pointer; the range previews while the button is down and
 //! applies on release. Near the list's edges the history autoscrolls
 //! (`Ui::DraggingScrollManager`). The rules are in
@@ -96,6 +96,8 @@ enum Press {
         /// Selection mode: a release without a drag toggles the press row
         /// (`needItemSelectionToggle`). Outside it a click does nothing.
         click_toggles: bool,
+        /// The press landed on message text, read once as it went down.
+        on_text: bool,
         drag: RangePress,
     },
 }
@@ -172,12 +174,14 @@ impl QuillApp {
                 draft.from_chat_id == chat && pick.iter().all(|id| draft.contains(*id))
             });
         let origin = event.position;
+        let on_text = !click_toggles && TextSelection::is_selectable_at(event.position, window, cx);
         let mode = if forward {
             Press::PickUp { origin }
         } else {
             Press::Range {
                 origin,
                 click_toggles,
+                on_text,
                 drag: RangePress::Pressed,
             }
         };
@@ -210,8 +214,9 @@ impl QuillApp {
         }
         let Press::Range {
             origin,
-            click_toggles,
+            on_text,
             drag: started,
+            ..
         } = drag.mode
         else {
             return None;
@@ -222,22 +227,31 @@ impl QuillApp {
             RangePress::Pressed => None,
             RangePress::Dragging(range) => Some(range),
         };
-        if range.is_none() {
-            if !click_toggles && TextSelection::has_selection(window, cx) {
-                // The press landed on text: that drag selects text.
-                self.message_ui.selection_drag.clear();
-                return None;
-            }
-            if !moved_enough(
+        if range.is_none()
+            && !moved_enough(
                 (f32::from(origin.x), f32::from(origin.y)),
                 (f32::from(pointer.x), f32::from(pointer.y)),
-            ) {
-                return None;
-            }
+            )
+        {
+            return None;
         }
         let bands = self.history_row_bands();
         let row = row_under(&bands, f32::from(pointer.y))?;
         let hit = self.history.rows.get(row)?;
+        // A press on text selects text while the pointer stays on its own
+        // message, and whole messages once it reaches another (tdesktop
+        // `mouseActionUpdate`, `selectingText`).
+        if on_text && hit.contains(press) {
+            // Back on its own message (or never off it): the text again.
+            if let Some(drag) = self.message_ui.selection_drag.get_mut()
+                && let Press::Range { drag: started, .. } = &mut drag.mode
+                && matches!(started, RangePress::Dragging(_))
+            {
+                *started = RangePress::Pressed;
+                cx.notify();
+            }
+            return None;
+        }
         // The row's far end from the press, so a whole album row counts.
         let to = if hit.contains(press) {
             press
@@ -285,6 +299,11 @@ impl QuillApp {
                 // (`updateDragSelection` → `setFocus`).
                 window.focus(&self.message_ui.history_focus, cx);
                 self.chat_ui.focus = A11yFocus::Row(press);
+                // A press beside the text selects messages only: the text
+                // the pointer has crossed goes.
+                if !on_text {
+                    TextSelection::clear(window, cx);
+                }
                 range = Some(DragRange {
                     anchor,
                     to,
@@ -302,6 +321,11 @@ impl QuillApp {
             && let Press::Range { drag: started, .. } = &mut drag.mode
         {
             *started = RangePress::Dragging(range);
+        }
+        // One edge scroll at a time: this one takes over from the text
+        // layer's, which would otherwise run beside it.
+        if beyond != 0 && on_text && range.is_some() {
+            TextSelection::end(window, cx);
         }
         (beyond != 0).then(|| autoscroll_step(beyond) as f32)
     }
@@ -352,6 +376,8 @@ impl QuillApp {
                     .unwrap_or_default();
                 let next = apply_drag(&ids, &selected, &range, LIMIT);
                 self.set_selection(drag.chat, next, cx);
+                // Messages replace the text the drag started in.
+                TextSelection::clear(window, cx);
                 // The release ends the drag, not a swipe to reply.
                 self.chat_ui.swipe_reply.clear();
                 self.set_selection_anchor(range.to);
@@ -530,7 +556,14 @@ impl QuillApp {
                         .flatten();
                     if let Some(anchor) = anchor {
                         let _ = handle.update(cx, |_, window, cx| {
-                            scroll_history_by(window, cx, anchor, pointer, dy);
+                            scroll_history_by(
+                                window,
+                                cx,
+                                anchor,
+                                pointer,
+                                dy,
+                                Some(MouseButton::Left),
+                            );
                         });
                     }
                 }

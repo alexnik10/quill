@@ -93,3 +93,4 @@ src/ui/notifications/linux_dbus.rs PROBE | the process's one notification-daemon
 src/ui/vanish/painted.rs PAINTED | keyed by chat and message; a chat shows in one window
 src/ui/story_editor/flow.rs NEXT | a process-wide counter that only makes rendered story file names unique; no window state
 src/ui/story_editor/paint.rs NEXT | a process-wide counter that only makes editor file names unique; no window state
+src/ui/reaction_strip.rs SERIAL | a process-wide counter that only tells one strip's play heads from another's; no window state

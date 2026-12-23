@@ -74,6 +74,8 @@ pub struct MessageExtras {
     /// the message in (`summarizeMessage`); `None` when no summary is
     /// offered.
     pub summary_language: Option<String>,
+    /// `message.unread_reactions`: what was added to it and not seen yet.
+    pub unread_reactions: Vec<crate::telegram::envelope::ReactionType>,
 }
 
 /// `messageTopic*` (TDLib 1.8.67, lines 3001–3010).
@@ -806,6 +808,14 @@ pub(crate) fn parse_message_extras(value: &Value) -> MessageExtras {
         topic: parse_topic(value.get("topic_id")),
         effect_id: int64(value.get("effect_id")).unwrap_or(0).max(0),
         fact_check: parse_fact_check(value.get("fact_check")),
+        unread_reactions: value
+            .get("unread_reactions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(crate::telegram::envelope::message_reactions::parse_unread_reaction)
+            .map(|unread| unread.reaction_type)
+            .collect(),
         summary_language: value
             .get("summary_language_code")
             .and_then(Value::as_str)

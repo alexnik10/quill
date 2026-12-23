@@ -4,6 +4,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
+use super::shared_media_grid::tile_pictures;
 use super::{accent, danger, success, warning};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
@@ -127,6 +128,7 @@ impl QuillApp {
                 .text_lg()
                 .child(item.glyph),
         };
+        let tile = self.shared_media_row_picture(item, tile);
         let muted = theme.muted_foreground;
         let foreground = theme.foreground;
         div()
@@ -185,6 +187,48 @@ impl QuillApp {
                         )
                     }),
             )
+    }
+
+    /// The row's picture over its leading tile: the blur at once, the
+    /// thumbnail once it is here. A track keeps its play mark on top.
+    fn shared_media_row_picture(&self, item: &SharedMediaItem, tile: Div) -> AnyElement {
+        let Some(picture) = item.meta.picture() else {
+            return tile.into_any_element();
+        };
+        let path = self.shared_media_picture_path(picture);
+        let (blur, image) = tile_pictures(picture, path.as_deref(), TILE);
+        if blur.is_none() && image.is_none() {
+            return tile.into_any_element();
+        }
+        let id = item.message_id.0;
+        let drawn = if image.is_some() { "thumb" } else { "blur" };
+        let track = matches!(item.meta, SharedMediaMeta::Music { .. });
+        div()
+            .debug_selector(move || format!("shared-media-row-{drawn}-{id}"))
+            .relative()
+            .flex_none()
+            .size(px(TILE))
+            .overflow_hidden()
+            .rounded_md()
+            .children(blur)
+            .children(image)
+            .when(track, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(gpui_kit::black().opacity(0.35))
+                        .child(
+                            Icon::new(self.shared_track_icon(item))
+                                .size(px(18.))
+                                .text_color(gpui_kit::white()),
+                        ),
+                )
+            })
+            .into_any_element()
     }
 
     /// One listed address: its own click, through the same safety check as

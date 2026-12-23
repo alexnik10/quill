@@ -15,7 +15,7 @@ pub const GRID_GAP: f32 = 2.;
 const MIN_TILE: f32 = 82.;
 /// A month header row.
 pub const HEADER_HEIGHT: f32 = 28.;
-/// The Load more row.
+/// The row under the last tiles while an older page loads or after it failed.
 pub const MORE_HEIGHT: f32 = 52.;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -49,7 +49,7 @@ pub enum GridRow {
         start: usize,
         end: usize,
     },
-    LoadMore,
+    More,
 }
 
 impl GridRow {
@@ -57,13 +57,13 @@ impl GridRow {
         match self {
             GridRow::Header(_) => HEADER_HEIGHT,
             GridRow::Tiles { .. } => layout.row_height(),
-            GridRow::LoadMore => MORE_HEIGHT,
+            GridRow::More => MORE_HEIGHT,
         }
     }
 }
 
-/// The rows of `sections`, with a Load more row when more can be fetched.
-pub fn grid_rows(sections: &[MonthSection], per_row: usize, can_load_more: bool) -> Vec<GridRow> {
+/// The rows of `sections`, with a last row when the list has one to show.
+pub fn grid_rows(sections: &[MonthSection], per_row: usize, tail: bool) -> Vec<GridRow> {
     let per_row = per_row.max(1);
     let mut rows = Vec::new();
     for section in sections {
@@ -75,8 +75,8 @@ pub fn grid_rows(sections: &[MonthSection], per_row: usize, can_load_more: bool)
             start = end;
         }
     }
-    if can_load_more {
-        rows.push(GridRow::LoadMore);
+    if tail {
+        rows.push(GridRow::More);
     }
     rows
 }
@@ -105,7 +105,7 @@ mod tests {
     }
 
     #[test]
-    fn months_wrap_into_rows_and_end_with_load_more() {
+    fn months_wrap_into_rows_and_end_with_the_last_row() {
         let sections = [section(2026, 10, 0, 5), section(2026, 8, 5, 6)];
         let rows = grid_rows(&sections, 3, true);
         let kinds: Vec<&str> = rows
@@ -113,7 +113,7 @@ mod tests {
             .map(|row| match row {
                 GridRow::Header(_) => "header",
                 GridRow::Tiles { .. } => "tiles",
-                GridRow::LoadMore => "more",
+                GridRow::More => "more",
             })
             .collect();
         assert_eq!(
@@ -123,6 +123,6 @@ mod tests {
         assert_eq!(rows.get(1), Some(&GridRow::Tiles { start: 0, end: 3 }));
         assert_eq!(rows.get(2), Some(&GridRow::Tiles { start: 3, end: 5 }));
         assert_eq!(rows.get(4), Some(&GridRow::Tiles { start: 5, end: 6 }));
-        assert!(!grid_rows(&sections, 3, false).contains(&GridRow::LoadMore));
+        assert!(!grid_rows(&sections, 3, false).contains(&GridRow::More));
     }
 }

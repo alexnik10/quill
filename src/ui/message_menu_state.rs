@@ -71,6 +71,8 @@ pub(super) struct OpenMenu {
     /// happens.
     pub(super) first_tab: Option<ReactionType>,
     pub(super) scope: MenuScope,
+    /// What the reaction strip's cells play and which one is selected.
+    pub(super) strip: std::rc::Rc<super::reaction_strip::StripState>,
 }
 
 impl ChatOverlay {
@@ -111,6 +113,7 @@ impl ChatOverlay {
             reactions_reveal: std::cell::Cell::new(super::motion::RevealMotion::Settled),
             first_tab: None,
             scope: MenuScope::WholeAlbum,
+            strip: Default::default(),
         });
     }
 

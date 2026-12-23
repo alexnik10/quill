@@ -205,9 +205,17 @@ impl QuillApp {
             match &reaction.kind {
                 StoryAvailableReactionKind::Emoji(emoji) => {
                     let emoji = emoji.clone();
+                    let art = self.story_picker_art(index, &reaction.kind, cx);
+                    let pressed = crate::ui::history::PressedCell::default();
+                    let probe = crate::ui::history::press_probe(&pressed);
                     picker = picker.child(
                         div()
                             .id(("story-reaction-option", index))
+                            .relative()
+                            .debug_selector(move || format!("story-reaction-option-{index}"))
+                            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                                this.story_picker_hover(index, *hovered, cx);
+                            }))
                             .role(gpui_kit::Role::Button)
                             .aria_label(tr_with(
                                 keys::Q_MEDIA_REACT_WITH,
@@ -218,15 +226,20 @@ impl QuillApp {
                             .pressable(cx.theme())
                             .text_2xl()
                             .p_1()
-                            .child(emoji.clone())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.pick_story_reaction(&emoji, cx);
+                            .child(art.unwrap_or_else(|| emoji.clone().into_any_element()))
+                            .child(probe)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let from = pressed.get().unwrap_or_else(|| window.mouse_position());
+                                this.pick_story_reaction(&emoji, Some(from), cx);
                             })),
                     );
                 }
                 StoryAvailableReactionKind::CustomEmoji(id) => {
                     let id = *id;
                     let path = self.story_custom_emoji_path(id);
+                    let art = self.story_picker_art(index, &reaction.kind, cx);
+                    let pressed = crate::ui::history::PressedCell::default();
+                    let probe = crate::ui::history::press_probe(&pressed);
                     let mut cell = div()
                         .id(("story-custom-emoji-option", index))
                         .role(gpui_kit::Role::Button)
@@ -245,7 +258,10 @@ impl QuillApp {
                         .flex_col()
                         .items_center()
                         .justify_center();
-                    if let Some(path) = path {
+                    cell = cell.relative().child(probe);
+                    if let Some(art) = art {
+                        cell = cell.child(art);
+                    } else if let Some(path) = path {
                         cell = cell.child(
                             img(path)
                                 .id(("story-custom-emoji-img", id as u64))
@@ -269,9 +285,11 @@ impl QuillApp {
                                 .child(tr(keys::Q_MEDIA_PREMIUM)),
                         );
                     }
-                    picker = picker.child(cell.on_click(cx.listener(move |this, _, _, cx| {
-                        this.pick_story_custom_emoji_reaction(id, cx);
-                    })));
+                    picker =
+                        picker.child(cell.on_click(cx.listener(move |this, _, window, cx| {
+                            let from = pressed.get().unwrap_or_else(|| window.mouse_position());
+                            this.pick_story_custom_emoji_reaction(id, Some(from), cx);
+                        })));
                 }
                 StoryAvailableReactionKind::Paid => {}
             }

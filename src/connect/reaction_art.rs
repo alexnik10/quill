@@ -12,12 +12,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Ok(());
         }
         for emoji in self.session.reaction_emoji_to_fetch() {
-            let extra = self.session.request(RequestPurpose::GetEmojiReaction, None);
-            if let Err(err) = self.sender.send_json(&get_emoji_reaction(extra, &emoji)) {
-                self.session.requests.take(extra);
-                return Err(err);
-            }
-            self.session.stickers.reaction_art.asked(&emoji, extra);
+            self.request_reaction_stickers(&emoji)?;
         }
         if self.session.reaction_generic_needed() {
             let extra = self
@@ -33,6 +28,25 @@ impl<S: JsonSender> ConnectDriver<S> {
         for file in self.session.reaction_effects_to_fetch() {
             self.download_file(file, 1)?;
         }
+        Ok(())
+    }
+
+    /// Asks for `emoji`'s stickers unless they are known or on their way.
+    pub(super) fn request_reaction_stickers(
+        &mut self,
+        emoji: &str,
+    ) -> Result<(), ConnectSendError> {
+        let requests = &self.session.requests;
+        let art = &self.session.stickers.reaction_art;
+        if !art.needs(emoji, |request| requests.get(request).is_some()) {
+            return Ok(());
+        }
+        let extra = self.session.request(RequestPurpose::GetEmojiReaction, None);
+        if let Err(err) = self.sender.send_json(&get_emoji_reaction(extra, emoji)) {
+            self.session.requests.take(extra);
+            return Err(err);
+        }
+        self.session.stickers.reaction_art.asked(emoji, extra);
         Ok(())
     }
 }

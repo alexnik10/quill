@@ -319,6 +319,21 @@ impl ContextMenuItems {
         })
     }
 
+    /// Whether the focus is on the menu's last row (`forward`), or on its
+    /// first row or none (not `forward`).
+    pub(super) fn at_end(&self, forward: bool, window: &Window) -> bool {
+        let live = self.live();
+        let mut rows = live.iter().filter(|(key, _)| !is_submenu_key(*key));
+        if forward {
+            rows.next_back()
+                .is_some_and(|(_, handle)| handle.is_focused(window))
+        } else {
+            let first = rows.next();
+            let none = !live.iter().any(|(_, handle)| handle.is_focused(window));
+            none || first.is_some_and(|(_, handle)| handle.is_focused(window))
+        }
+    }
+
     /// The handle after (or before) the focused one, wrapping; with none of
     /// the group focused, the first (or last). `inside` names the parent row
     /// of an open submenu, whose rows are then the group; otherwise the
@@ -425,6 +440,7 @@ impl QuillApp {
         self.frame.menu.items.note_look(self.look());
         let menu_open = self.context_menu_open();
         self.frame.menu.settle(menu_open, window, cx);
+        self.follow_strip_focus(window, cx);
         self.track_layer_focus(window, cx);
     }
 
@@ -501,6 +517,9 @@ impl QuillApp {
     ) -> bool {
         if !self.context_menu_open() {
             return false;
+        }
+        if self.reaction_strip_key(key, window, cx) {
+            return true;
         }
         if self.submenu_key_press(key, window, cx) {
             return true;
@@ -600,6 +619,7 @@ impl QuillApp {
     /// list changed under it) is closed, so it never keeps taking keys.
     pub(super) fn menu_frame_end(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.frame.menu.items.apply_pending_focus(window, cx);
+        self.apply_strip_focus(window, cx);
         self.close_stale_submenu(cx);
     }
 

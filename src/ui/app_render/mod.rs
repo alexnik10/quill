@@ -544,6 +544,8 @@ impl Render for QuillApp {
             // and the Instant View reader) sit under the media and story
             // viewers, which open from them: tdesktop's viewer is its own
             // window over everything.
+            // The reaction button on the hovered message, under every layer.
+            .children(self.hover_reaction_layer(cx))
             // Settings → Privacy: the per-rule editor and the always/never
             // exception list, over the settings page.
             .when_some(self.privacy_editor_overlay(cx), |this, overlay| {

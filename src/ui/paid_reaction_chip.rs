@@ -39,6 +39,7 @@ pub(super) fn row_paid_reaction(
 pub(super) fn paid_reaction_chip(
     message: &HistoryMessage,
     paid: &MessageReaction,
+    burst: Option<&super::history::StarBurst>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let (chat_id, message_id) = (message.chat_id, message.id);
@@ -83,15 +84,7 @@ pub(super) fn paid_reaction_chip(
         .on_click(cx.listener(move |this, _, _, cx| {
             this.tap_paid_reaction(chat_id, message_id, cx);
         }))
-        .child(
-            div()
-                .w(px(18.))
-                .flex()
-                .justify_center()
-                .text_size(px(15.))
-                .line_height(px(18.))
-                .child("\u{2B50}"),
-        )
+        .child(super::history::star_chip_glyph(message_id, burst))
         .child(count_text)
         .into_any_element()
 }

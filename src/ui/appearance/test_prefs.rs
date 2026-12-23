@@ -1,23 +1,29 @@
 //! A test's own appearance prefs. Tests share one settings folder per
 //! process (`quill::settings::use_isolated_app_root`: the first caller wins),
-//! and every app a test builds loads its appearance prefs from there. A test
-//! that saves a pref that moves the layout (the density) would hand it to
-//! the apps the tests running beside it build. Such a test keeps its
-//! appearance prefs in a folder of its own while the guard lives: GPUI tests
-//! run on their own thread, and so does every app they build.
+//! and every app a test builds loads its appearance prefs at start. A theme,
+//! a density or a layout one test saved there would reach the apps of every
+//! test that ran after or beside it, so each test keeps its appearance prefs
+//! in a folder of its own: GPUI tests run on their own thread, and so does
+//! every app they build. [`own_appearance_prefs`] starts a fresh one, or
+//! names it, within a test.
 
 use std::cell::Cell;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 thread_local! {
     static ROOT: Cell<Option<PathBuf>> = const { Cell::new(None) };
 }
 
-/// This thread's own appearance prefs folder, if a test chose one.
-pub(super) fn root() -> Option<PathBuf> {
+/// This thread's appearance prefs folder, made on first use.
+pub(super) fn root() -> PathBuf {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
     ROOT.with(|root| {
-        let path = root.take();
-        root.set(path.clone());
+        let path = root.take().unwrap_or_else(|| {
+            let test = NEXT.fetch_add(1, Ordering::Relaxed);
+            quill::scratch::process_dir(&format!("quill-test-appearance-{test}"))
+        });
+        root.set(Some(path.clone()));
         path
     })
 }

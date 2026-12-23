@@ -282,7 +282,13 @@ impl<S: JsonSender> ConnectDriver<S> {
             .session
             .request(RequestPurpose::OpenStory, Some(chat_id));
         match self.sender.send_json(&open_story(extra, chat_id, story_id)) {
-            Ok(()) => Ok(Some(extra)),
+            Ok(()) => {
+                // The heart is ready to burst before the selector was ever
+                // opened (tdesktop `Reactions::ready`). A send that fails
+                // is asked again at the next story.
+                let _ = self.request_reaction_stickers("\u{2764}");
+                Ok(Some(extra))
+            }
             Err(err) => {
                 self.session.requests.take(extra);
                 Err(err)

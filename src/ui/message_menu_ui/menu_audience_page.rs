@@ -40,7 +40,7 @@ impl QuillApp {
         let items = &self.frame.menu.items;
         let person = |ix: u64,
                       sender: MessageSender,
-                      detail: Option<String>,
+                      detail: Option<AnyElement>,
                       when: i32,
                       deletable: bool,
                       cx: &mut Context<Self>|
@@ -157,21 +157,28 @@ impl QuillApp {
                 .px_2()
                 .py_1();
             let all_selected = tab.is_none();
-            let mut entries: Vec<(Option<ReactionType>, String)> = vec![(
+            // The reaction, its label as read out, and the count drawn
+            // after the Star picture.
+            let mut entries: Vec<(Option<ReactionType>, String, Option<i32>)> = vec![(
                 None,
                 tr_with(keys::Q_CHAT_ALL, &[("total", &total.to_string())]),
+                None,
             )];
             for (reaction, count) in &chips {
-                let glyph = match reaction {
+                let entry = match reaction {
                     ReactionType::Emoji { emoji } => {
-                        super::super::reactions::emoji_presentation(emoji)
+                        let glyph = super::super::reactions::emoji_presentation(emoji);
+                        (format!("{glyph} {count}"), None)
                     }
-                    ReactionType::Paid => "⭐".to_string(),
-                    _ => "✦".to_string(),
+                    ReactionType::Paid => (
+                        format!("{} {count}", tr(keys::PAID_REACTION_TITLE)),
+                        Some(*count),
+                    ),
+                    _ => (format!("✦ {count}"), None),
                 };
-                entries.push((Some(reaction.clone()), format!("{glyph} {count}")));
+                entries.push((Some(reaction.clone()), entry.0, entry.1));
             }
-            for (tab_ix, (reaction, label)) in entries.into_iter().enumerate() {
+            for (tab_ix, (reaction, label, stars)) in entries.into_iter().enumerate() {
                 let selected = if tab_ix == 0 {
                     all_selected
                 } else {
@@ -191,7 +198,18 @@ impl QuillApp {
                         .hover(|style| style.bg(accent_bg))
                         .role(gpui_kit::Role::Button)
                         .aria_label(label.clone())
-                        .child(label)
+                        .map(|this| match stars {
+                            Some(count) => this
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(super::super::history::star_picture(
+                                    "menu-audience-tab-star",
+                                    12.,
+                                ))
+                                .child(count.to_string()),
+                            None => this.child(label),
+                        })
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.select_audience_tab(chat_id, message_id, reaction.clone(), cx);
                         })),
@@ -212,9 +230,12 @@ impl QuillApp {
             for reaction in &page.reactions {
                 ix += 1;
                 let glyph = match &reaction.reaction_type {
-                    ReactionType::Emoji { emoji } => emoji.clone(),
-                    ReactionType::Paid => "⭐".to_string(),
-                    _ => "✦".to_string(),
+                    ReactionType::Emoji { emoji } => emoji.clone().into_any_element(),
+                    ReactionType::Paid => {
+                        super::super::history::star_picture(format!("menu-audience-star-{ix}"), 16.)
+                            .into_any_element()
+                    }
+                    _ => "✦".into_any_element(),
                 };
                 rows.push(person(
                     ix,

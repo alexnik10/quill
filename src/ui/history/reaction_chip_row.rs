@@ -37,7 +37,9 @@ pub(in crate::ui) fn under_media(chips: Stateful<Div>) -> Stateful<Div> {
 #[derive(Clone, Copy)]
 pub(in crate::ui) enum ChipPlace<'a> {
     /// Inside the bubble, closing it: the time rides on the row's line.
-    InBubble(&'a super::super::message_text::FooterMeta),
+    /// With the bubble's fill when it is your own; `None` when message
+    /// bubbles are off.
+    InBubble(&'a super::super::message_text::FooterMeta, Option<Rgba>),
     /// On the chat background, under bubble-less media or a service
     /// message: the chips take the service pill colors and the time stays
     /// elsewhere (tdesktop reactions without `Flag::InBubble`).
@@ -156,9 +158,17 @@ fn reaction_chip_row(
         super::super::paid_reaction_chip::row_paid_reaction(message, session, !chips.is_empty())
     {
         row = row.child(super::super::paid_reaction_chip::paid_reaction_chip(
-            message, &paid, cx,
+            message,
+            &paid,
+            art.star.as_ref(),
+            cx,
         ));
     }
+    // Where your chosen chip and its border are both the color of your own
+    // bubble, it has no edge.
+    let ringed = message.is_outgoing
+        && matches!(place, ChipPlace::InBubble(_, Some(fill))
+            if fill == accent_strong() && fill == accent());
     // A private chat knows both who could have reacted.
     let private = session.and_then(|s| {
         match s.chats.get(&chat_id.0)?.kind {
@@ -279,6 +289,14 @@ fn reaction_chip_row(
                     .text_color(cx.theme().secondary_foreground)
                     .border_color(gpui_kit::transparent_black())
             })
+            .when(chosen && ringed, |this| {
+                this.border_color(text_on_fill().opacity(0.75)).child(
+                    // Says so to the tests, which cannot read a color.
+                    div().absolute().debug_selector(move || {
+                        format!("reaction-chip-ring-{}-{index}", message_id.0)
+                    }),
+                )
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 if are_tags {
                     this.open_saved_tag(clicked_tag.clone(), cx);
@@ -335,7 +353,7 @@ fn reaction_chip_row(
         });
     }
     // Telegram Desktop keeps the time on the reactions' line.
-    if let ChipPlace::InBubble(footer_meta) = place
+    if let ChipPlace::InBubble(footer_meta, _) = place
         && let Some(footer) = message_footer_meta(footer_meta)
     {
         row = row.child(div().ml_auto().pl_2().child(footer));

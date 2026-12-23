@@ -191,6 +191,7 @@ impl Session {
         };
         for message in &messages {
             self.remember_files(&message.files);
+            self.note_unread_reactions(message);
         }
         let empty = messages.is_empty();
         let rows: Vec<HistoryMessage> = messages

@@ -54,7 +54,7 @@ fn record(id: ChatMessage, window: &Window, update: impl FnOnce(&mut Painted)) {
 
 /// Where a message's row and bubble were painted, when that was in the
 /// latest frame of its window: otherwise the message is not on screen.
-pub(super) fn painted_now(id: ChatMessage) -> Option<Painted> {
+pub(in crate::ui) fn painted_now(id: ChatMessage) -> Option<Painted> {
     let (bounds, (window, frame)) =
         PAINTED.with(|painted| painted.try_borrow().ok()?.get(&id).copied())?;
     let latest = LATEST.with(|latest| latest.try_borrow().ok()?.get(&window).copied());

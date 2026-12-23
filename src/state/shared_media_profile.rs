@@ -13,7 +13,7 @@ use crate::ids::{FileId, RequestId};
 use crate::premium_hub::GiftsPage;
 use crate::state::paged::{Page, Paged};
 use crate::telegram::envelope::{ChatKind, ProfileAudio, ProfileAudiosPage};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// What a click on a gallery row does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -253,15 +253,13 @@ impl SharedMediaState {
             append,
         } = page;
         let state = self.tab_state(tab);
-        let before = state.items.len();
         if append {
             state.items.extend(items);
         } else {
             state.items = items;
         }
         state.total_count = total_count.max(state.items.len() as i32);
-        // A page with nothing new cannot make progress: stop asking.
-        state.has_more = has_more && !(append && state.items.len() == before);
+        state.has_more = has_more;
         state.status = if state.items.is_empty() {
             SharedMediaTabStatus::Empty
         } else {
@@ -304,6 +302,14 @@ impl SharedMediaState {
         state.total_count = 0;
         state.status = SharedMediaTabStatus::Failed(error);
         true
+    }
+}
+
+/// The story a Stories tab item shows.
+fn story_of(item: &SharedMediaItem) -> Option<i32> {
+    match item.action {
+        SharedMediaAction::Story(id) => Some(id),
+        _ => None,
     }
 }
 
@@ -545,7 +551,7 @@ impl Session {
 
     /// Thumbnails the Stories and Gifts grids still need.
     pub fn take_profile_thumbs(&mut self) -> Vec<FileId> {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         std::mem::take(&mut self.media.profile_thumbs_due)
             .into_iter()
             .filter(|id| seen.insert(*id) && self.should_download(*id))
@@ -558,16 +564,22 @@ impl Session {
         &mut self,
         chat_id: ChatId,
         request: RequestId,
+        page: &[i32],
         total_count: i32,
     ) {
-        let ids = self
-            .stories
-            .chat_page_stories
-            .get(&chat_id.0)
-            .map(|entry| entry.story_ids.clone())
+        let tab = SharedMediaTab::Stories;
+        let state = self.media.shared_media.tab_at(tab);
+        let older = state.is_some_and(|state| state.more_page_waits_for(request));
+        // The tab lists its own pages: the chat's loaded list is shared with
+        // the stories page, whose first page restarts it. An older page adds
+        // what is not listed yet (a pinned story comes round again).
+        let mut listed: HashSet<i32> = state
+            .filter(|_| older)
+            .map(|state| state.items.iter().filter_map(story_of).collect())
             .unwrap_or_default();
-        let items: Vec<SharedMediaItem> = ids
+        let items: Vec<SharedMediaItem> = page
             .iter()
+            .filter(|id| listed.insert(**id))
             .map(|id| story_item(self.stories.stories.get(&(chat_id.0, *id)), *id))
             .collect();
         let thumbs: Vec<FileId> = items
@@ -577,22 +589,30 @@ impl Session {
                 _ => None,
             })
             .collect();
+        // tdesktop `Stories::albumIdsLoadMore`: the next page continues
+        // from the last story of this one, and an empty page ends the list.
+        // The total can stay above what TDLib still returns.
+        let next = page.last().map(i32::to_string);
+        let cursor = state.map(|state| state.next_offset.as_str());
+        let has_more = next.is_some() && !(older && next.as_deref() == cursor);
         self.want_profile_thumbs(thumbs);
-        let has_more = (items.len() as i32) < total_count;
         self.set_profile_count(chat_id, COUNT_KEY_STORIES, total_count);
         // Only the gallery's own request fills the tab: a page the stories
         // page asked for is not the request the tab waits for.
-        self.media.shared_media.accept_profile(
+        let accepted = self.media.shared_media.accept_profile(
             chat_id,
-            SharedMediaTab::Stories,
+            tab,
             request,
             ProfilePage {
                 items,
                 total_count,
                 has_more,
-                append: false,
+                append: older,
             },
         );
+        if accepted {
+            self.media.shared_media.tab_state(tab).next_offset = next.unwrap_or_default();
+        }
     }
 
     /// A `receivedGifts` page asked for by the gallery's Gifts tab.
@@ -612,6 +632,8 @@ impl Session {
         self.remember_files(&files);
         self.want_profile_thumbs(files.iter().map(|file| file.id));
         let items = page.gifts.iter().map(gift_item).collect();
+        // A further page with nothing in it cannot make progress.
+        let has_more = !page.next_offset.is_empty() && !(append && page.gifts.is_empty());
         self.set_profile_count(chat_id, COUNT_KEY_GIFTS, page.total_count);
         let accepted = self.media.shared_media.accept_profile(
             chat_id,
@@ -620,7 +642,7 @@ impl Session {
             ProfilePage {
                 items,
                 total_count: page.total_count,
-                has_more: !page.next_offset.is_empty(),
+                has_more,
                 append,
             },
         );

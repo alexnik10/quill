@@ -133,7 +133,9 @@ pub(in crate::ui) fn session_history_row(
     let message_id = message.id;
     let mut actions_span = Pixels::default();
     let mut more_btn = corner.mount(|| {
-        let (buttons, span) = message_corner_actions(chat_id, message_id, message, session, cx);
+        let tree_only = corner == CornerActions::TreeOnly;
+        let (buttons, span) =
+            message_corner_actions(chat_id, message_id, message, session, tree_only, cx);
         actions_span = span;
         buttons
     });
@@ -185,7 +187,7 @@ pub(in crate::ui) fn session_history_row(
         if bubbleless {
             ChipPlace::Outside
         } else {
-            ChipPlace::InBubble(&footer_meta)
+            ChipPlace::InBubble(&footer_meta, (!look.plain).then(|| look.outgoing_fill()))
         },
         session,
         files,

@@ -102,12 +102,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         let result = match tab {
             SharedMediaTab::Stories => {
                 let from = if append {
-                    self.session
-                        .stories
-                        .chat_page_stories
-                        .get(&chat_id.0)
-                        .and_then(|page| page.story_ids.iter().copied().min())
-                        .unwrap_or(0)
+                    next_offset.parse().unwrap_or(0)
                 } else {
                     0
                 };

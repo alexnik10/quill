@@ -11,7 +11,7 @@ const CHAT: ChatId = ChatId(11);
 const CUSTOM: i64 = 9_602;
 const EMOJI: i64 = 8_901;
 
-fn open_custom(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
+pub(super) fn open_custom(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
     let (app, mut vcx) = open_with(cx, true);
     only(&app, &mut vcx, &[CUSTOM]);
     vcx.update(|window, _| window.activate_window());
@@ -19,7 +19,7 @@ fn open_custom(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext)
     (app, vcx)
 }
 
-fn add(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
+pub(super) fn add(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
     app.update(vcx, |app, cx| {
         let session = app.demo_session.as_mut().expect("demo");
         session.stickers.reaction_art.added(
@@ -33,7 +33,7 @@ fn add(app: &Entity<QuillApp>, vcx: &mut VisualTestContext) {
 }
 
 /// `ms` of the frame clock.
-fn run(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, ms: u64) {
+pub(super) fn run(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, ms: u64) {
     for _ in 0..ms / 50 {
         app.read_with(vcx, |app, _| app.players.stickers.settle());
         vcx.executor()

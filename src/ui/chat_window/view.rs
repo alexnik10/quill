@@ -247,8 +247,8 @@ impl Render for ChatWindowView {
                 app.per_window_upkeep(window, cx);
             }
             let body = app.chat_window_body(chat_id, window, cx);
-            // A submenu opened by key focuses its first row once drawn.
-            app.frame.menu.items.apply_pending_focus(window, cx);
+            // What a key asked to focus is drawn now.
+            app.menu_frame_end(window, cx);
             let capture_blocked = app.capture_block_wanted();
             let strip = (app.look(), app.window_backdrop_layer(cx));
             (body, app.autoscroll_layer(cx), capture_blocked, strip)

@@ -131,7 +131,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         Ok(extra)
     }
 
-    pub(crate) fn chats_path_active(&self) -> bool {
+    pub fn chats_path_active(&self) -> bool {
         matches!(self.session.auth, AuthorizationState::Ready) && self.session.shutdown.is_running()
     }
 

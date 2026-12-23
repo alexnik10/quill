@@ -262,7 +262,7 @@ fn autoscroll_frame(app: super::chat_window::ScopedApp, alive: Weak<()>, window:
                 return;
             };
             if dy != 0. {
-                scroll_history_by(window, cx, anchor, pointer, dy);
+                scroll_history_by(window, cx, anchor, pointer, dy, None);
             }
             autoscroll_frame(app, alive, window);
         });
@@ -272,18 +272,20 @@ fn autoscroll_frame(app: super::chat_window::ScopedApp, alive: Weak<()>, window:
 /// Feeds one wheel event to the list under `anchor`. The list reacts only
 /// to the hovered hitbox, so the logical pointer visits the anchor for the
 /// event and goes back to where the real one is. Drag selection's edge
-/// autoscroll (`selection_drag`) scrolls the same way.
+/// autoscroll (`selection_drag`) scrolls the same way, with the button it
+/// holds in `held`: a move without one reads as a release.
 pub(super) fn scroll_history_by(
     window: &mut Window,
     cx: &mut App,
     anchor: Point<Pixels>,
     pointer: Point<Pixels>,
     dy: f32,
+    held: Option<MouseButton>,
 ) {
     let moved = |position| {
         PlatformInput::MouseMove(MouseMoveEvent {
             position,
-            pressed_button: None,
+            pressed_button: held,
             modifiers: Modifiers::default(),
         })
     };

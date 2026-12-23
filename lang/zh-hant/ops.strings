@@ -409,7 +409,6 @@
 "qll_ops_load_a_collectible_by_its" = "用 Telegram 禮物名稱載入收藏品，購買前再確認收件人和價格。";
 "qll_ops_load_gift" = "載入禮物";
 "qll_ops_load_more" = "載入更多";
-"qll_ops_load_more_shared_media" = "載入更多共享媒體";
 "qll_ops_load_more_tracks" = "載入更多曲目";
 "qll_ops_load_the_newly_entered_gift" = "購買前先載入剛剛輸入的禮物。";
 "qll_ops_loading" = "正在載入…";

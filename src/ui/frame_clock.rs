@@ -741,6 +741,9 @@ pub(super) struct AppGate {
     /// The windows whose own content holds still meanwhile: those the
     /// active window hides whole (`chat_window::cover`).
     pub(super) held: Vec<WindowId>,
+    /// The windows whose focus keeps the clock running: the main window
+    /// and the chat windows.
+    pub(super) counted: Vec<WindowId>,
 }
 
 impl Global for AppGate {}
@@ -749,6 +752,16 @@ impl AppGate {
     /// Whether content in `window` animates under this gate.
     fn animates(&self, window: WindowId) -> bool {
         self.active.get() && !self.held.contains(&window)
+    }
+
+    /// Whether the window in focus, if any, is one the clock ticks for.
+    /// Asked of the platform, not of `active`, which is false for a moment
+    /// while focus moves from one Quill window to another.
+    pub(super) fn focused(cx: &App) -> bool {
+        cx.active_window().is_some_and(|window| {
+            cx.try_global::<AppGate>()
+                .is_none_or(|gate| gate.counted.contains(&window.window_id()))
+        })
     }
 
     /// Whether `window` is hidden whole behind the active window.
@@ -796,6 +809,12 @@ enum TickGate {
 /// and in the background only for media playing with sound.
 fn tick_wanted(window_active: bool, plays_sound: bool) -> bool {
     window_active || plays_sound
+}
+
+/// Whether focus is on a window the clock ticks for: what it moves would
+/// otherwise stand still.
+pub(super) fn focused(cx: &App) -> bool {
+    assume_active() || AppGate::focused(cx)
 }
 
 /// `QUILL_ASSUME_ACTIVE=1`: animate as if the window had focus, so CPU can

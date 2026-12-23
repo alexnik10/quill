@@ -412,7 +412,6 @@
 "qll_ops_load_a_collectible_by_its" = "Carica un collezionabile tramite il suo nome regalo di Telegram, poi controlla destinatario e prezzo prima di acquistare.";
 "qll_ops_load_gift" = "Carica regalo";
 "qll_ops_load_more" = "Carica altri";
-"qll_ops_load_more_shared_media" = "Carica altri media condivisi";
 "qll_ops_load_more_tracks" = "Carica altre tracce";
 "qll_ops_load_the_newly_entered_gift" = "Carica il regalo appena inserito prima di acquistare.";
 "qll_ops_loading" = "Carico…";

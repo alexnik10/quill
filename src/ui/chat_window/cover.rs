@@ -303,6 +303,11 @@ impl QuillApp {
         let videos = &self.players.inline_videos;
         if self.frame.window_active.replace(active) != active {
             videos.set_window_active(active);
+            if !active {
+                // Once: what was bursting in a window out of focus gets no
+                // tick, so only a redraw takes it away.
+                cx.defer(|cx| cx.refresh_windows());
+            }
         }
         videos.set_main_covered(covered, cx);
         let chats = self
@@ -319,14 +324,24 @@ impl QuillApp {
             .chain(chats.iter().copied())
             .collect();
         let before = cx.try_global::<AppGate>().cloned();
-        // The gate holds the app's own activity cell, so only the held
-        // windows (or a gate that is not this app's yet) need publishing.
+        let counted: Vec<WindowId> = self
+            .main_window
+            .handle
+            .into_iter()
+            .chain(self.windows.open_windows().map(|(_, handle)| handle))
+            .map(|handle| handle.window_id())
+            .collect();
+        // The gate holds the app's own activity cell, so only the windows
+        // (or a gate that is not this app's yet) need publishing.
         let gate = AppGate {
             active: self.frame.window_active.clone(),
             held,
+            counted,
         };
         let published = before.as_ref().is_some_and(|before| {
-            std::rc::Rc::ptr_eq(&before.active, &gate.active) && before.held == gate.held
+            std::rc::Rc::ptr_eq(&before.active, &gate.active)
+                && before.held == gate.held
+                && before.counted == gate.counted
         });
         if !published {
             cx.set_global(gate);

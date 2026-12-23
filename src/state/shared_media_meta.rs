@@ -8,8 +8,8 @@ use crate::lang::{Key, keys, tr, tr_with};
 use crate::local_time::{CivilTime, civil_local, hhmm, needs_year};
 use crate::message_a11y::format_duration_text;
 use crate::telegram::envelope::{
-    MessageContent, MessageOrigin, MessageSender, MiniThumbnail, ParsedMessage, TextContent,
-    format_size_text,
+    AlbumCoverThumb, AudioContent, MessageContent, MessageOrigin, MessageSender, MiniThumbnail,
+    ParsedMessage, TextContent, format_size_text,
 };
 use crate::text::{TextEntity, TextEntityKind, schemeless_url};
 
@@ -24,6 +24,9 @@ pub enum SharedMediaMeta {
     File {
         name: String,
         size: i64,
+        /// The picture of a document that has one (tdesktop draws it in
+        /// place of the extension).
+        picture: Option<Box<SharedMediaTile>>,
     },
     Music {
         performer: String,
@@ -31,6 +34,8 @@ pub enum SharedMediaMeta {
         file_name: String,
         duration: i32,
         size: i64,
+        /// The album cover.
+        picture: Option<Box<SharedMediaTile>>,
     },
     Voice {
         sender: Option<MessageSender>,
@@ -44,6 +49,8 @@ pub enum SharedMediaMeta {
         links: Vec<LinkLine>,
         /// What a click on the row opens: the page, else the first link.
         main_url: String,
+        /// The page's picture.
+        picture: Option<Box<SharedMediaTile>>,
     },
     /// A photo, video or GIF: the picture of a grid tile.
     Tile(SharedMediaTile),
@@ -99,6 +106,7 @@ impl SharedMediaMeta {
             MessageContent::Document(doc) => SharedMediaMeta::File {
                 name: doc.file_name.clone(),
                 size: doc.size,
+                picture: row_picture(doc.thumbnail.as_ref(), doc.minithumbnail.as_ref()),
             },
             MessageContent::Photo(photo) => {
                 let mut thumbs: Vec<FileId> = Vec::new();
@@ -147,6 +155,7 @@ impl SharedMediaMeta {
                 file_name: audio.file_name.clone(),
                 duration: audio.duration,
                 size: audio.size,
+                picture: cover_picture(audio),
             },
             MessageContent::VoiceNote(voice) => SharedMediaMeta::Voice {
                 sender: message.sender,
@@ -158,6 +167,17 @@ impl SharedMediaMeta {
             },
             MessageContent::Text(text) => link_meta(text),
             _ => SharedMediaMeta::None,
+        }
+    }
+
+    /// The small picture this row or tile draws, if its message has one.
+    pub fn picture(&self) -> Option<&SharedMediaTile> {
+        match self {
+            SharedMediaMeta::Tile(tile) => Some(tile),
+            SharedMediaMeta::File { picture, .. }
+            | SharedMediaMeta::Music { picture, .. }
+            | SharedMediaMeta::Link { picture, .. } => picture.as_deref(),
+            SharedMediaMeta::None | SharedMediaMeta::Voice { .. } => None,
         }
     }
 
@@ -190,7 +210,7 @@ impl SharedMediaMeta {
         let when = || date_time(date, now);
         Some(match self {
             SharedMediaMeta::None | SharedMediaMeta::Tile(_) => return None,
-            SharedMediaMeta::File { name, size } => {
+            SharedMediaMeta::File { name, size, .. } => {
                 let (badge, tone) = file_tile(name);
                 SharedMediaLines {
                     title: if name.is_empty() {
@@ -211,6 +231,7 @@ impl SharedMediaMeta {
                 file_name,
                 duration,
                 size,
+                ..
             } => SharedMediaLines {
                 title: song_name(performer, title, file_name),
                 status: tr_with(
@@ -252,6 +273,7 @@ impl SharedMediaMeta {
                 description,
                 links,
                 main_url,
+                ..
             } => {
                 let guessed = domain_title(main_url);
                 SharedMediaLines {
@@ -315,7 +337,47 @@ fn link_meta(text: &TextContent) -> SharedMediaMeta {
         description,
         links,
         main_url,
+        picture: preview.and_then(|p| p.photo.as_ref()).and_then(|photo| {
+            let size = photo.thumb_size()?;
+            (!photo.is_secret && !photo.has_spoiler).then(|| {
+                Box::new(SharedMediaTile {
+                    thumbs: vec![size.file_id],
+                    width: size.width,
+                    height: size.height,
+                    mini: photo.minithumbnail.clone(),
+                    badge: TileBadge::None,
+                })
+            })
+        }),
     }
+}
+
+/// The picture of a row whose file came with a thumbnail, a blur, or both.
+fn row_picture(
+    thumb: Option<&AlbumCoverThumb>,
+    mini: Option<&MiniThumbnail>,
+) -> Option<Box<SharedMediaTile>> {
+    (thumb.is_some() || mini.is_some()).then(|| {
+        Box::new(SharedMediaTile {
+            thumbs: thumb.map(|t| t.file_id).into_iter().collect(),
+            width: thumb.map_or(0, |t| t.width),
+            height: thumb.map_or(0, |t| t.height),
+            mini: mini.cloned(),
+            badge: TileBadge::None,
+        })
+    })
+}
+
+/// A track's album cover: the one [`AudioContent::cover_file_id`] names.
+fn cover_picture(audio: &AudioContent) -> Option<Box<SharedMediaTile>> {
+    let cover = audio.cover_file_id().and_then(|id| {
+        audio
+            .album_cover_thumbnail
+            .iter()
+            .chain(&audio.external_album_covers)
+            .find(|cover| cover.file_id == id)
+    });
+    row_picture(cover, audio.album_cover_minithumbnail.as_ref())
 }
 
 fn is_link_entity(entity: &TextEntity) -> bool {
@@ -520,20 +582,6 @@ fn display_url(url: &str) -> String {
     rest.trim_end_matches('/').to_string()
 }
 
-impl crate::state::Session {
-    /// Ask for the thumbnails of a page of grid tiles; the connect layer
-    /// downloads them on the next ingest (`take_profile_thumbs`).
-    pub(crate) fn want_shared_media_thumbs(&mut self, items: &[super::SharedMediaItem]) {
-        let ids: Vec<FileId> = items
-            .iter()
-            .filter_map(|item| item.meta.tile())
-            .filter_map(|tile| tile.thumbs.first().copied())
-            .filter(|id| id.0 != 0)
-            .collect();
-        self.media.profile_thumbs_due.extend(ids);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -691,6 +739,7 @@ mod tests {
         let meta = SharedMediaMeta::File {
             name: "Report.final.PDF".into(),
             size: 4 * 1024 * 1024 + 300_000,
+            picture: None,
         };
         let lines = meta.lines(0, NOW, no_name, no_origin).expect("lines");
         assert_eq!(lines.title, "Report.final.PDF");
@@ -715,6 +764,7 @@ mod tests {
         let meta = SharedMediaMeta::File {
             name: "a.txt".into(),
             size: 10,
+            picture: None,
         };
         let lines = meta.lines(DATE, NOW, no_name, no_origin).expect("lines");
         assert!(lines.date.starts_with("Oct 10 at "), "{}", lines.date);
@@ -729,6 +779,7 @@ mod tests {
         let meta = SharedMediaMeta::File {
             name: "a.txt".into(),
             size: 10,
+            picture: None,
         };
         // DATE is 2026-10-10; 100 days later it is January 2027.
         let lines = meta
@@ -778,6 +829,7 @@ mod tests {
             file_name: String::new(),
             duration: 201,
             size: 2048,
+            picture: None,
         };
         let lines = meta.lines(0, NOW, no_name, no_origin).expect("lines");
         assert_eq!(lines.title, "Ada \u{2013} Song");

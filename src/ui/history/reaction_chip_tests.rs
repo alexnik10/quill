@@ -62,7 +62,7 @@ pub(super) fn open_with(
     let handle = cx.open_window(size(px(1000.), px(900.)), move |window, cx| {
         let view = cx.new(|cx| QuillApp::new_with_demo(window, cx, None, Some(demo)));
         // One-second clips.
-        for file in [CENTER_FILE, CUSTOM_FILE, 7_603, 7_605] {
+        for file in [CENTER_FILE, CUSTOM_FILE, 7_603, 7_605, 7_606, 7_607] {
             view.read(cx).players.stickers.set_fixture(
                 file,
                 Arc::new(|edge| DecodedFrames {

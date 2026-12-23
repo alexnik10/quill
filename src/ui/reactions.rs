@@ -1,5 +1,5 @@
-//! Message reactions: the strip leading the message menu (expandable to
-//! every reaction the chat allows) and the chips under messages.
+//! Message reactions: the menu's strip is in `reaction_strip`, the chips
+//! under messages in `history`.
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
@@ -12,16 +12,10 @@ use gpui_kit::*;
 use quill::diagnostics::{DiagnosticSink, MemorySink};
 use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr, tr_with};
-use quill::state::{HistoryMessage, ReactionChoice, RequestPurpose, Session};
+use quill::state::{ReactionChoice, RequestPurpose, Session};
 use quill::telegram::client::copy_and_parse;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-
-/// Strip cell and glyph sizes (Telegram Desktop's reaction strip).
-const STRIP_CELL: f32 = 34.;
-const STRIP_GLYPH: f32 = 22.;
-/// Columns of the expanded grid.
-const GRID_COLS: usize = 8;
 
 /// The reactions offered as the quick one: `updateActiveEmojiReactions`,
 /// a short list until TDLib sent it.
@@ -148,6 +142,7 @@ impl QuillApp {
                 reactions_expanded: false,
                 reactions_reveal: std::cell::Cell::new(super::motion::RevealMotion::Settled),
                 first_tab: None,
+                strip: Default::default(),
                 // Over one album tile the menu is that message's alone.
                 scope: if self.history.tile_hits.at(menu.position).is_some() {
                     super::message_menu_state::MenuScope::OneItem
@@ -585,255 +580,6 @@ impl QuillApp {
                 }
             },
         }
-    }
-
-    fn reaction_cell(
-        &self,
-        id: SharedString,
-        chat_id: ChatId,
-        message_id: MessageId,
-        choice: ReactionChoice,
-        chosen: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let selector = id.to_string();
-        let label = match &choice {
-            ReactionChoice::Emoji(emoji) => {
-                tr_with(keys::Q_MISC_REACT, &[("emoji", &emoji.to_string())])
-            }
-            ReactionChoice::CustomEmoji(_) => tr(keys::Q_MISC_REACT_WITH_CUSTOM_EMOJI).to_string(),
-        };
-        let pressed = crate::ui::history::PressedCell::default();
-        let probe = crate::ui::history::press_probe(&pressed);
-        div()
-            .id(id)
-            .debug_selector(move || selector)
-            .relative()
-            .size(px(STRIP_CELL))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
-            .when(chosen, |this| this.bg(accent().opacity(0.25)))
-            .hover(|style| style.bg(bg_subtle()))
-            .role(gpui_kit::Role::Button)
-            .aria_label(label)
-            .child(self.reaction_glyph(&choice, STRIP_GLYPH))
-            .child(probe)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                // Toggle first: closing the menu resets the strip's
-                // options, which a locked emoji's Premium upsell reads.
-                let from = pressed.get().unwrap_or_else(|| window.mouse_position());
-                this.pick_reaction(chat_id, message_id, choice.clone(), from, cx);
-                this.close_message_menu();
-            }))
-            .test_support()
-            .into_any_element()
-    }
-
-    /// The reaction strip leading the message menu. Collapsed: the chat's
-    /// quick reactions and a chevron. Expanded: every allowed reaction
-    /// (plus recently used custom emoji when the account can send them).
-    pub(super) fn reaction_strip(
-        &self,
-        chat_id: ChatId,
-        message_id: MessageId,
-        message: &HistoryMessage,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let session = self.session();
-        let state = session.map(|s| &s.stickers.message_reaction_options);
-        let options = state.and_then(|state| state.ready_for(chat_id, message_id));
-        let Some(options) = options else {
-            // Only a request in flight earns a placeholder (it keeps the
-            // strip's height steady); no options, a failure or an empty
-            // answer leave no strip, like tdesktop.
-            if !state.is_some_and(|state| state.is_loading_for(chat_id, message_id)) {
-                return None;
-            }
-            return Some(
-                div()
-                    .id("reaction-strip-loading")
-                    .test_support()
-                    .h(px(STRIP_CELL + 8.))
-                    .mx_1()
-                    .mb_1()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .children((0..6).map(|ix| {
-                        div()
-                            .id(("reaction-skeleton", ix as u64))
-                            .size(px(STRIP_CELL - 8.))
-                            .mx(px(4.))
-                            .rounded_full()
-                            .bg(bg_subtle())
-                    }))
-                    .into_any_element(),
-            );
-        };
-        let mut container = div()
-            .id("reaction-strip")
-            .test_support()
-            .flex()
-            .flex_col()
-            .px_1()
-            .py_1();
-        if !self.message_ui.menu.reactions_expanded() {
-            let mut row = div().flex().items_center().gap(px(2.));
-            for (ix, choice) in options.top.iter().take(7).enumerate() {
-                let chosen = message.chosen_reaction(choice);
-                row = row.child(self.reaction_cell(
-                    format!("reaction-strip-{ix}").into(),
-                    chat_id,
-                    message_id,
-                    choice.clone(),
-                    chosen,
-                    cx,
-                ));
-            }
-            row = row.children(self.paid_picker_cell(chat_id, message_id, cx));
-            let more = options.all().len() > options.top.len().min(7)
-                || (options.allow_custom_emoji
-                    && session.is_some_and(|s| s.premium_badges_shown()));
-            if more {
-                row = row.child(
-                    div()
-                        .id("reaction-strip-expand")
-                        .size(px(STRIP_CELL))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .cursor_pointer()
-                        .text_color(text_menu())
-                        .hover(|style| style.bg(bg_subtle()))
-                        .role(gpui_kit::Role::Button)
-                        .aria_label(tr(keys::Q_MISC_SHOW_ALL_REACTIONS))
-                        .child(Icon::new(gpui_kit::assets::IconName::ChevronDown).size(px(16.)))
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            // With custom emoji allowed, Telegram Desktop
-                            // expands into the full selector (search, every
-                            // reaction, custom packs); otherwise the grid.
-                            let custom = this
-                                .session()
-                                .and_then(|s| {
-                                    s.stickers
-                                        .message_reaction_options
-                                        .ready_for(chat_id, message_id)
-                                })
-                                .is_some_and(|o| o.allow_custom_emoji);
-                            let position = this.message_ui.menu.at().map(|menu| menu.position);
-                            match position {
-                                Some(position) if custom => {
-                                    this.open_reaction_selector(
-                                        chat_id, message_id, position, window, cx,
-                                    );
-                                }
-                                _ => {
-                                    this.message_ui.menu.expand_reactions_animated(
-                                        crate::ui::surface_reveal::animate(cx),
-                                        cx.background_executor().now(),
-                                    );
-                                    cx.notify();
-                                }
-                            }
-                        })),
-                );
-            }
-            return Some(container.child(row).into_any_element());
-        }
-        let mut choices = options.all();
-        if options.allow_custom_emoji
-            && let Some(s) = session.filter(|s| s.my_is_premium())
-        {
-            for id in &s.settings.media_prefs.recent_custom_emoji_ids {
-                let choice = ReactionChoice::CustomEmoji(*id);
-                if !choices.contains(&choice) {
-                    choices.push(choice);
-                }
-            }
-        }
-        let mut grid = div()
-            .id("reaction-grid")
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .max_h(px(STRIP_CELL * 7.))
-            .overflow_y_scroll();
-        let mut cell_ix = 0usize;
-        if !options.recent.is_empty() {
-            grid = grid.child(
-                div()
-                    .id("reaction-grid-recent-header")
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_1()
-                    .pt_1()
-                    .text_xs()
-                    .font_semibold()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(tr(keys::Q_MISC_RECENTLY_USED))
-                    .child(self.clear_recent_reactions_button("reaction-grid-clear-recent", cx)),
-            );
-            for chunk in options.recent.chunks(GRID_COLS) {
-                let mut row = div().flex().gap(px(2.));
-                for choice in chunk {
-                    let chosen = message.chosen_reaction(choice);
-                    row = row.child(self.reaction_cell(
-                        format!("reaction-grid-{cell_ix}").into(),
-                        chat_id,
-                        message_id,
-                        choice.clone(),
-                        chosen,
-                        cx,
-                    ));
-                    cell_ix += 1;
-                }
-                grid = grid.child(row);
-            }
-            choices.retain(|choice| !options.recent.contains(choice));
-        }
-        for chunk in choices.chunks(GRID_COLS) {
-            let mut row = div().flex().gap(px(2.));
-            for choice in chunk {
-                let chosen = message.chosen_reaction(choice);
-                row = row.child(self.reaction_cell(
-                    format!("reaction-grid-{cell_ix}").into(),
-                    chat_id,
-                    message_id,
-                    choice.clone(),
-                    chosen,
-                    cx,
-                ));
-                cell_ix += 1;
-            }
-            grid = grid.child(row);
-        }
-        let grid_reveal = self.message_ui.menu.open().map(|open| {
-            let mut reveal = open.reactions_reveal.get();
-            let sample = reveal.sample(
-                crate::ui::surface_reveal::animate(cx),
-                cx.background_executor().now(),
-            );
-            open.reactions_reveal.set(reveal);
-            sample
-        });
-        if grid_reveal.is_some_and(|sample| sample.active) {
-            self.request_animation_tick(60, cx);
-        }
-        container = container.child(grid.when_some(
-            grid_reveal.filter(|sample| sample.active),
-            |this, sample| {
-                this.opacity(0.35 + 0.65 * sample.eased)
-                    .mt(px(6. * (1. - sample.eased)))
-            },
-        ));
-        Some(container.into_any_element())
     }
 }
 

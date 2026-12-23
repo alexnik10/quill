@@ -259,7 +259,7 @@ pub(super) fn album_history_row(
             if bubbleless {
                 ChipPlace::Outside
             } else {
-                ChipPlace::InBubble(&footer_meta)
+                ChipPlace::InBubble(&footer_meta, (!look.plain).then(|| look.outgoing_fill()))
             },
             session,
             files,
@@ -443,6 +443,8 @@ fn message_corner_actions(
     message_id: MessageId,
     message: &HistoryMessage,
     session: Option<&Session>,
+    // Built for screen readers alone: they keep a "React" button.
+    tree_only: bool,
     cx: &mut Context<QuillApp>,
 ) -> (AnyElement, Pixels) {
     let more = message_actions_button(chat_id, message_id, cx);
@@ -462,10 +464,12 @@ fn message_corner_actions(
     if !reply && !react && fast_share.is_none() && !summary {
         return (
             more,
-            px(quill::corner_buttons::span(false, false, false, false)),
+            px(quill::corner_buttons::span(
+                false, false, false, false, false,
+            )),
         );
     }
-    let mut row = div().flex().items_center().gap_1();
+    let mut row = div().relative().flex().items_center().gap_1();
     if summary {
         row = row.child(crate::ui::summary_ui::summary_button(
             chat_id, message_id, session, cx,
@@ -491,8 +495,11 @@ fn message_corner_actions(
             cx,
         ));
     }
+    // Under the pointer the reaction button sits on the bubble's corner
+    // instead (`hover_reaction`). A screen reader keeps "React" there all
+    // the same: unseen, taking no room.
     if react {
-        row = row.child(corner_button(
+        let button = corner_button(
             format!("message-react-{}", message_id.0),
             gpui_kit::assets::IconName::FaceSlightlySmilingPlus,
             tr(keys::Q_MEDIA_REACT_2),
@@ -509,9 +516,33 @@ fn message_corner_actions(
                 );
             }),
             cx,
-        ));
+        );
+        row = if tree_only {
+            row.child(button)
+        } else {
+            // A screen reader's Click is a mouse click at its middle, and
+            // nothing unseen takes it: it lies over "…", which opens the
+            // same menu.
+            row.child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .top_0()
+                    .bottom_0()
+                    .flex()
+                    .items_center()
+                    .invisible()
+                    .child(button),
+            )
+        };
     }
-    let span = quill::corner_buttons::span(summary, fast_share.is_some(), reply, react);
+    let span = quill::corner_buttons::span(
+        summary,
+        fast_share.is_some(),
+        reply,
+        react && tree_only,
+        react,
+    );
     (row.child(more).into_any_element(), px(span))
 }
 
@@ -595,9 +626,18 @@ mod row_hover;
 pub(in crate::ui) use row_hover::{CornerActions, RowHover};
 pub(in crate::ui) mod text_measure;
 pub(in crate::ui) use reaction_chip_art::ReactionChipArt;
+mod star_reaction;
 use reaction_chip_row::album_reactions_owner;
 pub(in crate::ui) use reaction_chip_row::{ChipPlace, chip_box, message_reactions_row};
 pub(crate) use reaction_flight::ReactionFlight;
+pub(in crate::ui) use star_reaction::{StarBurst, star_chip_glyph, star_picture};
+
+/// Whether the round share button stands beside `message`'s bubble.
+pub(in crate::ui) fn fast_share_shown(message: &HistoryMessage, session: &Session) -> bool {
+    fast_share::facts(message, Some(session))
+        .and_then(quill::corner_buttons::fast_share)
+        .is_some()
+}
 pub(in crate::ui) use reaction_flight::{PressedCell, press_probe};
 pub(crate) use reaction_stills::ReactionStills;
 mod album_tile;
@@ -607,6 +647,9 @@ mod fast_share;
 mod file_album;
 mod file_album_demo;
 pub(super) use file_album::{FileAlbum, file_album_history_row};
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod hover_reaction_tests;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod reaction_around_tests;
@@ -625,13 +668,25 @@ mod reaction_flight_tests;
 mod reaction_flight_window_tests;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
+mod reaction_focus_tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
 mod reaction_order_tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod reaction_outline_tests;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod reaction_photos_tests;
 mod reaction_stills;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod reaction_strip_tests;
 mod reaction_userpics;
 mod session_history_row;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod star_reaction_tests;
 mod wrap;
 #[allow(unused_imports)]
 pub use session_history_row::*;

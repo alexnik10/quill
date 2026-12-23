@@ -2,12 +2,14 @@
 
 use super::*;
 use quill::lang::{keys, tr, tr_with};
+use std::cell::Cell;
 
 /// M2: one `RichBlock` as an element. `None` for invisible/unsupported
 /// blocks (`pageBlockAnchor`, unknown types) — parsed, never rendered as
 /// fake content.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::ui) fn rich_block_element(
+    pieces: &Cell<u64>,
     index: usize,
     block: &RichBlock,
     msg_key: (i64, u64),
@@ -32,6 +34,7 @@ pub(in crate::ui) fn rich_block_element(
                 .gap_1();
             if !text.is_empty() {
                 let part = RichPart {
+                    pieces,
                     block: index,
                     part: 0,
                 };
@@ -78,6 +81,7 @@ pub(in crate::ui) fn rich_block_element(
                 heading
                     .child(rich_part_line(
                         RichPart {
+                            pieces,
                             block: index,
                             part: 0,
                         },
@@ -131,6 +135,7 @@ pub(in crate::ui) fn rich_block_element(
                                 .when(rtl, |this| this.flex().justify_end())
                                 .child(rich_part_line(
                                     RichPart {
+                                        pieces,
                                         block: index,
                                         part: item_index,
                                     },
@@ -153,7 +158,11 @@ pub(in crate::ui) fn rich_block_element(
             body_entities,
             ..
         } => {
-            let part = |part| RichPart { block: index, part };
+            let part = |part| RichPart {
+                pieces,
+                block: index,
+                part,
+            };
             let header_line = rich_part_line(
                 part(0),
                 header,
@@ -476,7 +485,14 @@ mod reveal_tests {
 
     #[test]
     fn a_spoiler_at_the_same_run_of_another_text_keeps_its_own_key() {
-        let item = |block, part| reveal_key(RichPart { block, part });
+        let pieces = std::cell::Cell::new(0);
+        let item = |block, part| {
+            reveal_key(RichPart {
+                pieces: &pieces,
+                block,
+                part,
+            })
+        };
         assert!(item(0, 0).is_some());
         assert_ne!(item(0, 0), item(1, 0), "two blocks");
         assert_ne!(item(0, 0), item(0, 1), "two list items");
@@ -485,17 +501,20 @@ mod reveal_tests {
 
     #[test]
     fn revealing_one_text_leaves_the_other_hidden() {
-        let (first, second) = (
-            RichPart { block: 0, part: 0 },
-            RichPart { block: 1, part: 0 },
-        );
+        let pieces = std::cell::Cell::new(0);
+        let block = |block| RichPart {
+            pieces: &pieces,
+            block,
+            part: 0,
+        };
+        let (first, second) = (block(0), block(1));
         let Some(key) = reveal_key(first) else {
             panic!("the run is a spoiler");
         };
         let mut revealed = crate::ui::message_text::revealed::Revealed::default();
         revealed.reveal_spoiler(key);
         let (empty, layered) = (HashMap::new(), HashMap::new());
-        let hidden = |part: RichPart| {
+        let hidden = |part: RichPart<'_>| {
             !paragraph_text(
                 &spoiler(),
                 part.first_run(),

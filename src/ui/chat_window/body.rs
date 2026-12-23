@@ -117,6 +117,8 @@ impl QuillApp {
             .min_w_0()
             .children(column)
             .children(conversation)
+            // The reaction button on the hovered message, under every layer.
+            .children(self.hover_reaction_layer(cx))
             // MED1: fullscreen media viewer over the window's content.
             .when(viewer_open, |this| {
                 this.child(self.media_viewer_panel(

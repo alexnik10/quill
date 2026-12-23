@@ -52,14 +52,14 @@ impl QuillApp {
         let Some(item) = self.stories.viewer.current().cloned() else {
             return;
         };
-        let chosen = self
-            .current_story()
-            .and_then(|story| story.chosen_reaction_emoji().map(str::to_string));
-        let emoji = if chosen.as_deref() == Some("❤") {
-            None
-        } else {
-            Some("❤")
-        };
+        // Telegram Desktop `Reactions::toggleLiked`: whatever was chosen
+        // goes; with nothing chosen, the heart.
+        let chosen = self.current_story().is_some_and(|story| {
+            story.chosen_reaction_emoji().is_some() || story.chosen_reaction_extra().is_some()
+        });
+        let emoji = (!chosen).then_some("❤");
+        // It flies once the request went out (in the demo, at once).
+        let mut sent = self.live.is_none();
         if let Some(live) = self.live.as_mut() {
             self.screen.connection.set_note_for(
                 &self.screen.windows,
@@ -68,6 +68,7 @@ impl QuillApp {
                     .set_story_reaction(item.chat_id, item.story_id, emoji)
                 {
                     Ok(_) => {
+                        sent = true;
                         if emoji.is_some() {
                             StatusNote::silent(tr(keys::Q_MEDIA_REACTED))
                         } else {
@@ -81,6 +82,10 @@ impl QuillApp {
             self.set_note(StatusNote::silent(tr(
                 keys::Q_MEDIA_DEMO_SETSTORYREACTION_RUNS_WITH_LIVE,
             )));
+        }
+        if sent && emoji.is_some() {
+            let heart = quill::state::ReactionChoice::Emoji("❤".to_string());
+            self.start_story_flight(heart, None, cx);
         }
         if let Some(open) = self.stories.viewer_ui_mut() {
             open.close(PanelKind::ReactionPicker);
@@ -139,6 +144,7 @@ impl QuillApp {
             open.toggle(PanelKind::ReactionPicker, ViewerPanel::ReactionPicker);
         }
         if self.stories.viewer_ui().is_open(PanelKind::ReactionPicker) {
+            self.stories.reaction_fx.selector_opened();
             if let Some(live) = self.live.as_mut() {
                 if live.driver.session.stories.available_reactions.can_ask() {
                     match live.driver.get_story_available_reactions() {
@@ -158,10 +164,16 @@ impl QuillApp {
     }
 
     /// Phase 9.2: set the current story's reaction to a picker emoji.
-    pub(super) fn pick_story_reaction(&mut self, emoji: &str, cx: &mut Context<Self>) {
+    pub(super) fn pick_story_reaction(
+        &mut self,
+        emoji: &str,
+        from: Option<Point<Pixels>>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(item) = self.stories.viewer.current().cloned() else {
             return;
         };
+        let mut sent = self.live.is_none();
         if let Some(live) = self.live.as_mut() {
             self.screen.connection.set_note_for(
                 &self.screen.windows,
@@ -170,6 +182,7 @@ impl QuillApp {
                     .set_story_reaction(item.chat_id, item.story_id, Some(emoji))
                 {
                     Ok(_) => {
+                        sent = true;
                         StatusNote::silent(tr_with(keys::Q_MEDIA_REACTED_2, &[("emoji", emoji)]))
                     }
                     Err(_) => StatusNote::error(tr(keys::Q_MEDIA_COULD_NOT_SET_STORY_REACTION)),
@@ -179,6 +192,10 @@ impl QuillApp {
             self.set_note(StatusNote::silent(tr(
                 keys::Q_MEDIA_DEMO_STORY_REACTIONS_RUN_WITH,
             )));
+        }
+        if sent {
+            let choice = quill::state::ReactionChoice::Emoji(emoji.to_string());
+            self.start_story_flight(choice, from, cx);
         }
         if let Some(open) = self.stories.viewer_ui_mut() {
             open.close(PanelKind::ReactionPicker);
@@ -233,11 +250,24 @@ impl QuillApp {
     pub(super) fn pick_story_custom_emoji_reaction(
         &mut self,
         custom_emoji_id: i64,
+        from: Option<Point<Pixels>>,
         cx: &mut Context<Self>,
     ) {
         let Some(item) = self.stories.viewer.current().cloned() else {
             return;
         };
+        let locked = self.session().is_some_and(|session| {
+            !session.my_is_premium()
+                && session.stories.available_reactions.items().iter().any(|one| {
+                    one.needs_premium
+                        && matches!(one.kind, StoryAvailableReactionKind::CustomEmoji(id) if id == custom_emoji_id)
+                })
+        });
+        if locked {
+            self.open_premium_at(quill::premium_hub::PremiumFeature::UniqueReactions, cx);
+            return;
+        }
+        let mut sent = self.live.is_none();
         if let Some(live) = self.live.as_mut() {
             self.screen.connection.set_note_for(
                 &self.screen.windows,
@@ -246,7 +276,10 @@ impl QuillApp {
                     item.story_id,
                     custom_emoji_id,
                 ) {
-                    Ok(_) => StatusNote::silent(tr(keys::Q_MEDIA_REACTED_3)),
+                    Ok(_) => {
+                        sent = true;
+                        StatusNote::silent(tr(keys::Q_MEDIA_REACTED_3))
+                    }
                     Err(_) => StatusNote::error(tr(keys::Q_MEDIA_COULD_NOT_SET_STORY_REACTION)),
                 },
             );
@@ -254,6 +287,10 @@ impl QuillApp {
             self.set_note(StatusNote::silent(tr(
                 keys::Q_MEDIA_DEMO_STORY_REACTIONS_RUN_WITH,
             )));
+        }
+        if sent {
+            let choice = quill::state::ReactionChoice::CustomEmoji(custom_emoji_id);
+            self.start_story_flight(choice, from, cx);
         }
         if let Some(open) = self.stories.viewer_ui_mut() {
             open.close(PanelKind::ReactionPicker);
@@ -282,7 +319,7 @@ impl QuillApp {
                 self.story_area_open_map(&location.open_street_map_url(), cx);
             }
             StoryAreaKind::SuggestedReaction { emoji, .. } => {
-                self.pick_story_reaction(emoji, cx);
+                self.pick_story_reaction(emoji, None, cx);
             }
             StoryAreaKind::Link { url } => self.open_link(url, cx),
             StoryAreaKind::Message {
@@ -741,6 +778,7 @@ impl QuillApp {
         // Everything the viewer had open over its story, as one value: a
         // close that skips the rest of `close_story_viewer` ends it too.
         self.stories.drop_viewer_ui();
+        self.stories.reaction_fx.close();
     }
 
     /// Phase 9.1: close the story viewer; `closeStory` marks the current
@@ -823,6 +861,8 @@ mod cover_wait_tests;
 #[cfg(feature = "demo-capture")]
 mod demo;
 mod ensure_story_download;
+mod reaction_fly;
+pub(in crate::ui) use reaction_fly::StoryReactionFx;
 mod follow;
 mod icon_chrome;
 #[cfg(test)]

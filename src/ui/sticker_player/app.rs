@@ -268,15 +268,7 @@ impl QuillApp {
         if !matches!(ask.format, StickerFormat::Tgs | StickerFormat::Webm) || ask.file.0 == 0 {
             return None;
         }
-        #[cfg(test)]
-        let path = if self.players.stickers.has_fixture(ask.file.0) {
-            Some(std::path::PathBuf::new())
-        } else {
-            self.sticker_path(ask.file, cx)
-        };
-        #[cfg(not(test))]
-        let path = self.sticker_path(ask.file, cx);
-        let path = path?;
+        let path = self.sticker_file(ask.file, cx)?;
         self.ensure_sticker_pump(cx);
         let key = ask.key(self.windows.scope);
         let spec = ClipSpec {
@@ -305,6 +297,27 @@ impl QuillApp {
             active: self.frame.window_active.get() || super::super::frame_clock::assume_active(),
             window: self.windows.scope,
         })
+    }
+
+    /// Whether a view of `ask` is only waiting for its clip to open: the
+    /// format plays, the file is here and the clip has not failed.
+    pub(in crate::ui) fn sticker_opening(&self, ask: ViewAsk, cx: &mut Context<QuillApp>) -> bool {
+        matches!(ask.format, StickerFormat::Tgs | StickerFormat::Webm)
+            && ask.file.0 != 0
+            && self.sticker_file(ask.file, cx).is_some()
+            && !self
+                .players
+                .stickers
+                .failed_key(&ask.key(self.windows.scope))
+    }
+
+    /// Where `file` is for a clip to open, downloading it when missing.
+    fn sticker_file(&self, file: FileId, cx: &mut Context<QuillApp>) -> Option<std::path::PathBuf> {
+        #[cfg(test)]
+        if self.players.stickers.has_fixture(file.0) {
+            return Some(std::path::PathBuf::new());
+        }
+        self.sticker_path(file, cx)
     }
 
     /// [`Self::sticker_view`] when its clip is already open (at any size);

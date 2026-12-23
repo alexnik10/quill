@@ -528,9 +528,19 @@ fn driver_get_story_available_reactions_dedupes_and_caches() {
         cached[0].kind,
         crate::telegram::envelope::StoryAvailableReactionKind::Emoji("❤".into())
     );
-    // Cached: no new request.
+    // The picker's stickers are asked for, to play them.
+    let asked = |ty: &str| {
+        recorder
+            .snapshot()
+            .iter()
+            .filter(|json| json.contains(&format!("\"@type\":\"{ty}\"")))
+            .count()
+    };
+    assert_eq!(asked("getEmojiReaction"), 1);
+    // Cached: the list is not asked for again.
+    let lists = asked("getStoryAvailableReactions");
     assert!(driver.get_story_available_reactions().unwrap().is_none());
-    assert_eq!(recorder.snapshot().len(), sent);
+    assert_eq!(asked("getStoryAvailableReactions"), lists);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1062,5 +1072,30 @@ fn story_reaction_options_come_only_from_the_request_that_asked() {
         .unwrap();
     assert!(driver.session.stories.available_reactions.error().is_some());
     assert!(driver.get_story_available_reactions().unwrap().is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Telegram Desktop `Reactions::ready` preloads the heart: its stickers are
+/// asked for as a story opens, once.
+#[test]
+fn driver_open_story_asks_for_the_hearts_stickers_once() {
+    let store = MemorySecretStore::new();
+    let (dir, prepared) = prepared_tmp(&store);
+    let sink = Arc::new(MemorySink::new());
+    let dyn_sink: Arc<dyn DiagnosticSink> = sink.clone();
+    let recorder = Arc::new(RecordingSender::new());
+    let session = Session::new(AccountKey::primary(), dyn_sink.clone());
+    let mut driver = ConnectDriver::new(session, recorder.clone(), test_credentials(), prepared);
+    let seq = AtomicU64::new(0);
+    seed_ready_alice(&mut driver, &seq, &dyn_sink);
+
+    driver.open_story(ChatId(7), 1).unwrap();
+    driver.open_story(ChatId(7), 2).unwrap();
+    let asked = recorder
+        .snapshot()
+        .iter()
+        .filter(|line| line.contains("getEmojiReaction") && line.contains('\u{2764}'))
+        .count();
+    assert_eq!(asked, 1);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -95,7 +95,17 @@ impl QuillApp {
         // Editor blocks never carry buttons, so the callback ids are unused.
         let revealed = crate::ui::message_text::revealed::Revealed::default();
         let ids = (ChatId(0), MessageId(0));
-        rich_block_element(index, block, (0, 0), ids.0, ids.1, &revealed, font, cx)
+        rich_block_element(
+            &Cell::new(0),
+            index,
+            block,
+            (0, 0),
+            ids.0,
+            ids.1,
+            &revealed,
+            font,
+            cx,
+        )
     }
 
     /// The parsed blocks of the editor's text, or `None` with nothing to show.

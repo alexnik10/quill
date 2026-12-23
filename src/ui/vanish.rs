@@ -51,7 +51,7 @@ use settle::held_request;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 pub(super) use painted::painted;
-use painted::painted_now;
+pub(super) use painted::painted_now;
 pub(super) use painted::{bubble_tracker, row_tracker, window_closed};
 /// One grain of dust.
 #[derive(Clone, Copy)]

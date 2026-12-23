@@ -524,27 +524,49 @@ impl QuillApp {
             } else {
                 chrome::ghost(cx)
             };
+            let shown = self.story_heart_reaction(cx);
+            let button = match &shown {
+                // The chosen reaction stands where the heart was.
+                Some(choice) => Button::new("story-quick-react")
+                    .custom(heart)
+                    .size(px(BUTTON))
+                    .rounded(px(BUTTON / 2.))
+                    .tooltip(tr(keys::Q_MEDIA_REACT))
+                    .accessibility_label(tr(keys::Q_MEDIA_REACT))
+                    .child(
+                        div()
+                            .debug_selector(|| "story-heart-reaction".into())
+                            .child(self.story_reaction_picture(choice, 22.)),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.quick_react_story(cx)))
+                    .into_any_element(),
+                None => icon_button(
+                    "story-quick-react",
+                    IconName::Heart,
+                    tr(keys::Q_MEDIA_REACT),
+                    heart,
+                )
+                .selected(liked)
+                .on_click(cx.listener(|this, _, _, cx| this.quick_react_story(cx)))
+                .into_any_element(),
+            };
             row = row.child(
                 div()
                     .id("story-quick-react-wrap")
+                    .relative()
+                    .debug_selector(|| "story-heart".into())
                     // Right-click opens the picker, where tdesktop shows its
                     // reaction strip on hover.
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(|this, _, _, cx| this.toggle_story_reaction_picker(cx)),
                     )
-                    .child(
-                        icon_button(
-                            "story-quick-react",
-                            IconName::Heart,
-                            tr(keys::Q_MEDIA_REACT),
-                            heart,
-                        )
-                        .selected(liked)
-                        .on_click(cx.listener(|this, _, _, cx| this.quick_react_story(cx))),
-                    ),
+                    .child(button)
+                    .child(self.story_heart_probe()),
             );
-            if let Some(extra) = story.as_ref().and_then(|s| s.chosen_reaction_extra()) {
+            if let Some(extra @ StoryChosenExtraReaction::Paid) =
+                story.as_ref().and_then(|s| s.chosen_reaction_extra())
+            {
                 row = row.child(self.story_chosen_extra_badge(extra));
             }
         }
@@ -580,7 +602,9 @@ impl QuillApp {
                     .into_any_element(),
                 None => div().text_xl().child("✨").into_any_element(),
             },
-            StoryChosenExtraReaction::Paid => div().text_xl().child("⭐").into_any_element(),
+            StoryChosenExtraReaction::Paid => {
+                crate::ui::history::star_picture("story-chosen-star", 20.).into_any_element()
+            }
         }
     }
 

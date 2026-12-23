@@ -232,7 +232,7 @@ impl Session {
                     self.clear_story_page_op(pending);
                     // The shared-media gallery's Stories tab lists the same
                     // chat-page stories.
-                    self.apply_profile_stories(chat_id, request, total_count);
+                    self.apply_profile_stories(chat_id, request, &ids, total_count);
                 }
             }
             _ => {}
@@ -365,7 +365,6 @@ impl Session {
                 .iter()
                 .map(|message| SharedMediaItem::from_parsed(tab, message))
                 .collect();
-            self.want_shared_media_thumbs(&items);
             self.media.shared_media.accept(
                 chat_id,
                 tab,
@@ -387,7 +386,6 @@ impl Session {
                 .iter()
                 .map(|message| SharedMediaItem::from_parsed(tab, message))
                 .collect();
-            self.want_shared_media_thumbs(&items);
             self.media.shared_media.accept_more(
                 chat_id,
                 tab,

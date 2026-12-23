@@ -414,7 +414,6 @@
 "qll_ops_load_a_collectible_by_its" = "Загрузите коллекционный подарок по его названию в Telegram, затем проверьте получателя и цену перед покупкой.";
 "qll_ops_load_gift" = "Загрузить подарок";
 "qll_ops_load_more" = "Загрузить ещё";
-"qll_ops_load_more_shared_media" = "Загрузить больше общих медиа";
 "qll_ops_load_more_tracks" = "Загрузить больше треков";
 "qll_ops_load_the_newly_entered_gift" = "Загрузите только что введённый подарок перед покупкой.";
 "qll_ops_loading" = "Загрузка…";
