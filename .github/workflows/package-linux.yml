@@ -122,7 +122,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake gperf git pkg-config curl unzip \
-            zlib1g-dev libssl-dev nasm libasound2-dev libpulse-dev
+            zlib1g-dev libssl-dev nasm libasound2-dev libpulse-dev meson ninja-build
       - name: restore TDLib build
         id: tdlib-cache
         uses: actions/cache/restore@v6
@@ -153,7 +153,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: vendor/ffmpeg/prefix
-          key: ffmpeg-linux-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+          key: ffmpeg-linux-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quillvideo/*') }}
       - name: build FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: bash scripts/build-ffmpeg.sh
@@ -162,7 +162,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: vendor/ffmpeg/prefix
-          key: ffmpeg-linux-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+          key: ffmpeg-linux-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quillvideo/*') }}
       - name: BGRA picture layout against the built swscale
         run: bash scripts/test-bgra-layout.sh
       - name: decoder tests against the built FFmpeg
@@ -244,6 +244,7 @@ jobs:
           python3 scripts/check-bundle-dlopen.py dist/linux/quill-linux-${{ matrix.arch }}
           env -u LD_LIBRARY_PATH dist/linux/quill-linux-${{ matrix.arch }}/quill --video-probe tests/fixtures/clip-h264-aac.mp4
           env -u LD_LIBRARY_PATH dist/linux/quill-linux-${{ matrix.arch }}/quill --video-probe tests/fixtures/clip-vp9.webm
+          env -u LD_LIBRARY_PATH dist/linux/quill-linux-${{ matrix.arch }}/quill --video-probe tests/fixtures/clip-av1-aac.mp4
       - name: embedded credentials match the request
         env:
           WANT_EMBED: ${{ inputs.embed_credentials && secrets.TELEGRAM_API_ID != '' && secrets.TELEGRAM_API_HASH != '' }}

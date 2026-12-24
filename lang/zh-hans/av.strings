@@ -19,6 +19,7 @@
 "qll_av_choose_video" = "选择视频";
 "qll_av_close_media_viewer" = "关闭媒体查看器";
 "qll_av_close_player" = "关闭播放器";
+"qll_av_codec_not_supported" = "不支持 {codec} 格式";
 "qll_av_connection_lost_click_to_rejoin" = "连接断了。点一下重新加入。";
 "qll_av_copy" = "复制";
 "qll_av_copy_frame" = "复制这一帧";
@@ -85,6 +86,7 @@
 "qll_av_fetching_message_link" = "正在获取消息链接…";
 "qll_av_fetching_the_stream_key" = "正在获取串流密钥…";
 "qll_av_file" = "文件";
+"qll_av_file_damaged" = "文件损坏或不完整";
 "qll_av_flip_horizontally" = "水平翻转";
 "qll_av_flip_vertically" = "垂直翻转";
 "qll_av_format_not_supported" = "不支持这种{noun}格式";

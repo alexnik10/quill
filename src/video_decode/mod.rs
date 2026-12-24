@@ -23,6 +23,8 @@ mod bgra;
 mod clock;
 mod decode_loop;
 mod decoding;
+mod failure;
+pub use failure::{FailureCause, PlaybackError, failure_cause};
 mod presenting;
 mod waiting;
 use presenting::Presenting;

@@ -7,6 +7,9 @@
 #                                                  library), plus its configure line
 #   quill-source-tgcalls-<commit>.tar.xz           tgcalls at the commit libquill_calls is
 #                                                  built from (scripts/build-tgcalls.sh)
+#   quill-source-dav1d-<tag>.tar.xz                dav1d (BSD-2-Clause), linked into the
+#                                                  Linux and Windows libavcodec
+#                                                  (scripts/dav1d.sh)
 #   LGPL-SOURCES.txt                               exact URLs, commits and the written offer
 #
 #   scripts/release-lgpl-sources.sh <out-dir>
@@ -25,7 +28,9 @@ trap 'rm -rf "$WORK"' EXIT
 FFMPEG_TAG="$(sed -n 's/^TAG=\(n[0-9.]*\)$/\1/p' "$ROOT/scripts/build-ffmpeg.sh")"
 FFMPEG_COMMIT="$(sed -n 's/^COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$ROOT/scripts/build-ffmpeg.sh")"
 TGCALLS_COMMIT="$(sed -n 's/^TGCALLS_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$ROOT/scripts/build-tgcalls.sh")"
-[[ -n "$FFMPEG_TAG" && -n "$FFMPEG_COMMIT" && -n "$TGCALLS_COMMIT" ]] || { echo "error: could not read pins" >&2; exit 1; }
+DAV1D_TAG="$(sed -n 's/^DAV1D_TAG=\([0-9.]*\)$/\1/p' "$ROOT/scripts/dav1d.sh")"
+DAV1D_COMMIT="$(sed -n 's/^DAV1D_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' "$ROOT/scripts/dav1d.sh")"
+[[ -n "$FFMPEG_TAG" && -n "$FFMPEG_COMMIT" && -n "$TGCALLS_COMMIT" && -n "$DAV1D_TAG" && -n "$DAV1D_COMMIT" ]] || { echo "error: could not read pins" >&2; exit 1; }
 
 # archive <name> <url> <ref> [expected-commit]: shallow-fetch <ref> (a tag or a
 # commit), check the commit, write <name>.tar.xz with a <name>/ prefix. Prints
@@ -47,6 +52,10 @@ archive() {
 echo "FFmpeg $FFMPEG_TAG (Quill's build)" >&2
 FF_COMMIT="$(archive "quill-source-ffmpeg-$FFMPEG_TAG" https://github.com/FFmpeg/FFmpeg.git "$FFMPEG_TAG" "$FFMPEG_COMMIT")"
 
+echo "dav1d $DAV1D_TAG (inside libavcodec)" >&2
+archive "quill-source-dav1d-$DAV1D_TAG" https://code.videolan.org/videolan/dav1d.git \
+  "$DAV1D_TAG" "$DAV1D_COMMIT" >/dev/null
+
 TGCALLS_SHORT="${TGCALLS_COMMIT:0:8}"
 echo "tgcalls $TGCALLS_COMMIT" >&2
 archive "quill-source-tgcalls-$TGCALLS_SHORT" https://github.com/TelegramMessenger/tgcalls.git \
@@ -65,6 +74,10 @@ FFmpeg $FFMPEG_TAG (LGPL-2.1-or-later), all packages
   Archive: quill-source-ffmpeg-$FFMPEG_TAG.tar.xz
   Built unmodified by scripts/build-ffmpeg.sh in the Quill tree; the exact
   configure line is in licenses/ffmpeg/FFMPEG-SOURCE.txt inside each package.
+  The Linux and Windows libavcodec also contains dav1d $DAV1D_TAG (BSD-2-Clause),
+  linked statically and built unmodified by scripts/dav1d.sh.
+  Source:  https://code.videolan.org/videolan/dav1d/-/tree/$DAV1D_TAG  (commit $DAV1D_COMMIT)
+  Archive: quill-source-dav1d-$DAV1D_TAG.tar.xz
 
 tgcalls (LGPL-3.0), inside libquill_calls (libquill_calls.so, libquill_calls.dylib)
   Telegram's call library, built with Quill's C API by scripts/build-tgcalls.sh

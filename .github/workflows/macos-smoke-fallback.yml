@@ -73,7 +73,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, SHA-pinned
         with:
           path: vendor/ffmpeg/prefix
-          key: ffmpeg-macos-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+          key: ffmpeg-macos-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quillvideo/*') }}
       - name: build FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: bash scripts/build-ffmpeg.sh
@@ -81,7 +81,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, SHA-pinned
         with:
           path: vendor/quill-calls/work/deps
-          key: quill-calls-deps-macos-arm64-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'native/quill-calls/patches/libvpx-*', 'native/quill-calls/patches/opus-*', 'native/quill-calls/patches/tg_owt-*') }}
+          key: quill-calls-deps-macos-arm64-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quill-calls/patches/libvpx-*', 'native/quill-calls/patches/opus-*', 'native/quill-calls/patches/tg_owt-*') }}
       - name: build libquill_calls
         run: bash scripts/build-tgcalls.sh
       - name: package smoke

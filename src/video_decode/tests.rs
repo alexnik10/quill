@@ -11,6 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+// Quill.app plays with AVPlayer, so the macOS FFmpeg has no dav1d.
+#[cfg(not(target_os = "macos"))]
+mod av1;
 mod decode_panic;
 mod hardware;
 mod nv12;

@@ -112,6 +112,8 @@ pub(crate) enum ErrorKind {
     Open,
     /// Decoding failed mid-stream.
     Decode,
+    /// The download behind the clip failed; `detail` is its reason.
+    Download,
     /// No in-process decoder on this system.
     Unsupported,
 }

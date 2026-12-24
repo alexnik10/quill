@@ -317,7 +317,7 @@ jobs:
         if: env.REUSE_RUN != ''
         run: |
           check=scripts/release-reuse-check.sh
-          bash $check files in/sources LGPL-SOURCES.txt 'quill-source-ffmpeg-*.tar.xz' 'quill-source-tgcalls-*.tar.xz'
+          bash $check files in/sources LGPL-SOURCES.txt 'quill-source-ffmpeg-*.tar.xz' 'quill-source-tgcalls-*.tar.xz' 'quill-source-dav1d-*.tar.xz'
           bash $check files in/macos-exe quill quill-webview
           bash $check files in/macos-native macos-native.tar
           bash $check has in/calls-macos lib/libquill_calls.dylib share/SOURCES.txt

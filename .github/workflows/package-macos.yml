@@ -168,7 +168,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: vendor/ffmpeg/prefix
-          key: ffmpeg-macos-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+          key: ffmpeg-macos-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quillvideo/*') }}
       - name: build FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         run: bash scripts/build-ffmpeg.sh
@@ -177,7 +177,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: vendor/ffmpeg/prefix
-          key: ffmpeg-macos-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+          key: ffmpeg-macos-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quillvideo/*') }}
       - name: pack native prefixes
         run: tar -cf "$RUNNER_TEMP/macos-native.tar" native/openssl/prefix native/prefix vendor/ffmpeg/prefix
       - uses: actions/upload-artifact@v7

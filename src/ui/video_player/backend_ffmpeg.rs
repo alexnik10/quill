@@ -26,7 +26,9 @@ use super::transport::{
 };
 use super::{Backend, ErrorKind, Picture, PictureStats, PlayerError, Present, Pulled, Purpose};
 use quill::clock::Instant;
-use quill::video_decode::{BgraPool, OpenOptions, PixelOutput, Pixels, Player, VideoFrame};
+use quill::video_decode::{
+    BgraPool, OpenOptions, PixelOutput, Pixels, PlaybackError, Player, VideoFrame,
+};
 use quill::video_stream::StreamBuffer;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -506,9 +508,10 @@ impl Backend for FfmpegBackend {
     }
 
     fn error(&self) -> Option<PlayerError> {
-        self.player
-            .error()
-            .map(|err| PlayerError::new(ErrorKind::Decode, err))
+        self.player.failure().map(|failure| match failure {
+            PlaybackError::Download(reason) => PlayerError::new(ErrorKind::Download, reason),
+            PlaybackError::Decoder(err) => PlayerError::new(ErrorKind::Decode, err),
+        })
     }
 
     /// The window refused the surface on screen: images for [`NV12_RETRY`],

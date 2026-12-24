@@ -219,7 +219,8 @@ pacing under the wgpu/DirectX atlas upload, WASAPI/ALSA latency against the
 - AV1: FFmpeg's native AV1 decoder needs a hardware accelerator; software
   AV1 needs libdav1d (BSD). Telegram's main `video` file is H.264 (AV1/HEVC
   arrive as `alternative_videos`, which Quill doesn't pick), so it was left
-  out; adding dav1d to `build-ffmpeg.sh` is the follow-up.
+  out; adding dav1d to `build-ffmpeg.sh` is the follow-up. Done since:
+  [claude-av1-video-1729.md](claude-av1-video-1729.md).
 - Hardware decoding (VA-API, D3D11VA) as tdesktop does; software decoding
   is fine at Telegram's resolutions but costs CPU on 1080p+.
 - GPUI has no YUV texture path off macOS, so pictures are converted to BGRA

@@ -14,6 +14,7 @@ on:
       - 'crates/quill-calls-sys/**'
       - 'src/calls/engine/tgcalls/**'
       - 'scripts/build-ffmpeg.sh'
+      - 'scripts/dav1d.sh'
       - '.github/workflows/quill-calls.yml'
   workflow_call:
     inputs:
@@ -119,6 +120,8 @@ jobs:
             git make diffutils perl which
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-nasm
             mingw-w64-ucrt-x86_64-zlib
       # The same key as package-windows' FFmpeg, so either job's build serves both.
@@ -127,7 +130,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: vendor/ffmpeg/prefix
-          key: ffmpeg-${{ runner.os == 'macOS' && 'macos' || runner.os == 'Windows' && 'windows' || 'linux' }}-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+          key: ffmpeg-${{ runner.os == 'macOS' && 'macos' || runner.os == 'Windows' && 'windows' || 'linux' }}-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quillvideo/*') }}
       - name: build FFmpeg
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
         run: bash scripts/build-ffmpeg.sh
@@ -140,7 +143,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: vendor/ffmpeg/prefix
-          key: ffmpeg-${{ runner.os == 'macOS' && 'macos' || runner.os == 'Windows' && 'windows' || 'linux' }}-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+          key: ffmpeg-${{ runner.os == 'macOS' && 'macos' || runner.os == 'Windows' && 'windows' || 'linux' }}-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quillvideo/*') }}
       # After FFmpeg, whose MinGW build must not see MSVC's tools.
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows'
@@ -153,7 +156,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: vendor/quill-calls/work/deps
-          key: quill-calls-deps-${{ matrix.target }}-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'native/quill-calls/patches/libvpx-*', 'native/quill-calls/patches/opus-*', 'native/quill-calls/patches/tg_owt-*') }}
+          key: quill-calls-deps-${{ matrix.target }}-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quill-calls/patches/libvpx-*', 'native/quill-calls/patches/opus-*', 'native/quill-calls/patches/tg_owt-*') }}
       - name: build libquill_calls
         if: runner.os != 'Windows'
         run: |
@@ -174,7 +177,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: vendor/quill-calls/work/deps
-          key: quill-calls-deps-${{ matrix.target }}-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'native/quill-calls/patches/libvpx-*', 'native/quill-calls/patches/opus-*', 'native/quill-calls/patches/tg_owt-*') }}
+          key: quill-calls-deps-${{ matrix.target }}-${{ hashFiles('scripts/build-tgcalls.sh', 'scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quill-calls/patches/libvpx-*', 'native/quill-calls/patches/opus-*', 'native/quill-calls/patches/tg_owt-*') }}
       - name: load the library and read its protocol versions
         env:
           # The packages ship FFmpeg next to the library; here it's in the prefix.
