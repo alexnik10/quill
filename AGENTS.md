@@ -47,4 +47,5 @@ python3 scripts/check-screen-state.py
 python3 scripts/check-window-scope.py
 python3 scripts/check-layout-style.py
 bash scripts/check-file-size.sh
+bash scripts/check-hotspots.sh
 ```

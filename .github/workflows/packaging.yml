@@ -1,0 +1,76 @@
+name: packaging
+# The release packages built from main, without credentials, so packaging
+# breaks show up before a tag does (docs/decisions/codex-release-pipeline.md).
+# Every few hours, and only when code changed since the last run that
+# succeeded; "Run workflow" packages whatever it is pointed at. The package
+# jobs live in reusable workflows shared with release.yml; this one never
+# passes the Telegram credential secrets, so these builds embed nothing.
+
+on:
+  schedule:
+    - cron: '23 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # To find the last successful run.
+  actions: read
+
+concurrency:
+  group: packaging-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changed.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: code changed since the last successful packaging
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=
+          if [ "$EVENT" = schedule ]; then
+            last="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/packaging.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""')"
+          fi
+          # By hand, the first run, or a commit no longer in main's history: package.
+          if [ -z "$last" ] || ! git merge-base --is-ancestor "$last" HEAD; then
+            echo code=true >> "$GITHUB_OUTPUT"
+          elif [ "$last" = "$(git rev-parse HEAD)" ]; then
+            echo code=false >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/ci-changes.py "$last"
+          fi
+
+  # Linux: UI + native libs, relocatable package (docs/decisions/codex-linux-package.md).
+  # Each package workflow builds the call library it ships
+  # (quill-calls.yml, docs/decisions/tgcalls-engine.md) for its own targets.
+  linux-package:
+    name: linux-package
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/package-linux.yml
+
+  # Windows zip (docs/decisions/codex-windows-package.md).
+  windows:
+    name: windows
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/package-windows.yml
+
+  # The release's Quill.app, on a GitHub-hosted arm64 runner (never the
+  # personal Mac).
+  macos-package:
+    name: macos-package
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/package-macos.yml

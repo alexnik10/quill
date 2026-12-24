@@ -7,6 +7,14 @@ name: release
 #   gh workflow run release.yml -f release=true -f prerelease=true
 #                                                 -> draft flagged as a pre-release (beta)
 #   gh workflow run release.yml                   -> dry run: same build, artifacts only
+#   gh workflow run release.yml -f ahead=true -f ahead_day=YYYY-MM-DD
+#                                                 -> build a release's packages early
+#
+# An `ahead` run builds what the next commit's release will need (version: that
+# day and this commit count plus one, login values embedded) and stops before
+# Mac signing, assembly and publishing: no tag, no draft, no signature. A later
+# release or dry run reuses it when scripts/release-reuse.py confirms every
+# condition, and builds everything itself otherwise.
 #
 # The version is computed, never chosen: YEAR.MONTHDAY.COMMITS from the
 # commit being built, e.g. 2026.1009.1187 = committed 2026-10-09 (UTC), the
@@ -48,14 +56,24 @@ on:
         required: false
         default: false
         type: boolean
+      ahead:
+        description: 'Build the next release''s packages early (no draft, nothing signed)'
+        required: false
+        default: false
+        type: boolean
+      ahead_day:
+        description: 'With ahead: the UTC date (YYYY-MM-DD) the release will carry'
+        required: false
+        default: ''
+        type: string
 
-run-name: ${{ github.ref_type == 'tag' && format('release {0}', github.ref_name) || (inputs.release && format('release ({0})', github.ref_name) || format('release dry run ({0})', github.ref_name)) }}
+run-name: ${{ github.ref_type == 'tag' && format('release {0}', github.ref_name) || (inputs.ahead && format('release ahead ({0})', github.ref_name) || (inputs.release && format('release ({0})', github.ref_name) || format('release dry run ({0})', github.ref_name))) }}
 
 # Releases queue behind each other; dry runs have their own queue, so a slow
-# dry run never holds up a release.
+# dry run never holds up a release. A newer ahead run replaces an older one.
 concurrency:
-  group: release-${{ (github.ref_type == 'tag' || inputs.release) && 'publish' || format('dry-run-{0}', github.ref) }}
-  cancel-in-progress: false
+  group: release-${{ inputs.ahead && format('ahead-{0}', github.ref) || ((github.ref_type == 'tag' || inputs.release) && 'publish' || format('dry-run-{0}', github.ref)) }}
+  cancel-in-progress: ${{ inputs.ahead == true }}
 
 permissions:
   contents: read
@@ -71,6 +89,13 @@ jobs:
       credentials: ${{ steps.v.outputs.credentials }}
       publish: ${{ steps.v.outputs.publish }}
       prerelease: ${{ steps.v.outputs.prerelease }}
+      ahead: ${{ steps.v.outputs.ahead }}
+      # The ahead run whose packages this run takes; empty means a full build.
+      reuse_run: ${{ steps.reuse.outputs.run_id }}
+    permissions:
+      contents: read
+      # To read earlier runs and their artifact lists.
+      actions: read
     # Only to see whether TELEGRAM_API_ID/HASH are set; the environment
     # deploys from main only (docs/decisions/release-secrets.md).
     environment: ${{ github.ref == 'refs/heads/main' && 'build-credentials' || '' }}
@@ -85,10 +110,25 @@ jobs:
           INPUT_RELEASE: ${{ inputs.release }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
           INPUT_EMBED: ${{ inputs.embed_credentials }}
+          INPUT_AHEAD: ${{ inputs.ahead }}
+          INPUT_AHEAD_DAY: ${{ inputs.ahead_day }}
           # Only "true"/"false" leave this step; the values never do.
           HAVE_SECRETS: ${{ secrets.TELEGRAM_API_ID != '' && secrets.TELEGRAM_API_HASH != '' }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
+          ahead=false
+          if [ "$INPUT_AHEAD" = true ]; then
+            [ "$GITHUB_REF_TYPE" = branch ] || { echo "::error::an ahead run builds a branch, not $GITHUB_REF"; exit 1; }
+            [ "$INPUT_RELEASE" != true ] || { echo "::error::choose ahead or release, not both"; exit 1; }
+            ahead=true
+          fi
+          if [ "$ahead" = true ]; then
+            [[ "$INPUT_AHEAD_DAY" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})$ ]] \
+              || { echo "::error::ahead needs ahead_day=YYYY-MM-DD, the UTC date the release will carry"; exit 1; }
+            # The release-notes commit will be the next one.
+            version="${BASH_REMATCH[1]}.$((10#${BASH_REMATCH[2]}))${BASH_REMATCH[3]}.$(($(git rev-list --count HEAD) + 1))"
+            embed=true
+            publish=false
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
             version="${GITHUB_REF_NAME#v}"
             embed=true
             publish=true
@@ -132,42 +172,56 @@ jobs:
             echo "prerelease=$([ "$INPUT_PRERELEASE" = true ] && [ "$publish" = true ] && echo true || echo false)"
             echo "embed=$embed"
             echo "credentials=$credentials"
+            echo "ahead=$ahead"
           } >> "$GITHUB_OUTPUT"
-          echo "Quill $version, tag v$version, credentials: $credentials, draft release: $publish"
+          echo "Quill $version, tag v$version, credentials: $credentials, draft release: $publish, ahead: $ahead"
+      - name: release-reuse unit tests
+        run: python3 -m unittest discover -s scripts -p 'test_release_reuse.py'
+      # A pushed tag always builds everything.
+      - name: look for an ahead run to reuse
+        id: reuse
+        if: github.event_name == 'workflow_dispatch' && steps.v.outputs.ahead != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE_VERSION: ${{ steps.v.outputs.version }}
+          REUSE_CREDENTIALS: ${{ steps.v.outputs.credentials }}
+          REUSE_RELEASE: ${{ steps.v.outputs.publish }}
+          REUSE_BRANCH: ${{ github.ref_name }}
+        run: |
+          python3 -I scripts/release-reuse.py \
+            || echo "### Full build: the reuse check failed to run" >> "$GITHUB_STEP_SUMMARY"
 
   # Each package builds the call library it ships for its own targets
-  # (quill-calls.yml), so no platform waits on another's. The library's Rust
-  # tests run here beside the packages, and the release waits for them.
-  calls-tests:
-    name: calls-tests
-    needs: prepare
-    uses: ./.github/workflows/quill-calls.yml
-    with:
-      mode: test
-
+  # (quill-calls.yml), so no platform waits on another's. With test_calls the
+  # same job runs the library's Rust tests before it uploads it, so a package
+  # only ever takes a tested library.
   linux:
     name: linux
     needs: prepare
+    if: needs.prepare.outputs.reuse_run == ''
     uses: ./.github/workflows/package-linux.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
       embed_credentials: ${{ needs.prepare.outputs.embed == 'true' }}
+      test_calls: true
     # TELEGRAM_API_ID/HASH live in the `build-credentials` environment.
     secrets: inherit
 
   windows:
     name: windows
     needs: prepare
+    if: needs.prepare.outputs.reuse_run == ''
     uses: ./.github/workflows/package-windows.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
       embed_credentials: ${{ needs.prepare.outputs.embed == 'true' }}
+      test_calls: true
     # TELEGRAM_API_ID/HASH live in the `build-credentials` environment.
     secrets: inherit
 
   macos:
     name: macos
-    needs: prepare
+    needs: [prepare, reuse-inputs]
     # The signing and notarization secrets live in the `release` environment,
     # which package-macos.yml's job uses; that job waits for the owner's
     # approval. A called job only sees environment secrets with `inherit`.
@@ -175,6 +229,11 @@ jobs:
     with:
       version: ${{ needs.prepare.outputs.version }}
       embed_credentials: ${{ needs.prepare.outputs.embed == 'true' }}
+      test_calls: true
+      # An ahead run stops at the unsigned program and the native libraries; a
+      # reusing run already holds them and only packages.
+      build_only: ${{ needs.prepare.outputs.ahead == 'true' }}
+      prebuilt: ${{ needs.prepare.outputs.reuse_run != '' }}
     secrets: inherit
 
   # Corresponding source for the shipped LGPL libraries (FFmpeg and the
@@ -182,6 +241,7 @@ jobs:
   sources:
     name: lgpl-sources
     needs: prepare
+    if: needs.prepare.outputs.reuse_run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -194,9 +254,236 @@ jobs:
           path: dist/sources/*
           if-no-files-found: error
 
+  # A reusing run takes the ahead run's files and uploads them again as its
+  # own, so the jobs after it and release-publish.sh find them where they
+  # always do. Outside reuse this job does nothing, but still succeeds: a
+  # skipped job here would skip `macos` too.
+  reuse-inputs:
+    name: reuse-inputs
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    env:
+      REUSE_RUN: ${{ needs.prepare.outputs.reuse_run }}
+    steps:
+      - uses: actions/checkout@v7
+        if: env.REUSE_RUN != ''
+      - uses: actions/download-artifact@v8
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-lgpl-sources
+          path: in/sources
+          run-id: ${{ env.REUSE_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-macos-exe
+          path: in/macos-exe
+          run-id: ${{ env.REUSE_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-macos-native
+          path: in/macos-native
+          run-id: ${{ env.REUSE_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-calls-macos-arm64
+          path: in/calls-macos
+          run-id: ${{ env.REUSE_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-flatpak-x86_64
+          path: in/flatpak-x86_64
+          run-id: ${{ env.REUSE_RUN }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-flatpak-aarch64
+          path: in/flatpak-aarch64
+          run-id: ${{ env.REUSE_RUN }}
+          github-token: ${{ github.token }}
+      - name: check the file names
+        if: env.REUSE_RUN != ''
+        run: |
+          check=scripts/release-reuse-check.sh
+          bash $check files in/sources LGPL-SOURCES.txt 'quill-source-ffmpeg-*.tar.xz' 'quill-source-tgcalls-*.tar.xz'
+          bash $check files in/macos-exe quill quill-webview
+          bash $check files in/macos-native macos-native.tar
+          bash $check has in/calls-macos lib/libquill_calls.dylib share/SOURCES.txt
+          bash $check files in/flatpak-x86_64 quill-linux-x86_64.flatpak
+          bash $check files in/flatpak-aarch64 quill-linux-aarch64.flatpak
+      - uses: actions/upload-artifact@v7
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-lgpl-sources
+          path: in/sources/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-macos-exe
+          path: in/macos-exe/
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-macos-native
+          path: in/macos-native/
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-calls-macos-arm64
+          path: in/calls-macos/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-flatpak-x86_64
+          path: in/flatpak-x86_64/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: env.REUSE_RUN != ''
+        with:
+          name: quill-flatpak-aarch64
+          path: in/flatpak-aarch64/*
+          if-no-files-found: error
+
+  reuse-linux:
+    name: reuse-linux (${{ matrix.arch }})
+    needs: prepare
+    if: needs.prepare.outputs.reuse_run != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: ubuntu-22.04 }
+          - { arch: aarch64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      # What the packaged quill needs from the system to start (package-linux.yml).
+      - name: apt dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            zlib1g libssl3 libgtk-3-0 libxkbcommon0 libxkbcommon-x11-0 \
+            libwebkit2gtk-4.1-0 libsoup-3.0-0 \
+            libwayland-client0 libxcb1 libx11-xcb1 libxcb-xkb1 libfontconfig1 \
+            libfreetype6 libasound2 libpulse0 libvulkan1 libdbus-1-3 \
+            libxcomposite1 libxdamage1 libxrandr2 libxtst6
+      - uses: actions/download-artifact@v8
+        with:
+          name: quill-linux-${{ matrix.arch }}-bundle
+          path: in
+          run-id: ${{ needs.prepare.outputs.reuse_run }}
+          github-token: ${{ github.token }}
+      - name: check the package
+        env:
+          WANT_VERSION: ${{ needs.prepare.outputs.version }}
+          WANT_CREDENTIALS: ${{ needs.prepare.outputs.credentials }}
+        run: bash scripts/release-reuse-check.sh linux in ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-linux-${{ matrix.arch }}-bundle
+          path: |
+            in/linux/quill-linux-${{ matrix.arch }}-bundle.tar.gz
+            in/linux/quill-linux-${{ matrix.arch }}-bundle.tar.gz.sha256
+            in/update/quill-linux-${{ matrix.arch }}
+          if-no-files-found: error
+
+  reuse-windows:
+    name: reuse-windows
+    needs: prepare
+    if: needs.prepare.outputs.reuse_run != ''
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: quill-windows-x86_64
+          path: in
+          run-id: ${{ needs.prepare.outputs.reuse_run }}
+          github-token: ${{ github.token }}
+      - name: check the packages
+        shell: pwsh
+        env:
+          WANT_VERSION: ${{ needs.prepare.outputs.version }}
+          WANT_CREDENTIALS: ${{ needs.prepare.outputs.credentials }}
+        run: scripts/release-reuse-check.ps1 -Dir in -Version $env:WANT_VERSION -Credentials $env:WANT_CREDENTIALS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-windows-x86_64
+          path: |
+            in/quill-windows-x86_64.zip
+            in/quill-windows-x86_64.zip.sha256
+            in/quill-windows-x86_64-setup.exe
+            in/quill-windows-x86_64-setup.exe.sha256
+          if-no-files-found: error
+
+  # The last job of an ahead run: its artifact is how a release knows this was
+  # one, for which version and with which login setting.
+  ahead-record:
+    name: ahead-record
+    needs: [prepare, linux, windows, macos, sources, flatpak-build]
+    if: >-
+      !cancelled() && needs.prepare.outputs.ahead == 'true'
+      && needs.linux.result == 'success'
+      && needs.windows.result == 'success' && needs.macos.result == 'success'
+      && needs.sources.result == 'success' && needs.flatpak-build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      CREDENTIALS: ${{ needs.prepare.outputs.credentials }}
+    steps:
+      - name: write the record
+        run: |
+          printf '{"version":"%s","credentials":"%s","commit":"%s"}\n' "$VERSION" "$CREDENTIALS" "$GITHUB_SHA" > ahead.json
+          echo "Ahead run for Quill $VERSION, login values: $CREDENTIALS, commit $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-ahead-${{ env.VERSION }}-${{ env.CREDENTIALS }}
+          path: ahead.json
+          if-no-files-found: error
+
   release:
     name: assemble release
-    needs: [prepare, calls-tests, linux, windows, macos, sources]
+    needs: [prepare, linux, windows, macos, sources, reuse-inputs, reuse-linux, reuse-windows]
+    # "skipped" counts only for the side reuse decided: the build jobs when an
+    # ahead run is reused, the reuse jobs in a full build.
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.ahead != 'true'
+      && needs.macos.result == 'success' && needs.reuse-inputs.result == 'success'
+      && ((needs.prepare.outputs.reuse_run == ''
+      && needs.linux.result == 'success'
+      && needs.windows.result == 'success' && needs.sources.result == 'success'
+      && needs.reuse-linux.result == 'skipped' && needs.reuse-windows.result == 'skipped')
+      || (needs.prepare.outputs.reuse_run != ''
+      && needs.linux.result == 'skipped'
+      && needs.windows.result == 'skipped' && needs.sources.result == 'skipped'
+      && needs.reuse-linux.result == 'success' && needs.reuse-windows.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # UPDATE_SIGNING_KEY signs the in-app update packages. The environment
@@ -376,17 +663,55 @@ jobs:
             echo "removed the partial draft for $TAG"
           fi
 
-  # Published releases are immutable, so the Flatpak bundles are built from
-  # the draft's tarballs and attached to the draft before the owner publishes.
-  flatpak:
-    name: flatpak
-    needs: [prepare, release]
-    if: needs.prepare.outputs.publish == 'true'
-    permissions:
-      contents: write
+  # The Flatpak bundles need only the two Linux tarballs, so they build beside
+  # the other packages.
+  flatpak-build:
+    name: flatpak-build
+    needs: [prepare, linux]
+    if: needs.prepare.outputs.publish == 'true' || needs.prepare.outputs.ahead == 'true'
     uses: ./.github/workflows/flatpak.yml
     with:
       tag: ${{ needs.prepare.outputs.tag }}
-      artifact: quill-release-${{ needs.prepare.outputs.tag }}
-    # The bundles are signed in the `update-signing` environment.
-    secrets: inherit
+      bundles: true
+
+  # Published releases are immutable, so the bundles are signed and attached
+  # to the draft before the owner publishes it.
+  flatpak:
+    name: flatpak (sign and attach)
+    needs: [prepare, release, flatpak-build]
+    # A reusing run has the ahead run's bundles (reuse-inputs) and builds none.
+    if: >-
+      !cancelled() && needs.prepare.outputs.publish == 'true' && needs.release.result == 'success'
+      && ((needs.prepare.outputs.reuse_run == '' && needs.flatpak-build.result == 'success')
+      || (needs.prepare.outputs.reuse_run != '' && needs.flatpak-build.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # UPDATE_SIGNING_KEY.
+    environment: update-signing
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: quill-flatpak-*
+          merge-multiple: true
+          path: bundles
+      - name: Sign the bundles
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: bash scripts/release-sign-updates.sh bundles "${TAG#v}" quill-linux-x86_64.flatpak quill-linux-aarch64.flatpak
+      - uses: actions/upload-artifact@v7
+        with:
+          name: quill-flatpak-signatures
+          path: bundles/*.sig
+          if-no-files-found: error
+      - name: Attach the bundles to the draft
+        run: |
+          [ "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ] \
+            || { echo "::error::$TAG is not a draft"; exit 1; }
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber bundles/quill-linux-x86_64.flatpak bundles/quill-linux-aarch64.flatpak \
+            bundles/quill-linux-x86_64.flatpak.sig bundles/quill-linux-aarch64.flatpak.sig

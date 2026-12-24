@@ -2,9 +2,10 @@ name: quill-calls
 # Builds libquill_calls (tgcalls + tg_owt behind Quill's C API,
 # docs/decisions/tgcalls-engine.md) on every platform we ship, loads it, and
 # uploads it. Runs on PRs that touch it. Each package workflow
-# (package-linux, package-macos, package-windows) calls it in build mode for
-# its own targets, so a package waits only for its own library and not for
-# the Rust tests; ci.yml and release.yml run those in test mode beside them.
+# (package-linux, package-macos, package-windows) calls it for its own
+# targets, so a package waits only for its own library. packaging.yml builds
+# it without the Rust tests, which ci.yml runs in test mode on pushes;
+# release.yml has the package's own job run them on the library it ships.
 on:
   pull_request:
     paths:
@@ -21,7 +22,7 @@ on:
         type: string
         default: ''
       mode:
-        description: "'build' uploads the library without the Rust tests (what a package waits for); 'test' runs the tests and uploads nothing; empty does both"
+        description: "'build' uploads the library without the Rust tests (what a package waits for); 'test' runs the tests and uploads nothing; anything else, or empty, tests and then uploads"
         type: string
         default: ''
   workflow_dispatch:

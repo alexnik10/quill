@@ -18,7 +18,7 @@ other branch or tag never sees these secrets. `release` also needs the owner
 the macOS package job until he clicks **Review deployments → Approve** on the
 run page. Release threads must not approve on his behalf.
 
-CI builds of `package-macos.yml` (from `ci.yml`) get no environment and stay
+CI builds of `package-macos.yml` (from `packaging.yml`) get no environment and stay
 ad-hoc signed, as before.
 
 A reusable workflow cannot take an environment from its caller, so the
@@ -80,8 +80,8 @@ or "latest" is not the newest verified release.
 Published releases are immutable (repository setting, 2026-11-22): no file
 on them can be added, replaced or removed, and their tag can't move. So
 everything is attached while the release is still a draft: `release.yml`
-uploads its files and its `flatpak` job attaches the Flatpak bundles, built
-from the draft's own tarballs.
+uploads its files and its `flatpak` job signs and attaches the Flatpak
+bundles, built from the same tarballs the draft holds.
 
 A draft can still be changed by anyone with write access. Publish with
 `scripts/release-publish.sh <tag>`, never the Publish button or

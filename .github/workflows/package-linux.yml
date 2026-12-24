@@ -1,6 +1,6 @@
 name: package-linux
 # Reusable: builds the UI plus native libs and assembles the relocatable Linux
-# package (docs/decisions/codex-linux-package.md). Called by ci.yml (no
+# package (docs/decisions/codex-linux-package.md). Called by packaging.yml (no
 # credentials) and release.yml (credentials embedded only when asked). The
 # calls job builds libquill_calls (quill-calls.yml) first, and the package
 # ships it.
@@ -13,6 +13,10 @@ on:
         default: ''
       embed_credentials:
         description: 'Compile the Telegram api_id/api_hash secrets into the binary'
+        type: boolean
+        default: false
+      test_calls:
+        description: 'Run the call library''s Rust tests on the library this package ships'
         type: boolean
         default: false
     secrets:
@@ -35,7 +39,7 @@ jobs:
     uses: ./.github/workflows/quill-calls.yml
     with:
       targets: linux-x86_64 linux-aarch64
-      mode: build
+      mode: ${{ inputs.test_calls && 'test-and-build' || 'build' }}
 
   linux-build:
     name: linux-build (${{ matrix.arch }})
@@ -60,9 +64,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux-package-${{ matrix.arch }}
-          # A credential build's target/ holds the embedded pair (dep-info
-          # records env values): never save it to the shared cache.
-          save-if: ${{ !inputs.embed_credentials }}
+          # Never saved: too large for the cache, and a credential build's
+          # target/ holds the embedded pair (dep-info records env values).
+          save-if: false
       - name: apt dependencies
         run: |
           sudo apt-get update
@@ -112,6 +116,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux-native-${{ matrix.arch }}
+          save-if: false
       - name: apt dependencies
         run: |
           sudo apt-get update
@@ -123,18 +128,24 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: native/prefix
-          key: tdlib-linux-${{ runner.arch }}-${{ hashFiles('src/pins.rs', 'scripts/build-tdlib.sh', 'native/patches/*') }}
+          key: tdlib-linux-so-${{ runner.arch }}-${{ hashFiles('src/pins.rs', 'scripts/build-tdlib.sh', 'native/patches/*') }}
       - name: build TDLib
         if: steps.tdlib-cache.outputs.cache-hit != 'true'
         env:
           TDLIB_BUILD_TARGET: tdjson tdjson_static
         run: bash scripts/build-tdlib.sh
+      # Quill loads libtdjson.so at run time; the static libraries are most of
+      # the prefix and nothing uses them. The build still needs the static
+      # target (cmake --install asks for it), so they go after it.
+      - name: drop the static TDLib libraries
+        if: steps.tdlib-cache.outputs.cache-hit != 'true'
+        run: find native/prefix -type f -name '*.a' -delete
       - name: save TDLib build
         if: steps.tdlib-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: native/prefix
-          key: tdlib-linux-${{ runner.arch }}-${{ hashFiles('src/pins.rs', 'scripts/build-tdlib.sh', 'native/patches/*') }}
+          key: tdlib-linux-so-${{ runner.arch }}-${{ hashFiles('src/pins.rs', 'scripts/build-tdlib.sh', 'native/patches/*') }}
       # In-process video (docs/decisions/codex-video-cross-platform.md):
       # FFmpeg (LGPL, shared) with the ffmpeg/ffprobe programs + the quillvideo shim.
       - name: restore FFmpeg build

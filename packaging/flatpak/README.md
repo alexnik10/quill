@@ -39,9 +39,10 @@ linked from `main` and a new one exists there only after the merge.
 
 ## Quill's own repository
 
-Each published release runs `flatpak.yml`, which
-builds the manifest for both CPUs, attaches `quill-linux-<arch>.flatpak` to the
-release and asks the site to rebuild. The Pages job runs
+Each release runs `flatpak.yml`, which builds the manifest for both CPUs as
+soon as the Linux tarballs exist. `release.yml` then signs
+`quill-linux-<arch>.flatpak` and attaches them to the draft. Publishing asks
+the site to rebuild. The Pages job runs
 `scripts/site-flatpak-repo.sh`: it imports the latest release's bundles into a
 fresh OSTree repo signed with `FLATPAK_GPG_KEY`, and publishes
 

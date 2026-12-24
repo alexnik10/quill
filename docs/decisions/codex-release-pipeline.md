@@ -22,8 +22,9 @@ is on `main`.
 - `package-linux.yml`, `package-windows.yml`, `package-macos.yml`: reusable
   (`workflow_call`) packaging workflows. Linux and Windows are the former
   `ci.yml` jobs moved verbatim (same job ids, so the Rust caches carry over),
-  plus the credential input. `ci.yml` calls all three on every PR without
-  secrets (none is a required check; the required checks are unchanged).
+  plus the credential input. `packaging.yml` calls all three from `main` every
+  few hours when code changed, or by hand, without secrets (none is a required
+  check).
   `release.yml` calls them with `embed_credentials`.
 - `release.yml`: `prepare` (version = tag or input, must equal `Cargo.toml`;
   credential mode), the three package workflows, `lgpl-sources`, and
@@ -40,6 +41,78 @@ is on `main`.
   `GITHUB_TOKEN` do start workflows (it is one of the two documented
   exceptions), so the Pages workflow can listen with
   `on: repository_dispatch: types: [site-refresh]`.
+
+## Flatpak bundles
+
+`flatpak-build` calls `flatpak.yml` as soon as both Linux packages are done. It
+builds from those two tarballs and a `SHA256SUMS.txt` made from their
+checksum files, with read access only. The `flatpak` job waits for the draft,
+signs the bundles (`update-signing`) and attaches them.
+
+## Building a release ahead
+
+Almost all of a release is one compile of Quill, and the version and login
+values are compiled in. So the packages can be built before the release notes
+are written, as long as the run that builds them already knows both.
+
+Routine: merge the last PR, start the ahead run, write the notes, commit them
+to `main` as one commit, and start the release once the ahead run has passed.
+
+```sh
+gh workflow run release.yml --ref main -f ahead=true -f ahead_day=YYYY-MM-DD
+gh workflow run release.yml --ref main -f release=true
+```
+
+`ahead_day` is the UTC date of the notes commit (UTC changes day at 18:00
+Central). An ahead run sets the version to that day and the commit count plus
+one, embeds the login values, and runs everything except Mac signing, assembly
+and publishing. It creates no tag or draft, uses neither the `release` nor the
+`update-signing` environment, and a newer ahead run on the same branch cancels
+it. Its last job uploads `quill-ahead-<version>-<embedded|none>`.
+
+A release reuses an ahead run only when `scripts/release-reuse.py` confirms all
+of these:
+
+- workflow `release.yml`, event `workflow_dispatch`, this repository (no fork);
+- branch `main`, conclusion success;
+- it recorded this exact version with the login values embedded;
+- its commit is an ancestor of the release commit, and only files under
+  `release-notes/` differ;
+- every artifact the release needs exists and has not expired.
+
+Anything else, including an API error, means a full build, with the reasons in
+the job summary. A pushed tag always builds everything. A dry run makes the
+same decision for its own branch and login setting; a release takes no input
+that changes the conditions.
+
+A reusing run checks the downloaded packages (file names, checksums, version,
+embedded-login status; the Mac program in `macos-package` as before), uploads
+them again under the same names, then signs, assembles and attaches as usual.
+
+Two notes commits, a merge in between, or a different UTC date give another
+version or other files, so the release builds everything.
+
+The unsigned Mac program and libraries are kept for 3 days, the packages for
+the repository's default (90 days), as in a release run. An ahead run that is
+never released leaves one more copy of packages with the login values.
+
+Two things the conditions cannot see:
+
+- Changed `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` secrets. The record and the
+  packages only say that values are embedded. After changing them, start a new
+  ahead run.
+- A damaged artifact. The checks after the download stop the release, and the
+  next run picks the same ahead run again. Delete that ahead run, and the
+  release builds everything.
+
+`release-notes/` must stay out of the build: if the program ever compiles it
+in, ahead packages would miss it.
+
+## One call library build
+
+A release builds libquill_calls once for each target, inside the package
+workflow (`test_calls`), and that job runs the Rust tests on it before the
+upload. It finishes well before the Quill compile beside it.
 
 ## Release assets
 

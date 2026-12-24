@@ -1,11 +1,12 @@
 # Builds the Flatpak manifest (packaging/flatpak) in the Flatpak build
 # container, lints it with flatpak-builder-lint, and checks the installed app
 # starts and finds every library. Pull requests build the release the
-# manifest names. The release workflow calls it on each new draft release
-# (`artifact`): it builds from that draft's tarballs and attaches the
-# bundles (quill-linux-<arch>.flatpak) to the draft, because published
-# releases are immutable. The site serves them as Quill's own Flatpak repo
-# after publishing (scripts/site-flatpak-repo.sh).
+# manifest names. The release workflow calls it as soon as the Linux
+# packages are done (`bundles`): it builds from those two tarballs, beside
+# the other platforms' packages. release.yml signs the bundles
+# (quill-linux-<arch>.flatpak) and attaches them to the draft, because
+# published releases are immutable. The site serves them as Quill's own
+# Flatpak repo after publishing (scripts/site-flatpak-repo.sh).
 name: flatpak
 
 on:
@@ -22,24 +23,23 @@ on:
         required: false
         default: ""
   workflow_call:
-    secrets:
-      UPDATE_SIGNING_KEY:
-        required: false
     inputs:
       tag:
-        description: The draft release to build and attach the bundles to
+        description: The release being built (vYEAR.MONTHDAY.COMMITS)
         type: string
         required: true
-      artifact:
-        description: The release workflow's artifact holding the draft's files
-        type: string
-        required: true
+      bundles:
+        description: Build from this run's quill-linux-<arch>-bundle artifacts
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# A call from the release workflow has its own group: another run on the
+# same branch must not cancel a release's bundles.
 concurrency:
-  group: flatpak-${{ github.ref }}
+  group: flatpak-${{ inputs.bundles && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -64,7 +64,7 @@ jobs:
       APP_ID: io.github.shinycake.Quill
       MANIFEST: packaging/flatpak/io.github.shinycake.Quill.yml
       TAG: ${{ inputs.tag }}
-      ARTIFACT: ${{ inputs.artifact }}
+      BUNDLES: ${{ inputs.bundles && '1' || '' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -80,14 +80,33 @@ jobs:
           flatpak list --runtime --columns=ref
 
       - uses: actions/download-artifact@v8
-        if: env.ARTIFACT != ''
+        if: env.BUNDLES != ''
         with:
-          name: ${{ env.ARTIFACT }}
-          path: ${{ runner.temp }}/release
+          name: quill-linux-x86_64-bundle
+          path: ${{ runner.temp }}/linux-x86_64
+      - uses: actions/download-artifact@v8
+        if: env.BUNDLES != ''
+        with:
+          name: quill-linux-aarch64-bundle
+          path: ${{ runner.temp }}/linux-aarch64
+
+      # The same two files the release job ships, checked against the
+      # checksums their package jobs wrote.
+      - name: Collect the Linux tarballs and their checksums
+        if: env.BUNDLES != ''
+        run: |
+          out="$RUNNER_TEMP/release-out"
+          mkdir -p "$out"
+          for arch in x86_64 aarch64; do
+            name="quill-linux-$arch-bundle.tar.gz"
+            (cd "$RUNNER_TEMP/linux-$arch/linux" && sha256sum -c "$name.sha256")
+            cp "$RUNNER_TEMP/linux-$arch/linux/$name" "$out/"
+            cat "$RUNNER_TEMP/linux-$arch/linux/$name.sha256" >> "$out/SHA256SUMS.txt"
+          done
 
       - name: Point the manifest at this release
         if: env.TAG != ''
-        run: bash packaging/flatpak/bump.sh "$TAG" ${ARTIFACT:+"$RUNNER_TEMP/release/release-out"}
+        run: bash packaging/flatpak/bump.sh "$TAG" ${BUNDLES:+"$RUNNER_TEMP/release-out"}
 
       # Screenshots are linked from main, so a pull request that adds or
       # changes one cannot reach it yet: pull requests skip the URL check.
@@ -143,38 +162,3 @@ jobs:
           fi
           # Quill finds its helpers beside its real path, not /app/bin.
           run --command=sh "$APP_ID" -c 'readlink -f /app/bin/quill' | grep -qx /app/lib/quill/quill
-
-  publish:
-    name: sign and attach the bundles to the draft release
-    needs: flatpak
-    if: inputs.artifact != ''
-    runs-on: ubuntu-latest
-    # UPDATE_SIGNING_KEY; the caller passes `secrets: inherit`.
-    environment: update-signing
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ inputs.tag }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: quill-flatpak-*
-          merge-multiple: true
-          path: bundles
-      - name: Sign the bundles
-        env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: bash scripts/release-sign-updates.sh bundles "${TAG#v}" quill-linux-x86_64.flatpak quill-linux-aarch64.flatpak
-      - uses: actions/upload-artifact@v7
-        with:
-          name: quill-flatpak-signatures
-          path: bundles/*.sig
-          if-no-files-found: error
-      - name: Attach the bundles to the draft
-        run: |
-          [ "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ] \
-            || { echo "::error::$TAG is not a draft"; exit 1; }
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber bundles/quill-linux-x86_64.flatpak bundles/quill-linux-aarch64.flatpak \
-            bundles/quill-linux-x86_64.flatpak.sig bundles/quill-linux-aarch64.flatpak.sig

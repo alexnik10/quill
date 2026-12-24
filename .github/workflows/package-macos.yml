@@ -21,6 +21,18 @@ on:
         description: 'Compile the Telegram api_id/api_hash secrets into the binary'
         type: boolean
         default: false
+      test_calls:
+        description: 'Run the call library''s Rust tests on the library this package ships'
+        type: boolean
+        default: false
+      build_only:
+        description: 'Stop before packaging: no signing, no `release` environment (release.yml ahead runs)'
+        type: boolean
+        default: false
+      prebuilt:
+        description: 'Package what this run already holds: the program and libraries of an ahead run'
+        type: boolean
+        default: false
     secrets:
       TELEGRAM_API_ID:
         required: false
@@ -53,13 +65,15 @@ jobs:
   # The call library this package ships (docs/decisions/tgcalls-engine.md).
   calls:
     name: calls
+    if: ${{ !inputs.prebuilt }}
     uses: ./.github/workflows/quill-calls.yml
     with:
       targets: macos-arm64
-      mode: build
+      mode: ${{ inputs.test_calls && 'test-and-build' || 'build' }}
 
   macos-build:
     name: macos-build
+    if: ${{ !inputs.prebuilt }}
     # The Telegram credentials live in the `build-credentials` environment,
     # which deploys from main only; the caller passes `secrets: inherit`.
     environment: ${{ inputs.embed_credentials && github.ref == 'refs/heads/main' && 'build-credentials' || '' }}
@@ -75,7 +89,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: macos-package
-          save-if: ${{ !inputs.embed_credentials }}
+          # Never saved: the cache is for the jobs pull requests wait for.
+          save-if: false
       - name: Metal toolchain
         run: bash scripts/ensure-metal-toolchain.sh
       # The secrets reach only this step, as compile-time env read by
@@ -100,6 +115,7 @@ jobs:
 
   macos-native:
     name: macos-native
+    if: ${{ !inputs.prebuilt }}
     runs-on: macos-15
     timeout-minutes: 120
     steps:
@@ -174,6 +190,13 @@ jobs:
   macos-package:
     name: macos-package
     needs: [calls, macos-build, macos-native]
+    # "skipped" is accepted only for a prebuilt run.
+    if: >-
+      !cancelled() && !inputs.build_only
+      && ((!inputs.prebuilt && needs.calls.result == 'success'
+      && needs.macos-build.result == 'success' && needs.macos-native.result == 'success')
+      || (inputs.prebuilt && needs.calls.result == 'skipped'
+      && needs.macos-build.result == 'skipped' && needs.macos-native.result == 'skipped'))
     # Release builds (a version is set) on main run in the protected `release`
     # environment, which holds the MACOS_* signing and notarization secrets and
     # waits for the owner's approval. The caller must pass `secrets: inherit`:
@@ -293,10 +316,12 @@ jobs:
           spctl --assess --type execute --verbose=4 dist/Quill.app
       - name: run from the bundle
         env:
+          WANT_VERSION: ${{ inputs.version }}
           WANT_EMBED: ${{ inputs.embed_credentials && secrets.TELEGRAM_API_ID != '' && secrets.TELEGRAM_API_HASH != '' }}
         run: |
           exe=dist/Quill.app/Contents/MacOS/quill
           "$exe" --version
+          [ -z "$WANT_VERSION" ] || test "$("$exe" --version)" = "Quill $WANT_VERSION"
           test "$("$exe" --build-info)" = ui
           test "$("$exe" --release-asset-name)" = quill-macos-aarch64
           got="$("$exe" --embedded-credentials)"
