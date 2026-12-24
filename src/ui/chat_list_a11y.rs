@@ -155,10 +155,13 @@ impl QuillApp {
             if first_row.is_none() {
                 first_row = Some((idx, row));
             }
-            if first_overlapping.is_none() && bottom > scroll_top {
+            if first_overlapping.is_none() && bottom > scroll_top && top < viewport_bottom {
                 first_overlapping = Some((idx, row));
             }
-            if first_midpoint.is_none() && (top + bottom) * 0.5 >= scroll_top {
+            if first_midpoint.is_none()
+                && (top + bottom) * 0.5 >= scroll_top
+                && top < viewport_bottom
+            {
                 first_midpoint = Some((idx, row));
             }
         }
@@ -289,6 +292,26 @@ impl QuillApp {
         self.notify_sidebar(cx);
     }
 
+    /// Whether a lock screen, kit dialog, menu bar, context menu, modal/popup
+    /// overlay covering the sidebar (`sidebar_blocking_layer_open`), Settings,
+    /// onboarding, call overlay, disk screen, reaction selector, or main menu
+    /// grid is open and must block sidebar chat-list, folder-tab, and
+    /// stories-strip actions.
+    pub(super) fn sidebar_overlay_blocked(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.shortcut_blocked(window, cx)
+            || self.sidebar_blocking_layer_open()
+            || self.settings.open()
+            || self.first_run_active()
+            || self.call_overlay_open()
+            || self.shows_disk_screen()
+            || self.pickers.media_panel.selector_anchor().is_some()
+            || self.main_menu_grid_open()
+    }
+
     /// Whether `#chat-rows` is currently active, unobscured by a modal/viewer/
     /// menu/Settings overlay, and still contains `row`. Direct AccessKit row
     /// actions bypass pointer hit-testing, so every handler checks this inside
@@ -299,9 +322,7 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        !self.shortcut_blocked(window, cx)
-            && !self.context_menu_open()
-            && !self.settings.open()
+        !self.sidebar_overlay_blocked(window, cx)
             && self.chat_list.tab == SidebarTab::Chats
             && !self.newsfeed.is_open()
             && !self.search_is_open()

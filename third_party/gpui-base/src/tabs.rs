@@ -1165,21 +1165,24 @@ mod tests {
         }
 
         impl Render for CallbackHarness {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
                 let mut order: Vec<usize> = (0..4).collect();
                 if self.reversed {
                     order.reverse();
                 }
                 let set_positions = self.set_positions;
                 let tabs = order.into_iter().map(|ix| {
-                    let activated = self.activated.clone();
                     Tab::new(("cb-tab", ix))
                         .debug_selector(move || format!("cb-tab-{ix}"))
                         .size(px(20.))
                         .selected(self.selected == ix)
                         .disabled(ix == 2)
                         .when(set_positions, |tab| tab.set_position(ix + 1, 4))
-                        .on_click(move |_, _, _| activated.borrow_mut().push(ix))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.selected = ix;
+                            this.activated.borrow_mut().push(ix);
+                            cx.notify();
+                        }))
                 });
                 let focused = self.focused.clone();
                 let parent_right_clicks = self.parent_right_clicks.clone();
@@ -1321,6 +1324,18 @@ mod tests {
             f.vcx.update(|window, cx| window.draw(cx).clear(cx));
             assert_eq!(*f.activated.borrow(), vec![3]);
             assert!(f.focused.borrow().is_empty());
+
+            // Blurring out of the tab list clears `last_focused`, so Tab-reentering
+            // the same tab (`3`) fires `on_focus_tab` with `[3]`.
+            f.vcx.update(|window, cx| {
+                f.before.focus(window, cx);
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+            f.vcx.update(|window, cx| window.focus_next(cx));
+            f.vcx.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(*f.focused.borrow(), vec![3]);
+            f.focused.borrow_mut().clear();
 
             // AccessKit Action::Focus on another tab DOES fire `on_focus_tab`
             // with its logical index.

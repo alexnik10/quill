@@ -282,7 +282,7 @@ impl Element for ScrollFollowTop {
         let max_y = if viewport_h > px(0.) {
             (self.content_height - viewport_h).max(px(0.))
         } else {
-            self.scroll.max_offset().y
+            self.scroll.max_offset().y.max(px(0.))
         };
         let offset_y = self.scroll.offset().y.clamp(-max_y, px(0.));
         let collapsed = collapse_due(-f32::from(offset_y), self.revealing);

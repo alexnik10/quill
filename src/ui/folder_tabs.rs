@@ -149,6 +149,31 @@ fn folder_tab_menu_target(kind: FolderSlotKind) -> Option<FolderTabTarget> {
     }
 }
 
+/// Block roving tab navigation and keyboard activation while a hand-drawn
+/// overlay, viewer, menu, or Settings covers the sidebar. GPUI dispatches
+/// keybinding actions (`Escape` / `CancelSearch`, viewer `Left`/`Right`/`Space`,
+/// `Shift+F10`) before `dispatch_key_down_up_event`, so stopping propagation in
+/// Capture leaves overlay/viewer actions intact while blocking both
+/// `gpui_base::Tabs`'s Bubble `on_key_down` and `Div`'s `Enter`/`Space`
+/// keyboard click activation.
+fn block_folder_tabs_key_under_overlay(
+    this: &mut QuillApp,
+    event: &KeyDownEvent,
+    window: &mut Window,
+    cx: &mut Context<QuillApp>,
+) {
+    if !event.keystroke.modifiers.modified()
+        && matches!(
+            event.keystroke.key.as_str(),
+            "left" | "right" | "up" | "down" | "home" | "end" | "enter" | "space"
+        )
+        && this.sidebar_overlay_blocked(window, cx)
+    {
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+}
+
 /// Attach the `ShowContextMenu` (`Shift+F10`) handler for a folder tab or
 /// rail item. Always attached (even when `menu_target` is `None` for
 /// Unread/Archived) so `Shift+F10` on a tab without a menu stays a clean
@@ -339,7 +364,12 @@ fn folder_rail_item(
         .gap(px(4.))
         .cursor_pointer()
         .pressable(cx.theme())
-        .on_click(cx.listener(move |this, _, _, cx| this.select_folder_slot(kind, cx)))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if this.sidebar_overlay_blocked(window, cx) {
+                return;
+            }
+            this.select_folder_slot(kind, cx);
+        }))
         .when_some(menu_target, |this, target| {
             this.on_mouse_down(
                 MouseButton::Right,
@@ -609,6 +639,7 @@ impl QuillApp {
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
+                    .capture_key_down(cx.listener(block_folder_tabs_key_under_overlay))
                     .on_scroll(cx.listener(|this, _, _, cx| this.notify_sidebar(cx)))
                     .child(self.folder_tab_bar(
                         &slots,
@@ -703,10 +734,13 @@ impl QuillApp {
                     this.reorder_folder_slot(&reorder_kinds, from, to, cx);
                 });
             })
-            .on_click(move |ix, _window, cx| {
+            .on_click(move |ix, window, cx| {
                 if let Some(kind) = kinds.get(*ix).copied() {
                     let clicked = *ix;
                     let _ = weak.update(cx, |this, cx| {
+                        if this.sidebar_overlay_blocked(window, cx) {
+                            return;
+                        }
                         this.folders.tabs_revealed.set(Some(RevealKey {
                             selected: clicked,
                             tab_count,
@@ -812,6 +846,7 @@ impl QuillApp {
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&rail_scroll)
+            .capture_key_down(cx.listener(block_folder_tabs_key_under_overlay))
             .on_scroll(cx.listener(|this, _, _, cx| this.notify_sidebar(cx)))
             .on_focus_tab({
                 let scroll = rail_scroll.clone();

@@ -526,7 +526,22 @@ fn tab_bar_right_clicking_clipped_unfocused_tab_opens_menu_without_scrolling(
     // Context menu opened for the clipped tab: clicking its item reports
     // `clipped_ix`, restores focus to `before` (proving the right-click never
     // moved focus onto the tab), and keeps scroll at `0`.
-    let item = point(click_pos.x + px(24.), click_pos.y + px(17.));
+    let menu_tree = vcx.update(|window, cx| {
+        window.set_a11y_forced(true);
+        window.draw(cx).clear(cx);
+        window
+            .a11y_tree_snapshot()
+            .expect("a11y tree snapshot with open tab context menu")
+    });
+    let item = menu_tree
+        .nodes
+        .iter()
+        .find(|node| {
+            node.role == gpui_kit::Role::MenuItem && node.label.as_deref() == Some("Close")
+        })
+        .and_then(|node| node.bounds)
+        .expect("Close MenuItem bounds")
+        .center();
     vcx.simulate_mouse_move(item, None, Modifiers::default());
     vcx.simulate_click(item, Modifiers::default());
     settle_a11y_frames(vcx);

@@ -108,17 +108,16 @@ pub(super) struct StoryStripState {
     /// Last laid-out window bounds of `#story-tray`, for keyboard context-menu
     /// anchoring without `RefCell`.
     pub tray_bounds: Rc<Cell<Bounds<Pixels>>>,
-    /// Focus-in / focus-out subscriptions on `focus_story_tray` so cached
-    /// `AppSlice::Sidebar` invalidates cleanly and reveals the active tile on
-    /// keyboard entry.
-    _focus_story_tray_subs: [Subscription; 2],
+    /// Focus-in subscription on `focus_story_tray` so cached `AppSlice::Sidebar`
+    /// invalidates cleanly and reveals the active tile on keyboard entry.
+    _focus_story_tray_sub: Subscription,
 }
 
 impl StoryStripState {
     pub(super) fn new(window: &mut Window, cx: &mut Context<QuillApp>) -> Self {
         let story_compact_focus = cx.focus_handle().tab_stop(true);
         let focus_story_tray = cx.focus_handle().tab_stop(true);
-        let focus_story_tray_subs = install_story_tray_focus(&focus_story_tray, window, cx);
+        let focus_story_tray_sub = install_story_tray_focus(&focus_story_tray, window, cx);
         Self {
             tiles: Vec::new(),
             tiles_key: None,
@@ -131,7 +130,7 @@ impl StoryStripState {
             focus_story_tray,
             active_tile: None,
             tray_bounds: Rc::new(Cell::new(Bounds::default())),
-            _focus_story_tray_subs: focus_story_tray_subs,
+            _focus_story_tray_sub: focus_story_tray_sub,
         }
     }
 }
@@ -140,22 +139,14 @@ fn install_story_tray_focus(
     handle: &FocusHandle,
     window: &mut Window,
     cx: &mut Context<QuillApp>,
-) -> [Subscription; 2] {
-    let on_in = cx.on_focus_in(handle, window, |this, window, cx| {
+) -> Subscription {
+    cx.on_focus_in(handle, window, |this, window, cx| {
         this.defer_screen_in(window, cx, |this, window, cx| {
             this.in_window_scope(None, cx, |this, cx| {
                 this.story_tray_focus_in(window, cx);
             });
         });
-    });
-    let on_out = cx.on_focus_out(handle, window, |this, _, window, cx| {
-        this.defer_screen_in(window, cx, |this, _, cx| {
-            this.in_window_scope(None, cx, |this, cx| {
-                this.notify_sidebar(cx);
-            });
-        });
-    });
-    [on_in, on_out]
+    })
 }
 
 impl QuillApp {
@@ -299,19 +290,6 @@ impl QuillApp {
             self.stories.strip.active_tile = Some(chat_id);
             self.reveal_story_tile(index);
         }
-    }
-
-    /// Whether a lock screen, kit dialog, menu bar, context menu, modal/popup
-    /// overlay (`ESC_LAYERS` outside `MENU_BAR_OPEN_LAYERS`), or Settings
-    /// covers the window and must block sidebar tab / stories-strip actions.
-    pub(super) fn sidebar_overlay_blocked(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        self.shortcut_blocked(window, cx)
-            || self.menu_bar_blocking_layer_open()
-            || self.settings.open()
     }
 
     fn story_tray_move(
@@ -641,6 +619,7 @@ impl QuillApp {
                     .inset_0()
                     .size_full(),
                 )
+                .debug_selector(|| "story-tray".into())
                 .role(gpui_kit::Role::Toolbar)
                 .aria_orientation(gpui_kit::accesskit::Orientation::Horizontal)
                 .aria_label(tr(keys::Q_MEDIA_STORIES))

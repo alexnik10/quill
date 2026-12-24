@@ -1,7 +1,9 @@
-//! Screen-reader accessible names for chat-list rows (`session_chat_row`,
-//! `archive-row`, `archive-bar`, `community-row`), following Unigram's flat
-//! 9-segment order while matching Quill's visual badges, reactions, and secret
-//! chat previews.
+//! Screen-reader accessible names for the chat-list sidebar: chat-list rows
+//! (`session_chat_row`, `archive-row`, `archive-bar`, `community-row`,
+//! following Unigram's flat 9-segment order while matching Quill's visual
+//! badges, reactions, and secret chat previews), folder tabs / rail
+//! (`format_folder_tab_label`), and the stories strip
+//! (`format_story_compact_label`, `format_story_tile_label`).
 #![deny(clippy::indexing_slicing)]
 
 use crate::display_text;

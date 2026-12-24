@@ -793,6 +793,26 @@ fn folder_tab_label_formats_plain_unread_and_muted_counts() {
         "News, 2 unread, Muted"
     );
     assert_eq!(
+        format_folder_tab_label(
+            "News",
+            Some(FolderBadge {
+                count: 0,
+                muted: true
+            })
+        ),
+        "News"
+    );
+    assert_eq!(
+        format_folder_tab_label(
+            "News",
+            Some(FolderBadge {
+                count: -1,
+                muted: true
+            })
+        ),
+        "News"
+    );
+    assert_eq!(
         format_folder_tab_label("  \u{202A}News\nfeed\u{202C}  ", None),
         "News feed"
     );
@@ -820,7 +840,7 @@ fn story_compact_and_tile_labels_cover_all_states() {
     assert_eq!(format_story_compact_label(3, 1), "Stories, 3, 1 unseen");
     assert_eq!(format_story_compact_label(4, 2), "Stories, 4, 2 unseen");
 
-    // Own empty placeholder vs own active story.
+    // Own empty placeholder vs own active story (unseen and viewed).
     assert_eq!(
         format_story_tile_label(&StoryTileA11yInput {
             title: "My Story",
@@ -838,6 +858,18 @@ fn story_compact_and_tile_labels_cover_all_states() {
             title: "My Story",
             own: true,
             has_active_story: true,
+            unread_count: 0,
+            has_close_friends: false,
+            has_live: false,
+            upload: StoryTileUploadView::None,
+        }),
+        "My Story"
+    );
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: "My Story",
+            own: true,
+            has_active_story: true,
             unread_count: 1,
             has_close_friends: true,
             has_live: false,
@@ -846,7 +878,19 @@ fn story_compact_and_tile_labels_cover_all_states() {
         "My Story, unseen, Close friends"
     );
 
-    // Peer tile with multiple unseen stories and live flag.
+    // Peer tile with viewed story vs multiple unseen stories and live flag.
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: "Alice",
+            own: false,
+            has_active_story: true,
+            unread_count: 0,
+            has_close_friends: false,
+            has_live: false,
+            upload: StoryTileUploadView::None,
+        }),
+        "Alice"
+    );
     assert_eq!(
         format_story_tile_label(&StoryTileA11yInput {
             title: "Alice",
