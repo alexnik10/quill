@@ -1,7 +1,7 @@
 //! Connect driver: a caption chosen for a media message that is still being
 //! sent (`crate::composer::deferred_caption`).
 use super::*;
-use crate::composer::{DeferredCaption, has_editable_caption, set_caption};
+use crate::composer::{DeferredCaption, FormattedText, has_editable_caption, set_caption};
 use crate::telegram::envelope::{EnvelopePayload, MessagesPayload};
 
 /// How a message that was being sent ended.
@@ -48,7 +48,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     pub fn edit_pending_caption(
         &mut self,
         edit: &ComposerEdit,
-        text: &str,
+        text: impl Into<FormattedText>,
     ) -> Result<(), ConnectSendError> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
@@ -62,8 +62,8 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !pending_media {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let caption = text.trim();
-        self.check_caption_length(caption)?;
+        let caption = text.into().trimmed();
+        self.check_caption_length(&caption.text)?;
         let shown = self
             .session
             .loaded_message(edit.chat_id, edit.message_id)
@@ -80,13 +80,13 @@ impl<S: JsonSender> ConnectDriver<S> {
         deferred.push(DeferredCaption {
             chat_id: edit.chat_id,
             message_id: edit.message_id,
-            text: caption.to_string(),
+            text: caption.clone(),
             caption_above: edit.caption_above,
             previous,
         });
         self.session
             .edit_loaded_message(edit.chat_id, edit.message_id, |message| {
-                set_caption(&mut message.content, caption);
+                set_caption(&mut message.content, &caption);
             });
         Ok(())
     }
@@ -146,7 +146,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.session.edit_loaded_message(chat_id, new, |message| {
             set_caption(&mut message.content, &deferred.text);
         });
-        if sent_text.as_deref() != Some(deferred.text.as_str())
+        if sent_text.map(|sent| sent.canonical()) != Some(deferred.text.canonical())
             && self.edit_snapshot(&edit, &deferred.text).is_err()
         {
             // The server never got the caption: the row shows the one it

@@ -128,6 +128,7 @@ fn an_edit_holds_the_marked_chat_and_keeps_its_text(cx: &mut TestAppContext) {
                 caption_above: false,
                 media_edit: Default::default(),
                 link_preview: Default::default(),
+                own_preview_url: String::new(),
             };
             app.chat_ui.enter_edit(edit, String::new(), None);
             app.set_composer_markup("rewritten", window, cx);

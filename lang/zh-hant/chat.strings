@@ -520,7 +520,6 @@
 "qll_chat_partly_sent" = "只送出了 {sent} 則訊息，一共 {total} 則。其他還留在這裡，你可以再送一次。";
 "qll_chat_could_not_hide_the_announcement" = "沒辦法隱藏公告";
 "qll_chat_sticker_suggestions_close" = "關閉貼圖建議";
-"qll_chat_preparing_the_video" = "正在準備影片…";
 "qll_chat_could_not_load_join_requests" = "載入不了加入申請。";
 "qll_chat_send_or_remove_the_attachments_before" = "編輯訊息前，請先傳送或移除附件。";
 "qll_chat_the_draft_changed_the_ai_answer" = "草稿改了，所以沒有套用 AI 的結果。";

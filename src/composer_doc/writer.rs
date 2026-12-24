@@ -99,6 +99,17 @@ impl<'a> Markup<'a> {
         let mut spans: Vec<DocSpan> = doc
             .spans
             .iter()
+            // Markup has one quote, and a date is a link to its time.
+            .map(|span| {
+                let tag = match &span.tag {
+                    ComposerTag::ExpandableQuote => ComposerTag::Quote,
+                    ComposerTag::Date(unix, _) => {
+                        ComposerTag::Link(crate::composer::date_link(*unix))
+                    }
+                    other => other.clone(),
+                };
+                DocSpan::new(span.range.clone(), tag)
+            })
             .filter_map(|span| {
                 let range = snap_out_of_emoji(&doc.emoji, span.range.clone());
                 // Off a char boundary means an edit left the span stale:
@@ -392,7 +403,11 @@ impl<'a> Markup<'a> {
             ComposerTag::Spoiler => "||".into(),
             ComposerTag::Code => "`".into(),
             ComposerTag::Link(_) | ComposerTag::Mention(_) => "[".into(),
-            ComposerTag::Pre(_) | ComposerTag::Quote => String::new(),
+            // Rewritten in `new`, or block syntax written around the lines.
+            ComposerTag::Pre(_)
+            | ComposerTag::Quote
+            | ComposerTag::ExpandableQuote
+            | ComposerTag::Date(..) => String::new(),
         }
     }
 
@@ -413,7 +428,10 @@ impl<'a> Markup<'a> {
                 format!("]({})", escaped(&url, self.escapes_at(span.range.start)))
             }
             ComposerTag::Mention(user_id) => format!("](tg://user?id={user_id})"),
-            ComposerTag::Pre(_) | ComposerTag::Quote => String::new(),
+            ComposerTag::Pre(_)
+            | ComposerTag::Quote
+            | ComposerTag::ExpandableQuote
+            | ComposerTag::Date(..) => String::new(),
         }
     }
 

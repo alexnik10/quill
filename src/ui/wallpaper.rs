@@ -65,6 +65,22 @@ impl Wallpaper {
         }
     }
 
+    /// The colors behind a message drawn straight on this wallpaper, when
+    /// they are known (a photo's are not).
+    pub(super) fn colors(&self) -> Option<Vec<u32>> {
+        match self {
+            Wallpaper::Fill(fill, _) => Some(fill.colors()),
+            Wallpaper::Pattern {
+                fill,
+                intensity,
+                inverted,
+                ..
+            } if !pattern_on_black(*intensity, *inverted) => Some(fill.colors()),
+            Wallpaper::Solid(_) | Wallpaper::Pattern { .. } => Some(vec![self.backdrop()]),
+            Wallpaper::Image { .. } => None,
+        }
+    }
+
     /// Whether sending turns this wallpaper (a freeform gradient, alone or
     /// under a pattern; tdesktop rotates only three or four colours).
     pub(super) fn rotates(&self) -> bool {

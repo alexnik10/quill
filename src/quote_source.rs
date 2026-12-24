@@ -272,6 +272,7 @@ mod tests {
                 entity(14, 20, TextEntityKind::Italic),
             ],
             link_preview: None,
+            link_preview_options: None,
             animated: None,
         }))
         .expect("text quotes");

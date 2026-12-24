@@ -610,6 +610,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.ask_unlisted_open_topics();
         }
         self.maybe_refresh_forum_topic(topic_refresh);
+        self.ask_owed_topics();
         if self.session.last_seq != previous_seq {
             self.session.remember_emoji_pack_usage(&used_emoji);
         }

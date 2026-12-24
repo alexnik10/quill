@@ -67,10 +67,7 @@ impl Cuts {
             .spans
             .iter()
             .filter(|span| {
-                !matches!(
-                    span.tag,
-                    ComposerTag::Code | ComposerTag::Pre(_) | ComposerTag::Quote
-                )
+                !span.tag.is_quote() && !matches!(span.tag, ComposerTag::Code | ComposerTag::Pre(_))
             })
             .map(|span| DocSpan::new(span.range.clone(), ComposerTag::Bold));
         let emoji = doc

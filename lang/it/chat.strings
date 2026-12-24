@@ -524,7 +524,6 @@
 "qll_chat_partly_sent" = "Solo {sent} messaggi su {total} sono stati inviati. Gli altri sono ancora qui, quindi puoi inviarli di nuovo.";
 "qll_chat_could_not_hide_the_announcement" = "Impossibile nascondere l’annuncio";
 "qll_chat_sticker_suggestions_close" = "Chiudi suggerimenti sticker";
-"qll_chat_preparing_the_video" = "Preparazione del video…";
 
 "qll_chat_could_not_load_join_requests" = "Impossibile caricare le richieste di accesso.";
 "qll_chat_send_or_remove_the_attachments_before" = "Invia o rimuovi gli allegati prima di modificare un messaggio.";

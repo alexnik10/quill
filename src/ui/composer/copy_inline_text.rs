@@ -1,7 +1,9 @@
 //! Methods moved out of `composer.rs` to keep files under 1000 lines.
 
 use super::*;
-use crate::ui::chat_ui_state::EditStage;
+use crate::ui::chat_ui_state::{AskedSave, EditStage};
+use crate::ui::composer::edit_picture::mark_files_sent;
+use crate::ui::composer_field::field_doc;
 use crate::ui::status_note::StatusNote;
 use crate::ui::vanish::Deletion;
 use quill::lang::{keys, tr, tr_with};
@@ -68,6 +70,7 @@ impl QuillApp {
         as_file: bool,
         cx: &mut Context<Self>,
     ) {
+        self.refresh_edit_from_message();
         let Some(edit) = self.screen.chat_ui.pending_edit_mut() else {
             return;
         };
@@ -83,7 +86,13 @@ impl QuillApp {
                 // The same file (the "as a document" box) keeps what was done
                 // to it; a different one starts without the video editor's
                 // edits and the cover.
+                // The spoiler choice outlives the file (tdesktop `wasSpoiler`).
                 let mut replacement = replacement;
+                replacement.spoiler = edit
+                    .media_edit
+                    .replacement
+                    .as_ref()
+                    .map_or(edit.media_edit.had_spoiler, |old| old.spoiler);
                 if let Some(old) = edit
                     .media_edit
                     .replacement
@@ -92,11 +101,16 @@ impl QuillApp {
                 {
                     replacement.cover = old.cover.clone();
                     replacement.video_extras = old.video_extras.clone();
+                    replacement.preview = old.preview.clone();
                     if old.kind == replacement.kind {
                         replacement.probe = old.probe.clone();
+                        replacement.converted = old.converted.clone();
+                        replacement.read_by = old.read_by.clone();
                     }
                 }
                 edit.media_edit.replacement = Some(replacement);
+                // A Save that waited was for the file this one takes over.
+                self.chat_ui.stop_waiting_to_save();
                 self.probe_edit_replacement(cx);
             }
             Err(note) => self.set_note(StatusNote::error(note)),
@@ -104,79 +118,27 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// Probe the staged replacement video in the background when it is
-    /// `Probing`. The answer is applied only to the same file still
-    /// staged; a failed probe drops the replacement with the reason, so
-    /// Save never waits for good.
-    pub(in crate::ui) fn probe_edit_replacement(&mut self, cx: &mut Context<Self>) {
-        let Some(path) = self
-            .chat_ui
-            .pending_edit()
-            .and_then(|edit| edit.media_edit.replacement.as_ref())
-            .filter(|rep| matches!(rep.probe, quill::composer::ReplacementProbe::Staged))
-            .map(|rep| rep.path.clone())
-        else {
-            return;
-        };
-        let probe = cx.background_executor().spawn({
-            let path = path.clone();
-            async move { quill::video::probe_local_video(&path) }
-        });
-        let token = quill::composer::RenderToken::new();
-        let task = self.spawn_scoped(cx, {
-            let token = token.clone();
-            async move |this, cx| {
-                let result = probe.await;
-                let _ = this.update(cx, |this, cx| {
-                    this.finish_edit_replacement_probe(&path, &token, result, cx)
-                });
-            }
-        });
-        if let Some(replacement) = self
-            .chat_ui
-            .pending_edit_mut()
-            .and_then(|edit| edit.media_edit.replacement.as_mut())
-        {
-            replacement.probe = quill::composer::ReplacementProbe::Probing {
-                job: quill::composer::RenderJob::new(token, task),
-            };
-        }
-    }
-
-    pub(in crate::ui) fn finish_edit_replacement_probe(
-        &mut self,
-        path: &std::path::Path,
-        token: &quill::composer::RenderToken,
-        result: Result<quill::video::VideoProbe, String>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(edit) = self.chat_ui.pending_edit_mut() else {
-            return;
-        };
-        let Some(replacement) = edit
-            .media_edit
-            .replacement
-            .as_mut()
-            .filter(|rep| rep.path == path && rep.probe.waits_for(token))
-        else {
-            return;
-        };
-        match result {
-            Ok(probe) => replacement.probe = quill::composer::ReplacementProbe::Ready(probe),
-            Err(reason) => {
-                edit.media_edit.replacement = None;
-                self.set_note(StatusNote::error(reason));
-            }
-        }
-        cx.notify();
-    }
-
     /// B5: drop the staged replacement and keep the original media.
     pub(in crate::ui) fn clear_edit_replacement(&mut self, cx: &mut Context<Self>) {
+        // The file a save carries is on its way; what was staged after it
+        // goes, and it comes back.
+        let sent = self.chat_ui.sent_edit().map(|sent| {
+            let staged = sent.media_edit.replacement.clone();
+            let current = self.chat_ui.pending_edit();
+            let is_sent = current.is_some_and(|edit| edit.media_edit.replacement == staged);
+            (staged, is_sent)
+        });
+        let (replacement, note) = match sent {
+            Some((staged, true)) if staged.is_some() => (staged, keys::Q_CHAT_SAVING_EDIT),
+            Some((staged, _)) => (staged, keys::Q_CHAT_REPLACEMENT_CLEARED),
+            None => (None, keys::Q_CHAT_REPLACEMENT_CLEARED),
+        };
         if let Some(edit) = self.chat_ui.pending_edit_mut() {
-            edit.media_edit.replacement = None;
+            edit.media_edit.replacement = replacement;
         }
-        self.set_note(StatusNote::silent(tr(keys::Q_CHAT_REPLACEMENT_CLEARED)));
+        // A Save still waiting for the picture is off with it.
+        self.chat_ui.stop_waiting_to_save();
+        self.set_note(StatusNote::silent(tr(note)));
         cx.notify();
     }
 
@@ -204,6 +166,40 @@ impl QuillApp {
         }
     }
 
+    /// A Save still waiting for its file goes on without the bar.
+    fn park_waiting_save(&mut self) -> bool {
+        let Some((edit, asked)) = self.chat_ui.take_waiting_save_keeping_edit() else {
+            return false;
+        };
+        self.park_save(edit, asked.text);
+        true
+    }
+
+    /// What the edit knows of the message's media, read from the message as
+    /// it is now (a save of this same edit may have changed it).
+    pub(in crate::ui) fn refresh_edit_from_message(&mut self) {
+        let Some(edit) = self.chat_ui.pending_edit() else {
+            return;
+        };
+        let Some(now) = self.session().and_then(|session| {
+            let message = session.loaded_message(edit.chat_id, edit.message_id)?;
+            ComposerEdit::from_own_content(
+                edit.chat_id,
+                edit.message_id,
+                message.is_outgoing,
+                message.pending(),
+                &message.content,
+            )
+        }) else {
+            return;
+        };
+        if let Some(edit) = self.chat_ui.pending_edit_mut() {
+            edit.media_edit.media = now.media_edit.media;
+            edit.media_edit.video = now.media_edit.video;
+            edit.media_edit.had_spoiler = now.media_edit.had_spoiler;
+        }
+    }
+
     pub(in crate::ui) fn begin_reply_to(
         &mut self,
         reply: ComposerReplyTo,
@@ -211,7 +207,11 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         if self.chat_ui.is_editing() {
+            let parked = self.park_waiting_save();
             self.clear_edit(window, cx);
+            if parked {
+                self.set_note(StatusNote::silent(tr(keys::Q_CHAT_SAVING_EDIT)));
+            }
         }
         self.chat_ui.set_reply(Some(reply));
         self.note_open_draft(true, cx);
@@ -266,6 +266,12 @@ impl QuillApp {
             self.set_status_note(StatusNote::error(tr(keys::EDIT_ERROR)), cx);
             return;
         };
+        // A second upload for the same message would cancel the first in
+        // TDLib (tdesktop offers no edit while one runs).
+        if self.media_save_running(&edit) {
+            self.set_status_note(StatusNote::info(tr(keys::Q_CHAT_SAVING_EDIT)), cx);
+            return;
+        }
         // A tray the user built is not thrown away: tdesktop has no tray to
         // lose (its files wait in a box of their own), so the edit waits
         // until the files are sent or removed.
@@ -276,19 +282,28 @@ impl QuillApp {
             );
             return;
         }
+        // The rich editor holds markup, which an edit cannot go through: it
+        // closes as its ✕ does, keeping a rich draft for after the edit.
+        if self.chat_ui.rich.editor_open() {
+            self.close_rich_editor(window, cx);
+        }
         // Switching from one edit to another: the first edit's text is not the
         // draft, so put the real draft and reply back before they are stashed.
+        // A Save of the first that still waits goes on without the bar.
         if self.chat_ui.is_editing() {
+            self.park_waiting_save();
             self.finish_edit_restore_draft(window, cx);
         }
         let current = self.composer_markup(cx);
         // Flush while the reply is still set so a reply-only draft is not wiped.
         self.note_open_draft(false, cx);
         let reply = self.chat_ui.take_reply();
-        let (edit, field, saved, stashed) =
-            begin_edit_keeping_reply(current, edit, original, reply);
+        let (edit, _, saved, stashed) =
+            begin_edit_keeping_reply(current, edit, original.text.clone(), reply);
         self.chat_ui.enter_edit(edit, saved, stashed);
-        self.set_composer_markup(&field, window, cx);
+        self.set_composer_formatted(&original, window, cx);
+        let filled = field_doc(self.composer.read(cx)).to_formatted().text;
+        self.chat_ui.start_edit_marks(&filled);
         self.composer.update(cx, |input, cx| {
             let end = input.value().len();
             input.set_selected_range(end..end, cx);
@@ -305,7 +320,7 @@ impl QuillApp {
     fn leave_edit_mode(&mut self) -> (Option<ComposerEdit>, String, Option<ComposerReplyTo>) {
         match self.chat_ui.leave_edit() {
             Some(mode) => {
-                if let EditStage::Sending(request) = mode.stage
+                if let EditStage::Sending { request, .. } = mode.stage
                     && let Some(live) = self.live.as_mut()
                 {
                     live.driver.session.acks.forget(request);
@@ -316,8 +331,25 @@ impl QuillApp {
         }
     }
 
+    /// The edit bar's ✕. A Save that waits for its file is left to finish,
+    /// as Escape leaves it.
+    pub(in crate::ui) fn close_edit_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.chat_ui.save_waits_for().is_some() {
+            self.set_note(StatusNote::silent(tr(keys::Q_CHAT_SAVING_EDIT)));
+            cx.notify();
+            return;
+        }
+        self.clear_edit(window, cx);
+    }
+
     pub(in crate::ui) fn clear_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // tdesktop cancelEditMessage → applyDraft(): restore normal draft.
+        // Sent already: closing the bar does not call it back.
+        let note = if self.chat_ui.edit_sending().is_some() {
+            keys::Q_CHAT_SAVING_EDIT
+        } else {
+            keys::Q_CHAT_EDIT_CANCELLED
+        };
         let (edit, saved, stashed) = self.leave_edit_mode();
         let (_, restored) = cancel_edit_draft(edit, saved);
         let (restored, reply) = cancel_edit_keeping_reply(restored, stashed);
@@ -326,7 +358,7 @@ impl QuillApp {
         let restored = self.composer.read(cx).value().to_string();
         self.sync_composer_typing(&restored);
         self.sync_command_menu(cx);
-        self.set_note(StatusNote::silent(tr(keys::Q_CHAT_EDIT_CANCELLED)));
+        self.set_note(StatusNote::silent(tr(note)));
         cx.notify();
     }
 
@@ -340,17 +372,21 @@ impl QuillApp {
         self.set_composer_markup(&saved, window, cx);
     }
 
-    pub(in crate::ui) fn submit_edit(
-        &mut self,
-        text: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// A caption can be saved empty, so Save goes without any text.
+    pub(in crate::ui) fn editing_caption(&self) -> bool {
+        self.chat_ui
+            .pending_edit()
+            .is_some_and(|edit| edit.kind == quill::composer::ComposerEditKind::Caption)
+    }
+
+    pub(in crate::ui) fn submit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(edit) = self.chat_ui.pending_edit().cloned() else {
             return;
         };
         // Sent already: the answer decides, a second Enter sends nothing.
         if self.chat_ui.edit_sending().is_some() {
+            self.set_note(StatusNote::silent(tr(keys::Q_CHAT_SAVING_EDIT)));
+            cx.notify();
             return;
         }
         if self
@@ -360,18 +396,40 @@ impl QuillApp {
             self.clear_edit(window, cx);
             return;
         }
-        // The replacement video is still being probed: Save goes when the
-        // probe answers (or the replacement is dropped).
-        if edit
-            .media_edit
-            .replacement
-            .as_ref()
-            .is_some_and(|rep| rep.probe.is_pending())
+        // The field's text and formatting, as shown, with what was typed
+        // as markdown.
+        let asked = AskedSave {
+            text: self.composer_formatted(cx),
+            markup: self.composer_markup(cx),
+        };
+        self.send_edit(edit, asked, window, cx);
+    }
+
+    /// Send `edit` with what was asked of it, or wait for its file.
+    fn send_edit(
+        &mut self,
+        edit: ComposerEdit,
+        asked: AskedSave,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The replacement is still being read: Save goes when it lands.
+        if let Some(quill::composer::ReplacementProbe::Probing { job }) =
+            edit.media_edit.replacement.as_ref().map(|rep| &rep.probe)
         {
-            self.set_note(StatusNote::silent(tr(keys::Q_CHAT_PREPARING_THE_VIDEO)));
+            self.chat_ui.wait_to_save(job.clone(), asked);
+            self.set_note(StatusNote::silent(tr(keys::Q_CHAT_SAVING_EDIT)));
             cx.notify();
             return;
         }
+        // Another window or an earlier bar is uploading for this message:
+        // everything here stays.
+        if self.media_save_running(&edit) {
+            self.set_note(StatusNote::info(tr(keys::Q_CHAT_SAVING_EDIT)));
+            cx.notify();
+            return;
+        }
+        let AskedSave { text, markup } = asked;
         // A media message still being sent keeps the new caption until
         // it has its real id (tdesktop edits the local item).
         let pending = self.session().is_some_and(|s| {
@@ -393,7 +451,8 @@ impl QuillApp {
                         // side) must not lose the edited text.
                         Some(request) => {
                             driver.session.acks.expect(request);
-                            self.chat_ui.mark_edit_sending(request);
+                            mark_files_sent(&edit);
+                            self.chat_ui.mark_edit_sending(request, markup);
                         }
                         None => self.finish_edit_restore_draft(window, cx),
                     }
@@ -407,7 +466,8 @@ impl QuillApp {
                 Err(quill::connect::ConnectSendError::TextTooLong { limit }) => {
                     // R8: tdesktop `lng_edit_limit_reached` — the edit stays
                     // open so the text can be shortened.
-                    let over = quill::text_split::units_over_limit(&text, limit);
+                    let limit_units = usize::try_from(limit.max(0)).unwrap_or(0);
+                    let over = text.utf16_len().saturating_sub(limit_units);
                     self.set_note(StatusNote::info(tr_with(
                         keys::Q_CHAT_MESSAGE_TOO_LONG_MAX_CHARACTERS,
                         &[("limit", &limit.to_string()), ("over", &over.to_string())],
@@ -421,7 +481,7 @@ impl QuillApp {
             return;
         }
         if self.demo_session.is_some() {
-            self.apply_demo_edit(&edit, text.trim());
+            self.apply_demo_edit(&edit, &text);
             self.finish_edit_restore_draft(window, cx);
             self.set_note(StatusNote::silent(tr(
                 keys::Q_CHAT_DEMO_EDIT_APPLIED_LOCALLY_NO,
@@ -430,11 +490,28 @@ impl QuillApp {
         }
     }
 
-    /// Frame upkeep: an edit that was sent leaves edit mode on TDLib's
-    /// answer (the draft comes back), or returns to editing when the answer
-    /// is an error (its note already shows). Runs for each window with its
-    /// own `ChatUi` in place.
+    /// Frame upkeep: a Save that waited for its picture goes out, and an
+    /// edit that was sent leaves edit mode on TDLib's answer (the draft
+    /// comes back), or returns to editing when the answer is an error. Runs
+    /// for each window with its own `ChatUi` in place.
     pub(in crate::ui) fn settle_edit_send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(read) = self.chat_ui.save_waits_for().cloned() {
+            let replacement = self
+                .chat_ui
+                .pending_edit()
+                .and_then(|edit| edit.media_edit.replacement.as_ref());
+            if replacement.is_some_and(|rep| rep.probe.waits_for(&read)) {
+                return;
+            }
+            let landed = replacement.is_some_and(|rep| rep.read_by.as_ref() == Some(&read));
+            let asked = self.chat_ui.end_save_wait();
+            if landed
+                && let (Some(edit), Some(asked)) = (self.chat_ui.pending_edit().cloned(), asked)
+            {
+                self.send_edit(edit, asked, window, cx);
+            }
+            return;
+        }
         let Some(request) = self.chat_ui.edit_sending() else {
             return;
         };
@@ -447,7 +524,8 @@ impl QuillApp {
     }
 
     /// TDLib answered the edit that was sent: leave edit mode and bring the
-    /// draft back, or go on editing after an error.
+    /// draft back. After an error, or when the text or the file changed while
+    /// it was being saved, the edit goes on so nothing is lost.
     pub(in crate::ui) fn apply_edit_answer(
         &mut self,
         answer: &quill::state::Answer,
@@ -458,8 +536,23 @@ impl QuillApp {
             return;
         }
         match answer {
-            quill::state::Answer::Done => self.finish_edit_restore_draft(window, cx),
-            quill::state::Answer::Failed(_) => self.chat_ui.back_to_editing(),
+            quill::state::Answer::Done => {
+                let markup = self.composer_markup(cx);
+                match self.chat_ui.saved_edit_has_changes(&markup) {
+                    true => {
+                        self.chat_ui.keep_editing_after_save();
+                        self.refresh_edit_from_message();
+                    }
+                    false => self.finish_edit_restore_draft(window, cx),
+                }
+            }
+            quill::state::Answer::Failed(reason) => {
+                self.chat_ui.back_to_editing();
+                self.set_note(StatusNote::error(format!(
+                    "{}: {reason}",
+                    tr(keys::Q_CHAT_COULD_NOT_EDIT_MESSAGE)
+                )));
+            }
         }
         cx.notify();
     }

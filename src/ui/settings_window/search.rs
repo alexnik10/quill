@@ -265,7 +265,10 @@ impl QuillApp {
     ) -> bool {
         if window.has_active_dialog(cx)
             || self.preferences.keybinding.waiting().is_some()
-            || self.topmost_esc_layer().is_some()
+            // A view inside the page leaves typing to the search.
+            || self
+                .topmost_esc_layer()
+                .is_some_and(|layer| layer.name != super::VIEW_LAYER)
         {
             return false;
         }

@@ -398,12 +398,9 @@ impl QuillApp {
     /// open, steps back in Settings when it is open, else moves between the chat and the chat list
     /// (`chat_list_keys::escape_to_chat_list`). The lock screen ignores it.
     pub(super) fn cancel_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.dismiss_topmost_layer(window, cx) {
-            return;
-        }
         if self.settings.open() && self.preferences.keybinding.waiting().is_none() {
             self.settings_escape(window, cx);
-        } else {
+        } else if !self.dismiss_topmost_layer(window, cx) {
             self.escape_to_chat_list(window, cx);
         }
     }

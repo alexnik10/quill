@@ -87,7 +87,7 @@ impl QuillApp {
                     return;
                 }
                 if self.chat_ui.is_editing() {
-                    self.submit_edit(text, window, cx);
+                    self.submit_edit(window, cx);
                     return;
                 }
                 if self.submit_suggested_change(&text, window, cx) {
@@ -976,6 +976,7 @@ mod cancel_edit_confirm;
 mod command_menu;
 pub(super) use command_menu::CommandMenu;
 mod copy_inline_text;
+pub(in crate::ui) mod edit_picture;
 mod field_placeholder;
 mod scheduled_load;
 pub(in crate::ui) mod send_bot_command;
@@ -987,3 +988,13 @@ pub(in crate::ui) use sent_text::{AiAsk, LeftSend, SentText};
 mod send_options_to_tests;
 mod toggle_composer_silent;
 pub(in crate::ui) use toggle_composer_silent::option_chip;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod dib_tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod edit_format_tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod edit_picture_tests;

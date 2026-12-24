@@ -67,6 +67,24 @@ pub(in crate::ui) fn call_status(time: &str, reason: &CallDiscardReason, duratio
     }
 }
 
+/// The arrow's color and the call-back icon's: the icon takes the ink of
+/// your other controls, with bubbles off too.
+pub(in crate::ui) fn call_colors(
+    outgoing: bool,
+    missed: bool,
+    plain: bool,
+    cx: &App,
+) -> (Hsla, Hsla) {
+    let on_fill = outgoing && !plain;
+    let arrow: Hsla = match (missed, on_fill) {
+        (true, true) => crate::ui::chat_palette::on_bubble(danger_soft()).into(),
+        (true, false) => danger().into(),
+        (false, true) => text_on_fill().into(),
+        (false, false) => success().into(),
+    };
+    (arrow, bubble_accent(outgoing, cx))
+}
+
 /// The call card for a bubble. `peer` is the 1:1 chat's user, whom the
 /// corner icon calls back; group chats show the icon without the action.
 pub(in crate::ui) fn call_card(
@@ -86,14 +104,7 @@ pub(in crate::ui) fn call_card(
     let time = quill::state::message_time_hhmm(date).unwrap_or_default();
     let status = call_status(&time, reason, duration);
     let missed = call_missed(reason);
-    let on_fill = outgoing && !plain;
-    let arrow_color: Hsla = match (missed, on_fill) {
-        (true, true) => danger_soft().into(),
-        (true, false) => danger().into(),
-        (false, true) => text_on_fill().into(),
-        (false, false) => success().into(),
-    };
-    let accent = bubble_accent(on_fill, cx);
+    let (arrow_color, accent) = call_colors(outgoing, missed, plain, cx);
     let icon = if is_video {
         IconName::Video
     } else {

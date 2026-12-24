@@ -420,6 +420,7 @@ fn newsfeed_toggle_collapsed_expanded_renders_posts_albums_ads_and_resets_more_o
                                 text: "Try our hosted build farm for Rust apps.".into(),
                                 entities: Vec::new(),
                                 link_preview: None,
+                                link_preview_options: None,
                                 animated: None,
                             },
                         ),

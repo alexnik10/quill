@@ -159,7 +159,10 @@ impl QuillApp {
                 let app = app.clone();
                 window.on_mouse_event(move |_: &ScrollEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture && hitbox.should_handle_scroll(window) {
-                        let _ = app.update(cx, |this, _| this.end_landing());
+                        let _ = app.update(cx, |this, _| {
+                            this.end_landing();
+                            this.cancel_unread_seek();
+                        });
                     }
                 });
             },

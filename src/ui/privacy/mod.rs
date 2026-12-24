@@ -487,10 +487,27 @@ impl QuillApp {
         let mut body = div().flex().flex_col().gap_1().mt_1();
         body = body.child(
             div()
-                .text_xs()
-                .text_color(cx.theme().muted_foreground)
-                .px_1()
-                .child(tr(keys::Q_PREFS_CHOOSE_A_CONTACT_TO_BLOCK)),
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .px_1()
+                        .child(tr(keys::Q_PREFS_CHOOSE_A_CONTACT_TO_BLOCK)),
+                )
+                .child(
+                    Button::new("privacy-block-cancel")
+                        .small()
+                        .ghost()
+                        .label(tr(keys::CANCEL))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.privacy.layer.close_block_picker();
+                            cx.notify();
+                        })),
+                ),
         );
         if rows.is_empty() {
             body = body.child(self.empty_contact_picker_note(cx));

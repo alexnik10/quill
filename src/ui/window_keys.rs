@@ -149,19 +149,33 @@ pub(in crate::ui) fn intercept_window_keys(cx: &mut Context<QuillApp>) {
         if capturing || event.keystroke.modifiers.modified() {
             return;
         }
+        // Settings takes the place of this window's composer, so its menus
+        // are out of sight and take no key. Only the main window draws
+        // Settings: a chat window's menus keep theirs.
+        let covered = here == KeyWindow::Main
+            && menu_app
+                .read_with(cx, |this, _| this.settings.open())
+                .unwrap_or(false);
         let handled = match event.keystroke.key.as_str() {
             "escape" => menu_app
                 .update(cx, |this, cx| {
+                    // The media panel also opens as a selector over
+                    // Settings (the quick reaction): only the composer's
+                    // is covered.
+                    let panel_covered = covered && this.media_panel_over_composer();
                     this.close_context_menus(cx)
                         || this.close_media_viewer_on_escape(cx)
-                        || this.close_media_panel(cx)
-                        || this.close_inline_results(cx)
-                        || this.close_mention_menu(cx)
-                        || this.close_suggest_menu(true, cx)
-                        || this.close_command_menu(cx)
-                        || this.dismiss_sticker_suggestions(window, cx)
+                        || (!panel_covered && this.close_media_panel(cx))
+                        || (!covered
+                            && (this.close_inline_results(cx)
+                                || this.close_mention_menu(cx)
+                                || this.close_suggest_menu(true, cx)
+                                || this.close_command_menu(cx)
+                                || this.dismiss_sticker_suggestions(window, cx)))
                 })
                 .unwrap_or(false),
+            // The other keys here are the composer's alone.
+            _ if covered => false,
             "up" => menu_app
                 .update(cx, |this, cx| {
                     this.step_inline_results(-1, cx)

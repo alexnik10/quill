@@ -38,6 +38,13 @@ impl RequestAcks {
         }
     }
 
+    /// The refusal `id` was answered with turned out to be no failure.
+    pub fn count_as_done(&mut self, id: RequestId) {
+        if let Some(answer) = self.settled.get_mut(&id) {
+            *answer = Answer::Done;
+        }
+    }
+
     /// `id` will never be answered (swept, or abandoned with its account):
     /// a surface waiting for it takes the loss as a refusal. Settling again
     /// is harmless, only a waited request keeps an answer.

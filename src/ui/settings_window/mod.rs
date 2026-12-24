@@ -24,11 +24,15 @@ mod privacy;
 pub(in crate::ui) mod rows;
 mod search;
 mod sidebar;
+mod view_scroll;
+mod views;
 
 pub(in crate::ui) use agent_page::AgentPageUi;
 pub(in crate::ui) use arrival::Arrival;
 pub(in crate::ui) use nav::SettingsNav;
 pub(in crate::ui) use search::SettingsSearch;
+pub(in crate::ui) use view_scroll::ViewScroll;
+pub(in crate::ui) use views::VIEW_LAYER;
 
 use super::actions::{CancelSearch, OpenChatSearch, OpenSearch};
 use super::app::QuillApp;
@@ -195,6 +199,7 @@ impl QuillApp {
         // The place a search result sent to goes with the page it was on: no
         // wash or animation tick is left waiting for a row that is gone.
         self.settings.arrival = None;
+        self.settings.view_scroll = Default::default();
         match page {
             Page::Account => self
                 .settings
@@ -222,26 +227,6 @@ impl QuillApp {
         self.settings.nav = self.settings.nav.on_sub(sub);
         self.preferences.advanced.forget_import_offer();
         self.settings.sub_scroll.set_offset(point(px(0.), px(0.)));
-        cx.notify();
-    }
-
-    /// One step back: a subpage to its page, a page to the list on a narrow
-    /// window, else out of Settings.
-    /// Escape with nothing open over Settings, wherever the focus is.
-    pub(in crate::ui) fn settings_escape(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let narrow = f32::from(window.viewport_size().width) < NARROW;
-        self.settings_back(narrow, cx);
-    }
-
-    fn settings_back(&mut self, narrow: bool, cx: &mut Context<Self>) {
-        if self.settings.sub().is_some() {
-            self.settings.nav = self.settings.nav.without_sub();
-        } else if narrow && let Some(page) = self.settings.page() {
-            self.leave_settings_page(page);
-            self.settings.nav = self.settings.nav.to_list();
-        } else {
-            self.close_settings();
-        }
         cx.notify();
     }
 
@@ -280,6 +265,9 @@ impl QuillApp {
         // A narrow window shows the results in the list's place.
         let list = !narrow || (self.settings.page().is_none() && !searching);
         let page = (!narrow || self.settings.page().is_some()).then(|| self.settings_page_shown());
+        if let Some(page) = page.filter(|_| !searching && self.settings.sub().is_none()) {
+            self.restore_view_scroll(page);
+        }
         div()
             .id("settings-window")
             .debug_selector(|| "settings-window".into())
@@ -300,9 +288,14 @@ impl QuillApp {
                 if this.preferences.keybinding.waiting().is_some() {
                     return;
                 }
+                // An open menu or list on the page closes first.
+                if crate::ui::esc_stack::escape_belongs_to_popover(window) {
+                    cx.propagate();
+                    return;
+                }
                 if this.search_field_focused(window, cx) {
                     this.clear_settings_search(window, cx);
-                } else if !this.dismiss_topmost_layer(window, cx) {
+                } else {
                     this.settings_escape(window, cx);
                 }
             }))
@@ -354,7 +347,7 @@ impl QuillApp {
     /// The right side: a page title and the page in a readable column.
     fn settings_page_view(&mut self, page: Page, narrow: bool, cx: &mut Context<Self>) -> Div {
         let sub = self.settings.sub();
-        let back = narrow || sub.is_some();
+        let back = self.settings_back_shown(narrow);
         let title = match sub {
             Some(sub) => pages::sub_title(sub),
             None => quill::lang::tr(page.title()),

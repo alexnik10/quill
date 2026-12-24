@@ -422,35 +422,13 @@ impl Session {
             .filter(|thread| thread.chat_id == chat_id && thread.thread_id != 0)
         {
             thread.unread_anchor = None;
+        } else if let Some(topic) = self.corner_topic(chat_id) {
+            if let Some(history) = self.threads.topic_histories.get_mut(&(chat_id.0, topic)) {
+                history.unread_anchor = None;
+            }
         } else if let Some(history) = self.histories.get_mut(&chat_id.0) {
             history.unread_open.drop_bar();
         }
-    }
-
-    /// Bring back the bar above the first unread message of the open
-    /// history for the jump-down button (tdesktop `CornerButtons::downClick`
-    /// shows the history at `ShowAtUnreadMsgId`), and re-anchor the view at
-    /// it. Returns `None` when nothing is unread. `Some(true)`: the window
-    /// holds the first unread message; `Some(false)`: it was replaced and a
-    /// window around the read boundary has to load.
-    pub fn show_first_unread(&mut self, chat_id: ChatId) -> Option<bool> {
-        let anchor = self
-            .chats
-            .get(&chat_id.0)
-            .and_then(ChatSummary::unread_anchor)?;
-        let history = self.histories.entry(chat_id.0).or_default();
-        history.unread_open.show_bar(anchor);
-        let covered = history.unread_bar_message().is_some()
-            && (history.loaded_complete()
-                || history
-                    .oldest_id()
-                    .is_some_and(|oldest| oldest.0 <= anchor.0));
-        if covered {
-            history.window_epoch = history.window_epoch.wrapping_add(1);
-        } else {
-            self.reset_history_window(chat_id);
-        }
-        Some(covered)
     }
 
     /// Apply a `GetHistoryNewer` page: everything at or after the request's

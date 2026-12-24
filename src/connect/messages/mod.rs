@@ -29,6 +29,7 @@ mod delete_forward;
 mod edit;
 mod export;
 mod export_files;
+mod jump_down;
 mod media_options;
 mod media_send;
 mod rich_html;
@@ -106,7 +107,9 @@ impl<S: JsonSender> ConnectDriver<S> {
             if let Err(err) = self.sender.send_json(&self.main_history_request(
                 extra,
                 chat_id,
-                anchor,
+                // A chat never read anchors at 0; TDLib reads 0 as
+                // "the newest".
+                MessageId(anchor.0.max(1)),
                 HISTORY_AROUND_OFFSET,
                 HISTORY_AROUND_LIMIT,
             )) {
@@ -228,35 +231,13 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(ConnectSendError::InvalidRequest);
         };
         self.session.history_entry(chat_id).end_unread_open();
+        // An old jump's target in the new page would take the view.
+        self.session.cancel_jump();
         if !self.session.history_has_newer(chat_id) {
             return Ok(None);
         }
         self.session.reset_history_window(chat_id);
         self.fetch_history()
-    }
-
-    /// The jump-down button: with unread messages left, show the first of
-    /// them under the "Unread messages" bar (loading the window around the
-    /// read boundary when it is not loaded); otherwise jump to the latest
-    /// (tdesktop `CornerButtons::downClick` → `ShowAtUnreadMsgId`).
-    pub fn jump_down(&mut self) -> Result<Option<RequestId>, ConnectSendError> {
-        let Some(chat_id) = self.session.open_chat_id() else {
-            return Err(ConnectSendError::InvalidRequest);
-        };
-        // In a topic the button goes by that topic (Telegram Desktop
-        // `ChatWidget::cornerButtonsThread`): its first unread, else its
-        // latest.
-        if let Some(topic) = self.session.corner_topic(chat_id) {
-            return match self.session.topic_unread_anchor(chat_id, topic) {
-                Some(read) => self.jump_to_message_with(read, crate::state::DateJumpMode::Next),
-                None => self.topic_jump_to_latest(),
-            };
-        }
-        match self.session.show_first_unread(chat_id) {
-            Some(true) => Ok(None),
-            Some(false) => self.fetch_history(),
-            None => self.jump_to_latest(),
-        }
     }
 
     /// Parity slice 4: the forum topic a send to `chat_id` is addressed to.

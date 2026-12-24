@@ -632,6 +632,7 @@ mod tests {
             text: text.into(),
             entities,
             link_preview: link,
+            link_preview_options: None,
             animated: None,
         }
     }

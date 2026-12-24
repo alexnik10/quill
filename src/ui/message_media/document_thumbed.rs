@@ -170,11 +170,7 @@ pub(in crate::ui) fn thumbed_document_chip(
         .children(picture)
         .children(disc)
         .on_click(cx.listener(move |this, _, _, cx| open(this, cx)));
-    let link_color = if outgoing {
-        gpui_kit::white()
-    } else {
-        cx.theme().primary
-    };
+    let link_color = super::bubble_accent(outgoing, cx);
     let (min_width, max_width) = crate::ui::history::bubble_width::file_row_bounds(room);
     div()
         .id(("doc-chip", row_id))

@@ -41,8 +41,12 @@ mod visual;
 pub(super) use action_card::{action_card, is_bubble_card};
 pub(super) use audio::{audio_row, transcription_row, voice_note_row, waveform_row};
 pub(super) use call::call_card;
+#[cfg(test)]
+pub(super) use call::call_colors;
 pub(super) use cards::{ContactCardState, contact_row};
 pub(super) use dice::dice_row;
+#[cfg(test)]
+pub(super) use document::disc_colors;
 pub(super) use document::{
     DocOrigin, action_disc, bubble_accent, document_chip, download_display_name, format_bytes,
     inline_link,

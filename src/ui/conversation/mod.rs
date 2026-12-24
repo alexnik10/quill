@@ -567,6 +567,7 @@ mod row_splice;
 mod rows_cache;
 pub(super) mod swipe_reply;
 mod top_bars;
+pub(in crate::ui) mod unread_jump;
 mod view_hold;
 pub(super) use rows_cache::{HistoryRowsKey, RowsInput};
 

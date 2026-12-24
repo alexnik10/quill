@@ -308,6 +308,7 @@ impl QuillApp {
             }
         }
         self.end_landing();
+        self.cancel_unread_seek();
         // A screen reader on the focused history: the keys move its focus.
         let page = self
             .history

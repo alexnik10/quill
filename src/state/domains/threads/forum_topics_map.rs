@@ -3,6 +3,7 @@
 //! of walking every topic.
 use crate::state::fetch::Fetch;
 use crate::state::*;
+use std::collections::HashSet;
 
 /// Each forum's topic list as one value: not asked, in flight, answered or
 /// failed (the previous answer stays while a refetch runs or fails). The
@@ -12,6 +13,9 @@ use crate::state::*;
 pub struct ForumTopicsMap {
     lists: HashMap<i64, Fetch<Vec<ForumTopic>>>,
     unread: HashMap<i64, i32>,
+    /// Topics that changed while their `getForumTopic` was out: the answer
+    /// may predate the change, so they are asked once more.
+    owed: HashSet<(i64, i32)>,
 }
 
 impl ForumTopicsMap {
@@ -129,11 +133,13 @@ impl ForumTopicsMap {
 
     /// Forget `chat_id`'s list, asked or not: the chat list asks again.
     pub fn remove(&mut self, chat_id: &i64) {
+        self.owed.retain(|(chat, _)| chat != chat_id);
         self.unread.remove(chat_id);
         self.lists.remove(chat_id);
     }
 
     pub fn clear(&mut self) {
+        self.owed.clear();
         self.unread.clear();
         self.lists.clear();
     }
@@ -171,6 +177,20 @@ impl ForumTopicsMap {
                 .map(change)
         })
         .flatten()
+    }
+
+    /// A topic changed while the ask for it was out.
+    pub fn owe_refresh(&mut self, chat_id: i64, forum_topic_id: i32) {
+        self.owed.insert((chat_id, forum_topic_id));
+    }
+
+    /// The topics to be asked again.
+    pub fn owed(&self) -> Vec<(i64, i32)> {
+        self.owed.iter().copied().collect()
+    }
+
+    pub fn settle_owed(&mut self, chat_id: i64, forum_topic_id: i32) {
+        self.owed.remove(&(chat_id, forum_topic_id));
     }
 
     /// The sum of [`topic_unread_count`] over `chat_id`'s loaded topics.

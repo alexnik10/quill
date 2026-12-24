@@ -58,6 +58,7 @@ impl QuillApp {
         self.close_menus_of_gone_targets();
         // An edit TDLib answered leaves edit mode (or goes on, on an error).
         self.settle_edit_send(window, cx);
+        self.start_parked_saves(cx);
         self.settle_sent_text(window, cx);
         // A paid menu command whose Pay went through clears its reply and token.
         self.settle_menu_send(window, cx);

@@ -271,7 +271,15 @@ impl QuillApp {
             self.set_step_slider(slider_key(group), start, cx);
         }
         self.settings.auto_download_editor = AutoDownloadEditor::Open(draft);
+        self.show_download_view_from_top();
         cx.notify();
+    }
+
+    /// The box and its picker take the page's place: they start at the top,
+    /// where the title and its back arrow are.
+    fn show_download_view_from_top(&self) {
+        let page = &self.settings.storage_scroll.page;
+        page.set_offset(point(px(0.), px(0.)));
     }
 
     /// Leaving the page or closing the box drops the box and its sliders.
@@ -365,6 +373,7 @@ impl QuillApp {
                             which,
                             picked,
                         };
+                        this.show_download_view_from_top();
                     }
                     cx.notify();
                 }),
@@ -519,5 +528,38 @@ impl QuillApp {
                             })),
                     ),
             )
+    }
+}
+
+crate::ui::screenshot_demo::register_demos![
+    // The "In channels" box over Data and storage, with its back arrow.
+    // QUILL_DEMO_LAYOUT=floating, QUILL_DEMO_GLASS=on,
+    // QUILL_DEMO_DENSITY=compact.
+    crate::ui::screenshot_demo::DemoSpec::chat_list("ready-settings-auto-download")
+        .setup(QuillApp::demo_auto_download),
+];
+
+impl QuillApp {
+    fn demo_auto_download(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is = |name: &str, value: &str| std::env::var(name).is_ok_and(|v| v == value);
+        if is("QUILL_DEMO_LAYOUT", "floating") {
+            self.set_floating_layout(true, cx);
+        }
+        let glass = is("QUILL_DEMO_GLASS", "on");
+        let compact = is("QUILL_DEMO_DENSITY", "compact");
+        if glass || compact {
+            self.set_appearance(cx, |a| {
+                if glass {
+                    a.material = quill::glass::Material::Glass;
+                    a.glassiness =
+                        quill::glass::GlassCoverage::Notch(quill::glass::Glassiness::Full);
+                }
+                if compact {
+                    a.density = quill::density::Density::Compact;
+                }
+            });
+        }
+        self.demo_ready_storage_usage(window, cx);
+        self.open_auto_download(AutoDownloadSource::Channels, cx);
     }
 }

@@ -5,7 +5,7 @@
 //! a destroyed message cancels the reply or the edit).
 use super::*;
 use crate::clock::Instant;
-use crate::composer::ComposerEdit;
+use crate::composer::{ComposerEdit, FormattedText};
 use std::time::Duration;
 
 /// Most fetched reply-bar targets kept; a new fetch past it clears the rest.
@@ -315,7 +315,7 @@ impl Session {
     /// The text or caption an edit shows now, from the live message (the
     /// chat history, the open thread or topic). `None` while the message is
     /// not loaded: an edit must not begin on a blank field.
-    pub fn edit_target_text(&self, edit: &ComposerEdit) -> Option<String> {
+    pub fn edit_target_text(&self, edit: &ComposerEdit) -> Option<FormattedText> {
         let content = if edit.scheduled {
             &self
                 .messages

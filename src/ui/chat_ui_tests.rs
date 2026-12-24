@@ -270,6 +270,7 @@ fn another_forum_topic_drops_the_edit(cx: &mut TestAppContext) {
             caption_above: false,
             media_edit: Default::default(),
             link_preview: Default::default(),
+            own_preview_url: String::new(),
         };
         app.chat_ui.enter_edit(edit, String::new(), None);
         cx.notify();
@@ -665,6 +666,7 @@ fn an_edit_image_decode_answers_only_its_own_edit(cx: &mut TestAppContext) {
         caption_above: false,
         media_edit: Default::default(),
         link_preview: Default::default(),
+        own_preview_url: String::new(),
     };
     let answered = Rc::new(std::cell::Cell::new(0u32));
     let decode = |app: &mut QuillApp, cx: &mut gpui_kit::Context<QuillApp>| {

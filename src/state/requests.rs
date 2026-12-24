@@ -743,6 +743,16 @@ impl RequestRegistry {
         self.pending.get(&id.0)
     }
 
+    /// Whether an edit of this message's media is still out. Only those
+    /// edits carry the message (`ConnectDriver::edit_snapshot`).
+    pub fn media_edit_pending(&self, chat_id: ChatId, message_id: MessageId) -> bool {
+        self.pending.values().any(|p| {
+            p.purpose == RequestPurpose::EditMessage
+                && p.chat_id == Some(chat_id)
+                && p.around_message_id() == Some(message_id)
+        })
+    }
+
     pub fn has_auth_submit(&self) -> bool {
         self.pending.values().any(|p| is_auth_submit(p.purpose))
     }

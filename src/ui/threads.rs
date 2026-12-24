@@ -59,7 +59,7 @@ pub(super) fn reply_bar(
     // Incoming bubbles take the link color; outgoing ones sit on the
     // accent fill.
     let fg: Hsla = if outgoing {
-        text_on_fill().into()
+        super::chat_palette::outgoing_action_color()
     } else {
         accent().into()
     };

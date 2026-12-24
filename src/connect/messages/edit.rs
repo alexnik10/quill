@@ -6,7 +6,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     pub fn edit_snapshot(
         &mut self,
         edit: &ComposerEdit,
-        text: &str,
+        text: impl Into<crate::composer::FormattedText>,
     ) -> Result<RequestId, ConnectSendError> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
@@ -44,7 +44,8 @@ impl<S: JsonSender> ConnectDriver<S> {
         {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let caption = text.trim();
+        let formatted = text.into().trimmed();
+        let caption = formatted.text.as_str();
         if matches!(edit.kind, ComposerEditKind::Text) && caption.is_empty() {
             return Err(ConnectSendError::InvalidRequest);
         }
@@ -54,10 +55,10 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.check_caption_length(caption)?;
         }
         // R8: text edits are bounded by `message_text_length_max`
-        // (counted after markup parsing, in UTF-16 units).
+        // (in UTF-16 units).
         if matches!(edit.kind, ComposerEditKind::Text) {
             let limit = self.session.messages.message_text_length_max;
-            if crate::text_split::units_over_limit(caption, limit) > 0 {
+            if formatted.utf16_len() > usize::try_from(limit.max(0)).unwrap_or(0) && limit > 0 {
                 return Err(ConnectSendError::TextTooLong { limit });
             }
         }
@@ -96,17 +97,17 @@ impl<S: JsonSender> ConnectDriver<S> {
             } else {
                 None
             };
-            replacement_content = Some(
-                edit_media_content(
-                    rep,
-                    &path,
-                    caption,
-                    edit.caption_above && !strip_blockquote,
-                    video.as_ref(),
-                    strip_blockquote,
-                )
-                .ok_or(ConnectSendError::InvalidRequest)?,
-            );
+            let mut content = edit_media_content(
+                rep,
+                &path,
+                "",
+                edit.caption_above && !strip_blockquote,
+                video.as_ref(),
+                strip_blockquote,
+            )
+            .ok_or(ConnectSendError::InvalidRequest)?;
+            crate::json_access::set(&mut content, "caption", formatted.to_json(strip_blockquote));
+            replacement_content = Some(content);
         }
         // The cover frame chosen in the video editor.
         if let (Some(content), Some(rep)) = (replacement_content.take(), replacement) {
@@ -135,20 +136,35 @@ impl<S: JsonSender> ConnectDriver<S> {
                     &cover_path,
                 )),
                 (None, Some(video)) => {
-                    Some(crate::telegram::requests::existing_video_cover_content(
+                    let mut content = crate::telegram::requests::existing_video_cover_content(
                         video,
                         &cover_path,
-                        caption,
+                        "",
                         caption_above,
                         strip_blockquote,
-                    ))
+                    );
+                    crate::json_access::set(
+                        &mut content,
+                        "caption",
+                        formatted.to_json(strip_blockquote),
+                    );
+                    Some(content)
                 }
                 (None, None) => return Err(ConnectSendError::InvalidRequest),
             };
         }
-        let extra = self
-            .session
-            .request(RequestPurpose::EditMessage, Some(edit.chat_id));
+        // An upload is told apart by its message, so no second one for it
+        // starts while it runs (`media_edit_pending`).
+        let extra = if replacement_content.is_some() {
+            self.session.request_for_message(
+                RequestPurpose::EditMessage,
+                edit.chat_id,
+                edit.message_id,
+            )
+        } else {
+            self.session
+                .request(RequestPurpose::EditMessage, Some(edit.chat_id))
+        };
         let replacement_json = replacement_content
             .map(|content| edit_message_media(extra, edit.chat_id, edit.message_id, content));
         let json = match edit.kind {
@@ -159,19 +175,27 @@ impl<S: JsonSender> ConnectDriver<S> {
                 extra,
                 edit.chat_id,
                 edit.message_id,
-                caption,
+                &formatted,
                 strip_blockquote,
                 // Secret chats never get previews (same rule as sends).
                 &LinkPreviewChoice {
                     disabled: edit.link_preview.disabled || strip_blockquote,
                     ..edit.link_preview
                 },
+                // The message's own link, while the text still has it.
+                Some(edit.own_preview_url.as_str()).filter(|url| {
+                    edit.link_preview.own_link
+                        && (formatted.text.contains(url)
+                            || formatted.entities.iter().any(|entity| {
+                                matches!(&entity.kind, crate::text::TextEntityKind::TextUrl { url: link } if link == url)
+                            }))
+                }),
             ),
             ComposerEditKind::Caption => edit_message_caption(
                 extra,
                 edit.chat_id,
                 edit.message_id,
-                caption,
+                &formatted,
                 // MED4 review nit: secret chats force caption-below on send
                 // too (TGX `allowShowCaptionAboveMedia`).
                 edit.caption_above && !strip_blockquote,

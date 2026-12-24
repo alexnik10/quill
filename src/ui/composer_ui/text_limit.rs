@@ -115,6 +115,17 @@ impl QuillApp {
             memo.set(key, TextLimitNote::Fits);
             return TextLimitNote::Fits;
         }
+        // An edit is counted as it will be sent.
+        if editing {
+            let units = self.composer_formatted(cx).trimmed().utf16_len();
+            let limit = usize::try_from(key.limit.max(0)).unwrap_or(0);
+            let note = match units.saturating_sub(limit) {
+                0 => TextLimitNote::Fits,
+                over => TextLimitNote::UnitsOver(over),
+            };
+            memo.set(key, note);
+            return note;
+        }
         if composer.text().len() <= COUNTED_IN_THE_FRAME {
             let note = TextLimitNote::of(&self.composer_markup(cx), key.limit, editing);
             memo.set(key, note);

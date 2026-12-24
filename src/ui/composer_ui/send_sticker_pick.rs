@@ -88,8 +88,12 @@ impl QuillApp {
         let preview = self
             .session()
             .and_then(|session| session.edit_target_text(edit))
+            .map(|formatted| formatted.text)
             .unwrap_or_default();
+        let saving =
+            self.chat_ui.edit_sending().is_some() || self.chat_ui.save_waits_for().is_some();
         let kind = match edit.kind {
+            _ if saving => tr(keys::Q_CHAT_SAVING_EDIT),
             quill::composer::ComposerEditKind::Text => tr(keys::Q_CHAT_EDITING_MESSAGE),
             quill::composer::ComposerEditKind::Caption => tr(keys::Q_CHAT_EDITING_CAPTION),
         };
@@ -131,7 +135,7 @@ impl QuillApp {
                 .tooltip(tr(keys::Q_CHAT_CANCEL_EDITING))
                 .accessibility_label(tr(keys::Q_CHAT_CANCEL_EDITING))
                 .on_click(cx.listener(|this, _, window, cx| {
-                    this.clear_edit(window, cx);
+                    this.close_edit_bar(window, cx);
                 })),
             Some(self.bar_clicks(
                 quill::composer::BarKind::Edit,
@@ -152,7 +156,7 @@ impl QuillApp {
         if self.live.is_none() {
             return;
         }
-        let text = self.composer.read(cx).value().to_string();
+        let text = self.composer_link_text(cx);
         // No URL: nothing to fetch. The chip reads the preview of its own
         // composer's URL, so another window's stays.
         let Some(url) = self.chosen_preview_url(&text) else {
@@ -193,7 +197,7 @@ impl QuillApp {
                 this.composer_ui.preview_timer = None;
                 // Re-check the URL survived the quiet window; a newer
                 // keystroke schedules its own timer.
-                let text = this.composer.read(cx).value().to_string();
+                let text = this.composer_link_text(cx);
                 if this.chosen_preview_url(&text).as_deref() != Some(url.as_str()) {
                     return;
                 }
@@ -320,6 +324,7 @@ impl QuillApp {
                         .on_click(move |_, _, cx| {
                             apply(&owner, cx, None, |c| {
                                 c.link_index = index;
+                                c.own_link = false;
                                 c.disabled = false;
                             });
                         }),
@@ -403,7 +408,7 @@ impl QuillApp {
         if !self.pending_attachments().is_empty() || (self.chat_ui.is_editing() && !editing_text) {
             return None;
         }
-        let text = self.composer.read(cx).value();
+        let text = self.composer_link_text(cx);
         let urls = find_urls(&text);
         let first = self.chosen_of(&urls)?;
         let choice = self.preview_choice();
@@ -555,30 +560,39 @@ impl QuillApp {
     fn edit_replacement_chip_body(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let edit = self.chat_ui.pending_edit()?;
         let replacement = edit.media_edit.replacement.as_ref()?;
-        let as_file_toggle = edit.can_toggle_as_file(replacement);
+        // A picture that can only go as a file has no choice to offer.
+        let forced =
+            !replacement.as_file && replacement.kind == quill::composer::EditMediaKind::Document;
+        let as_file_toggle = edit.can_toggle_as_file(replacement) && !forced;
         let spoiler_toggle = matches!(
             replacement.kind,
             quill::composer::EditMediaKind::Photo | quill::composer::EditMediaKind::Video
         );
         let spoiler = replacement.spoiler;
-        let as_file = replacement.kind == quill::composer::EditMediaKind::Document;
+        let as_file = replacement.as_file;
         Some(
             div()
                 .id("composer-edit-replacement")
                 .flex()
+                // Narrow: the checkboxes drop below instead of eating the name.
+                .flex_wrap()
                 .items_center()
                 .gap_2()
                 .px_3()
                 .py_1()
                 .child(
-                    Icon::new(IconName::Paperclip)
-                        .size(px(14.))
-                        .text_color(accent()),
+                    self.edit_replacement_preview(replacement)
+                        .unwrap_or_else(|| {
+                            Icon::new(IconName::Paperclip)
+                                .size(px(14.))
+                                .text_color(accent())
+                                .into_any_element()
+                        }),
                 )
                 .child(
                     div()
                         .flex_1()
-                        .min_w_0()
+                        .min_w(px(140.))
                         .truncate()
                         .text_xs()
                         .text_color(text_muted())
@@ -648,7 +662,12 @@ impl QuillApp {
             .chat_ui
             .pending_edit()
             .is_some_and(|edit| edit.caption_above);
-        let text_len = self.composer.read(cx).value().chars().count();
+        // An edit is counted as it will be sent, without its new markers.
+        let text_len = if editing_caption {
+            self.composer_formatted(cx).text.chars().count()
+        } else {
+            self.composer.read(cx).value().chars().count()
+        };
         let limit = self
             .live
             .as_ref()

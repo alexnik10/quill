@@ -225,12 +225,26 @@ pub struct EphemeralMessageContent {
     pub reply_markup: Option<ReplyMarkup>,
 }
 
+/// `linkPreviewOptions` as a sent message carries it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentPreviewOptions {
+    pub is_disabled: bool,
+    /// The link the preview was asked for; empty for the first one.
+    pub url: String,
+    pub force_small_media: bool,
+    pub force_large_media: bool,
+    pub show_above_text: bool,
+}
+
 /// `formattedText` plus optional `messageText.link_preview` (TDLib 1.8.67).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextContent {
     pub text: String,
     pub entities: Vec<TextEntity>,
     pub link_preview: Option<LinkPreview>,
+    /// `messageText.link_preview_options`: how the sender asked for the
+    /// preview; `None` for the default.
+    pub link_preview_options: Option<Box<SentPreviewOptions>>,
     /// `messageAnimatedEmoji`: the emoji's sticker, drawn in place of the
     /// text when the message shows big emoji (`animated_emoji`).
     pub animated: Option<super::AnimatedEmoji>,
@@ -298,6 +312,7 @@ impl TextContent {
             text: text.into(),
             entities: Vec::new(),
             link_preview: None,
+            link_preview_options: None,
             animated: None,
         }
     }
@@ -680,6 +695,23 @@ pub(crate) fn parse_message_text(value: &Value) -> (MessageContent, Vec<ParsedFi
     let mut content = parse_text_content(value.get("text"));
     let (preview, files) = parse_link_preview(value.get("link_preview"));
     content.link_preview = preview.filter(LinkPreview::has_card);
+    content.link_preview_options = value
+        .get("link_preview_options")
+        .filter(|options| options.is_object())
+        .map(|options| {
+            let flag = |name: &str| options.get(name).and_then(Value::as_bool) == Some(true);
+            Box::new(SentPreviewOptions {
+                is_disabled: flag("is_disabled"),
+                url: options
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+                force_small_media: flag("force_small_media"),
+                force_large_media: flag("force_large_media"),
+                show_above_text: flag("show_above_text"),
+            })
+        });
     (MessageContent::Text(content), files)
 }
 
@@ -820,6 +852,7 @@ pub(crate) fn parse_text_content(value: Option<&Value>) -> TextContent {
         text: text.clone(),
         entities: parse_text_entities(&text, value),
         link_preview: None,
+        link_preview_options: None,
         animated: None,
     }
 }

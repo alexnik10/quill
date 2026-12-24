@@ -8,6 +8,7 @@
 mod clipboard;
 mod destination_list;
 mod dialog;
+mod dib;
 mod direct_manipulation;
 mod direct_write;
 mod dispatcher;

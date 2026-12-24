@@ -84,7 +84,7 @@ pub(in crate::ui) fn discard(preview: &VideoPreview) {
     }
 }
 
-fn read_preview(path: &Path) -> VideoPreview {
+pub(in crate::ui) fn read_preview(path: &Path) -> VideoPreview {
     #[cfg(target_os = "macos")]
     if let Some(preview) = macos::read(path) {
         return preview;

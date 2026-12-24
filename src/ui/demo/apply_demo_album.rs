@@ -311,18 +311,29 @@ impl QuillApp {
         apply_demo_json(session, &self.demo_ui.seq, &self.demo_ui.sink, &json);
     }
 
-    pub(in crate::ui) fn apply_demo_edit(&mut self, edit: &ComposerEdit, text: &str) {
+    pub(in crate::ui) fn apply_demo_edit(
+        &mut self,
+        edit: &ComposerEdit,
+        text: impl Into<quill::composer::FormattedText>,
+    ) {
+        let text = text.into();
         let Some(session) = self.demo_session.as_mut() else {
             return;
         };
         match edit.kind {
             quill::composer::ComposerEditKind::Text => {
-                let body = serde_json::to_string(text).unwrap_or_else(|_| "\"\"".into());
-                let json = format!(
-                    r#"{{"@type":"updateMessageContent","chat_id":{},"message_id":{},"new_content":{{"@type":"messageText","text":{{"@type":"formattedText","text":{body},"entities":[]}}}}}}"#,
-                    edit.chat_id.0, edit.message_id.0
+                let json = serde_json::json!({
+                    "@type": "updateMessageContent",
+                    "chat_id": edit.chat_id.0,
+                    "message_id": edit.message_id.0,
+                    "new_content": {"@type": "messageText", "text": text.to_json(false)},
+                });
+                apply_demo_json(
+                    session,
+                    &self.demo_ui.seq,
+                    &self.demo_ui.sink,
+                    &json.to_string(),
                 );
-                apply_demo_json(session, &self.demo_ui.seq, &self.demo_ui.sink, &json);
             }
             quill::composer::ComposerEditKind::Caption => {
                 if let Some(message) = session
@@ -330,59 +341,18 @@ impl QuillApp {
                     .get_mut(&edit.chat_id.0)
                     .and_then(|history| history.messages.get_mut(&edit.message_id.0))
                 {
+                    quill::composer::set_caption(&mut message.content, &text);
                     match &mut message.content {
                         MessageContent::Photo(photo) => {
-                            photo.caption = text.to_string();
                             photo.show_caption_above_media = edit.caption_above;
                         }
-                        MessageContent::Document(doc) => doc.caption = text.to_string(),
-                        MessageContent::Text(body) => {
-                            body.text = text.to_string();
-                            body.entities.clear();
-                            body.link_preview = None;
-                        }
-                        MessageContent::VoiceNote(note) => note.caption = text.to_string(),
                         MessageContent::Animation(animation) => {
-                            animation.caption = text.to_string();
                             animation.show_caption_above_media = edit.caption_above;
                         }
                         MessageContent::Video(video) => {
-                            video.caption = text.to_string();
                             video.show_caption_above_media = edit.caption_above;
                         }
-                        MessageContent::Audio(audio) => audio.caption = text.to_string(),
-                        MessageContent::VideoNote(_)
-                        | MessageContent::Sticker(_)
-                        | MessageContent::Poll(_)
-                        | MessageContent::Checklist(_)
-                        | MessageContent::Location(_)
-                        | MessageContent::Venue(_)
-                        | MessageContent::Contact(_)
-                        | MessageContent::Dice(_)
-                        | MessageContent::GroupCallInvitation { .. }
-                        | MessageContent::Call { .. }
-                        | MessageContent::ChatTtlChanged { .. }
-                        | MessageContent::ScreenshotTaken
-                        | MessageContent::Unsupported { .. }
-                        // M2: rich messages are not editable through the
-                        // legacy text/caption path.
-                        | MessageContent::RichMessage(_)
-                        // B1: games carry no editable caption.
-                        | MessageContent::Game(_)
-                        | MessageContent::Widget(_)
-                        // Slice P1: invoices and payment notices carry no
-                        // editable caption.
-                        | MessageContent::Invoice(_)
-                        | MessageContent::PaymentSuccessful(_)
-                        | MessageContent::PaymentReceived(_)
-                        // Slice C2k: community service rows carry no
-                        // editable caption.
-                        | MessageContent::ChatAddedToCommunity { .. }
-                        | MessageContent::ChatRemovedFromCommunity
-                        // Slice G9: the join-from-community service row
-                        // carries no editable caption either.
-                        | MessageContent::ChatJoinFromCommunity { .. }
-                        | MessageContent::Action(_) => {}
+                        _ => {}
                     }
                 }
             }

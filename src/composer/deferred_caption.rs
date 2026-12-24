@@ -8,7 +8,7 @@
 //! and sent as an edit when `updateMessageSendSucceeded` gives the message
 //! its real id.
 
-use super::{ComposerEdit, ComposerEditKind};
+use super::{ComposerEdit, ComposerEditKind, FormattedText};
 use crate::ids::{ChatId, MessageId};
 use crate::telegram::envelope::MessageContent;
 
@@ -18,11 +18,11 @@ pub struct DeferredCaption {
     pub chat_id: ChatId,
     /// The temporary id of the pending message.
     pub message_id: MessageId,
-    pub text: String,
+    pub text: FormattedText,
     pub caption_above: bool,
     /// The caption the row showed before the first choice, put back when
     /// the edit cannot be sent.
-    pub previous: String,
+    pub previous: FormattedText,
 }
 
 /// Whether `content` is media whose caption can be edited (tdesktop
@@ -41,32 +41,33 @@ pub fn has_editable_caption(content: &MessageContent) -> bool {
 }
 
 /// Show `caption` on a pending media row.
-pub fn set_caption(content: &mut MessageContent, caption: &str) {
-    let caption = caption.to_string();
+pub fn set_caption(content: &mut MessageContent, formatted: &FormattedText) {
+    let caption = formatted.text.clone();
+    let entities = formatted.entities.clone();
     match content {
         MessageContent::Photo(media) => {
             media.caption = caption;
-            media.caption_entities.clear();
+            media.caption_entities = entities;
         }
         MessageContent::Document(media) => {
             media.caption = caption;
-            media.caption_entities.clear();
+            media.caption_entities = entities;
         }
         MessageContent::VoiceNote(media) => {
             media.caption = caption;
-            media.caption_entities.clear();
+            media.caption_entities = entities;
         }
         MessageContent::Animation(media) => {
             media.caption = caption;
-            media.caption_entities.clear();
+            media.caption_entities = entities;
         }
         MessageContent::Video(media) => {
             media.caption = caption;
-            media.caption_entities.clear();
+            media.caption_entities = entities;
         }
         MessageContent::Audio(media) => {
             media.caption = caption;
-            media.caption_entities.clear();
+            media.caption_entities = entities;
         }
         _ => {}
     }
@@ -103,6 +104,7 @@ mod tests {
             text: "hi".into(),
             entities: Vec::new(),
             link_preview: None,
+            link_preview_options: None,
             animated: None,
         });
         assert!(ComposerEdit::from_pending_media(ChatId(1), MessageId(2), &text).is_none());

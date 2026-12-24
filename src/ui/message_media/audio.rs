@@ -328,7 +328,7 @@ fn transcribe_button(
 ) -> AnyElement {
     let accent = bubble_accent(outgoing, cx);
     let fill = if outgoing {
-        gpui_kit::white().opacity(0.22)
+        crate::ui::chat_palette::outgoing_ink().wash
     } else {
         accent.opacity(0.14)
     };

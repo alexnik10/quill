@@ -6,7 +6,7 @@ use super::*;
 /// A request lost to logout is settled through those handlers so its busy
 /// marker clears, but nobody asked it to fail: its note would show while the
 /// account signs out, and again after the next login in this Session.
-pub(super) struct UserNotes([Option<String>; 6], [Notes; 7]);
+pub(super) struct UserNotes([Option<String>; 6], [Notes; 8]);
 
 impl Session {
     /// The account is going away (logout, close): no answer can land any
@@ -47,6 +47,7 @@ impl Session {
                 self.messages.resend_error.clone(),
                 self.messages.send_permission_error.clone(),
                 self.messages.flood_notice.clone(),
+                self.messages.save_failed_note.clone(),
             ],
         )
     }
@@ -69,6 +70,7 @@ impl Session {
                 resend,
                 send_permission,
                 flood,
+                save_failed,
             ],
         ) = notes;
         self.chats_state.chat_action_error = chat_action;
@@ -77,6 +79,7 @@ impl Session {
         self.messages.resend_error = resend;
         self.messages.send_permission_error = send_permission;
         self.messages.flood_notice = flood;
+        self.messages.save_failed_note = save_failed;
         self.payments.checkout.set_note(payments);
         self.users_state.contacts_notice = contacts;
         self.groups.invite_link_error = invite_link;

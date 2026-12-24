@@ -132,8 +132,11 @@ pub fn inline_bot_hint<'a>(
 
 /// Whether the field differs from the message being edited
 /// (`EditTextChanged`): surrounding whitespace is not a change.
-pub fn edit_text_changed(original_markup: &str, field_markup: &str) -> bool {
-    original_markup.trim() != field_markup.trim()
+pub fn edit_text_changed(
+    original: impl Into<super::FormattedText>,
+    field: impl Into<super::FormattedText>,
+) -> bool {
+    original.into().canonical() != field.into().canonical()
 }
 
 #[cfg(test)]

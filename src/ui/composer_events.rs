@@ -73,6 +73,7 @@ impl QuillApp {
     ) {
         let mut text = state.read(cx).value();
         if matches!(event, InputEvent::Change) {
+            self.follow_edit_marks(cx);
             let prev = self.composer_ui.echo.set(text.clone());
             if let Some(replaced) = self.apply_instant_replace(&prev, &text, window, cx) {
                 text = replaced;
@@ -128,6 +129,7 @@ impl QuillApp {
                 } else if !text.trim().is_empty()
                     || !self.pending_attachments().is_empty()
                     || self.forward_bar_here()
+                    || self.editing_caption()
                 {
                     let markup = self.composer_markup(cx);
                     self.submit_composer(

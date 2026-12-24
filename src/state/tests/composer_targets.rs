@@ -45,12 +45,18 @@ fn an_edit_bar_reads_the_edited_text() {
     let (mut session, sink, seq) = seeded();
     let edit = own_edit();
     assert_eq!(
-        session.edit_target_text(&edit).as_deref(),
+        session
+            .edit_target_text(&edit)
+            .map(|formatted| formatted.text)
+            .as_deref(),
         Some("first words")
     );
     apply_json(&mut session, &seq, &sink, EDITED);
     assert_eq!(
-        session.edit_target_text(&edit).as_deref(),
+        session
+            .edit_target_text(&edit)
+            .map(|formatted| formatted.text)
+            .as_deref(),
         Some("second words")
     );
 }

@@ -11,6 +11,7 @@ use quill::lang::{keys, tr};
 impl QuillApp {
     /// Run by every window's frame with that window's state in place.
     pub(in crate::ui) fn jump_upkeep(&mut self, cx: &mut Context<Self>) {
+        self.advance_unread_seek(cx);
         let missed = match self.live.as_mut() {
             Some(live) => live.driver.settle_missed_jump(),
             None => self

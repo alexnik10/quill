@@ -233,7 +233,7 @@ fn a_deferred_caption_keeps_the_caption_it_replaced_and_goes_with_its_message() 
     let held = &s.driver.session.messages.deferred_captions;
     assert_eq!(held.len(), 1);
     assert_eq!(
-        (held[0].text.as_str(), held[0].previous.as_str()),
+        (held[0].text.text.as_str(), held[0].previous.text.as_str()),
         ("third", "first")
     );
 

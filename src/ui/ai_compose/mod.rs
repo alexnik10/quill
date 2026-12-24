@@ -267,11 +267,20 @@ impl QuillApp {
         let Some(result) = open.ai.result() else {
             return;
         };
-        let markup = quill::composer::entities_to_markup(&result.text, &result.entities);
+        let formatted =
+            quill::composer::FormattedText::new(result.text.clone(), result.entities.clone());
         let asked = open.conversation.clone();
         self.ai_compose.open = None;
         if self.open_conversation() == Some(asked) {
-            self.set_composer_markup(&markup, window, cx);
+            // An edit keeps the result's formatting as it came: markup has
+            // no folded quote or date format.
+            if self.chat_ui.is_editing() {
+                self.set_composer_formatted(&formatted, window, cx);
+            } else {
+                let markup =
+                    quill::composer::entities_to_markup(&formatted.text, &formatted.entities);
+                self.set_composer_markup(&markup, window, cx);
+            }
         }
         cx.notify();
     }

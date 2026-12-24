@@ -176,6 +176,7 @@ fn translation_replaces_text_and_captions() {
         text: "Привет".into(),
         entities: Vec::new(),
         link_preview: None,
+        link_preview_options: None,
         animated: None,
     });
     assert_eq!(
@@ -198,6 +199,7 @@ fn translation_replaces_text_and_captions() {
         text: String::new(),
         entities: Vec::new(),
         link_preview: None,
+        link_preview_options: None,
         animated: None,
     });
     assert!(super::translatable_content(&empty).is_none());

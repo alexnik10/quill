@@ -1,6 +1,7 @@
 //! Editing sent messages: text edits, media replacement and the link
 //! preview choice.
 
+use super::FormattedText;
 use super::*;
 
 /// Which TDLib edit constructor an own-message edit uses.
@@ -31,6 +32,9 @@ pub struct ComposerEdit {
     /// B5: link-preview choices for `editMessageText` (tdesktop's
     /// "Link Preview Settings"); ignored for caption edits.
     pub link_preview: LinkPreviewChoice,
+    /// The link the message's preview was asked for; kept on save while
+    /// `link_preview.own_link` says no other was picked.
+    pub own_preview_url: String,
 }
 
 impl ComposerEdit {
@@ -101,10 +105,10 @@ pub enum EditMediaKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplacementProbe {
     NotNeeded,
-    /// A video just staged or re-cut; `probe_edit_replacement` starts its
-    /// probe in the same call that staged it.
+    /// A video or picture just staged or re-cut; `probe_edit_replacement`
+    /// starts its read in the same call that staged it.
     Staged,
-    /// The probe runs under this job, which owns its task. An answer
+    /// The read runs under this job, which owns its task. An answer
     /// settles the stage only when it carries the job's token, so the
     /// answer of an earlier probe of the same path never settles a newer
     /// one.
@@ -112,12 +116,15 @@ pub enum ReplacementProbe {
         job: super::RenderJob,
     },
     Ready(crate::video::VideoProbe),
+    /// A picture that was read: the file that goes out, itself or the copy
+    /// made for Telegram.
+    Picture(PathBuf),
 }
 
 impl ReplacementProbe {
     /// The stage of a file of `kind` that was just staged or replaced.
     pub fn for_kind(kind: EditMediaKind) -> Self {
-        if kind == EditMediaKind::Video {
+        if matches!(kind, EditMediaKind::Video | EditMediaKind::Photo) {
             Self::Staged
         } else {
             Self::NotNeeded
@@ -141,6 +148,9 @@ pub struct EditMediaReplacement {
     pub path: PathBuf,
     pub file_name: String,
     pub kind: EditMediaKind,
+    /// The user asked for "Send as a document". A picture Telegram only
+    /// takes as a file is `Document` without it.
+    pub as_file: bool,
     pub spoiler: bool,
     /// A cover picked with "Edit Cover" for this replacement video. It goes
     /// with the replacement: a different file or a cleared replacement
@@ -151,15 +161,34 @@ pub struct EditMediaReplacement {
     pub video_extras: AttachmentExtras,
     /// The video's probe, for a replacement of kind `Video`.
     pub probe: ReplacementProbe,
+    /// A video's first frame, for the preview in the edit bar.
+    pub preview: Option<crate::scratch::UnsentFile>,
+    /// The copy made of a picture, removed with the replacement unless sent.
+    pub converted: Option<crate::scratch::UnsentFile>,
+    /// The read that filled `probe`, for a Save that waited for it.
+    pub read_by: Option<super::RenderToken>,
 }
 
 impl EditMediaReplacement {
-    /// Path string safe to embed in `inputFileLocal`.
+    /// The file that goes out: the picked one, or the copy made of a
+    /// picture.
+    pub fn sent_file(&self) -> &Path {
+        match &self.probe {
+            ReplacementProbe::Picture(file) if self.kind == EditMediaKind::Photo => file,
+            _ => &self.path,
+        }
+    }
+
+    /// Path string safe to embed in `inputFileLocal`. A picture that goes as
+    /// a photo only once converted has none before that.
     pub fn send_path_str(&self) -> Option<String> {
-        if !is_explicit_send_path(&self.path, &self.path) {
+        let file = self.sent_file();
+        if !is_explicit_send_path(file, file)
+            || (self.kind == EditMediaKind::Photo && photo_needs_jpeg(file))
+        {
             return None;
         }
-        Some(self.path.to_string_lossy().into_owned())
+        Some(file.to_string_lossy().into_owned())
     }
 }
 
@@ -241,12 +270,43 @@ pub struct LinkPreviewChoice {
     pub above_text: bool,
     pub media: PreviewMediaSize,
     pub link_index: usize,
+    /// An edit keeps the message's own link until another is picked.
+    pub own_link: bool,
 }
 
 impl LinkPreviewChoice {
     /// True when the choice is the default (send `link_preview_options: null`).
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// The choice a sent text message was made with.
+    fn of_message(text: &crate::telegram::envelope::TextContent) -> Self {
+        let Some(options) = text.link_preview_options.as_deref() else {
+            return Self {
+                above_text: text
+                    .link_preview
+                    .as_ref()
+                    .is_some_and(|preview| preview.show_above_text),
+                ..Self::default()
+            };
+        };
+        Self {
+            disabled: options.is_disabled,
+            above_text: options.show_above_text,
+            media: if options.force_small_media {
+                PreviewMediaSize::ForceSmall
+            } else if options.force_large_media {
+                PreviewMediaSize::ForceLarge
+            } else {
+                PreviewMediaSize::Auto
+            },
+            link_index: find_urls(&text.text)
+                .iter()
+                .position(|url| *url == options.url)
+                .unwrap_or(0),
+            own_link: !options.url.is_empty(),
+        }
     }
 
     /// The URL the options pin, clamped to the links present.
@@ -290,7 +350,7 @@ impl ComposerEdit {
         }
         let path = pick_send_path(candidate).ok_or(EDIT_MEDIA_INVALID_FILE)?;
         let audio = is_audio_path(&path);
-        let media = direct_media_kind_for(&path);
+        let media = media_kind_for(&path);
         let kind = if self.media_edit.in_album {
             match current.album_type() {
                 AlbumType::PhotoVideo => match media {
@@ -321,6 +381,10 @@ impl ComposerEdit {
             file_name,
             kind,
             probe: ReplacementProbe::for_kind(kind),
+            preview: None,
+            converted: None,
+            read_by: None,
+            as_file,
             spoiler: false,
             cover: None,
             video_extras: AttachmentExtras::default(),
@@ -332,17 +396,16 @@ impl ComposerEdit {
     pub fn can_toggle_as_file(&self, replacement: &EditMediaReplacement) -> bool {
         !self.media_edit.in_album
             && replacement.kind != EditMediaKind::Audio
-            && direct_media_kind_for(&replacement.path).is_some()
+            && media_kind_for(&replacement.path).is_some()
     }
 
     /// Whether "Send as a document" is ticked for the staged replacement: it
     /// is the replacement's own choice, read from what was staged, so
     /// dropping the replacement drops the choice with it.
     pub fn replacement_as_file(&self) -> bool {
-        self.media_edit
-            .replacement
-            .as_ref()
-            .is_some_and(|rep| self.can_toggle_as_file(rep) && rep.kind == EditMediaKind::Document)
+        self.media_edit.replacement.as_ref().is_some_and(|rep| {
+            rep.as_file && self.can_toggle_as_file(rep) && rep.kind == EditMediaKind::Document
+        })
     }
 
     /// Whether the (possibly replaced) media carries the caption-position flag.
@@ -362,17 +425,26 @@ impl ComposerEdit {
     /// message's current text or caption. `None` when the content is not
     /// editable here. The composer reads this from the live message each
     /// time it needs it; the edit itself keeps only ids.
-    pub fn editable_text(content: &MessageContent) -> Option<(ComposerEditKind, String)> {
+    pub fn editable_text(content: &MessageContent) -> Option<(ComposerEditKind, FormattedText)> {
+        let caption = |caption: &str, entities: &[crate::text::TextEntity]| {
+            (
+                ComposerEditKind::Caption,
+                FormattedText::new(caption, entities.to_vec()),
+            )
+        };
         Some(match content {
-            MessageContent::Text(text) => (ComposerEditKind::Text, text.text.clone()),
-            MessageContent::Photo(photo) => (ComposerEditKind::Caption, photo.caption.clone()),
-            MessageContent::Document(doc) => (ComposerEditKind::Caption, doc.caption.clone()),
-            MessageContent::VoiceNote(note) => (ComposerEditKind::Caption, note.caption.clone()),
+            MessageContent::Text(text) => (
+                ComposerEditKind::Text,
+                FormattedText::new(text.text.clone(), text.entities.clone()),
+            ),
+            MessageContent::Photo(photo) => caption(&photo.caption, &photo.caption_entities),
+            MessageContent::Document(doc) => caption(&doc.caption, &doc.caption_entities),
+            MessageContent::VoiceNote(note) => caption(&note.caption, &note.caption_entities),
             MessageContent::Animation(animation) => {
-                (ComposerEditKind::Caption, animation.caption.clone())
+                caption(&animation.caption, &animation.caption_entities)
             }
-            MessageContent::Video(video) => (ComposerEditKind::Caption, video.caption.clone()),
-            MessageContent::Audio(audio) => (ComposerEditKind::Caption, audio.caption.clone()),
+            MessageContent::Video(video) => caption(&video.caption, &video.caption_entities),
+            MessageContent::Audio(audio) => caption(&audio.caption, &audio.caption_entities),
             MessageContent::VideoNote(_)
             | MessageContent::Sticker(_)
             | MessageContent::Poll(_)
@@ -456,14 +528,16 @@ impl ComposerEdit {
             },
             link_preview: match content {
                 // tdesktop seeds the draft with the message's own preview.
-                MessageContent::Text(text) => LinkPreviewChoice {
-                    above_text: text
-                        .link_preview
-                        .as_ref()
-                        .is_some_and(|preview| preview.show_above_text),
-                    ..LinkPreviewChoice::default()
-                },
+                MessageContent::Text(text) => LinkPreviewChoice::of_message(text),
                 _ => LinkPreviewChoice::default(),
+            },
+            own_preview_url: match content {
+                MessageContent::Text(text) => text
+                    .link_preview_options
+                    .as_ref()
+                    .map(|options| options.url.clone())
+                    .unwrap_or_default(),
+                _ => String::new(),
             },
             // MED4: preserve the message's caption position on edit
             // (`editMessageCaption.show_caption_above_media`,
@@ -535,6 +609,7 @@ mod tests {
                 ..MediaEdit::default()
             },
             link_preview: LinkPreviewChoice::default(),
+            own_preview_url: String::new(),
         }
     }
 
@@ -718,7 +793,7 @@ mod tests {
             )),
             Some((
                 ComposerEditKind::Text,
-                "Reply from the session reducer.".to_string()
+                "Reply from the session reducer.".into()
             ))
         );
         assert!(
@@ -799,7 +874,8 @@ mod tests {
         assert!(first.is_pending());
         assert!(first.waits_for(&first_token));
         assert!(!first.waits_for(&second_token), "an old answer is stale");
-        assert!(!ReplacementProbe::for_kind(EditMediaKind::Photo).is_pending());
+        assert!(ReplacementProbe::for_kind(EditMediaKind::Photo).is_pending());
+        assert!(!ReplacementProbe::for_kind(EditMediaKind::Document).is_pending());
     }
 
     #[test]

@@ -385,6 +385,41 @@ pub(super) static ESC_LAYERS: &[EscLayer] = &[
                 .is_some_and(|session| session.users_state.open_info_panel.is_some()),
         |app, _, cx| app.close_info_panel(cx)
     ),
+    // What a settings page has open inside it (`settings_window/views.rs`).
+    // Last: every box and popup drawn over Settings closes before it.
+    layer!(
+        "settings-view",
+        |app| app.settings_view().is_some(),
+        |app, _, cx| app.close_settings_view(cx)
+    ),
+];
+
+/// The layers the chat list and the chat draw. Settings takes their place,
+/// so while it is open they are out of sight, and its Escape and its typing
+/// leave them as they are. "Reply in Another Chat"'s chooser is a dialog,
+/// drawn over Settings, so `reply-panels` counts only without it
+/// ([`QuillApp::behind_settings`]).
+const UNDER_SETTINGS_LAYERS: &[&str] = &[
+    "record-discard-confirm",
+    "recording",
+    "gif-panel",
+    "sponsored-report",
+    "send-as",
+    "reply-panels",
+    "sidebar-peek",
+    "shared-media",
+    "pinned-messages",
+    "chat-search-list",
+    "chat-search",
+    "search",
+    "chat-select",
+    "selection-mode",
+    "pending-reply",
+    "pending-edit",
+    "pending-forward",
+    "forward-result",
+    "downloads-panel",
+    "info-panel",
 ];
 
 /// Layers the menu bar (`Alt`/`F10`, Windows and Linux) opens over: panels
@@ -396,6 +431,7 @@ pub(super) static ESC_LAYERS: &[EscLayer] = &[
 const MENU_BAR_OPEN_LAYERS: &[&str] = &[
     "first-run-intro",
     "first-run-style",
+    "settings-view",
     "sidebar-peek",
     "shared-media",
     "chat-search-list",
@@ -544,11 +580,19 @@ impl QuillApp {
         true
     }
 
-    /// The main window's topmost open layer, if any.
+    /// Whether the open Settings hides `layer`.
+    fn behind_settings(&self, layer: &str) -> bool {
+        self.settings.open()
+            && UNDER_SETTINGS_LAYERS.contains(&layer)
+            && !(layer == "reply-panels" && self.reply_chooser_open())
+    }
+
+    /// The main window's topmost open layer in sight, if any.
     pub(super) fn topmost_esc_layer(&self) -> Option<&'static EscLayer> {
         ESC_LAYERS
             .iter()
             .filter(|layer| !CALL_WINDOW_LAYERS.contains(&layer.name))
+            .filter(|layer| !self.behind_settings(layer.name))
             .find(|layer| (layer.is_open)(self))
     }
 
@@ -581,15 +625,15 @@ impl QuillApp {
     }
 }
 
-/// Whether the key focus is inside a kit popover (a speed dial): its own
-/// Escape (`PopoverContent`'s `Cancel`) closes it, and nothing under it.
-/// The app's context-free Escape binding outranks it, so it hands the key
-/// on (`cx.propagate()`) to the popover's binding.
+/// Whether the key focus is inside an open kit popup (a popover, a menu, a
+/// color picker, a `Select`'s list): its own Escape (`Cancel`) closes it,
+/// and nothing under it. The app's context-free Escape binding outranks
+/// that, so it hands the key on (`cx.propagate()`) to the popup's binding.
+/// A closed `Select` that only holds the focus does not take the key.
 pub(super) fn escape_belongs_to_popover(window: &Window) -> bool {
-    window
-        .context_stack()
-        .iter()
-        .any(|context| context.contains("PopoverContent"))
+    let stack = window.context_stack();
+    let inside = |name| stack.iter().any(|context| context.contains(name));
+    inside("PopoverContent") || (inside("Select") && inside("List"))
 }
 
 #[cfg(test)]
@@ -601,6 +645,7 @@ mod table_tests {
             .chain(super::CALL_WINDOW_LAYERS)
             .chain(super::MENU_BAR_OPEN_LAYERS)
             .chain(super::FOCUS_RETURN_LAYERS)
+            .chain(super::UNDER_SETTINGS_LAYERS)
         {
             assert!(
                 super::ESC_LAYERS.iter().any(|layer| layer.name == *name),

@@ -33,6 +33,7 @@ fn driver_edit_text_shape_and_incoming_rejected() {
         caption_above: false,
         media_edit: Default::default(),
         link_preview: Default::default(),
+        own_preview_url: String::new(),
     };
     assert_eq!(
         driver.edit_snapshot(&incoming, "nope"),
@@ -47,6 +48,7 @@ fn driver_edit_text_shape_and_incoming_rejected() {
         caption_above: false,
         media_edit: Default::default(),
         link_preview: Default::default(),
+        own_preview_url: String::new(),
     };
     assert_eq!(
         driver.edit_snapshot(&edit, "   "),
@@ -153,6 +155,7 @@ fn driver_edit_scheduled_message_uses_scheduled_list() {
         caption_above: false,
         media_edit: Default::default(),
         link_preview: Default::default(),
+        own_preview_url: String::new(),
     };
     assert_eq!(
         driver.edit_snapshot(&plain, "nope"),

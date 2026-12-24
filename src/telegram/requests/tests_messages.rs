@@ -301,6 +301,7 @@ fn edit_message_text_shape_matches_1_8_67() {
         "edited body",
         false,
         &crate::composer::LinkPreviewChoice::default(),
+        None,
     );
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(v["@type"], "editMessageText");
@@ -893,6 +894,7 @@ fn edit_message_text_carries_link_preview_choice() {
             link_index: 1,
             ..LinkPreviewChoice::default()
         },
+        None,
     );
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     let options = &v["input_message_content"]["link_preview_options"];
@@ -917,6 +919,7 @@ fn edit_message_text_remove_preview_disables_it() {
             disabled: true,
             ..LinkPreviewChoice::default()
         },
+        None,
     );
     let v: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(

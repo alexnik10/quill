@@ -75,6 +75,7 @@ pub(crate) fn parse_message_animated_emoji(value: &Value) -> (MessageContent, Ve
             text: emoji,
             entities,
             link_preview: None,
+            link_preview_options: None,
             animated,
         }),
         files,

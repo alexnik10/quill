@@ -499,6 +499,7 @@ impl QuillApp {
                         quill::composer_doc::ComposerTag::Code
                             | quill::composer_doc::ComposerTag::Pre(_)
                             | quill::composer_doc::ComposerTag::Link(_)
+                            | quill::composer_doc::ComposerTag::Date(..)
                             | quill::composer_doc::ComposerTag::Mention(_)
                     )
                 )

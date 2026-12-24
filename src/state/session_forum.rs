@@ -15,6 +15,15 @@ impl Session {
             topic: forum_topic_id,
         };
         self.reclaim_topic_history(chat_id, forum_topic_id);
+        // A topic opened anew has no unread bar left from before.
+        if previous != Some(forum_topic_id)
+            && let Some(history) = self
+                .threads
+                .topic_histories
+                .get_mut(&(chat_id.0, forum_topic_id))
+        {
+            history.unread_anchor = None;
+        }
         if let Some(previous) = previous.filter(|previous| *previous != forum_topic_id) {
             self.release_topic_history(chat_id, previous);
         }

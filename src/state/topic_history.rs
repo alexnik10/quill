@@ -32,6 +32,9 @@ pub struct TopicHistory {
     /// Bumped whenever the window is replaced, so the UI re-anchors its
     /// scroll.
     pub window_epoch: u64,
+    /// The unread divider goes above the first incoming message after this
+    /// id: set by the jump-down button, gone with the window or the topic.
+    pub unread_anchor: Option<MessageId>,
 }
 
 impl Default for TopicHistory {
@@ -46,6 +49,7 @@ impl Default for TopicHistory {
             older: OlderEnd::Open,
             latest_seen: 0,
             window_epoch: 0,
+            unread_anchor: None,
         }
     }
 }

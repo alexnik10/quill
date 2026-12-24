@@ -234,7 +234,7 @@ impl QuillApp {
             messages: history.map(|h| &h.messages),
             extra: 0,
             window_epoch: history.map_or(0, |h| h.window_epoch),
-            unread_anchor: None,
+            unread_anchor: history.and_then(|h| h.unread_anchor),
             translated: None,
             tail: Some(0),
         };

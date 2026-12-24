@@ -65,6 +65,12 @@ impl Harness {
         ));
     }
 
+    /// The jump-down button's step towards the first unread message.
+    fn press_unread(&mut self) -> Result<Option<RequestId>, ConnectSendError> {
+        let found = self.driver.session.first_unread(ChatId(7), MessageId(0));
+        self.driver.step_to_first_unread(found)
+    }
+
     fn last_history_request(&self) -> Value {
         let json = self
             .recorder
@@ -534,7 +540,7 @@ fn jump_down_shows_the_first_unread_message_in_the_window() {
     let epoch = h.history().window_epoch;
     let sent = h.recorder.snapshot().len();
 
-    assert_eq!(h.driver.jump_down().unwrap(), None);
+    assert_eq!(h.press_unread().unwrap(), None);
     assert_eq!(h.history().unread_anchor(), Some(MessageId(30)));
     assert_eq!(h.history().unread_bar_message(), Some(MessageId(40)));
     // The UI re-anchors at the bar; nothing is loaded.
@@ -542,18 +548,35 @@ fn jump_down_shows_the_first_unread_message_in_the_window() {
     assert_eq!(h.recorder.snapshot().len(), sent);
 }
 
+/// The window reaches the read position: it is kept and pages forward to
+/// the first unread message, then the bar goes above it.
 #[test]
-fn jump_down_loads_around_a_first_unread_message_past_the_window() {
+fn jump_down_pages_forward_to_a_first_unread_message_past_the_window() {
     let mut h = Harness::with_unread_chat();
     let first = h.driver.select_chat(ChatId(7)).unwrap().unwrap();
     h.answer(first, &[20, 30, 40]);
     h.ingest(r#"{"@type":"updateChatReadInbox","chat_id":7,"last_read_inbox_message_id":40,"unread_count":1}"#);
+    h.ingest(&format!(
+        r#"{{"@type":"updateChatLastMessage","chat_id":7,"last_message":{},"positions":[]}}"#,
+        message_json(60, false)
+    ));
 
-    let around = h
-        .driver
-        .jump_down()
-        .unwrap()
-        .expect("page around the boundary");
+    let newer = h.press_unread().unwrap().expect("the next page");
+    assert_eq!(h.last_history_request()["from_message_id"], 40);
+    assert!(!h.history().messages.is_empty());
+    h.answer(newer, &[40, 50, 60]);
+    assert_eq!(h.press_unread().unwrap(), None);
+    assert_eq!(h.history().unread_bar_message(), Some(MessageId(50)));
+}
+
+#[test]
+fn jump_down_loads_around_a_read_position_older_than_the_window() {
+    let mut h = Harness::with_unread_chat();
+    let first = h.driver.select_chat(ChatId(7)).unwrap().unwrap();
+    h.answer(first, &[50, 60]);
+    h.ingest(r#"{"@type":"updateChatReadInbox","chat_id":7,"last_read_inbox_message_id":40,"unread_count":2}"#);
+
+    let around = h.press_unread().unwrap().expect("page around the boundary");
     let request = h.last_history_request();
     assert_eq!(request["from_message_id"], 40);
     assert!(h.history().messages.is_empty());
@@ -568,7 +591,11 @@ fn jump_down_without_unread_messages_jumps_to_the_latest() {
     h.answer(first, &[20, 30, 40]);
     h.ingest(r#"{"@type":"updateChatReadInbox","chat_id":7,"last_read_inbox_message_id":60,"unread_count":0}"#);
 
-    h.driver.jump_down().unwrap().expect("latest page");
+    assert_eq!(
+        h.driver.session.first_unread(ChatId(7), MessageId(0)),
+        crate::state::FirstUnread::Nothing
+    );
+    h.driver.jump_to_latest().unwrap().expect("latest page");
     assert_eq!(h.last_history_request()["from_message_id"], 0);
     assert_eq!(h.history().unread_anchor(), None);
 }

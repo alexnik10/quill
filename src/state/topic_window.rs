@@ -109,6 +109,7 @@ impl TopicHistory {
         self.newer = NewerEnd::AtLatest;
         self.older = OlderEnd::Open;
         self.window_epoch = self.window_epoch.wrapping_add(1);
+        self.unread_anchor = None;
     }
 
     /// A message for this topic arrived outside a page (an update or an
@@ -133,6 +134,10 @@ impl TopicHistory {
             return false;
         }
         let mut replaced = false;
+        // An own message ends the unread bar.
+        if row.is_outgoing {
+            self.unread_anchor = None;
+        }
         if self.has_newer() {
             if is_local(&row) {
                 self.reset_window();

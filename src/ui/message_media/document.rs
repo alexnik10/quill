@@ -5,12 +5,24 @@ use super::*;
 use quill::lang::{keys, tr, tr_with};
 
 /// Accent color for controls drawn inside a bubble: the theme primary on
-/// incoming bubbles, white on the accent-filled outgoing ones.
+/// incoming bubbles, what reads on the bubble's fill on outgoing ones
+/// (`bubble_ink`).
 pub(in crate::ui) fn bubble_accent(outgoing: bool, cx: &App) -> Hsla {
     if outgoing {
-        gpui_kit::white()
+        crate::ui::chat_palette::outgoing_ink().accent
     } else {
         cx.theme().primary
+    }
+}
+
+/// The action disc and its icon: the theme primary on incoming bubbles,
+/// the bubble's own ink on outgoing ones.
+pub(in crate::ui) fn disc_colors(outgoing: bool, cx: &App) -> (Hsla, Hsla) {
+    if outgoing {
+        let ink = crate::ui::chat_palette::outgoing_ink();
+        (ink.disc, ink.on_disc)
+    } else {
+        (cx.theme().primary, gpui_kit::white())
     }
 }
 
@@ -46,11 +58,7 @@ pub(in crate::ui) fn action_disc(
     cx: &App,
 ) -> Stateful<Div> {
     let id = id.into();
-    let (bg, fg) = if outgoing {
-        (gpui_kit::white().opacity(0.22), gpui_kit::white())
-    } else {
-        (cx.theme().primary, gpui_kit::white())
-    };
+    let (bg, fg) = disc_colors(outgoing, cx);
     div()
         .id(id.clone())
         .relative()
@@ -121,8 +129,7 @@ impl DocOrigin {
 pub(in crate::ui) fn document_chip(
     row_id: u64,
     doc: &quill::telegram::envelope::DocumentContent,
-    // The disc is accent-filled; on an accent outgoing bubble it switches
-    // to a translucent white one.
+    // The disc and links take their colors from the bubble they are in.
     outgoing: bool,
     files: &quill::state::FileMap,
     downloading: &quill::state::DownloadIntents,
@@ -188,11 +195,7 @@ pub(in crate::ui) fn document_chip(
     } else {
         doc.file_name.clone()
     };
-    let (disc_bg, disc_fg) = if outgoing {
-        (gpui_kit::white().opacity(0.22), gpui_kit::white())
-    } else {
-        (cx.theme().primary, gpui_kit::white())
-    };
+    let (disc_bg, disc_fg) = disc_colors(outgoing, cx);
     let (disc_icon, disc_label) = if ready {
         (gpui_kit::assets::IconName::File, tr(keys::Q_MISC_OPEN))
     } else if downloading_now {

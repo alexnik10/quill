@@ -16,6 +16,7 @@
 
 use super::app::QuillApp;
 use super::composer::LeftSend;
+use super::composer::edit_picture::ParkedSave;
 use super::composer_state::{DraftClear, Reservation};
 use quill::composer::{
     AttachmentId, ComposerAttachment, ComposerScheduling, DraftKey, LinkPreviewChoice,
@@ -117,6 +118,7 @@ impl PendingSend {
             above_text: false,
             media: PreviewMediaSize::Auto,
             link_index: 0,
+            own_link: false,
         },
         send: TraySend::Idle,
     };
@@ -299,6 +301,9 @@ struct AccountSends {
     /// Rich sends of chat views since replaced, still waiting for TDLib's
     /// answer (`LeftSend`); each goes with its answer.
     left_sends: Vec<LeftSend>,
+    /// Saves of edits whose bar went away while their file was read
+    /// (`composer/edit_picture.rs`); each goes when its file was read.
+    parked: Vec<ParkedSave>,
 }
 
 /// How many left sends an account keeps waiting; an older one is forgotten.
@@ -310,6 +315,7 @@ impl AccountSends {
             && self.silent.is_empty()
             && self.draft_clears.is_empty()
             && self.left_sends.is_empty()
+            && self.parked.is_empty()
     }
 }
 
@@ -365,6 +371,25 @@ impl ComposerSends {
         if held {
             self.set_draft_clear(slot, None);
         }
+    }
+
+    pub(super) fn accounts_with_parked(&self) -> Vec<AccountKey> {
+        self.accounts
+            .iter()
+            .filter(|(_, sends)| !sends.parked.is_empty())
+            .map(|(account, _)| account.clone())
+            .collect()
+    }
+
+    /// The parked saves of `account`.
+    pub(super) fn parked(&self, account: &AccountKey) -> &[ParkedSave] {
+        self.accounts
+            .get(account)
+            .map_or(&[], |sends| sends.parked.as_slice())
+    }
+
+    pub(super) fn parked_mut(&mut self, account: &AccountKey) -> &mut Vec<ParkedSave> {
+        &mut self.accounts.entry(account.clone()).or_default().parked
     }
 
     /// A send whose chat view went waits on its own. Returns the oldest one

@@ -52,6 +52,13 @@ impl JumpLookups {
         });
     }
 
+    /// `window`'s ask and the jump it resolved go; its notes stay.
+    pub(crate) fn cancel(&mut self, window: Option<ChatId>) {
+        if let Some(JumpLookup::Asking { .. } | JumpLookup::Resolved(_)) = self.0.get(&window) {
+            self.0.remove(&window);
+        }
+    }
+
     /// A chat window closed: its lookup goes with it.
     pub(crate) fn forget_window(&mut self, window: ChatId) {
         self.0.remove(&Some(window));

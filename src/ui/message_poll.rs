@@ -163,8 +163,13 @@ pub(super) fn poll_body(
     // B4: `pollVoteRestrictionReason*` (schema `td_api.tl:494`-`:510`) —
     // a human reason instead of a dead tap.
     if let Some(reason) = &poll.vote_restriction_reason {
-        body = body
-            .child(caption(poll_vote_restriction_label(reason), warning_orange().into()).mt_1());
+        body = body.child(
+            caption(
+                poll_vote_restriction_label(reason),
+                super::chat_palette::on_bubble(warning_orange()).into(),
+            )
+            .mt_1(),
+        );
     }
     let mut options = div().flex().flex_col().mt_1();
     for (index, option) in poll.options.iter().enumerate() {
