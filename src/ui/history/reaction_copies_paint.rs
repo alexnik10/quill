@@ -32,7 +32,7 @@ pub(super) fn copies_around(name: String, view: StickerView, playing: Playing, s
         .left(px((GLYPH_BOX - AREA) / 2.))
         .size(px(AREA))
         .child(
-            crate::ui::anim_layer::driven_painter(
+            crate::ui::anim_layer::effect_painter(
                 move || if fps_done.get() { 0 } else { FPS },
                 move |bounds, window, cx| {
                     let now = cx.background_executor().now();

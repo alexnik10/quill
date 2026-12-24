@@ -117,10 +117,13 @@ impl QuillApp {
         // A right-click keeps the text selection; the menu then acts on it
         // (Telegram Desktop's Quote & Reply, Copy Selected Text).
         let mut nth = 0;
+        let mut quotable = true;
         let selected_text = super::selectable_text::selected_message_text(window, cx)
             .filter(|(key, _)| *key == (menu.chat_id.0, menu.message_id.0 as u64))
             .map(|(_, text)| {
                 nth = super::selectable_text::selected_occurrence(window, cx, text.trim());
+                let message = menu.message_id.0 as u64;
+                quotable = super::selectable_text::selection_is_quotable(window, cx, message);
                 text
             })
             // A widget's selection lives in its runtime (`widgets_ui.rs`).
@@ -134,8 +137,11 @@ impl QuillApp {
         self.message_ui.menu =
             super::chat_list_state::ChatOverlay::Message(super::message_menu_state::OpenMenu {
                 at: menu,
-                selection: selected_text
-                    .map(|text| super::message_menu_state::MenuSelection { text, nth }),
+                selection: selected_text.map(|text| super::message_menu_state::MenuSelection {
+                    text,
+                    nth,
+                    quotable,
+                }),
                 link,
                 item,
                 page,

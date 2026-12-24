@@ -5,7 +5,7 @@
 //! country. "what's this?" explains the block in the status line.
 
 use super::super::app::QuillApp;
-use super::super::message_text::rich_text_line;
+use super::super::message_text::fact_check_text;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
@@ -14,7 +14,6 @@ use gpui_kit::*;
 use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr, tr_with};
 use quill::state::{HistoryMessage, Session};
-use std::collections::HashMap;
 
 /// tdesktop `kFactcheckCollapsedLines`.
 const COLLAPSED_LINES: f32 = 3.;
@@ -55,14 +54,12 @@ pub(in crate::ui) fn fact_check_block(
     let row_id = message.id.0 as u64;
     let country = country_name(session, &check.country_code);
     let bar = cx.theme().danger;
-    let text = rich_text_line(
+    let text = fact_check_text(
         &check.text,
         &check.entities,
         (chat_id.0, row_id),
-        true,
         revealed,
         font,
-        &HashMap::new(),
         cx,
     );
     let title = div()
@@ -96,6 +93,7 @@ pub(in crate::ui) fn fact_check_block(
         });
     let body = div()
         .id(("fact-check-text", row_id))
+        .debug_selector(move || format!("fact-check-text-{row_id}"))
         .when(!expanded, |this| {
             this.max_h(px(f32::from(font) * LINE_HEIGHT * COLLAPSED_LINES))
                 .overflow_hidden()

@@ -11,8 +11,10 @@ use crate::ui::earn::{STAR_GOLD, star_icon};
 use crate::ui::sticker_player::{HeadId, Part, StickerView, ViewAsk};
 use quill::ids::{ChatId, MessageId};
 use quill::power_saving;
+use quill::reaction_art::ReactionArt;
 use quill::sticker_playback::Tint;
 use quill::sticker_playback::player::{PlayMode, Rest};
+use quill::telegram::envelope::StickerItem;
 
 /// The Star, `side` square, findable by `name` in tests.
 pub(in crate::ui) fn star_picture(name: impl Into<String>, side: f32) -> Div {
@@ -76,6 +78,15 @@ fn gold() -> Tint {
     Tint([b, g, r])
 }
 
+/// What a Star may burst with: its own effects as they are, else the
+/// server's generic reaction bursts, tinted gold.
+fn star_effects(art: &ReactionArt) -> (&[StickerItem], Option<Tint>) {
+    match art.star_effects() {
+        [] => (art.generic(), Some(gold())),
+        own => (own, None),
+    }
+}
+
 impl QuillApp {
     /// The burst due around `message`'s Star chip. Still with reduced
     /// motion or effects off: the play is spent, as for other reactions.
@@ -99,8 +110,8 @@ impl QuillApp {
             return None;
         }
         // A send has the burst only if one is here.
-        let here: Vec<_> = art
-            .generic()
+        let (effects, tint) = star_effects(art);
+        let here: Vec<_> = effects
             .iter()
             .filter(|item| self.sticker_path(item.file_id, cx).is_some())
             .collect();
@@ -132,7 +143,7 @@ impl QuillApp {
             PlayMode::Once(Rest::Last),
             AROUND_SIDE,
         )
-        .tinted(Some(gold()));
+        .tinted(tint);
         let view = self.sticker_view(ask, cx)?;
         if view.ended() == Some(true) || mark.effects_ended() {
             mark.finish();
@@ -146,5 +157,34 @@ impl QuillApp {
                 copies: false,
             },
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{gold, star_effects};
+    use quill::reaction_art::ReactionArt;
+    use quill::telegram::envelope::{StickerFormat, StickerItem};
+
+    #[test]
+    fn the_stars_own_effects_keep_their_colors() {
+        let item = StickerItem {
+            custom_emoji_id: None,
+            id: 1,
+            set_id: 0,
+            emoji: String::new(),
+            width: 512,
+            height: 512,
+            format: StickerFormat::Tgs,
+            file_id: quill::ids::FileId(1),
+            thumb_file_id: None,
+            thumb_width: 0,
+            thumb_height: 0,
+            premium: None,
+        };
+        let mut art = ReactionArt::default();
+        assert_eq!(star_effects(&art).1, Some(gold()), "a stand-in is gold");
+        art.set_star_effects(vec![item.clone()]);
+        assert_eq!(star_effects(&art), (&[item][..], None));
     }
 }

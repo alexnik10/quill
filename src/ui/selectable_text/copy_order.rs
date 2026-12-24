@@ -9,7 +9,23 @@ pub(super) const ORDER_BITS: u32 = 12;
 /// The document order of the `piece`th text of the message `message`.
 pub(in crate::ui) fn message_order(message: u64, piece: u64, is_caption: bool) -> u64 {
     let piece = piece.min((1 << (ORDER_BITS - 1)) - 1);
-    message.saturating_mul(1 << ORDER_BITS) + piece * 2 + u64::from(is_caption)
+    message
+        .saturating_mul(1 << ORDER_BITS)
+        .saturating_add(piece * 2 + u64::from(is_caption))
+}
+
+/// Where the texts that are not the message's own stand in its order, so no
+/// two share a place (a shared place lets an unselected text drop a selected
+/// one's part of the copy). The message's own texts count up from 0.
+pub(in crate::ui) const CARD_PIECE: u64 = 1_500;
+/// The pieces a link preview card takes; a card above the text takes the
+/// first of the message's.
+pub(in crate::ui) const CARD_PIECES: u64 = 4;
+pub(in crate::ui) const FACT_CHECK_PIECE: u64 = 1_800;
+
+/// Whether the text at `order` belongs to a fact check.
+pub(in crate::ui) fn is_fact_check(order: u64) -> bool {
+    order % (1 << ORDER_BITS) >= FACT_CHECK_PIECE * 2
 }
 
 /// The line breaks a copy of one piece of a message takes. The parts of a

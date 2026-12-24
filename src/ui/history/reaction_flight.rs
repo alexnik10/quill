@@ -1,7 +1,8 @@
 //! A picked reaction flying to its chip (Telegram Desktop
 //! `ReactionFlyAnimation::paintGetArea`): 300ms along a parabola that
 //! peaks `reactionFlyUp` above, the picked emoji fading into the chip's
-//! picture. The chip stays empty until it lands, then plays.
+//! picture. Until it lands a chip that is yours alone is hidden, and one
+//! others gave too keeps its still emoji; then it plays.
 #![deny(clippy::indexing_slicing)]
 
 use crate::ui::app::QuillApp;

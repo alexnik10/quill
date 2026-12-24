@@ -4,6 +4,7 @@ use super::*;
 use crate::ui::chrome::WallpaperSeat;
 use crate::ui::chrome::frame::HistoryInsets;
 use crate::ui::history_state::ScrollGoal;
+use crate::ui::hover_reaction;
 use crate::ui::section_swipe_ui::SwipeSurface;
 use quill::lang::{keys, tr, tr_with};
 
@@ -505,120 +506,127 @@ impl QuillApp {
             .child(self.section_swipe_listener(SwipeSurface::History, cx))
             .child(super::history_fx::reveal_viewport(
                 reveal,
-                MessageScroller::new(id, self.history.scroller.clone(), move |ix, window, cx| {
-                    let gif_view = weak.clone();
-                    cx.defer(move |cx| {
-                        let _ = gif_view.update(cx, |this, cx| {
-                            this.in_screen_scope(screen, cx, |this, cx| {
-                                this.in_window_scope(window_chat, cx, |this, cx| {
-                                    this.maybe_autoplay_gif(ix, cx)
-                                })
-                            })
-                        });
-                    });
-                    if ix == 0 {
-                        let weak = weak.clone();
-                        cx.defer(move |cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                this.in_screen_scope(screen, cx, |this, cx| {
-                                    this.in_window_scope(window_chat, cx, |this, cx| {
-                                        this.maybe_auto_load_older(cx)
-                                    })
-                                })
-                            });
-                        });
-                    }
-                    // Prefetch the next newer page a few rows before the
-                    // window's end so reading on rarely waits.
-                    if has_newer && ix + NEWER_PREFETCH_ROWS >= count {
-                        let weak = weak.clone();
-                        cx.defer(move |cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                this.in_screen_scope(screen, cx, |this, cx| {
-                                    this.in_window_scope(window_chat, cx, |this, cx| {
-                                        this.maybe_auto_load_newer(cx)
-                                    })
-                                })
-                            });
-                        });
-                    }
-                    weak.update(cx, |this, cx| this.render_history_row(ix, window, cx))
-                        .unwrap_or_else(|_| div().into_any_element())
-                })
-                // The kit's default row wrapper pads every non-last row with
-                // pb_8 (32px); override it with the density's gap under a
-                // message (pb_1, the old gap_1 density, in Standard; none in
-                // Compact, where bubbles keep their own inset). The kit also
-                // supplies row px and list py, so the outer div needs
-                // neither.
-                .with_row_style(StyleRefinement::default().pb(px(self.density().message_gap)))
-                // The kit's own 8 px at the list's ends, past the pills.
-                .when(insets != HistoryInsets::ZERO, |scroller| {
-                    scroller.with_list_style(
-                        StyleRefinement::default()
-                            .pt(insets.top + px(8.))
-                            .pb(insets.bottom + px(8.))
-                            // The kit's own row inset stays inside the
-                            // column: these replace its `px_3`.
-                            .pl(insets.left + px(crate::ui::chat_wide_ui::ROW_INSET))
-                            .pr(insets.right + px(crate::ui::chat_wide_ui::ROW_INSET)),
-                    )
-                })
-                // Jump to latest: shows the unread count, and replaces a
-                // window that stops short of the latest message instead of
-                // only scrolling to its end.
-                // tdesktop `cornerButtonsDownShown`: past
-                // `historyToDownShownAfter` (480px) from the bottom, anywhere
-                // while unread messages are left below, or always while the
-                // window stops short of the latest message.
-                .with_jump_button_shown_after(px(if unread_count > 0 { 0. } else { 480. }))
-                .jump_button_always(has_newer)
-                .with_jump_button_renderer({
-                    let jump = cx.weak_entity();
-                    let glass = crate::ui::glass::lens(crate::ui::glass::GlassRole::Control, cx);
-                    move |button| {
-                        let button = crate::ui::glass::glass_button(button, glass);
-                        // tdesktop `lng_jump_to_bottom`; the badge's count
-                        // follows the name, as on the other jump buttons.
-                        let name = if unread_count > 0 {
-                            tr_with(
-                                keys::Q_CHAT_JUMP_TO_BOTTOM,
-                                &[("unread_count", &unread_count.to_string())],
-                            )
-                        } else {
-                            tr(keys::Q_CHAT_JUMP_TO_BOTTOM_2).to_string()
-                        };
-                        button
-                            .accessibility_label(name)
-                            .when(unread_count > 0, |button| {
-                                button.label(unread_count.to_string())
-                            })
-                            .on_click(move |_, _, cx| {
-                                let _ = jump.update(cx, |this, cx| {
-                                    this.in_window_scope(window_chat, cx, |this, cx| {
-                                        this.jump_down_messages(cx)
+                super::anim_layer::effect_area(
+                    MessageScroller::new(
+                        id,
+                        self.history.scroller.clone(),
+                        move |ix, window, cx| {
+                            let gif_view = weak.clone();
+                            cx.defer(move |cx| {
+                                let _ = gif_view.update(cx, |this, cx| {
+                                    this.in_screen_scope(screen, cx, |this, cx| {
+                                        this.in_window_scope(window_chat, cx, |this, cx| {
+                                            this.maybe_autoplay_gif(ix, cx)
+                                        })
                                     })
                                 });
-                            })
-                    }
-                })
-                // What animates under the jump button, while it shows, is
-                // drawn by the conversation. The button sits at the
-                // bottom-right corner, where tdesktop puts it
-                // (`historyToDownPosition`), under the "@" / heart stack,
-                // not over the middle of the last message.
-                .wrap_jump_button(move |button| {
-                    div()
-                        .w_full()
-                        .flex()
-                        .justify_end()
-                        .pr(insets.right + px(16.))
-                        .pb(insets.bottom)
-                        .child(super::anim_layer::occluder(button))
-                        .into_any_element()
-                })
-                .size_full()
-                .min_h_0(),
+                            });
+                            if ix == 0 {
+                                let weak = weak.clone();
+                                cx.defer(move |cx| {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.in_screen_scope(screen, cx, |this, cx| {
+                                            this.in_window_scope(window_chat, cx, |this, cx| {
+                                                this.maybe_auto_load_older(cx)
+                                            })
+                                        })
+                                    });
+                                });
+                            }
+                            // Prefetch the next newer page a few rows before the
+                            // window's end so reading on rarely waits.
+                            if has_newer && ix + NEWER_PREFETCH_ROWS >= count {
+                                let weak = weak.clone();
+                                cx.defer(move |cx| {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.in_screen_scope(screen, cx, |this, cx| {
+                                            this.in_window_scope(window_chat, cx, |this, cx| {
+                                                this.maybe_auto_load_newer(cx)
+                                            })
+                                        })
+                                    });
+                                });
+                            }
+                            weak.update(cx, |this, cx| this.render_history_row(ix, window, cx))
+                                .unwrap_or_else(|_| div().into_any_element())
+                        },
+                    )
+                    // The kit's default row wrapper pads every non-last row with
+                    // pb_8 (32px); override it with the density's gap under a
+                    // message (pb_1, the old gap_1 density, in Standard; none in
+                    // Compact, where bubbles keep their own inset). The kit also
+                    // supplies row px and list py, so the outer div needs
+                    // neither.
+                    .with_row_style(StyleRefinement::default().pb(px(self.density().message_gap)))
+                    // The kit's own 8 px at the list's ends, past the pills.
+                    .when(insets != HistoryInsets::ZERO, |scroller| {
+                        scroller.with_list_style(
+                            StyleRefinement::default()
+                                .pt(insets.top + px(8.))
+                                .pb(insets.bottom + px(8.))
+                                // The kit's own row inset stays inside the
+                                // column: these replace its `px_3`.
+                                .pl(insets.left + px(crate::ui::chat_wide_ui::ROW_INSET))
+                                .pr(insets.right + px(crate::ui::chat_wide_ui::ROW_INSET)),
+                        )
+                    })
+                    // Jump to latest: shows the unread count, and replaces a
+                    // window that stops short of the latest message instead of
+                    // only scrolling to its end.
+                    // tdesktop `cornerButtonsDownShown`: past
+                    // `historyToDownShownAfter` (480px) from the bottom, anywhere
+                    // while unread messages are left below, or always while the
+                    // window stops short of the latest message.
+                    .with_jump_button_shown_after(px(if unread_count > 0 { 0. } else { 480. }))
+                    .jump_button_always(has_newer)
+                    .with_jump_button_renderer({
+                        let jump = cx.weak_entity();
+                        let glass =
+                            crate::ui::glass::lens(crate::ui::glass::GlassRole::Control, cx);
+                        move |button| {
+                            let button = crate::ui::glass::glass_button(button, glass);
+                            // tdesktop `lng_jump_to_bottom`; the badge's count
+                            // follows the name, as on the other jump buttons.
+                            let name = if unread_count > 0 {
+                                tr_with(
+                                    keys::Q_CHAT_JUMP_TO_BOTTOM,
+                                    &[("unread_count", &unread_count.to_string())],
+                                )
+                            } else {
+                                tr(keys::Q_CHAT_JUMP_TO_BOTTOM_2).to_string()
+                            };
+                            button
+                                .accessibility_label(name)
+                                .when(unread_count > 0, |button| {
+                                    button.label(unread_count.to_string())
+                                })
+                                .on_click(move |_, _, cx| {
+                                    let _ = jump.update(cx, |this, cx| {
+                                        this.in_window_scope(window_chat, cx, |this, cx| {
+                                            this.jump_down_messages(cx)
+                                        })
+                                    });
+                                })
+                        }
+                    })
+                    // What animates under the jump button, while it shows, is
+                    // drawn by the conversation. The button sits at the
+                    // bottom-right corner, where tdesktop puts it
+                    // (`historyToDownPosition`), under the "@" / heart stack,
+                    // not over the middle of the last message.
+                    .wrap_jump_button(move |button| {
+                        div()
+                            .w_full()
+                            .flex()
+                            .justify_end()
+                            .pr(insets.right + px(16.))
+                            .pb(insets.bottom)
+                            .child(super::anim_layer::occluder(button))
+                            .into_any_element()
+                    })
+                    .size_full()
+                    .min_h_0(),
+                ),
             ))
             // Paints after the rows: the first row reaching below the
             // top edge is what the floating date describes. The same pass
@@ -631,12 +639,7 @@ impl QuillApp {
                     |_, _, _| {},
                     move |bounds, _, window, cx| {
                         row_hover.rows_painted(window, cx);
-                        super::super::hover_reaction::listen(
-                            hover_app.clone(),
-                            window_chat,
-                            window,
-                            cx,
-                        );
+                        hover_reaction::listen(hover_app.clone(), window_chat, window, cx);
                         // Take the rows out so no guard is held across the
                         // calls below; a re-entrant borrow skips one frame.
                         let Ok(mut slot) = probe.try_borrow_mut() else {

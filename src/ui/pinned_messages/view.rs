@@ -399,7 +399,7 @@ impl QuillApp {
                     .pt(px(8. * (1. - reveal.eased)))
             })
             .children(top_banner)
-            .child(
+            .child(super::super::anim_layer::effect_area(
                 MessageScroller::new(
                     "pinned-messages-scroller",
                     scroller,
@@ -459,7 +459,7 @@ impl QuillApp {
                 })
                 .size_full()
                 .min_h_0(),
-            );
+            ));
 
         super::super::wallpaper::history_backdrop(
             div()

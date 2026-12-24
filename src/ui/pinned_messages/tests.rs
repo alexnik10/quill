@@ -202,7 +202,7 @@ fn chat_switch_and_farewell_reset_pinned_view(cx: &mut TestAppContext) {
 
     app.update_in(vcx, |app, window, cx| {
         crate::ui::history_state::HistoryUi::farewell(app, window, cx);
-        app.leave_chat_ui(cx);
+        app.leave_chat_ui();
     });
     frames(vcx);
     assert!(

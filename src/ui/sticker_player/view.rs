@@ -68,9 +68,10 @@ impl StickerView {
 
     /// Paint the frame due now into `bounds`, drawn at their size on
     /// this window.
-    pub(in crate::ui) fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+    /// `false`: it has no frame to show yet.
+    pub(in crate::ui) fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window) -> bool {
         let square = Self::square(bounds);
-        self.paint_sized(square, square.size.width, window);
+        self.paint_sized(square, square.size.width, window)
     }
 
     /// Paint the frame drawn for a `side` wide square into `square`, which
@@ -81,7 +82,7 @@ impl StickerView {
         square: Bounds<Pixels>,
         side: Pixels,
         window: &mut Window,
-    ) {
+    ) -> bool {
         let edge = edge_for(f32::from(side) * window.scale_factor());
         let active = window.is_window_active() || super::super::frame_clock::assume_active();
         let shown = self.player.frame(
@@ -93,9 +94,11 @@ impl StickerView {
             self.window,
             self.player.now(),
         );
-        if let Some(image) = shown {
-            let _ = window.paint_image(square, square, Corners::default(), image, 0, false);
-        }
+        let Some(image) = shown else {
+            return false;
+        };
+        let _ = window.paint_image(square, square, Corners::default(), image, 0, false);
+        true
     }
 
     /// The frame due now at the edge resolved while rendering, for views

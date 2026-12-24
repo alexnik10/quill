@@ -38,7 +38,7 @@ use super::menu_surface::MenuRowCorners as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::*;
-use quill::ids::{ChatId, MessageId};
+use quill::ids::{ChatId, ChatMessage, MessageId};
 use quill::layout_style::Look;
 use std::cell::Cell;
 
@@ -476,8 +476,12 @@ impl QuillApp {
         }
     }
 
-    /// Forget the reaction options a menu or selector asked for, live or demo.
+    /// Forget the reaction options a menu, selector or button asked for,
+    /// live or demo, unless one of them, in any window, still reads them.
     pub(super) fn forget_message_reactions(&mut self, chat_id: ChatId, message_id: MessageId) {
+        if self.message_reactions_read(ChatMessage::new(chat_id, message_id)) {
+            return;
+        }
         let session = match self.live.as_mut() {
             Some(live) => Some(&mut live.driver.session),
             None => self.demo_session.as_deref_mut(),

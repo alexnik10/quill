@@ -471,3 +471,18 @@ Changed by the Quill project in 2026 (`src/input/base/state.rs`):
   `handle_right_click_menu` directly on `MouseButton::Right` press so slight
   pointer drift between down and up (or a mismatched button release) cannot drop
   the input context menu, matching `ContextMenu` and macOS behavior.
+
+## A selection never cuts a visible character
+
+Changed by the Quill project in 2026 for Quill issue #1705. A drag tested each
+code point's place, so it could stop between the two halves of a flag (and the
+same for skin tones, joined emoji, keycaps and combining marks).
+`src/text_selection.rs` now walks grapheme clusters, takes each by its middle
+(Telegram Desktop selects an emoji as one symbol, lib_ui
+`ui/text/text_renderer.cpp`), and grows every projected range to cluster
+boundaries, so the highlight and the copied text are the same whole characters.
+In the input field, the offset under the pointer and the one an up or down move
+lands on go down to a cluster boundary too (`grapheme_floor`); arrows,
+Backspace and Delete already stepped by clusters. `TextView`'s own projection
+(`src/text/inline.rs`) grows its range the same way, for a row that wraps
+inside a character.

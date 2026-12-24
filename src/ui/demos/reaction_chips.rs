@@ -39,6 +39,7 @@ pub(in crate::ui) const CHIPS_AROUND_FILE: i32 = FILE + 5;
 /// `select_animation`, which the strips draw.
 pub(in crate::ui) const CHIPS_APPEAR_FILE: i32 = FILE + 6;
 pub(in crate::ui) const CHIPS_SELECT_FILE: i32 = FILE + 7;
+const STAR_EFFECT_FILE: i32 = FILE + 20;
 
 fn fixture(name: &str) -> String {
     demo_media_allowlist()
@@ -141,6 +142,65 @@ fn answer_generic_animations(session: &mut Session, apply: &impl Fn(&mut Session
             extra.0
         ),
     );
+}
+
+/// `QUILL_DEMO_STAR_EFFECT=<file.tgs>`: the Star bursts with that file, as
+/// it is. Telegram Desktop's are in its
+/// `Telegram/Resources/animations/star_reaction/` (GPL, so not shipped
+/// here). `QUILL_DEMO_REACTION_ADD=star` sends Stars as the window opens.
+fn answer_star_effect(session: &mut Session, apply: &impl Fn(&mut Session, String)) {
+    let Some(path) = std::env::var_os("QUILL_DEMO_STAR_EFFECT") else {
+        return;
+    };
+    // Media shows only from the app's own folders, so the demo takes a copy.
+    quill::voice::with_capture_root(Vec::new());
+    let copy = quill::voice::capture_root().join("quill-demo-star-effect.tgs");
+    if let Err(error) = std::fs::copy(&path, &copy) {
+        eprintln!("QUILL_DEMO_STAR_EFFECT: could not copy the file: {error}");
+        return;
+    }
+    let file = demo_file_json(STAR_EFFECT_FILE, &copy.to_string_lossy(), true);
+    apply(
+        session,
+        format!(r#"{{"@type":"updateFile","file":{file}}}"#),
+    );
+    session
+        .stickers
+        .reaction_art
+        .set_star_effects(vec![StickerItem {
+            custom_emoji_id: None,
+            id: i64::from(STAR_EFFECT_FILE),
+            set_id: 0,
+            emoji: "⭐".into(),
+            width: 512,
+            height: 512,
+            format: StickerFormat::Tgs,
+            file_id: quill::ids::FileId(STAR_EFFECT_FILE),
+            thumb_file_id: None,
+            thumb_width: 0,
+            thumb_height: 0,
+            premium: None,
+        }]);
+}
+
+/// `QUILL_DEMO_REACTION_ADD`'s reaction, just added.
+fn demo_add(session: &mut Session, add: &str) {
+    let chat = quill::ids::ChatId(CHAT);
+    let counts = quill::ids::MessageId(CHIPS_MESSAGE + 2);
+    let art = &mut session.stickers.reaction_art;
+    match add {
+        "star" => art.added_star(chat, counts),
+        "custom" => art.added(
+            chat,
+            quill::ids::MessageId(CHIPS_MESSAGE + 1),
+            quill::state::ReactionChoice::CustomEmoji(CHIPS_CUSTOM_ID),
+        ),
+        _ => art.added(
+            chat,
+            counts,
+            quill::state::ReactionChoice::Emoji("👍".into()),
+        ),
+    }
 }
 
 impl QuillApp {
@@ -258,6 +318,7 @@ impl QuillApp {
         }
         answer_emoji_reactions(session, &apply);
         answer_generic_animations(session, &apply);
+        answer_star_effect(session, &apply);
         // `QUILL_DEMO_REACTION_BUTTON=1`: the messages' reactions are known,
         // so the button shows under the pointer. `=closed` and `=open` show
         // it on the counts with no pointer at hand.
@@ -274,20 +335,16 @@ impl QuillApp {
         }
         // `QUILL_DEMO_REACTION_ADD=1`: the 👍 under the counts was just
         // added, so it plays as the window opens; `=custom`, the custom
-        // emoji.
-        if let Ok(add) = std::env::var("QUILL_DEMO_REACTION_ADD") {
-            let (message, choice) = if add == "custom" {
-                let choice = quill::state::ReactionChoice::CustomEmoji(CHIPS_CUSTOM_ID);
-                (CHIPS_MESSAGE + 1, choice)
-            } else {
-                let choice = quill::state::ReactionChoice::Emoji("👍".into());
-                (CHIPS_MESSAGE + 2, choice)
-            };
-            session.stickers.reaction_art.added(
-                quill::ids::ChatId(CHAT),
-                quill::ids::MessageId(message),
-                choice,
-            );
+        // emoji; `=star`, Stars were just sent. `..._ADD_AFTER=<ms>` waits
+        // first, so a capture finds the burst in the air.
+        let add = std::env::var("QUILL_DEMO_REACTION_ADD").ok();
+        let after = std::env::var("QUILL_DEMO_REACTION_ADD_AFTER")
+            .ok()
+            .and_then(|ms| ms.parse().ok());
+        if after.is_none()
+            && let Some(add) = &add
+        {
+            demo_add(session, add);
         }
         if let Some(history) = session.histories.get_mut(&CHAT) {
             history
@@ -338,7 +395,31 @@ impl QuillApp {
             Ok("open") => self.demo_point_at_counts(true, window, cx),
             _ => {}
         }
+        if let (Some(add), Some(after)) = (add, after) {
+            self.demo_add_later(add, after, window, cx);
+        }
         cx.notify();
+    }
+
+    fn demo_add_later(
+        &mut self,
+        add: String,
+        after_ms: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.spawn_screen_in(window, cx, async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(after_ms))
+                .await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                if let Some(session) = this.demo_session.as_mut() {
+                    demo_add(session, &add);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Move a scripted pointer onto the counts, so the reaction button

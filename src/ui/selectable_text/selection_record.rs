@@ -36,6 +36,10 @@ pub(super) struct WindowSelected {
     /// as that text last painted; the texts of other messages let go of
     /// the selection while it stays on this one.
     pub(super) anchor_owner: Option<(EntityId, (i64, u64))>,
+    /// The painted texts holding part of the selection that are not the
+    /// message's own (a link preview card, a fact check), by document
+    /// order: a quote cannot point at them.
+    pub(super) beside: std::collections::BTreeSet<u64>,
     /// Custom emoji inside the selection, by (document order, byte
     /// offset): their fallback text replaces the placeholders in the
     /// copied string.

@@ -862,7 +862,7 @@ impl QuillApp {
     pub(super) fn leave_open_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_leaving_draft(cx);
         self.close_ttl_picker_of_left_chat(None);
-        self.leave_chat_ui(cx);
+        self.leave_chat_ui();
         self.cancel_recording_here(cx);
         self.leave_gifs_here(self.open_chat_id());
         self.leave_sticker_chat(

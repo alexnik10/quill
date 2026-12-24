@@ -147,6 +147,7 @@ pub struct ReactionArt {
     plays: HashMap<(ChatId, MessageId, Option<ReactionChoice>), Play>,
     last_generation: u32,
     generic: Generic,
+    star_effects: Vec<StickerItem>,
 }
 
 impl ReactionArt {
@@ -211,6 +212,16 @@ impl ReactionArt {
         if matches!(self.generic, Generic::Asked(id) if Some(id) == request) {
             self.generic = found.map_or(Generic::Failed, Generic::Known);
         }
+    }
+
+    /// The Star's own burst effects, in their own colors (Telegram Desktop
+    /// bundles three; TDLib sends none, so only a demo sets them).
+    pub fn set_star_effects(&mut self, effects: Vec<StickerItem>) {
+        self.star_effects = effects;
+    }
+
+    pub fn star_effects(&self) -> &[StickerItem] {
+        &self.star_effects
     }
 
     /// The effects a custom emoji reaction may burst with.

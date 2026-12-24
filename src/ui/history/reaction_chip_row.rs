@@ -268,6 +268,12 @@ fn reaction_chip_row(
             })
             .debug_selector(move || format!("reaction-chip-{}-{index}", message_id.0))
             .map(|this| chip_box(this, are_tags, !reactors.is_empty()))
+            // A reaction that is yours alone is still on its way: no empty
+            // pill. It keeps its place, and shows as the emoji lands.
+            .when(
+                art.get(&choice).is_some_and(|art| art.awaited_alone()),
+                |this| this.opacity(0.),
+            )
             .text_xs()
             .role(gpui_kit::Role::Button)
             .aria_label(label)

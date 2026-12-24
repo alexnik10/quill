@@ -7881,6 +7881,41 @@ mod tests {
         assert_eq!(outer.offset().y, px(-40.), "outside the textarea it does");
     }
 
+    /// QUILL: the pointer never puts the caret inside a visible character,
+    /// though the font may make two glyphs of it (Quill issue #1705).
+    #[gpui::test]
+    fn the_pointer_lands_between_visible_characters(cx: &mut TestAppContext) {
+        use unicode_segmentation::UnicodeSegmentation as _;
+        cx.update(crate::init);
+        let text = "a\u{1f1e6}\u{1f1f6}e\u{301}\u{1f44b}\u{1f3fd}1\u{fe0f}\u{20e3}b";
+        let boundaries = text
+            .grapheme_indices(true)
+            .map(|(at, _)| at)
+            .chain([text.len()])
+            .collect::<Vec<_>>();
+        let mut textarea = None;
+        let window = cx.open_window(size(px(400.), px(200.)), |window, cx| {
+            let state =
+                cx.new(|cx| crate::input::TextareaState::new(window, cx).default_value(text));
+            textarea = Some(state.clone());
+            PlainNestedTextarea(state, gpui::ScrollHandle::new())
+        });
+        let textarea = textarea.unwrap();
+        let mut cx = VisualTestContext::from_window(window.into(), cx);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.update(|_, cx| {
+            let state = textarea.read(cx);
+            let whole = state.range_to_bounds(&(0..text.len())).unwrap();
+            let y = whole.top() + px(4.);
+            let mut x = whole.left();
+            while x <= whole.right() {
+                let (at, _) = state.index_for_mouse_position(point(x, y));
+                assert!(boundaries.contains(&at), "{at} at {x:?}");
+                x += px(1.);
+            }
+        });
+    }
+
     /// A textarea 100 px down a taller plain scroll area.
     struct PlainNestedTextarea(Entity<crate::input::TextareaState>, gpui::ScrollHandle);
 

@@ -134,8 +134,10 @@ impl QuillApp {
             .message_quotable(chat_id, message_id)
             .and_then(|text| text.quote_for_nth(quote, nth))
         else {
-            // Not verbatim text of the message (it shouldn't happen for a
-            // selection); reply to the whole message instead.
+            // Not verbatim text of the message (a widget's selection, or
+            // blocks the history shows apart from how the text holds them):
+            // reply to the whole message instead. A selection in a link
+            // card or fact check never gets here (`MenuSelection::quotable`).
             self.begin_reply_from_message(chat_id, message_id, window, cx);
             return;
         };

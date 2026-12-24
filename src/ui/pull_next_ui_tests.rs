@@ -183,6 +183,35 @@ fn pulling_past_the_bottom_of_a_channel_opens_the_next_unread_one(cx: &mut TestA
     });
 }
 
+/// The indicator is one of the things layered content is cut around: a
+/// reaction burst does not draw over it.
+#[gpui_kit::test]
+fn the_indicator_covers_what_the_rows_rose_off(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx, 1100.);
+    let vcx = &mut vcx;
+    frames(vcx);
+    open_channel_with_a_next_one(&app, vcx);
+    let at = history_centre(&app, vcx);
+    pull(vcx, at, 12);
+    vcx.update(|window, cx| window.render_frame(cx));
+    let (history, shift, occluders) = app.read_with(vcx, |app, _| {
+        (
+            app.history.viewport.get().expect("history painted").full,
+            app.history.pull.machine_for_tests().content_shift(),
+            app.slices.conversation_occluders(),
+        )
+    });
+    assert!(shift > 1., "pulled");
+    assert!(
+        occluders.iter().any(|covered| {
+            (covered.bottom() - history.bottom()).abs() < px(1.)
+                && (f32::from(covered.size.height) - shift).abs() < 1.
+                && covered.size.width == history.size.width
+        }),
+        "{shift} of {history:?} not covered: {occluders:?}"
+    );
+}
+
 #[gpui_kit::test]
 fn a_quick_flick_or_a_chat_springs_back_without_opening_anything(cx: &mut TestAppContext) {
     let (app, mut vcx) = new_app(cx, 1100.);

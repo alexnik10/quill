@@ -4812,7 +4812,18 @@ impl<M: InputModeKind> InputBaseState<M> {
         if self.masked {
             self.text.char_index_to_offset(index / MASK_CHAR.len_utf8())
         } else {
-            index.min(self.text.len())
+            self.grapheme_floor(index.min(self.text.len()))
+        }
+    }
+
+    /// QUILL: a place under the pointer is never inside a visible
+    /// character, however many glyphs the font made of it.
+    pub(super) fn grapheme_floor(&self, offset: usize) -> usize {
+        let start = previous_grapheme_boundary(&self.text, offset);
+        if next_grapheme_boundary(&self.text, start) > offset {
+            start
+        } else {
+            offset
         }
     }
 

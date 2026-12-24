@@ -37,6 +37,9 @@ pub(super) struct MenuSelection {
     /// Which occurrence of `text` in the message the selection started at
     /// (0 for the first); where Quote & Reply points.
     pub(super) nth: usize,
+    /// False when the selection reaches past the message's own text (a link
+    /// preview card, a fact check): Reply then quotes nothing.
+    pub(super) quotable: bool,
 }
 
 /// What Forward, Select and Delete act on when the message is part of an
@@ -162,6 +165,14 @@ impl ChatOverlay {
             .map_or(0, |selection| selection.nth)
     }
 
+    /// The selected text Quote & Reply would quote.
+    pub(super) fn quote_text(&self) -> Option<String> {
+        self.open()
+            .and_then(|open| open.selection.as_ref())
+            .filter(|selection| selection.quotable)
+            .map(|selection| selection.text.clone())
+    }
+
     pub(super) fn link(&self) -> Option<LinkTarget> {
         self.open().and_then(|open| open.link.clone())
     }
@@ -220,6 +231,7 @@ mod tests {
             open.selection = Some(MenuSelection {
                 text: "hi".into(),
                 nth: 2,
+                quotable: true,
             });
         }
         assert_eq!(menu.selection_nth(), 2);

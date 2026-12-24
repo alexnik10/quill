@@ -19,7 +19,7 @@ use gpui::{
     ScrollEvent, ShapedGlyph, ShapedRun, SharedString, Style, Subscription, TextLayout,
     TouchDragEvent, TouchPhase, WeakEntity, Window, WrapBoundary, WrappedLineLayout, point, px,
 };
-use unicode_segmentation::UnicodeSegmentation as _;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
 
 use crate::text_boundary::{line_range_at, word_range_at};
 use crate::touch_selection::{
@@ -591,6 +591,35 @@ fn selection_range_for_run(
     selection_start: Point<Pixels>,
     selection_end: Point<Pixels>,
 ) -> Option<Range<usize>> {
+    // QUILL: never half of a visible character (a flag is two code points,
+    // a family seven), whichever path below chose the range.
+    let range = unsnapped_range_for_run(run, selection_start, selection_end)?;
+    Some(whole_graphemes(&run.text, range))
+}
+
+/// QUILL: `range` grown to the grapheme cluster boundaries around it.
+pub(crate) fn whole_graphemes(text: &str, range: Range<usize>) -> Range<usize> {
+    let boundary = |at: usize| {
+        GraphemeCursor::new(at, text.len(), true)
+            .is_boundary(text, 0)
+            .unwrap_or(true)
+    };
+    let mut start = range.start.min(text.len());
+    while start > 0 && !(text.is_char_boundary(start) && boundary(start)) {
+        start -= 1;
+    }
+    let mut end = range.end.min(text.len());
+    while end < text.len() && !(text.is_char_boundary(end) && boundary(end)) {
+        end += 1;
+    }
+    start..end
+}
+
+fn unsnapped_range_for_run(
+    run: &TextSelectionRun,
+    selection_start: Point<Pixels>,
+    selection_end: Point<Pixels>,
+) -> Option<Range<usize>> {
     // QUILL: text that lays itself out (bidirectional paragraphs) has no
     // `WrappedLineLayout` rows to walk; it is projected through its geometry.
     if let Some(geometry) = &run.geometry {
@@ -975,11 +1004,20 @@ impl<'a> RowGeometry<'a> {
             && cursor_is_monotonic(cursor, row_start_local, row_end_local);
 
         if is_monotonic {
-            let row_text = &self.text[row_start_byte..row_end_byte];
             let mut cur_x = cursor.x_for_index(row_start_local);
-            for (rel_offset, ch) in row_text.char_indices() {
-                let local_offset = row_start_local + rel_offset;
-                let local_next = local_offset + ch.len_utf8();
+            // QUILL: a visible character is taken whole, by its middle. Its
+            // boundaries are the whole text's, also where a wrap split it.
+            let mut graphemes = GraphemeCursor::new(row_start_byte, self.text.len(), true);
+            let mut at = row_start_byte;
+            while at < row_end_byte {
+                let next = graphemes
+                    .next_boundary(self.text, 0)
+                    .ok()
+                    .flatten()
+                    .map_or(row_end_byte, |next| next.min(row_end_byte));
+                let local_offset = at - self.line_start;
+                let local_next = next - self.line_start;
+                at = next;
                 let x0 = cur_x;
                 let x1 = cursor.x_for_index(local_next);
                 cur_x = x1;
@@ -1202,8 +1240,8 @@ fn selection_range_for_geometry(
     }
 
     let mut range = None;
-    for (offset, character) in text.char_indices() {
-        let next_offset = offset + character.len_utf8();
+    for (offset, cluster) in text.grapheme_indices(true) {
+        let next_offset = offset + cluster.len();
         let Some(position) = geo.position_for_index(offset) else {
             continue;
         };
@@ -4691,6 +4729,7 @@ mod tests {
         IntoElement, ParentElement as _, Render, SharedString, Styled as _, StyledText,
         TestAppContext, TextLayout, Window, div, point, prelude::FluentBuilder as _, px, size,
     };
+    use std::slice::from_ref;
     use std::{
         cell::{Cell, RefCell},
         rc::Rc,
@@ -7681,5 +7720,89 @@ mod tests {
             });
         }
         assert_eq!(renders.get(), rendered, "the text view was built again");
+    }
+
+    /// Whether `range` starts and ends between visible characters.
+    fn whole(text: &str, range: &Range<usize>) -> bool {
+        let starts = text
+            .grapheme_indices(true)
+            .map(|(at, _)| at)
+            .chain([text.len()])
+            .collect::<Vec<_>>();
+        starts.contains(&range.start) && starts.contains(&range.end)
+    }
+
+    /// QUILL: a drag into the third of three flags, however far, takes it
+    /// whole or not at all (Quill issue #1705: two flags and a lone letter).
+    #[gpui::test]
+    fn a_drag_into_a_flag_never_takes_half_of_it(cx: &mut TestAppContext) {
+        const FLAGS: &str = "\u{1f1e6}\u{1f1f1}\u{1f1e6}\u{1f1f4}\u{1f1e6}\u{1f1f6}";
+        let (text, layout) = laid_out_runs(&[FLAGS], cx).remove(0);
+        let run = TextSelectionRun::new(text.clone(), layout.clone(), layout.bounds());
+        let y = layout.bounds().top() + layout.line_height().half();
+        let from = point(layout.bounds().left(), y);
+        let right = f32::from(layout.position_for_index(text.len()).unwrap().x);
+        let mut x = f32::from(from.x) + 1.;
+        while x <= right + 1. {
+            if let Some(range) = selection_range_for_run(&run, from, point(px(x), y)) {
+                assert!(whole(&text, &range), "{range:?} at {x}");
+            }
+            x += 1.;
+        }
+        let all = selection_range_for_run(&run, from, point(px(right), y));
+        assert_eq!(all, Some(0..text.len()));
+    }
+
+    /// QUILL: drags both ways and double and triple clicks, over every kind
+    /// of visible character made of more than one code point, on both
+    /// paths: the glyph walk and a run with its own geometry.
+    #[gpui::test]
+    fn no_gesture_cuts_a_visible_character(cx: &mut TestAppContext) {
+        const TEXTS: &[&str] = &[
+            // Flags, a subdivision flag, a skin tone, a family, a keycap.
+            "a\u{1f1e6}\u{1f1f6}b",
+            "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}x",
+            "\u{1f44b}\u{1f3fd}ok",
+            "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}!",
+            "1\u{fe0f}\u{20e3}2",
+            // Combining marks, in left-to-right and right-to-left text.
+            "e\u{301}a\u{308}",
+            "\u{5e9}\u{5b8}\u{5dc}\u{5d5}\u{5b9} \u{1f1ee}\u{1f1f1}",
+        ];
+        for text in TEXTS {
+            let (text, layout) = laid_out_runs(&[text], cx).remove(0);
+            let plain = TextSelectionRun::new(text.clone(), layout.clone(), layout.bounds());
+            let own = TextSelectionRun::with_geometry(
+                text.clone(),
+                Rc::new(layout.clone()),
+                layout.bounds(),
+            );
+            let y = layout.bounds().top() + layout.line_height().half();
+            let left = f32::from(layout.bounds().left());
+            let right = f32::from(layout.position_for_index(text.len()).unwrap().x);
+            let steps = (0..=40).map(|i| px(left + (right - left) * i as f32 / 40.));
+            for run in [&plain, &own] {
+                for from in steps.clone() {
+                    for to in steps.clone() {
+                        let range = selection_range_for_run(run, point(from, y), point(to, y));
+                        if let Some(range) = range {
+                            assert!(whole(&text, &range), "{text:?} {range:?}");
+                        }
+                    }
+                    for clicks in [2, 3] {
+                        let Some((a, b)) =
+                            carets_for_multi_click(from_ref(run), point(from, y), clicks)
+                        else {
+                            continue;
+                        };
+                        let range =
+                            selection_range_for_run(run, point(a.left(), y), point(b.left(), y));
+                        if let Some(range) = range {
+                            assert!(whole(&text, &range), "{text:?} {clicks} {range:?}");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

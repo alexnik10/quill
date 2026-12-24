@@ -441,7 +441,7 @@ impl QuillApp {
         self.chat_ui.hover_reaction = match fading {
             // The one fading out is gone as the next starts.
             HoverReaction::Leaving { button, .. } => {
-                self.hover_reaction_forget(button.target, cx);
+                self.hover_reaction_forget(button.target);
                 HoverReaction::Resting {
                     bubble,
                     pointer: at,
@@ -552,33 +552,18 @@ impl QuillApp {
     pub(super) fn hover_reaction_drop(&mut self, cx: &mut Context<Self>) {
         match std::mem::take(&mut self.chat_ui.hover_reaction) {
             HoverReaction::Shown(button) | HoverReaction::Leaving { button, .. } => {
-                self.hover_reaction_forget(button.target, cx);
+                self.hover_reaction_forget(button.target);
                 cx.notify();
             }
             HoverReaction::Resting { .. } | HoverReaction::Idle => {}
         }
     }
 
-    /// The options the button asked for go with it, unless a menu, the full
-    /// selector or a button, in any window, still reads them.
-    pub(super) fn hover_reaction_forget(&mut self, at: ChatMessage, cx: &mut Context<Self>) {
-        let mut read = false;
-        self.in_every_window(cx, |app, _| {
-            let menu = app
-                .message_ui
-                .menu
-                .at()
-                .is_some_and(|menu| menu.chat_id == at.chat && menu.message_id == at.message);
-            let selector =
-                app.pickers.media_panel.reaction().is_some_and(|target| {
-                    target.chat_id == at.chat && target.message_id == at.message
-                });
-            let button = app.chat_ui.hover_reaction.target() == Some(at);
-            read |= menu || selector || button;
-        });
+    /// The options the button asked for go with it.
+    pub(super) fn hover_reaction_forget(&mut self, at: ChatMessage) {
         // A demo's options are seeded once; only a driver can ask again
         // (the tests seed their own, and watch them go).
-        if !read && (self.live.is_some() || cfg!(test)) {
+        if self.live.is_some() || cfg!(test) {
             self.forget_message_reactions(at.chat, at.message);
         }
     }

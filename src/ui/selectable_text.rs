@@ -8,7 +8,7 @@
 
 use gpui_kit::base::input::bidi_paragraph::BidiParagraph;
 use gpui_kit::base::{
-    RunGeometry, TextSelection, TextSelectionEvent, TextSelectionHandle, TextSelectionRegistration,
+    RunGeometry, TextSelectionEvent, TextSelectionHandle, TextSelectionRegistration,
     TextSelectionRun,
 };
 use gpui_kit::*;
@@ -24,12 +24,16 @@ thread_local! {
 
 mod selection_record;
 mod selection_start;
-use selection_record::{WindowSelected, with_selected};
+use selection_record::with_selected;
 pub(super) use selection_start::selected_occurrence;
 
 mod copy_order;
-use copy_order::ORDER_BITS;
-pub(super) use copy_order::{CopyBreaks, message_order};
+#[path = "selectable_text/selected.rs"]
+mod selected;
+pub(super) use copy_order::{
+    CARD_PIECE, CARD_PIECES, CopyBreaks, FACT_CHECK_PIECE, is_fact_check, message_order,
+};
+pub(super) use selected::{selected_message_text, selection_is_quotable};
 
 /// Called with the index of the clicked range.
 type ClickHandler = Rc<dyn Fn(usize, &mut Window, &mut App)>;
@@ -74,6 +78,15 @@ const EMOJI_SCALE: f32 = 1.1;
 /// A press that moved less than this is a click, not a selection drag.
 const CLICK_SLOP: f32 = 4.;
 
+/// Whether `event` ended a drag (a selection), not a click.
+pub(super) fn was_drag(event: &ClickEvent) -> bool {
+    let ClickEvent::Mouse(mouse) = event else {
+        return false;
+    };
+    let (down, up) = (mouse.down.position, mouse.up.position);
+    (up.x - down.x).abs() > px(CLICK_SLOP) || (up.y - down.y).abs() > px(CLICK_SLOP)
+}
+
 pub(super) struct SelectableRichText {
     id: ElementId,
     text: SharedString,
@@ -81,6 +94,8 @@ pub(super) struct SelectableRichText {
     click_ranges: Vec<Range<usize>>,
     on_click: Option<ClickHandler>,
     on_secondary_press: Option<PressHandler>,
+    /// Shown with the message but not part of its text.
+    beside_message: bool,
     on_hover: Option<HoverHandler>,
     /// Per click range: underline it while the pointer is over it.
     underline_on_hover: Vec<bool>,
@@ -153,6 +168,7 @@ impl SelectableRichText {
             click_ranges: Vec::new(),
             on_click: None,
             on_secondary_press: None,
+            beside_message: false,
             on_hover: None,
             underline_on_hover: Vec::new(),
             underline_color: gpui_kit::hsla(0., 0., 0., 0.),
@@ -279,6 +295,13 @@ impl SelectableRichText {
         handler: impl Fn(Option<(usize, Point<Pixels>)>, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_hover = Some(Rc::new(handler));
+        self
+    }
+
+    /// The text is shown with its message without being part of the
+    /// message's own text, so Quote & Reply is not offered over it.
+    pub(super) fn beside_message_text(mut self) -> Self {
+        self.beside_message = true;
         self
     }
 
@@ -649,12 +672,17 @@ impl Element for SelectableRichText {
                 .flatten()
                 .any(|range| !range.is_empty());
         let message = self.message;
+        let beside = self.beside_message;
         with_selected(window, cx, |selected| match message {
             Some(message) if held => {
                 selected.messages.insert(order, message);
+                if beside {
+                    selected.beside.insert(order);
+                }
             }
             _ => {
                 selected.messages.remove(&order);
+                selected.beside.remove(&order);
             }
         });
         let before = (!foreign)
@@ -889,37 +917,6 @@ fn with_emoji_fallbacks(selected: &str, fallbacks: &[String]) -> String {
         }
     }
     out
-}
-
-/// The window's selected message text and the message it belongs to.
-/// Footer padding (em spaces reserving room for the time) is stripped.
-pub(super) fn selected_message_text(
-    window: &mut Window,
-    cx: &mut App,
-) -> Option<((i64, u64), String)> {
-    if !TextSelection::has_selection(window, cx) {
-        // Nothing is selected: what the last selection left is dropped, so
-        // texts that are no longer painted do not hold it.
-        with_selected(window, cx, |selected| *selected = WindowSelected::default());
-        return None;
-    }
-    let selected = TextSelection::selected_text(window, cx);
-    let (message, fallbacks) = with_selected(window, cx, |selected| {
-        let message = selected.messages.values().next().copied()?;
-        let fallbacks: Vec<String> = selected
-            .emoji
-            .iter()
-            .filter(|((order, _), _)| order >> ORDER_BITS == message.1)
-            .map(|(_, fallback)| fallback.clone())
-            .collect();
-        Some((message, fallbacks))
-    })?;
-    let text = with_emoji_fallbacks(&selected, &fallbacks);
-    let text = text.trim();
-    if text.is_empty() {
-        return None;
-    }
-    Some((message, text.to_string()))
 }
 
 /// Marks the scrolling region that selectable message text lives in, so a

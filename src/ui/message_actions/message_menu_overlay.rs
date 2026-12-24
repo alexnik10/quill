@@ -156,7 +156,7 @@ impl QuillApp {
         let content = effective_content(&message.content, message.ephemeral.as_ref());
         // Over a checklist task, Reply becomes "Reply to Task".
         if can_reply && !self.menu_replies_to_task(content) {
-            let quote = selection.clone();
+            let quote = self.message_ui.menu.quote_text();
             item!(
                 order::REPLY,
                 gpui_kit::assets::IconName::Reply,

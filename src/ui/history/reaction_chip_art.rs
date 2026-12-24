@@ -80,11 +80,15 @@ pub(super) enum ChipDraw {
         view: StickerView,
         /// The one-time play it is on.
         playing: Option<Playing>,
+        /// Shown until the clip has a frame: a chip is never empty.
+        rest: Option<Arc<RenderImage>>,
     },
-    /// The picked emoji is on its way: nothing yet.
+    /// The picked emoji is on its way.
     Awaiting {
         flight: ReactionFlight,
         picture: Option<Arc<RenderImage>>,
+        /// Others gave this reaction too.
+        others: bool,
     },
     /// Its first frame, a picture like any other: at rest it costs nothing.
     Still(Arc<RenderImage>),
@@ -97,6 +101,13 @@ pub(in crate::ui) struct ReactionChipArt {
     chips: HashMap<ReactionChoice, ChipArt>,
     /// The burst around the Star chip.
     pub(super) star: Option<StarBurst>,
+}
+
+impl ChipArt {
+    /// Its only giver's emoji is still flying to it.
+    pub(super) fn awaited_alone(&self) -> bool {
+        matches!(self.draw, ChipDraw::Awaiting { others: false, .. })
+    }
 }
 
 impl ReactionChipArt {
@@ -153,7 +164,7 @@ pub(super) fn burst(name: String, view: StickerView, playing: Option<Playing>) -
         .left(inset)
         .size(px(AROUND_SIDE))
         .child(
-            crate::ui::anim_layer::driven_painter(
+            crate::ui::anim_layer::effect_painter(
                 move || {
                     if fps_cleared.get() {
                         0
@@ -241,6 +252,7 @@ impl QuillApp {
                         let draw = ChipDraw::Awaiting {
                             flight,
                             picture: rest,
+                            others: chip.total_count > i32::from(chip.is_chosen),
                         };
                         out.chips.insert(
                             choice,
@@ -297,6 +309,7 @@ impl QuillApp {
                             burst = effect;
                             Some(ChipDraw::Moving {
                                 view,
+                                rest: rest.clone(),
                                 playing: Some(Playing {
                                     mark,
                                     effect: effect_file,
@@ -337,6 +350,7 @@ impl QuillApp {
                         let draw = ChipDraw::Awaiting {
                             flight,
                             picture: rest,
+                            others: chip.total_count > i32::from(chip.is_chosen),
                         };
                         out.chips.insert(
                             choice,
@@ -368,7 +382,11 @@ impl QuillApp {
                         _ => (None, None, None),
                     };
                     looping
-                        .map(|view| ChipDraw::Moving { view, playing })
+                        .map(|view| ChipDraw::Moving {
+                            view,
+                            playing,
+                            rest: rest.clone(),
+                        })
                         .or_else(|| rest.map(ChipDraw::Still))
                         .map(|draw| ChipArt {
                             draw,
@@ -446,7 +464,11 @@ pub(super) fn chip_glyph(
         .left(inset)
         .size(px(art.side));
     cell.child(match &art.draw {
-        ChipDraw::Moving { view, playing } => place
+        ChipDraw::Moving {
+            view,
+            playing,
+            rest,
+        } => place
             .children(playing.clone().map(|playing| {
                 // Painted only when the row is on screen.
                 canvas(
@@ -459,11 +481,24 @@ pub(super) fn chip_glyph(
                 .absolute()
                 .size_full()
             }))
-            .child(crate::ui::anim_layer::frames(view.clone()).size_full()),
-        ChipDraw::Awaiting { flight, picture } => place.child(
+            .child(crate::ui::anim_layer::frames_over(view.clone(), rest.clone()).size_full()),
+        ChipDraw::Awaiting {
+            flight,
+            picture,
+            others,
+        } => place.child(
             div()
                 .debug_selector(move || format!("{still}-awaiting"))
+                .relative()
                 .size_full()
+                // A reaction others gave keeps its emoji while yours flies
+                // (tdesktop `skipImage`, history_view_reactions.cpp).
+                .children(
+                    picture
+                        .clone()
+                        .filter(|_| *others)
+                        .map(|frame| img(ImageSource::Render(frame)).absolute().size_full()),
+                )
                 .child(landing_spot(flight.clone(), picture.clone())),
         ),
         ChipDraw::Still(frame) => place.child(

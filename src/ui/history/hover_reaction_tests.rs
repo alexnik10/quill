@@ -410,7 +410,7 @@ fn a_chat_switch_gives_the_options_back(cx: &mut TestAppContext) {
     show_button(&app, &mut vcx);
     assert!(offered(&app, &vcx));
     app.update(&mut vcx, |app, cx| {
-        app.leave_chat_ui(cx);
+        app.leave_chat_ui();
         cx.notify();
     });
     assert!(!offered(&app, &vcx));
@@ -427,6 +427,31 @@ fn closing_a_chat_window_gives_the_options_back(cx: &mut TestAppContext) {
     main.run_until_parked();
     settle(&app, &mut main);
     assert!(!offered(&app, &main));
+}
+
+#[gpui_kit::test]
+fn closing_a_menu_keeps_the_options_another_windows_button_reads(cx: &mut TestAppContext) {
+    let (app, mut main) = open(cx);
+    let mut vcx = super::reaction_strip_tests::open_chat_window(&app, &mut main);
+    seed(&app, &mut vcx);
+    show_button(&app, &mut vcx);
+    // A chat shows in one window, so the main window's menu on that
+    // message is set up directly: one it still held as the chat moved.
+    app.update(&mut main, |app, cx| {
+        app.message_ui
+            .menu
+            .open_at(crate::ui::menu_states::MessageMenuState {
+                chat_id: CHAT,
+                message_id: COUNTS,
+                position: point(px(500.), px(200.)),
+            });
+        app.dismiss_context_menus(cx);
+    });
+    settle(&app, &mut vcx);
+    assert!(
+        offered(&app, &vcx),
+        "the other window's button lost its options"
+    );
 }
 
 #[gpui_kit::test]

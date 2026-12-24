@@ -558,12 +558,27 @@ impl QuillApp {
             self.request_animation_tick_for(None, 60, cx);
         }
         let shift = self.history.pull.machine.content_shift();
-        let indicator = self
-            .history
-            .pull
-            .machine
-            .indicator(now)
-            .and_then(|state| self.pull_indicator(state, target, cx));
+        let indicator = self.history.pull.machine.indicator(now).and_then(|state| {
+            let indicator = self.pull_indicator(state, target, cx)?;
+            // What it draws over: the strip the rows rose off, not the
+            // whole of its box. The list rose with the rows, so its effects
+            // end above this strip already; covering it keeps other layered
+            // content off the indicator too.
+            let strip = div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(px(state.offset.min(metrics::MAX_HEIGHT)));
+            Some(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .child(indicator)
+                    .child(super::anim_layer::occluder(strip))
+                    .into_any_element(),
+            )
+        });
         (shift, indicator, listener)
     }
 
