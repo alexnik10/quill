@@ -23,18 +23,14 @@ pub const CHECKLIST_TASKS_MAX: usize = 30;
 /// (`PeerData::canCreateTodoLists`): Telegram Premium, no broadcast
 /// channels, no secret chats (schema line 6207), and `can_send_polls`
 /// unless it is a private chat.
-pub fn can_create_checklist(chat: &ChatSummary, is_premium: bool) -> bool {
+pub fn can_create_checklist(chat: &ChatSummary, is_premium: bool, may_send_polls: bool) -> bool {
     if !is_premium || chat.is_channel() || matches!(chat.kind, ChatKind::Secret { .. }) {
         return false;
     }
     if matches!(chat.kind, ChatKind::Private { .. }) {
         return true;
     }
-    chat.supported()
-        && chat
-            .permissions
-            .as_ref()
-            .is_none_or(|permissions| permissions.can_send_polls)
+    chat.supported() && may_send_polls
 }
 
 /// "N of M completed" / "None of M completed" under the checklist title
@@ -409,8 +405,8 @@ mod tests {
             },
             ..crate::state::placeholder_chat(crate::ids::ChatId(1))
         };
-        assert!(can_create_checklist(&private, true));
-        assert!(!can_create_checklist(&private, false));
+        assert!(can_create_checklist(&private, true, true));
+        assert!(!can_create_checklist(&private, false, true));
         let channel = ChatSummary {
             kind: ChatKind::Supergroup {
                 supergroup_id: 2,
@@ -418,7 +414,7 @@ mod tests {
             },
             ..private.clone()
         };
-        assert!(!can_create_checklist(&channel, true));
+        assert!(!can_create_checklist(&channel, true, true));
         let secret = ChatSummary {
             kind: ChatKind::Secret {
                 secret_chat_id: 3,
@@ -426,16 +422,16 @@ mod tests {
             },
             ..private.clone()
         };
-        assert!(!can_create_checklist(&secret, true));
+        assert!(!can_create_checklist(&secret, true, true));
         let mut group = ChatSummary {
             kind: ChatKind::BasicGroup { basic_group_id: 5 },
             ..private
         };
-        assert!(can_create_checklist(&group, true));
+        assert!(can_create_checklist(&group, true, true));
         let mut permissions = crate::telegram::ChatPermissions::all();
         permissions.can_send_polls = false;
         group.permissions = Some(permissions);
-        assert!(!can_create_checklist(&group, true));
+        assert!(!can_create_checklist(&group, true, false));
     }
 
     #[test]

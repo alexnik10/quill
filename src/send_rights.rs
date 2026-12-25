@@ -17,6 +17,7 @@
 use crate::composer::AttachmentKind;
 use crate::lang::{keys, tr_with};
 use crate::state::{ChatSummary, Session};
+use crate::telegram::envelope::UserStatusKind;
 use crate::telegram::envelope::{
     ChannelMemberStatus, ChatKind, ChatPermissions, MemberRestriction,
 };
@@ -82,6 +83,9 @@ impl SendKind {
         }
     }
 }
+
+/// Telegram's "Verification Codes" account (tdesktop `isVerifyCodes`).
+const VERIFICATION_CODES_USER_ID: i64 = 489_000;
 
 /// A restriction this far ahead counts as permanent (Telegram: more than
 /// 366 days, or zero).
@@ -359,6 +363,84 @@ fn until_sentence(kind: SendKind, when: &str) -> String {
         SendKind::Polls => format!(
             "The admins of this group have restricted your ability to send polls until {when}."
         ),
+    }
+}
+
+impl Session {
+    /// The chat's kind takes polls at all (tdesktop
+    /// `PeerData::canCreatePolls`; schema `inputMessagePoll`): groups,
+    /// channels, bots and Saved Messages. Never a person, a secret chat or
+    /// a channel's direct messages.
+    pub fn chat_takes_polls(&self, chat: &ChatSummary) -> bool {
+        match chat.kind {
+            // Oneself and bots, but not the service accounts (tdesktop
+            // `canCreatePolls`: support, Replies, verification codes).
+            ChatKind::Private { user_id } => {
+                Some(user_id.0) == self.my_user_id
+                    || (self.is_bot_user(user_id.0)
+                        && !self.user(user_id.0).is_some_and(|user| user.is_support)
+                        && self.users_state.replies_bot_chat_id != Some(chat.id.0)
+                        && user_id.0 != VERIFICATION_CODES_USER_ID)
+            }
+            ChatKind::BasicGroup { .. } | ChatKind::Supergroup { .. } => {
+                self.direct_messages_role(chat.id).is_none()
+            }
+            ChatKind::Secret { .. } | ChatKind::Unknown => false,
+        }
+    }
+
+    /// A message to `chat` can wait for the person to come online: a person
+    /// whose last seen shows, not oneself, a bot or the Telegram
+    /// notifications account.
+    pub fn chat_takes_send_when_online(&self, chat: &ChatSummary) -> bool {
+        let ChatKind::Private { user_id } = chat.kind else {
+            return false;
+        };
+        !self.is_saved_messages(chat.id)
+            && self.paid_send_price(chat.id) == 0
+            && !self.is_bot_user(user_id.0)
+            && user_id.0 != crate::ton_wallet::SERVICE_NOTIFICATIONS_CHAT_ID
+            && self.user(user_id.0).is_none_or(|user| {
+                matches!(
+                    user.status,
+                    UserStatusKind::Online | UserStatusKind::Offline { .. }
+                )
+            })
+    }
+
+    /// Media that disappears once seen (a self-destruct timer, a voice
+    /// message heard once) goes to another person only: not oneself or a
+    /// bot (tdesktop `setTTLFilter`, `SendFilesBox`).
+    pub fn chat_takes_once_media(&self, chat: &ChatSummary) -> bool {
+        matches!(chat.kind, ChatKind::Private { user_id }
+            if !self.is_saved_messages(chat.id) && !self.is_bot_user(user_id.0))
+    }
+
+    /// Messages can be scheduled: not in a secret chat, a channel's direct
+    /// messages or a chat that charges per message (schema
+    /// `messageSendOptions.scheduling_state`).
+    pub fn chat_takes_scheduled(&self, chat: &ChatSummary) -> bool {
+        !matches!(chat.kind, ChatKind::Secret { .. })
+            && self.direct_messages_role(chat.id).is_none()
+            && self.paid_send_price(chat.id) == 0
+    }
+
+    /// The viewer's rights let them send a poll or checklist in `chat`; the
+    /// group's default rights do not bind its owner and admins.
+    pub fn may_send_polls(&self, chat: &ChatSummary) -> bool {
+        SendRights::for_chat(self, chat, crate::local_time::now_unix()).allows(SendKind::Polls)
+    }
+
+    /// Whether "Checklist" is offered in `chat`
+    /// (tdesktop `PeerData::canCreateTodoLists`).
+    pub fn chat_takes_checklists(&self, chat: &ChatSummary) -> bool {
+        chat.can_post()
+            && self.direct_messages_role(chat.id).is_none()
+            && crate::checklist::can_create_checklist(
+                chat,
+                self.my_is_premium(),
+                self.may_send_polls(chat),
+            )
     }
 }
 

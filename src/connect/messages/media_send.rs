@@ -187,7 +187,10 @@ impl<S: JsonSender> ConnectDriver<S> {
                 AttachmentKind::Video => self.with_attachment_video_options(chat_id, att, content),
                 _ => content,
             };
-            if att.spoiler && matches!(att.kind, AttachmentKind::Photo | AttachmentKind::Video) {
+            if att.spoiler
+                && !is_secret
+                && matches!(att.kind, AttachmentKind::Photo | AttachmentKind::Video)
+            {
                 crate::json_access::set(&mut content, "has_spoiler", serde_json::Value::Bool(true));
             }
             contents.push(content);

@@ -431,7 +431,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             .session
             .chats
             .get(&chat_id.0)
-            .is_some_and(|chat| chat.can_post());
+            .is_some_and(|chat| chat.can_post() && self.session.chat_takes_polls(chat));
         if !can_post {
             return Err(ConnectSendError::InvalidRequest);
         }

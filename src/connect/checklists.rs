@@ -198,10 +198,12 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() || draft.validate().is_some() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let allowed = self.session.chats.get(&chat_id.0).is_some_and(|chat| {
-            chat.can_post() && crate::checklist::can_create_checklist(chat, true)
-        });
-        if !allowed || !self.session.my_is_premium() || self.topic_send_is_closed(chat_id) {
+        let allowed = self
+            .session
+            .chats
+            .get(&chat_id.0)
+            .is_some_and(|chat| self.session.chat_takes_checklists(chat));
+        if !allowed || self.topic_send_is_closed(chat_id) {
             return Err(ConnectSendError::InvalidRequest);
         }
         let title = draft.title.trim().to_string();

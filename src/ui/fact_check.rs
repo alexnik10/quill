@@ -12,7 +12,7 @@ use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::ids::{ChatId, MessageId};
-use quill::lang::{keys, tr};
+use quill::lang::{keys, tr, tr_with};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -61,21 +61,26 @@ impl QuillApp {
         cx.notify();
     }
 
-    fn submit_fact_check(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn submit_fact_check(&mut self, cx: &mut Context<Self>) {
         let Some(dialog) = self.message_ui.fact_check_dialog.as_ref() else {
             return;
         };
         let (chat_id, message_id) = (dialog.chat_id, dialog.message_id);
-        let text: String = dialog
-            .input
-            .read(cx)
-            .value()
-            .trim()
-            .chars()
-            .take(FACT_CHECK_LENGTH_MAX)
-            .collect();
+        let text = dialog.input.read(cx).value().trim().to_string();
         if text == dialog.existing.trim() {
             self.message_ui.fact_check_dialog = None;
+            cx.notify();
+            return;
+        }
+        // The limit is on what is read, not on the markup: link addresses
+        // do not count, and nothing is cut.
+        let shown = quill::composer::parse_format_markup(&text).0;
+        let length = shown.chars().count();
+        if length > FACT_CHECK_LENGTH_MAX {
+            self.set_note(StatusNote::error(tr_with(
+                keys::Q_NOTES_TEXT_TOO_LONG,
+                &[("limit", &FACT_CHECK_LENGTH_MAX.to_string())],
+            )));
             cx.notify();
             return;
         }

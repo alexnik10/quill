@@ -206,6 +206,7 @@
 "qll_av_hand_raised" = "Hand raised.";
 "qll_av_hand_state_sent" = "Hand state sent.";
 "qll_av_hide_chat" = "Hide Chat";
+"qll_av_hide_transcript" = "Hide transcript";
 "qll_av_hold_a_key_to_talk" = "Hold a key to talk in voice chats";
 "qll_av_hold_to_talk" = "Hold {key} to talk";
 "qll_av_in_call_chat_needs_a" = "In-call chat needs a live connection.";
@@ -332,6 +333,7 @@
 "qll_av_show_in_folder_2" = "Show in folder";
 "qll_av_show_less" = "Show less";
 "qll_av_show_more" = "Show more";
+"qll_av_show_transcript" = "Show transcript";
 "qll_av_speaking" = "speaking";
 "qll_av_speed" = "Speed";
 "qll_av_start_now_needs_a_live" = "Start now needs a live connection.";

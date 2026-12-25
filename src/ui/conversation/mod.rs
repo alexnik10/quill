@@ -21,7 +21,6 @@ use quill::diagnostics::{DiagnosticSink, MemorySink};
 use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr};
 use quill::local_path::sandboxed_display_path;
-use quill::poll::chat_allows_polls;
 use quill::state::{
     ChatSearchJump, ChatSummary, HistoryMessage, InfoPanelTarget, OutboxReceiptView, Session,
 };

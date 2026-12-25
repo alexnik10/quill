@@ -12,6 +12,9 @@ use crate::telegram::requests::{
     get_web_app_url, open_web_app, search_web_app, send_contact_card, send_web_app_custom_request,
     send_web_app_data, toggle_bot_can_manage_emoji_status, toggle_bot_is_added_to_attachment_menu,
 };
+use crate::telegram::requests::{
+    SendReply, message_topic_value, route_into_thread, send_reply_value,
+};
 use crate::web_app::LaunchSource;
 use crate::web_app::theme::ThemeParams;
 
@@ -75,12 +78,50 @@ impl<S: JsonSender> ConnectDriver<S> {
         theme: &ThemeParams,
         window: Option<ChatId>,
     ) -> Result<RequestId, ConnectSendError> {
+        let place = self.send_place(chat_id);
+        self.open_web_app_at(
+            chat_id,
+            bot_user_id,
+            url,
+            source,
+            (&place, None),
+            theme,
+            window,
+        )
+    }
+
+    /// [`Self::open_web_app`] for the topic or thread `place`, with the reply
+    /// the app's message answers (the attach menu takes both when it is
+    /// pressed, tdesktop `actionFactory`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn open_web_app_at(
+        &mut self,
+        chat_id: ChatId,
+        bot_user_id: i64,
+        url: &str,
+        source: LaunchSource,
+        (place, reply): (&SendPlace, Option<&SendReply>),
+        theme: &ThemeParams,
+        window: Option<ChatId>,
+    ) -> Result<RequestId, ConnectSendError> {
         let extra = self.web_app_extra(
             RequestPurpose::Bots(BotsPurpose::OpenWebApp { bot_user_id }),
             Some(chat_id),
         )?;
         let pending = Self::web_app_pending(extra, bot_user_id, Some(chat_id), source, window);
-        let json = open_web_app(extra, chat_id, bot_user_id, url, theme.td_json());
+        let json = open_web_app(
+            extra,
+            chat_id,
+            bot_user_id,
+            url,
+            message_topic_value(place.topic),
+            send_reply_value(reply),
+            theme.td_json(),
+        );
+        let json = match place.thread {
+            Some((thread_id, forum_topic)) => route_into_thread(&json, thread_id, forum_topic),
+            None => json,
+        };
         self.send_web_app_open(pending, &json)
     }
 

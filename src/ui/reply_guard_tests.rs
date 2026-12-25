@@ -154,6 +154,7 @@ fn a_poll_drops_a_reply_to_a_deleted_message(cx: &mut TestAppContext) {
     // Read inside the update: the next frame would cancel it anyway.
     let kept = vcx.update(|window, cx| {
         app.update(cx, |app, cx| {
+            app.demo_take_polls();
             app.open_poll_dialog(window, cx);
             if let Some(dialog) = app.chat_ui.poll_dialog.as_ref() {
                 dialog

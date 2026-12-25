@@ -13,12 +13,12 @@ use super::*;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::Enter;
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::checklist::{
-    CHECKLIST_TASKS_MAX, can_create_checklist, tasks_left, toggle_task_request,
-    validate_added_tasks,
+    CHECKLIST_TASKS_MAX, tasks_left, toggle_task_request, validate_added_tasks,
 };
 use quill::ids::{ChatId, MessageId, RequestId};
 use quill::lang::{keys, tr, tr_with};
@@ -54,9 +54,7 @@ impl QuillApp {
         session
             .open_chat_id()
             .and_then(|id| session.chats.get(&id.0))
-            .is_some_and(|chat| {
-                chat.can_post() && can_create_checklist(chat, session.my_is_premium())
-            })
+            .is_some_and(|chat| session.chat_takes_checklists(chat))
     }
 
     pub(super) fn open_checklist_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -171,6 +169,7 @@ impl QuillApp {
             return;
         };
         let mode = dialog.mode;
+        let request = dialog.send.request();
         let answer = self
             .live
             .as_mut()
@@ -179,6 +178,11 @@ impl QuillApp {
             self.chat_ui.checklist_dialog = Some(dialog);
             return;
         };
+        if self.paid_send_cancelled(request) {
+            self.chat_ui.checklist_dialog = Some(dialog);
+            cx.notify();
+            return;
+        }
         match answer {
             // The reply bar is spent when the send is acknowledged; a
             // refusal keeps it, so the retried Create is still a reply.
@@ -501,7 +505,16 @@ impl QuillApp {
                 .unwrap_or(CHECKLIST_TASKS_MAX),
             ChecklistMode::Create | ChecklistMode::Edit { .. } => CHECKLIST_TASKS_MAX,
         };
-        let mut panel = div().id("checklist-dialog").flex().flex_col().gap_2();
+        let mut panel = div()
+            .id("checklist-dialog")
+            .capture_action(cx.listener(|this, action: &Enter, window, cx| {
+                if !action.shift && !action.secondary && this.enter_to_next_field(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .flex()
+            .flex_col()
+            .gap_2();
         if !adding {
             panel = panel.child(
                 Textarea::new(&dialog.title_input)

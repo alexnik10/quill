@@ -505,7 +505,7 @@ impl QuillApp {
                 .extras
                 .fact_check
                 .as_ref()
-                .map(|check| check.text.clone())
+                .map(|check| quill::composer::entities_to_markup(&check.text, &check.entities))
                 .unwrap_or_default();
             let label = quill::message_menu::fact_check_label(!existing.is_empty());
             item!(

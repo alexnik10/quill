@@ -30,6 +30,19 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 impl QuillApp {
+    /// The user cancelled the Stars confirmation that held `request`.
+    pub(in crate::ui) fn paid_send_cancelled(
+        &self,
+        request: Option<quill::ids::RequestId>,
+    ) -> bool {
+        request
+            .zip(self.live.as_ref())
+            .is_some_and(|(request, live)| {
+                live.driver.paid_send_outcome(request)
+                    == quill::paid_messages_guard::PaidOutcome::Discarded
+            })
+    }
+
     fn paid_session_mut(&mut self) -> Option<&mut Session> {
         match self.live.as_mut() {
             Some(live) => Some(&mut live.driver.session),

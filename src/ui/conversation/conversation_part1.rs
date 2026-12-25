@@ -265,17 +265,14 @@ impl QuillApp {
 
     /// The composer with its bars, popups and input row.
     fn composer_block(&mut self, mode: PaneMode, cx: &mut Context<Self>) -> AnyElement {
-        // B4: `chatPermissions.can_send_polls` (schema 1.8.67 line 1070)
-        // gates the Poll composer entry; absent permissions = unknown =
-        // allowed.
-        let polls_allowed = self
-            .session()
-            .and_then(|s| s.open_chat_id())
-            .is_none_or(|id| {
-                self.session()
-                    .and_then(|s| s.chats.get(&id.0))
-                    .is_none_or(|c| chat_allows_polls(c.permissions.as_ref()))
-            });
+        // `None`: the chat takes no polls at all, so no Poll entry. Else
+        // whether the viewer's rights allow one.
+        let polls_allowed = self.session().and_then(|session| {
+            let chat = session.chats.get(&session.open_chat_id()?.0)?;
+            session
+                .chat_takes_polls(chat)
+                .then(|| session.may_send_polls(chat))
+        });
         let show_attach = matches!(mode, PaneMode::Ready) && !self.chat_ui.is_editing();
         // Something to send (text, an attachment, an edit): the
         // composer shows Send instead of the mic.

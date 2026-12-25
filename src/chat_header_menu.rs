@@ -95,7 +95,10 @@ pub struct HeaderFacts<'a> {
 /// never, groups and channels by the send permission.
 pub fn can_create_poll(facts: &HeaderFacts<'_>) -> bool {
     match facts.kind {
-        ChatKind::Private { .. } => facts.is_self || facts.is_bot,
+        // A bot's chat also needs `polls_allowed`: the service accounts are
+        // bots that take no poll.
+        ChatKind::Private { .. } => facts.is_self || (facts.is_bot && facts.polls_allowed),
+        _ if facts.is_direct_messages => false,
         ChatKind::Secret { .. } | ChatKind::Unknown => false,
         ChatKind::BasicGroup { .. } | ChatKind::Supergroup { .. } => {
             facts.can_post && facts.polls_allowed

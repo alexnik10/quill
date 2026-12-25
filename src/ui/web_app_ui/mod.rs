@@ -51,7 +51,7 @@ use std::time::Duration;
 
 /// What a launch needs before TDLib is asked, kept while a box is open.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum PendingOpen {
+pub(in crate::ui) enum PendingOpen {
     /// `openWebApp` in `chat_id` (menu button, inline button).
     Open {
         chat_id: ChatId,
@@ -80,7 +80,13 @@ pub(super) enum PendingOpen {
         start_parameter: String,
     },
     /// `openWebApp` with an empty URL (attachment menu).
-    Attach { chat_id: ChatId, bot_id: i64 },
+    Attach {
+        chat_id: ChatId,
+        bot_id: i64,
+        /// The topic or thread the menu was pressed in, and its reply bar.
+        place: quill::connect::SendPlace,
+        reply: Option<quill::telegram::requests::SendReply>,
+    },
 }
 
 impl PendingOpen {
@@ -397,12 +403,37 @@ impl QuillApp {
         );
     }
 
+    /// The launch of the attach menu's `bot_id`, with the topic or thread
+    /// and the reply as they are when it is pressed.
+    pub(in crate::ui) fn attach_launch(
+        &mut self,
+        chat_id: ChatId,
+        bot_id: i64,
+        cx: &mut Context<Self>,
+    ) -> PendingOpen {
+        PendingOpen::Attach {
+            chat_id,
+            bot_id,
+            reply: self.send_reply_for(chat_id, cx),
+            place: self.send_place_of(chat_id),
+        }
+    }
+
+    /// Where a send to `chat_id` goes now.
+    fn send_place_of(&self, chat_id: ChatId) -> quill::connect::SendPlace {
+        self.live
+            .as_ref()
+            .map(|live| live.driver.send_place(chat_id))
+            .unwrap_or_default()
+    }
+
     /// An attachment menu bot from the paperclip menu, in the open chat.
     pub(super) fn open_attachment_menu_bot(&mut self, bot_id: i64, cx: &mut Context<Self>) {
         let Some(chat_id) = self.session().and_then(|session| session.open_chat_id()) else {
             return;
         };
-        self.start_web_app(PendingOpen::Attach { chat_id, bot_id }, cx);
+        let launch = self.attach_launch(chat_id, bot_id, cx);
+        self.start_web_app(launch, cx);
     }
 
     /// The attachment menu bots that can open in the current chat.
@@ -511,11 +542,14 @@ impl QuillApp {
                     .map(|live| live.driver.fetch_attachment_menu_bot(bot_id));
                 if let Some(Ok(request)) = sent {
                     let window = self.asking_window_or_last_press();
+                    let place = self.send_place_of(target);
                     self.mini_apps.flow.fetch_attach_bot(Awaited {
                         request,
                         then: PendingOpen::Attach {
                             chat_id: target,
                             bot_id,
+                            place,
+                            reply: None,
                         },
                         window,
                     });
@@ -583,7 +617,12 @@ impl QuillApp {
     }
 
     /// The TDLib call for a launch.
-    fn request_web_app(&mut self, open: PendingOpen, allow_write: bool, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn request_web_app(
+        &mut self,
+        open: PendingOpen,
+        allow_write: bool,
+        cx: &mut Context<Self>,
+    ) {
         // One app at a time: a new launch replaces the open window.
         self.close_mini_app_window(cx);
         let theme = theme_params(cx);
@@ -631,11 +670,17 @@ impl QuillApp {
                 &theme,
                 window,
             ),
-            PendingOpen::Attach { chat_id, bot_id } => live.driver.open_web_app(
+            PendingOpen::Attach {
+                chat_id,
+                bot_id,
+                place,
+                reply,
+            } => live.driver.open_web_app_at(
                 *chat_id,
                 *bot_id,
                 "",
                 LaunchSource::AttachmentMenu,
+                (place, reply.as_ref()),
                 &theme,
                 window,
             ),

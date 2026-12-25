@@ -28,6 +28,8 @@ pub fn open_web_app(
     chat_id: ChatId,
     bot_user_id: i64,
     url: &str,
+    topic_id: Value,
+    reply_to: Value,
     theme: Value,
 ) -> String {
     json!({
@@ -36,6 +38,8 @@ pub fn open_web_app(
         "chat_id": chat_id.0,
         "bot_user_id": bot_user_id,
         "url": url,
+        "topic_id": topic_id,
+        "reply_to": reply_to,
         "parameters": web_app_open_parameters(theme),
     })
     .to_string()
@@ -239,6 +243,8 @@ mod tests {
             ChatId(5),
             42,
             "https://a/",
+            serde_json::Value::Null,
+            serde_json::Value::Null,
             theme.clone(),
         ));
         assert_eq!(value["@type"], "openWebApp");

@@ -113,7 +113,8 @@ impl QuillApp {
                     is_bot: private_user.is_some_and(|u| session.is_some_and(|s| s.is_bot_user(u))),
                     live,
                     can_post: c.can_post(),
-                    polls_allowed: quill::poll::chat_allows_polls(c.permissions.as_ref()),
+                    polls_allowed: session
+                        .is_some_and(|s| s.chat_takes_polls(c) && s.may_send_polls(c)),
                     can_be_reported: c.can_be_reported && live,
                     can_get_statistics: supergroup_stats,
                     can_view_revenue,

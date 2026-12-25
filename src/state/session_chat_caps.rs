@@ -600,6 +600,11 @@ impl Session {
             .filter(move |m| m.chat_id == chat_id)
     }
 
+    /// Screenshot demos and their tests, which seed no `updateUser`.
+    pub fn assume_bot_user(&mut self, user_id: i64) {
+        self.bots.bot_user_ids.insert(user_id);
+    }
+
     /// Whether the user is a known bot.
     pub fn is_bot_user(&self, user_id: i64) -> bool {
         self.bots.bot_user_ids.contains(&user_id)

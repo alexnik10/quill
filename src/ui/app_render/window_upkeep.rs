@@ -68,6 +68,7 @@ impl QuillApp {
         // A paid menu command whose Pay went through clears its reply and token.
         self.settle_menu_send(window, cx);
         self.settle_checklist_dialog(cx);
+        self.settle_poll_dialog(cx);
         self.settle_poll_add_option(cx);
         // The poll the voters box shows changed: its list is asked again.
         self.poll_voters_upkeep();

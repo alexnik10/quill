@@ -411,11 +411,6 @@ const MAIN_WINDOW: &[Surface] = &[
         close: |h| h.act(|app, window, cx| app.close_chat_search_ui(window, cx)),
     },
     Surface {
-        name: "poll box",
-        open: |h| h.act(|app, window, cx| app.open_poll_dialog(window, cx)),
-        close: |h| h.act(|app, _, cx| app.close_poll_dialog(cx)),
-    },
-    Surface {
         name: "new group",
         open: |h| h.act(|app, window, cx| app.open_new_chat(NewChatKind::Group, window, cx)),
         close: |h| h.act(|app, _, cx| app.close_new_chat(cx)),
@@ -542,6 +537,18 @@ const MAIN_WINDOW: &[Surface] = &[
         open: |h| h.act(|app, window, cx| app.open_chat_in_new_window(ChatId(12), window, cx)),
         close: |h| h.close_other_windows(),
     },
+    // Last: a person takes no poll, so this row makes chat A's peer a bot,
+    // which the profile rows above must not see.
+    Surface {
+        name: "poll box",
+        open: |h| {
+            h.act(|app, window, cx| {
+                app.demo_take_polls();
+                app.open_poll_dialog(window, cx)
+            })
+        },
+        close: |h| h.act(|app, _, cx| app.close_poll_dialog(cx)),
+    },
 ];
 
 #[gpui_kit::test]
@@ -578,6 +585,7 @@ fn a_surface_that_keeps_what_it_made_is_named(cx: &mut TestAppContext) {
                 name: "leaky poll box",
                 open: |h| {
                     h.act(|app, window, cx| {
+                        app.demo_take_polls();
                         app.open_poll_dialog(window, cx);
                         let kept = cx.new(|_| KeptView);
                         // Hold a live sender so the detached task keeps a registered
@@ -603,7 +611,12 @@ fn a_surface_that_keeps_what_it_made_is_named(cx: &mut TestAppContext) {
             },
             Surface {
                 name: "box that stays open",
-                open: |h| h.act(|app, window, cx| app.open_poll_dialog(window, cx)),
+                open: |h| {
+                    h.act(|app, window, cx| {
+                        app.demo_take_polls();
+                        app.open_poll_dialog(window, cx)
+                    })
+                },
                 close: |_| {},
             },
         ],

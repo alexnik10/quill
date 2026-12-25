@@ -36,6 +36,7 @@ fn dialog_rows(app: &QuillApp) -> Vec<usize> {
 
 fn open(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, lock: QuizLock) {
     app.update_in(vcx, |app, window, cx| {
+        app.demo_take_polls();
         app.open_poll_dialog_locked(lock, None, window, cx);
     });
     vcx.run_until_parked();
@@ -278,6 +279,7 @@ fn the_request_poll_button_opens_the_box_for_the_type_it_asks_for(cx: &mut TestA
         (PollRequest::QuizOnly, QuizLock::Quiz),
     ] {
         app.update(&mut vcx, |app, cx| {
+            app.demo_take_polls();
             let session = app.demo_session.as_mut().unwrap();
             let chat = session.open_chat_id().map_or(1, |id| id.0);
             session.bots.reply_keyboards.by_chat.insert(

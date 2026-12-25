@@ -553,6 +553,12 @@ impl QuillApp {
         else {
             return;
         };
+        // Locations and venues go under the plain message right.
+        if self.open_chat_id() == Some(chat_id)
+            && self.deny_send(quill::send_rights::SendKind::Message, cx)
+        {
+            return;
+        }
         if self.slow_mode_blocked(chat_id, cx) {
             return;
         }

@@ -101,6 +101,7 @@
 "qll_av_hand_raised" = "已舉手。";
 "qll_av_hand_state_sent" = "舉手狀態已送出。";
 "qll_av_hide_chat" = "隱藏聊天";
+"qll_av_hide_transcript" = "隱藏轉寫文字";
 "qll_av_hold_a_key_to_talk" = "在語音聊天裡按住按鍵就能說話";
 "qll_av_hold_to_talk" = "按住 {key} 說話";
 "qll_av_in_call_chat_needs_a" = "通話中的聊天需要連上線。";
@@ -226,6 +227,7 @@
 "qll_av_show_in_folder_2" = "在資料夾中顯示";
 "qll_av_show_less" = "顯示較少";
 "qll_av_show_more" = "顯示更多";
+"qll_av_show_transcript" = "顯示轉寫文字";
 "qll_av_speaking" = "發言中";
 "qll_av_speed" = "速度";
 "qll_av_start_now_needs_a_live" = "「立即開始」需要連上線。";

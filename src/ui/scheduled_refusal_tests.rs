@@ -51,3 +51,33 @@ fn a_refused_scheduled_message_does_not_look_scheduled(cx: &mut TestAppContext) 
         "the refused row reads as scheduled"
     );
 }
+
+/// tdesktop `CanScheduleUntilOnline`: not for a person whose last seen is
+/// hidden, who would never be seen coming online.
+#[gpui_kit::test]
+fn send_when_online_needs_a_visible_last_seen(cx: &mut gpui_kit::TestAppContext) {
+    let mut rig = super::task_rig_tests::Live::new(cx);
+    let person = quill::ids::ChatId(83);
+    let status = |rig: &mut super::task_rig_tests::Live, status: &str| {
+        rig.take(
+            serde_json::json!({"@type": "updateUser", "user": {"@type": "user",
+            "id": 83, "first_name": "Carol", "last_name": "",
+            "status": {"@type": status},
+            "type": {"@type": "userTypeRegular"}}}),
+        );
+    };
+    status(&mut rig, "userStatusOnline");
+    rig.take(
+        serde_json::json!({"@type": "updateNewChat", "chat": {"@type": "chat",
+        "id": person.0, "title": "Carol", "unread_count": 0,
+        "type": {"@type": "chatTypePrivate", "user_id": 83}}}),
+    );
+    rig.open(person);
+    let offered = |rig: &mut super::task_rig_tests::Live| {
+        rig.app
+            .read_with(&rig.vcx, |app, _| app.can_send_when_online())
+    };
+    assert!(offered(&mut rig));
+    status(&mut rig, "userStatusRecently");
+    assert!(!offered(&mut rig));
+}

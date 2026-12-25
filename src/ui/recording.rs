@@ -19,6 +19,9 @@ use quill::lang::{keys, tr, tr_with};
 use quill::playback::PlaybackClock;
 use quill::send_rights::SendKind;
 use quill::telegram::client::copy_and_parse;
+use quill::telegram::envelope::{
+    MessageContent, SpeechRecognition, VideoNoteContent, VoiceNoteContent,
+};
 use quill::voice::{RecordBarFacts, RecordControl, format_voice_duration, record_controls};
 use std::sync::Arc;
 /// MED2: the record button's mode (TGX `preferVideoMode`, persisted in
@@ -101,6 +104,13 @@ impl QuillApp {
         }
     }
 
+    /// Slow mode refuses the recording before it starts, not only its send
+    /// (tdesktop `VoiceRecordBar::startRefused`, `showSlowmodeError`).
+    fn refused_by_slow_mode(&mut self, cx: &mut Context<Self>) -> bool {
+        self.open_chat_id()
+            .is_some_and(|chat_id| self.slow_mode_blocked(chat_id, cx))
+    }
+
     pub(super) fn start_voice_recording(&mut self, cx: &mut Context<Self>) {
         if self.chat_ui.is_editing() || self.recording_busy() {
             return;
@@ -111,7 +121,7 @@ impl QuillApp {
         if self.sticker_panel_open() {
             self.close_sticker_panel(cx);
         }
-        if self.deny_send(SendKind::VoiceMessages, cx) {
+        if self.deny_send(SendKind::VoiceMessages, cx) || self.refused_by_slow_mode(cx) {
             return;
         }
         self.with_capture_access(false, Self::begin_voice_capture, cx);
@@ -147,7 +157,7 @@ impl QuillApp {
         if self.sticker_panel_open() {
             self.close_sticker_panel(cx);
         }
-        if self.deny_send(SendKind::VideoMessages, cx) {
+        if self.deny_send(SendKind::VideoMessages, cx) || self.refused_by_slow_mode(cx) {
             return;
         }
         let begin = if locked {
@@ -377,14 +387,10 @@ impl QuillApp {
 
     /// Whether `chat` takes a play-once voice message.
     pub(super) fn once_allowed_in(&self, chat: Option<ChatId>) -> bool {
-        self.session()
-            .and_then(|session| session.chats.get(&chat?.0))
-            .is_some_and(|chat| {
-                matches!(
-                    chat.kind,
-                    quill::telegram::envelope::ChatKind::Private { .. }
-                )
-            })
+        self.session().is_some_and(|session| {
+            chat.and_then(|chat| session.chats.get(&chat.0))
+                .is_some_and(|chat| session.chat_takes_once_media(chat))
+        })
     }
 
     pub(super) fn cancel_recording(&mut self, cx: &mut Context<Self>) {
@@ -412,6 +418,32 @@ impl QuillApp {
         message_id: MessageId,
         cx: &mut Context<Self>,
     ) {
+        // A note that has its transcript: the press closes or reopens it.
+        let transcribed = self
+            .session()
+            .and_then(|session| session.loaded_message(chat_id, message_id))
+            .is_some_and(|message| {
+                matches!(
+                    &message.content,
+                    MessageContent::VoiceNote(VoiceNoteContent {
+                        transcription: Some(SpeechRecognition::Text { .. }),
+                        ..
+                    }) | MessageContent::VideoNote(VideoNoteContent {
+                        transcription: Some(SpeechRecognition::Text { .. }),
+                        ..
+                    })
+                )
+            });
+        if transcribed {
+            if let Some(session) = self.session_mut() {
+                session
+                    .messages
+                    .ai_compose
+                    .toggle_transcript(chat_id, message_id);
+            }
+            cx.notify();
+            return;
+        }
         let locked = self.session().is_some_and(|s| {
             quill::state::speech_trial_locked(
                 s.sync.speech_trial,

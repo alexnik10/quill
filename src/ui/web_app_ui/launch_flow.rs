@@ -193,6 +193,8 @@ mod tests {
             then: PendingOpen::Attach {
                 chat_id: quill::ids::ChatId(1),
                 bot_id,
+                place: Default::default(),
+                reply: None,
             },
             window: None,
         }

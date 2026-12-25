@@ -374,7 +374,8 @@ impl QuillApp {
             AttachmentKind::Photo | AttachmentKind::Video
         );
         // Paid media is blurred by Telegram itself (tdesktop `hasPrice()`).
-        let spoiler = media && !self.tray_paid_price_set();
+        // Secret chats have no media spoilers (schema `has_spoiler`).
+        let spoiler = media && !self.tray_paid_price_set() && !self.open_chat_is_secret();
         // A video that goes out as a GIF has no cover.
         let cover = attachment.kind == AttachmentKind::Video
             && edit.is_some()

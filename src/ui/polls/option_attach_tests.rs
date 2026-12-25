@@ -50,6 +50,7 @@ fn preparing(app: &QuillApp, index: usize) -> Option<String> {
 fn a_link_is_attached_with_done_and_an_empty_one_is_refused(cx: &mut TestAppContext) {
     let (app, mut vcx) = new_app(cx);
     app.update_in(&mut vcx, |app, window, cx| {
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         app.start_poll_option_link(AttachTarget::Row(1), window, cx);
         app.finish_poll_option_link(AttachTarget::Row(1), cx);
@@ -88,6 +89,7 @@ fn a_link_is_attached_with_done_and_an_empty_one_is_refused(cx: &mut TestAppCont
 fn a_sticker_chosen_in_the_panel_goes_to_the_option_not_the_chat(cx: &mut TestAppContext) {
     let (app, mut vcx) = new_app(cx);
     app.update_in(&mut vcx, |app, window, cx| {
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         // Nothing waits for a sticker: the pick is not taken.
         assert!(!app.route_poll_option_sticker(FileId(9), "x", (512, 512), cx));
@@ -116,6 +118,7 @@ fn a_picked_photo_is_read_then_ready_and_a_text_file_is_refused(cx: &mut TestApp
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/screenshots/fixtures/demo-thumb.png");
     let shown = photo.to_string_lossy().into_owned();
     app.update_in(&mut vcx, |app, window, cx| {
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         app.take_poll_option_file(AttachTarget::Row(0), PathBuf::from("/tmp/notes.txt"), cx);
         assert_eq!(slot(app, 0), None);
@@ -137,6 +140,7 @@ fn a_picked_photo_is_read_then_ready_and_a_text_file_is_refused(cx: &mut TestApp
 fn removing_a_row_keeps_the_media_with_its_option(cx: &mut TestAppContext) {
     let (app, mut vcx) = new_app(cx);
     app.update_in(&mut vcx, |app, window, cx| {
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         app.add_poll_option_row(window, cx);
         let link_input = |url: &str| PollOptionInput::Link { url: url.into() };
@@ -214,6 +218,7 @@ fn the_option_added_to_a_sent_poll_takes_media_too(cx: &mut TestAppContext) {
 fn emoji_picked_in_the_panel_go_to_the_option_field_with_a_token(cx: &mut TestAppContext) {
     let (app, mut vcx) = new_app(cx);
     app.update_in(&mut vcx, |app, window, cx| {
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         // Nothing waits: the pick is not taken.
         assert!(!app.route_poll_option_emoji("x", window, cx));
@@ -241,6 +246,7 @@ fn emoji_picked_in_the_panel_go_to_the_option_field_with_a_token(cx: &mut TestAp
 fn a_slot_is_found_by_its_id_after_an_earlier_row_is_removed(cx: &mut TestAppContext) {
     let (app, mut vcx) = new_app(cx);
     app.update_in(&mut vcx, |app, window, cx| {
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         app.add_poll_option_row(window, cx);
         app.add_poll_option_row(window, cx);
@@ -263,6 +269,7 @@ fn a_slot_is_found_by_its_id_after_an_earlier_row_is_removed(cx: &mut TestAppCon
 fn a_pick_for_a_removed_option_is_dropped_and_the_panel_has_one_recipient(cx: &mut TestAppContext) {
     let (app, mut vcx) = new_app(cx);
     app.update_in(&mut vcx, |app, window, cx| {
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         app.add_poll_option_row(window, cx);
         // The second option takes the panel from the first.
@@ -291,6 +298,7 @@ fn closing_the_panel_ends_the_wait_for_a_sticker_or_emoji(cx: &mut TestAppContex
     use crate::ui::dialogs::PollPick;
     let (app, mut vcx) = new_app(cx);
     app.update_in(&mut vcx, |app, window, cx| {
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         app.choose_poll_option_sticker(AttachTarget::Row(0), cx);
         assert!(matches!(app.pickers.poll_pick, PollPick::Sticker(_)));
@@ -311,6 +319,7 @@ fn removing_a_row_cancels_the_read_of_its_picked_file(cx: &mut TestAppContext) {
     let photo =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("docs/screenshots/fixtures/demo-thumb.png");
     app.update_in(&mut vcx, |app, window, cx| {
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         app.add_poll_option_row(window, cx);
         app.take_poll_option_file(AttachTarget::Row(2), photo, cx);

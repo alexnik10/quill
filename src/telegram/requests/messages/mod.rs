@@ -812,7 +812,10 @@ pub fn set_message_fact_check(
     message_id: MessageId,
     text: &str,
 ) -> String {
-    let text = text.trim();
+    // The field's markup, as any composed text: bold, italic and links are
+    // what a fact check carries.
+    let (text, entities) = parse_format_markup(text.trim());
+    let entities: Vec<Value> = entities.iter().map(format_entity_json).collect();
     json!({
         "@type": "setMessageFactCheck",
         "@extra": extra.as_extra(),
@@ -821,7 +824,7 @@ pub fn set_message_fact_check(
         "text": if text.is_empty() {
             serde_json::Value::Null
         } else {
-            json!({ "@type": "formattedText", "text": text, "entities": [] })
+            json!({ "@type": "formattedText", "text": text, "entities": entities })
         },
     })
     .to_string()

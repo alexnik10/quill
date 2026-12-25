@@ -16,6 +16,7 @@ pub(in crate::ui) fn video_note_attachment(
     is_secret: bool,
     note: &quill::telegram::envelope::VideoNoteContent,
     transcript_fix: Option<&quill::state::TranscriptFixStage>,
+    transcript_closed: bool,
     files: &quill::state::FileMap,
     downloading: &quill::state::DownloadIntents,
     media_roots: &[PathBuf],
@@ -207,7 +208,24 @@ pub(in crate::ui) fn video_note_attachment(
             is_secret,
             cx.theme().primary,
             false,
+            transcript_closed,
             cx,
         ))
+        .when(
+            !transcript_closed
+                && matches!(note.transcription, Some(SpeechRecognition::Text { .. })),
+            |this| {
+                this.child(
+                    inline_link(
+                        ("transcript-hide", row_id),
+                        tr(keys::Q_CHAT_HIDE),
+                        cx.theme().primary,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.request_transcription(chat_id, message_id, cx);
+                    })),
+                )
+            },
+        )
         .into_any_element()
 }

@@ -159,6 +159,8 @@ impl<S: JsonSender> ConnectDriver<S> {
         };
         if let Some(extra) = held.extra().and_then(|e| e.parse::<u64>().ok()) {
             self.session.requests.take(RequestId(extra));
+            // A box waiting for this send (poll, checklist) gets it back.
+            self.session.acks.settle_lost(RequestId(extra));
         }
     }
 

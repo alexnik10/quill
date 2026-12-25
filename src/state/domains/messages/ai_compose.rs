@@ -280,7 +280,10 @@ pub struct AiComposeState {
     pub(crate) transcript_notices: Vec<TranscriptFixNotice>,
     /// Bumped when `chat_params` changes so composers/dialogs refresh.
     pub chat_params_revision: u64,
-    /// Bumped when `transcript_fixes` changes so voice/video rows refresh.
+    /// Voice and video notes whose transcript was closed again.
+    pub transcripts_closed: HashSet<ChatMessage>,
+    /// Bumped when `transcript_fixes` or `transcripts_closed` changes so
+    /// voice/video rows refresh.
     pub transcript_revision: u64,
 }
 

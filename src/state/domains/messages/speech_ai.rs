@@ -313,6 +313,21 @@ impl AiComposeState {
         }
     }
 
+    /// The transcribe button on a note that has its transcript closes it,
+    /// and opens it again (tdesktop `Transcribes::toggle`).
+    pub fn toggle_transcript(&mut self, chat_id: ChatId, message_id: MessageId) {
+        let key = ChatMessage::new(chat_id, message_id);
+        if !self.transcripts_closed.remove(&key) {
+            self.transcripts_closed.insert(key);
+        }
+        self.transcript_revision = self.transcript_revision.wrapping_add(1);
+    }
+
+    pub fn transcript_closed(&self, chat_id: ChatId, message_id: MessageId) -> bool {
+        self.transcripts_closed
+            .contains(&ChatMessage::new(chat_id, message_id))
+    }
+
     /// Drop stale transcript cleanup state if a voice/video note's recognized
     /// text changed or disappeared.
     pub(crate) fn forget_transcript_fix_if_text_changed(

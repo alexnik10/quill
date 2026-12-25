@@ -260,6 +260,11 @@ pub(in crate::ui) fn session_history_row(
             .ai_compose
             .transcript_fix(message.chat_id, message.id)
     });
+    let transcript_closed = session.is_some_and(|s| {
+        s.messages
+            .ai_compose
+            .transcript_closed(message.chat_id, message.id)
+    });
     let extra_media = match content {
         content if quill::media_spoiler::has_media_spoiler(content) => Some(spoiler_cover(
             message.id.0 as u64,
@@ -340,6 +345,7 @@ pub(in crate::ui) fn session_history_row(
                 is_secret,
                 note,
                 transcript_fix,
+                transcript_closed,
                 files,
                 downloading,
                 seek_bar,
@@ -397,6 +403,7 @@ pub(in crate::ui) fn session_history_row(
             is_secret,
             note,
             transcript_fix,
+            transcript_closed,
             files,
             downloading,
             media_roots,

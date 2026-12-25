@@ -20,6 +20,7 @@ use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr, tr_with};
+use quill::send_rights::SendKind;
 use quill::telegram::requests::ContactShare;
 
 /// tdesktop `boxWidth`.
@@ -71,7 +72,7 @@ impl QuillApp {
         let Some(chat_id) = self.share_dialog_target() else {
             return;
         };
-        if self.slow_mode_blocked(chat_id, cx) {
+        if self.deny_send(SendKind::Message, cx) || self.slow_mode_blocked(chat_id, cx) {
             return;
         }
         let Some(contact) = self
@@ -117,7 +118,9 @@ impl QuillApp {
         let Some(chat_id) = self.share_target() else {
             return;
         };
-        if self.slow_mode_blocked(chat_id, cx) {
+        // Dice go under the stickers-and-GIFs right
+        // (`chatPermissions.can_send_other_messages`).
+        if self.deny_send(SendKind::Stickers, cx) || self.slow_mode_blocked(chat_id, cx) {
             return;
         }
         let reply_to = self.send_reply_for(chat_id, cx);

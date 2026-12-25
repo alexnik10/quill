@@ -236,6 +236,8 @@ pub(crate) fn poll_driver() -> PollDriverHarness {
     let mut driver = ConnectDriver::new(session, recorder.clone(), test_credentials(), prepared);
     let seq = AtomicU64::new(0);
     seed_ready_alice(&mut driver, &seq, &dyn_sink);
+    // Polls go to a private chat only when its peer is a bot.
+    driver.session.bots.bot_user_ids.insert(7);
     driver
         .ingest(copy_and_parse(POLL_OPEN_JSON, &seq, &dyn_sink).unwrap())
         .unwrap();

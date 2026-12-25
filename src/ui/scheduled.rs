@@ -33,7 +33,7 @@ use quill::schedule::{
     parse_picker_stamp, repeat_period_text, validate_send_date,
 };
 use quill::telegram::envelope::{
-    ChatKind, MessageSchedulingState, MessageSendState, ParsedMessage, effective_content,
+    MessageSchedulingState, MessageSendState, ParsedMessage, effective_content,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -221,10 +221,17 @@ impl QuillApp {
         ScheduleKind::for_saved_messages(saved)
     }
 
-    /// "Send when online" is offered in one-to-one chats with another
-    /// person: not Saved Messages, not a bot (tdesktop's
-    /// `CanScheduleUntilOnline`; the last-seen privacy check is left to the
-    /// server, which rejects the request for hidden last-seen).
+    pub(in crate::ui) fn open_chat_takes_scheduled(&self) -> bool {
+        self.session().is_some_and(|session| {
+            session
+                .open_chat_id()
+                .and_then(|id| session.chats.get(&id.0))
+                .is_some_and(|chat| session.chat_takes_scheduled(chat))
+        })
+    }
+
+    /// "Send when online" is offered in a private chat with a person whose
+    /// last seen shows (tdesktop `CanScheduleUntilOnline`).
     pub(super) fn can_send_when_online(&self) -> bool {
         // The share box schedules to several chats at once.
         if self
@@ -238,18 +245,10 @@ impl QuillApp {
         let Some(session) = self.session() else {
             return false;
         };
-        let Some(chat) = session
+        session
             .open_chat_id()
             .and_then(|id| session.chats.get(&id.0))
-        else {
-            return false;
-        };
-        match chat.kind {
-            ChatKind::Private { user_id } => {
-                !session.is_saved_messages(chat.id) && !session.is_bot_user(user_id.0)
-            }
-            _ => false,
-        }
+            .is_some_and(|chat| session.chat_takes_send_when_online(chat))
     }
 
     /// Opens the picker above the composer at the target's current time
@@ -260,6 +259,10 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The shortcut and the effects menu end here too.
+        if target.is_composer() && !self.open_chat_takes_scheduled() {
+            return;
+        }
         let now = WallClock::of(cx).now();
         let existing = match target {
             ScheduleTarget::Composer | ScheduleTarget::ComposerThenSend { .. } => {

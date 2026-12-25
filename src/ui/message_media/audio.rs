@@ -28,15 +28,29 @@ pub(in crate::ui) fn transcription_row(
     // The row already carries a [`transcribe_button`]: nothing to offer
     // until there is text or an error.
     inline_button: bool,
+    // The transcript was closed again.
+    closed: bool,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let row = message_id.0 as u64;
+    if closed && matches!(transcription, Some(SpeechRecognition::Text { .. })) {
+        if inline_button {
+            return div().into_any_element();
+        }
+        return inline_link(("transcribe", row), tr(keys::Q_AV_TRANSCRIBE), accent)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.request_transcription(chat_id, message_id, cx);
+            }))
+            .into_any_element();
+    }
     let nothing_yet = match transcription {
         None => true,
         Some(SpeechRecognition::Pending { partial_text }) => partial_text.is_empty(),
         _ => false,
     };
-    if inline_button && nothing_yet {
+    // The server never holds a secret chat's audio, so it has nothing to
+    // transcribe there.
+    if (inline_button && nothing_yet) || (is_secret && transcription.is_none()) {
         return div().into_any_element();
     }
     match transcription {
@@ -323,9 +337,21 @@ fn transcribe_button(
     chat_id: ChatId,
     message_id: MessageId,
     pending: bool,
+    // The note has its text: whether it is hidden now.
+    text_hidden: Option<bool>,
     outgoing: bool,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
+    // What the press does, for the tooltip and the screen reader.
+    let label = tr(match text_hidden {
+        None => keys::Q_AV_TRANSCRIBE,
+        Some(true) => keys::Q_AV_SHOW_TRANSCRIPT,
+        Some(false) => keys::Q_AV_HIDE_TRANSCRIPT,
+    });
+    let hint = match text_hidden {
+        None => tr(keys::Q_AV_SEND_SPEECH_RECOGNITION_REQUEST_TO),
+        Some(_) => label,
+    };
     let accent = bubble_accent(outgoing, cx);
     let fill = if outgoing {
         crate::ui::chat_palette::outgoing_ink().wash
@@ -334,6 +360,7 @@ fn transcribe_button(
     };
     div()
         .id(("transcribe", message_id.0 as u64))
+        .debug_selector(move || format!("transcribe-{}", message_id.0))
         .flex_none()
         .ml(px(TRANSCRIBE_SKIP))
         .w(px(TRANSCRIBE_SIZE.0))
@@ -345,7 +372,7 @@ fn transcribe_button(
         .justify_center()
         .text_color(accent)
         .role(gpui_kit::Role::Button)
-        .aria_label(tr(keys::Q_AV_TRANSCRIBE))
+        .aria_label(label)
         .when(pending, |this| {
             this.child(
                 gpui_kit::component::spinner::Spinner::new()
@@ -362,11 +389,8 @@ fn transcribe_button(
                         .size(px(16.))
                         .text_color(accent),
                 )
-                .tooltip(|window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tr(
-                        keys::Q_AV_SEND_SPEECH_RECOGNITION_REQUEST_TO,
-                    ))
-                    .build(window, cx)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(hint).build(window, cx)
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.request_transcription(chat_id, message_id, cx);
@@ -419,6 +443,7 @@ pub(in crate::ui) fn voice_note_row(
     is_secret: bool,
     note: &quill::telegram::envelope::VoiceNoteContent,
     transcript_fix: Option<&TranscriptFixStage>,
+    transcript_closed: bool,
     files: &quill::state::FileMap,
     downloading: &quill::state::DownloadIntents,
     seek: &SeekBarView,
@@ -483,10 +508,8 @@ pub(in crate::ui) fn voice_note_row(
         FontWeight::NORMAL,
         0,
     );
-    let offer = matches!(
-        note.transcription,
-        None | Some(SpeechRecognition::Pending { .. })
-    );
+    // The button stays on a transcribed note: it closes the text.
+    let offer = !is_secret && !matches!(note.transcription, Some(SpeechRecognition::Error { .. }));
     let pending = matches!(note.transcription, Some(SpeechRecognition::Pending { .. }));
     let width = crate::ui::history::bubble_width::voice_row_width(
         status_width,
@@ -559,7 +582,13 @@ pub(in crate::ui) fn voice_note_row(
                 )
                 .when(offer, |this| {
                     this.child(transcribe_button(
-                        chat_id, message_id, pending, outgoing, cx,
+                        chat_id,
+                        message_id,
+                        pending,
+                        matches!(note.transcription, Some(SpeechRecognition::Text { .. }))
+                            .then_some(transcript_closed),
+                        outgoing,
+                        cx,
                     ))
                 }),
         )
@@ -577,6 +606,7 @@ pub(in crate::ui) fn voice_note_row(
             is_secret,
             accent,
             true,
+            transcript_closed,
             cx,
         ))
         .into_any_element()

@@ -219,6 +219,8 @@ pub struct PollDialog {
     /// A bot's one-time keyboard whose Poll button opened this box: it
     /// goes when the poll is sent, not when the box opens.
     pub(crate) dismiss_keyboard_on_send: Option<(ChatId, MessageId)>,
+    /// The Create that is out: the box waits for its answer.
+    pub(crate) send: super::checklist::DialogSend,
     baseline: Option<PollToggles>,
 }
 
@@ -436,6 +438,7 @@ impl PollDialog {
             page: PollPage::Form,
             focus_on_mount: Some(question_input.clone()),
             dismiss_keyboard_on_send,
+            send: Default::default(),
             baseline: None,
         };
         dialog.baseline = Some(dialog.toggles());

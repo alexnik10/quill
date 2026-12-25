@@ -11,6 +11,7 @@ pub(in crate::ui) struct SendOptionsState {
     silent: bool,
     preview_off: bool,
     scheduled: bool,
+    can_schedule: bool,
     kind: quill::schedule::ScheduleKind,
     pub(in crate::ui) has_ai_chat_style: bool,
     pub(in crate::ui) ai_compose_available: bool,
@@ -287,6 +288,7 @@ impl QuillApp {
             silent: self.composer_effective_silent(),
             preview_off: self.pending_send().preview.disabled,
             scheduled: !matches!(self.pending_send().scheduling, ComposerScheduling::None),
+            can_schedule: self.open_chat_takes_scheduled(),
             kind: self.schedule_kind(),
             has_ai_chat_style,
             ai_compose_available,
@@ -305,6 +307,7 @@ impl QuillApp {
             silent,
             preview_off,
             scheduled,
+            can_schedule,
             kind,
             has_ai_chat_style,
             ai_compose_available,
@@ -314,8 +317,11 @@ impl QuillApp {
         let toggle_preview = owner.clone();
         let turn_off_ai = owner.clone();
         let open_ai = owner;
-        let mut menu = menu
-            .item(
+        let mut menu = menu;
+        // Saved Messages takes reminders, never silent sends (tdesktop
+        // `SendMenu::Type::Reminder`).
+        if kind != ScheduleKind::Reminder {
+            menu = menu.item(
                 PopupMenuItem::new(tr(keys::SEND_SILENT_MESSAGE))
                     .checked(silent)
                     .on_click(move |_, _, cx| {
@@ -324,26 +330,29 @@ impl QuillApp {
                             cx.notify();
                         });
                     }),
-            )
-            .item(
-                PopupMenuItem::new(kind.menu_label(scheduled)).on_click(move |_, window, cx| {
+            );
+        }
+        if can_schedule {
+            menu = menu.item(PopupMenuItem::new(kind.menu_label(scheduled)).on_click(
+                move |_, window, cx| {
                     let _ = schedule.update(cx, |this, cx| {
                         this.open_schedule_picker(ScheduleTarget::Composer, window, cx);
                     });
-                }),
-            )
-            .item(
-                PopupMenuItem::new(tr(keys::Q_CHAT_LINK_PREVIEW))
-                    .checked(!preview_off)
-                    .on_click(move |_, _, cx| {
-                        let _ = toggle_preview.update(cx, |this, cx| {
-                            this.update_pending_send(|send| {
-                                send.preview.disabled = !send.preview.disabled
-                            });
-                            cx.notify();
+                },
+            ));
+        }
+        menu = menu.item(
+            PopupMenuItem::new(tr(keys::Q_CHAT_LINK_PREVIEW))
+                .checked(!preview_off)
+                .on_click(move |_, _, cx| {
+                    let _ = toggle_preview.update(cx, |this, cx| {
+                        this.update_pending_send(|send| {
+                            send.preview.disabled = !send.preview.disabled
                         });
-                    }),
-            );
+                        cx.notify();
+                    });
+                }),
+        );
         if has_ai_chat_style {
             menu = menu.separator().item(
                 PopupMenuItem::new(tr(keys::AI_COMPOSE_AUTO_REWRITE_TURN_OFF)).on_click(

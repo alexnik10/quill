@@ -100,6 +100,7 @@
 "qll_av_hand_raised" = "Рука поднята.";
 "qll_av_hand_state_sent" = "Положение руки отправлено.";
 "qll_av_hide_chat" = "Скрыть чат";
+"qll_av_hide_transcript" = "Скрыть расшифровку";
 "qll_av_hold_a_key_to_talk" = "Удерживайте клавишу, чтобы говорить в голосовых чатах";
 "qll_av_hold_to_talk" = "Удерживайте {key}, чтобы говорить";
 "qll_av_in_call_chat_needs_a" = "Для чата во время звонка нужно активное подключение.";
@@ -228,6 +229,7 @@
 "qll_av_show_in_folder_2" = "Показать в папке";
 "qll_av_show_less" = "Свернуть";
 "qll_av_show_more" = "Показать больше";
+"qll_av_show_transcript" = "Показать расшифровку";
 "qll_av_speaking" = "говорит";
 "qll_av_speed" = "Скорость";
 "qll_av_start_now_needs_a_live" = "Для немедленного начала нужно активное подключение.";

@@ -102,6 +102,7 @@ fn the_poll_takes_several_countries_up_to_the_limit(cx: &mut TestAppContext) {
         if let Some(session) = app.demo_session.as_mut() {
             session.payments.poll_countries_max = Some(2);
         }
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         app.chat_ui
             .poll_dialog
@@ -175,6 +176,7 @@ fn both_boxes_render_their_rows_and_buttons(cx: &mut TestAppContext) {
             );
         }
         app.open_payment_dialog(window, cx);
+        app.demo_take_polls();
         app.open_poll_dialog(window, cx);
         app.open_country_box(CountryHost::Payment, window, cx);
         app.open_country_box(CountryHost::Poll, window, cx);
@@ -200,8 +202,12 @@ fn the_limit_switch_is_for_channels_and_off_forgets_the_countries(cx: &mut TestA
         }
         vcx.update(|window, _| window.try_find("poll-toggle-country").is_some())
     };
-    // The demo chat is a group: no switch.
-    app.update_in(&mut vcx, |app, window, cx| app.open_poll_dialog(window, cx));
+    // A chat that is no channel: the box, with no switch.
+    app.update_in(&mut vcx, |app, window, cx| {
+        app.demo_take_polls();
+        app.open_poll_dialog(window, cx);
+        assert!(app.chat_ui.poll_dialog.is_some(), "the box opened");
+    });
     assert!(!shown(&mut vcx));
     // A channel shows it. The box goes with the chat change (it is the
     // chat's, `ChatUi`), so it opens again once the channel is shown.
