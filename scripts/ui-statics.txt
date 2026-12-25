@@ -77,7 +77,7 @@ src/ui/notifications/debug_notification.rs CHECKED | a one-time check
 # Test platform hooks inside test-only modules.
 src/ui/agent_driver_shot.rs CAPTURED | test hook
 src/ui/composer_rtl.rs SHAPED | test hook
-src/ui/video_player/controls/pip/place.rs FRAMES | test hook
+src/ui/video_player/controls/pip/place.rs FRAMES,SYSTEM_FRAME | test hook
 src/ui/notifications/deliver.rs ASKS | test hook
 src/ui/frame_trace.rs COUNTS,LAST | a debug trace, off by default
 src/ui/chat_ui_state.rs NEXT | the ChatVisit counter: it only hands out unique ids, and every window may share it

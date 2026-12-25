@@ -39,7 +39,7 @@ mod place;
 pub(crate) use open::open_pip_window;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
-pub(crate) use place::tests::take_frames;
+pub(crate) use place::tests::{set_system_frame, take_frames};
 
 use super::super::{PlayState, VideoPlayer, WeakVideoPlayer};
 use super::WaitingGate;

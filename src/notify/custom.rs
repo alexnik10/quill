@@ -186,6 +186,97 @@ pub fn window_origin(display: Rect, corner: ScreenCorner, shift: f32, height: f3
     }
 }
 
+/// A window rectangle in device pixels, the unit of Win32's screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeviceRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+/// Where a notification window goes and how big it is, in the units of
+/// `area`, the display's usable area. `scale` is how many of those units one
+/// of the window's own points is: the interface scale for an area in the
+/// display's logical pixels, the monitor's scale times the interface scale
+/// for one in device pixels. A window is zoomed by the interface scale, so
+/// its size, gaps and stack are laid out in its own points. Scaling a
+/// position measured in the display's units instead pushes it away from the
+/// screen's origin (issue #1734). A stack taller than the screen piles up
+/// at its far end instead of leaving it.
+pub fn scaled_bounds(
+    area: Rect,
+    scale: f32,
+    corner: ScreenCorner,
+    shift: f32,
+    height: f32,
+) -> Rect {
+    let points = Rect {
+        x: area.x / scale,
+        y: area.y / scale,
+        width: area.width / scale,
+        height: area.height / scale,
+    };
+    let (x, y) = window_origin(points, corner, shift, height);
+    let (width, height) = (WIDTH * scale, height * scale);
+    let inside =
+        |at: f32, size: f32, start: f32, length: f32| at.min(start + length - size).max(start);
+    Rect {
+        x: inside(x * scale, width, area.x, area.width),
+        y: inside(y * scale, height, area.y, area.height),
+        width,
+        height,
+    }
+}
+
+/// Where the visible part of a notification window goes on Windows. `work`
+/// is the monitor's usable area in device pixels, `display_scale` the
+/// monitor's scale and `zoom` the interface scale.
+pub fn device_rect(
+    work: Rect,
+    display_scale: f32,
+    zoom: f32,
+    corner: ScreenCorner,
+    shift: f32,
+    height: f32,
+) -> DeviceRect {
+    let bounds = scaled_bounds(work, display_scale * zoom, corner, shift, height);
+    let device = |value: f32| value.round() as i32;
+    DeviceRect {
+        x: device(bounds.x),
+        y: device(bounds.y),
+        width: device(bounds.width),
+        height: device(bounds.height),
+    }
+}
+
+/// The invisible resize borders Windows keeps around a window's visible
+/// part, in device pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Borders {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// The window rectangle that shows its visible part at `content`, kept
+/// inside `work`. The invisible borders around it may reach past an edge:
+/// they are wider than the gap to the screen's side, and nothing shows
+/// there.
+pub fn frame_rect(content: DeviceRect, borders: Borders, work: Rect) -> DeviceRect {
+    let inside = |at: i32, size: i32, start: f32, length: f32| {
+        at.min((start + length).round() as i32 - size)
+            .max(start.round() as i32)
+    };
+    DeviceRect {
+        x: inside(content.x, content.width, work.x, work.width) - borders.left,
+        y: inside(content.y, content.height, work.y, work.height) - borders.top,
+        width: content.width + borders.left + borders.right,
+        height: content.height + borders.top + borders.bottom,
+    }
+}
+
 /// tdesktop `Manager::moveWidgets`: each live notification's shift, newest
 /// nearest the corner, and the "Hide all" button's after the oldest.
 /// `heights` are in display order, oldest first.

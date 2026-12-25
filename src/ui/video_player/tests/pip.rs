@@ -12,7 +12,7 @@ use crate::ui::keybindings::bind_keys;
 use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::QuillShell;
 use crate::ui::video_player::VideoPlayer;
-use crate::ui::video_player::controls::pip::{VideoPip, take_frames};
+use crate::ui::video_player::controls::pip::{VideoPip, set_system_frame, take_frames};
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{
@@ -320,6 +320,113 @@ fn the_window_opens_snapped_and_a_move_snaps_to_the_edge(cx: &mut TestAppContext
     assert!(!calls(&script).iter().any(|c| c == "pause"));
     let player = view_player(&app, vcx);
     assert!(player.is_some_and(|player| player.wants_play()));
+}
+
+/// Picture-in-Picture as a window system shows it at another interface
+/// scale: the frame on the screen, a viewport of the frame divided by the
+/// zoom, and pointer positions in those zoomed points. (The test platform
+/// is not wrapped by `ZoomPlatform`.)
+struct Zoomed<'a> {
+    pip: &'a mut VisualTestContext,
+    zoom: f32,
+    frame: PipRect,
+}
+
+impl Zoomed<'_> {
+    fn show(&mut self, frame: PipRect) {
+        self.frame = frame;
+        set_system_frame(Some(frame));
+        let viewport = size(
+            px(frame.w as f32 / self.zoom),
+            px(frame.h as f32 / self.zoom),
+        );
+        self.pip.simulate_resize(viewport);
+        self.pip.run_until_parked();
+    }
+
+    /// The window-local position of the screen point `x, y`: the test
+    /// window's own origin stays where it opened, at 20, 20.
+    fn local(&self, x: i32, y: i32) -> gpui_kit::Point<gpui_kit::Pixels> {
+        point(
+            px((x - 20) as f32 / self.zoom),
+            px((y - 20) as f32 / self.zoom),
+        )
+    }
+
+    /// Press at `from`, move to `to` and release; the frame asked for.
+    fn drag(&mut self, from: (i32, i32), to: (i32, i32)) -> Option<PipRect> {
+        take_frames();
+        let start = self.local(from.0, from.1);
+        let end = self.local(to.0, to.1);
+        self.pip.simulate_mouse_move(start, None, Modifiers::none());
+        self.pip
+            .simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
+        self.pip
+            .simulate_mouse_move(end, MouseButton::Left, Modifiers::none());
+        self.pip.run_until_parked();
+        let frame = take_frames().last().copied();
+        if let Some(frame) = frame {
+            self.show(frame);
+        }
+        self.pip
+            .simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
+        self.pip.run_until_parked();
+        frame
+    }
+}
+
+#[gpui_kit::test]
+fn the_window_follows_the_pointer_at_every_interface_scale(cx: &mut TestAppContext) {
+    for zoom in [0.75_f32, 1.1, 1.5] {
+        let script = Rc::new(RefCell::new(Script {
+            ready: true,
+            picture: true,
+            ..Script::default()
+        }));
+        let (app, mut vcx, viewer_player) = open_pip(cx, &script);
+        drop(viewer_player);
+        // After the app applied its own setting.
+        crate::ui::interface_zoom::set_initial_zoom(zoom);
+        let (window, view) = pip_of(&app, &mut vcx);
+        drop(view);
+        let mut pip = VisualTestContext::from_window(window.into(), cx);
+        pip.run_until_parked();
+        let mut zoomed = Zoomed {
+            pip: &mut pip,
+            zoom,
+            frame: PipRect::new(20, 20, 320, 320),
+        };
+        // Away from the corner it opens snapped to, so nothing snaps.
+        zoomed.show(zoomed.frame);
+        let moved = zoomed.drag((180, 180), (246, 213));
+        assert_eq!(
+            moved,
+            Some(PipRect::new(86, 53, 320, 320)),
+            "moved at {zoom}"
+        );
+        // The right edge, two pixels inside it, dragged 66 to the right.
+        let frame = zoomed.frame;
+        let edge = (frame.x + frame.w - 2, frame.y + frame.h / 2);
+        let resized = zoomed.drag(edge, (edge.0 + 66, edge.1));
+        assert_eq!(
+            resized.map(|f| (f.x, f.w, f.h)),
+            Some((86, 386, 386)),
+            "resized at {zoom}"
+        );
+        // The window system makes it smaller than the panel's minimum of
+        // 120 on screen: it asks for that, in the zoomed points GPUI
+        // multiplies back.
+        zoomed.show(PipRect::new(20, 20, 90, 90));
+        let asked = zoomed.pip.update(|window, _| window.bounds().size);
+        assert!(
+            (asked.width.as_f32() * zoom - 120.).abs() < 0.01,
+            "{asked:?} at {zoom}"
+        );
+        set_system_frame(None);
+        pip.simulate_keystrokes("escape");
+        pip.run_until_parked();
+    }
+    crate::ui::interface_zoom::set_initial_zoom(1.);
 }
 
 /// A secret chat's clip stays in the viewer, which keeps it out of screen

@@ -4,6 +4,7 @@
 //! the window, the snap slide, and resizes the window system makes.
 
 use super::{Gesture, Press, Slide, VideoPip, open, place};
+use crate::ui::interface_zoom::current_zoom;
 use gpui_kit::*;
 use quill::media_viewer::pip::layout::{ControlsLayout, OverState, PressAction};
 use quill::media_viewer::pip::panel::{
@@ -73,7 +74,11 @@ impl VideoPip {
         let frame = self.current_frame(window, cx);
         self.presses.press(over);
         self.gesture = Gesture::Pressed(Press {
-            part: resize_part(local, frame.size(), self.attached.with(self.snapped)),
+            part: resize_part(
+                screen_units(event.position),
+                frame.size(),
+                self.attached.with(self.snapped),
+            ),
             cursor: place::cursor(window),
             start: frame,
         });
@@ -91,7 +96,11 @@ impl VideoPip {
         let over = self.over_at(window, local);
         self.set_over(over, cx);
         let Some(mut press) = self.gesture.press() else {
-            let edge = resize_part(local, self.frame.size(), self.attached.with(self.snapped));
+            let edge = resize_part(
+                screen_units(event.position),
+                self.frame.size(),
+                self.attached.with(self.snapped),
+            );
             if self.edge != edge {
                 self.edge = edge;
                 cx.notify();
@@ -312,12 +321,21 @@ impl VideoPip {
         let Some(screen) = place::own_screen(window, cx) else {
             return;
         };
-        let current = place::to_rect(window.bounds()).size();
+        let current = place::frame(window).size();
         let fitted = fit_system_resize(current, self.ratio, screen.size());
         if (fitted.w - current.w).abs() > 1 || (fitted.h - current.h).abs() > 1 {
-            window.resize(size(px(fitted.w as f32), px(fitted.h as f32)));
+            // `ZoomWindow::resize` multiplies by the interface scale.
+            let zoom = current_zoom();
+            window.resize(size(px(fitted.w as f32 / zoom), px(fitted.h as f32 / zoom)));
         }
     }
+}
+
+/// A pointer position in the window as a distance on the screen, the unit
+/// the frame is in. Events are in the window's zoomed points (the unit of
+/// its viewport and controls).
+fn screen_units(position: Point<Pixels>) -> PipPoint {
+    local_point(position.map(|v| v * current_zoom()))
 }
 
 fn local_point(position: Point<Pixels>) -> PipPoint {

@@ -530,3 +530,98 @@ fn the_step_that_closes_the_last_popups_keeps_the_clock_for_hide_all(cx: &mut Te
         assert!(matches!(app.delivery.windows.clock, super::Clock::Stopped));
     });
 }
+
+/// Issue #1734, the interface scale changed while windows are up: a corner
+/// sample alone leaves the clock stopped, and it still moves and resizes.
+#[gpui_kit::test]
+fn a_new_interface_scale_places_the_windows_at_once(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    let frame = Duration::from_millis(16);
+    let settle = |vcx: &mut VisualTestContext| {
+        for _ in 0..60 {
+            vcx.executor().advance_clock(frame);
+            vcx.run_until_parked();
+        }
+    };
+    app.update(vcx, |app, cx| {
+        app.notify_corner_preview(Some(quill::notify::custom::ScreenCorner::BottomRight), cx);
+    });
+    settle(vcx);
+    let screen = vcx.update(|_, cx| cx.primary_display().map(|d| d.visible_bounds()));
+    let Some(screen) = screen else {
+        panic!("the test platform has a display");
+    };
+    let placed = |vcx: &mut VisualTestContext| {
+        app.read_with(vcx, |app, _| {
+            assert!(matches!(app.delivery.windows.clock, super::Clock::Stopped));
+            let samples = app.delivery.windows.samples.iter();
+            samples.map(|(_, p)| p.placed).collect::<Vec<_>>()
+        })
+    };
+    // The newest window of the stack, 6 and 7 points from the corner.
+    let expected = |zoom: f32| {
+        Some(placed_at(
+            (screen.right().as_f32() - 326. * zoom).round(),
+            (screen.bottom().as_f32() - 87. * zoom).round(),
+            320. * zoom,
+            80. * zoom,
+            screen,
+        ))
+    };
+    assert_eq!(placed(vcx).first(), Some(&expected(1.)));
+
+    for pct in [150, 75] {
+        app.update(vcx, |app, cx| {
+            app.appearance.interface_scale_pct = pct;
+            app.apply_appearance(cx);
+        });
+        settle(vcx);
+        let zoom = f32::from(pct) / 100.;
+        assert_eq!(placed(vcx).first(), Some(&expected(zoom)), "at {pct}%");
+    }
+    crate::ui::interface_zoom::set_initial_zoom(1.);
+}
+
+/// A window placed at `x, y` with that size: the display's logical pixels
+/// on macOS and X11.
+#[cfg(not(target_os = "windows"))]
+fn placed_at(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    _screen: gpui_kit::Bounds<gpui_kit::Pixels>,
+) -> super::position::Target {
+    gpui_kit::Bounds {
+        origin: gpui_kit::point(px(x), px(y)),
+        size: size(px(width), px(height)),
+    }
+}
+
+/// On Windows: device pixels with the usable area. The test display is at
+/// 100%, so a device pixel is a logical one.
+#[cfg(target_os = "windows")]
+fn placed_at(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    screen: gpui_kit::Bounds<gpui_kit::Pixels>,
+) -> super::position::Target {
+    super::position::Target {
+        content: quill::notify::custom::DeviceRect {
+            x: x as i32,
+            y: y as i32,
+            width: width as i32,
+            height: height as i32,
+        },
+        work: quill::notify::custom::Rect {
+            x: screen.origin.x.as_f32(),
+            y: screen.origin.y.as_f32(),
+            width: screen.size.width.as_f32(),
+            height: screen.size.height.as_f32(),
+        },
+    }
+}

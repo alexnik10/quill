@@ -5,6 +5,7 @@
 
 use super::super::super::VideoPlayer;
 use super::{PipOpen, PipWindow, VideoPip, place};
+use crate::ui::interface_zoom::current_zoom;
 use gpui_kit::component::Root;
 use gpui_kit::*;
 use quill::media_viewer::pip::panel::{
@@ -76,7 +77,12 @@ pub(crate) fn open_pip_window(open: PipOpen, cx: &mut App) -> Task<Option<PipWin
             // The smallest minimum of any aspect (120 on each side):
             // GPUI can't change it later, and the aspect's own minimum
             // is kept by `on_bounds_changed`.
-            window_min_size: Some(size(px(MINIMAL_SIZE as f32), px(MINIMAL_SIZE as f32))),
+            // `ZoomPlatform` multiplies it by the interface scale; the
+            // panel's minimum is on the screen.
+            window_min_size: Some({
+                let side = px(MINIMAL_SIZE as f32 / current_zoom());
+                size(side, side)
+            }),
             window_decorations: Some(WindowDecorations::Client),
             // GPUI caps an unfocused window at 30 frames a second;
             // this one is unfocused by design and plays at the

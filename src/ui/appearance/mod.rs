@@ -244,7 +244,16 @@ impl QuillApp {
         // resize callbacks, which need the windows free: defer past this
         // update.
         let zoom = super::interface_zoom::zoom_for_percent(scale);
-        cx.defer(move |_| super::interface_zoom::set_zoom(zoom));
+        let rezoomed = (super::interface_zoom::current_zoom() - zoom).abs() > f32::EPSILON;
+        let app = cx.weak_entity();
+        cx.defer(move |cx| {
+            super::interface_zoom::set_zoom(zoom);
+            if rezoomed {
+                // Notification windows are placed and sized by the zoom,
+                // and their clock may be stopped.
+                let _ = app.update(cx, |this, cx| this.custom_notify_displays_changed(cx));
+            }
+        });
         self.preferences.appearance_applied = Some(applied);
         cx.notify();
     }

@@ -75,7 +75,7 @@ pub(super) struct Popup {
     pub(super) shift: Anim,
     pub(super) opacity: Anim,
     /// Where the window was last put, so a still frame moves nothing.
-    pub(super) placed: Option<Point<Pixels>>,
+    pub(super) placed: Option<super::position::Target>,
     pub(super) drawn_opacity: f32,
 }
 
