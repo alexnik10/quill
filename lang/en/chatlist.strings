@@ -278,8 +278,8 @@
 "qll_chatlist_a11y_read_at" = "Read {date}";
 "qll_chatlist_a11y_sent_at" = "Sent {date}";
 "qll_chatlist_a11y_received_at" = "Received {date}";
-"qll_chatlist_a11y_unread_chats#one" = "{count} unread";
-"qll_chatlist_a11y_unread_chats#other" = "{count} unread";
+"qll_chatlist_a11y_unread_chats#one" = "{count} unread chat";
+"qll_chatlist_a11y_unread_chats#other" = "{count} unread chats";
 "qll_chatlist_a11y_has_mentions" = "has mentions";
 
 // chat_list_a11y (multi-select bar, header status, forum row menu).

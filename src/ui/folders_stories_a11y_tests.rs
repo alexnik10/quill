@@ -132,13 +132,13 @@ fn seed_folders_and_badges(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, 
                 entries.join(",")
             );
             apply_json(session, &seq, &json);
-            // Folder 1 ("Work"): 3 unmuted unread chats -> "Work, 3 unread".
+            // Folder 1 ("Work"): 3 unmuted unread chats -> "Work, 3 unread chats".
             apply_json(
                 session,
                 &seq,
                 r#"{"@type":"updateUnreadChatCount","chat_list":{"@type":"chatListFolder","chat_folder_id":1},"marked_as_unread_count":0,"marked_as_unread_unmuted_count":0,"total_count":5,"unread_count":3,"unread_unmuted_count":3}"#,
             );
-            // Folder 2 ("News"): 2 unread chats, all muted -> "News, 2 unread, Muted".
+            // Folder 2 ("News"): 2 unread chats, all muted -> "News, 2 unread chats, Muted".
             apply_json(
                 session,
                 &seq,
@@ -299,11 +299,11 @@ fn folder_tabs_a11y_labels_overflow_scroll_and_context_menu(cx: &mut TestAppCont
             "mode={mode:?}, tabs={tab_labels:?}"
         );
         assert!(
-            tab_labels.contains(&"Work, 3 unread"),
+            tab_labels.contains(&"Work, 3 unread chats"),
             "mode={mode:?}, tabs={tab_labels:?}"
         );
         assert!(
-            tab_labels.contains(&"News, 2 unread, Muted"),
+            tab_labels.contains(&"News, 2 unread chats, Muted"),
             "mode={mode:?}, tabs={tab_labels:?}"
         );
         assert!(
@@ -671,8 +671,8 @@ fn folder_rail_vertical_tabs_scroll_labels_and_context_menu(cx: &mut TestAppCont
         .filter(|n| n.role == Role::Tab && tablist.children.contains(&n.id))
         .filter_map(|n| n.label.as_deref())
         .collect();
-    assert!(tab_labels.contains(&"Work, 3 unread"));
-    assert!(tab_labels.contains(&"News, 2 unread, Muted"));
+    assert!(tab_labels.contains(&"Work, 3 unread chats"));
+    assert!(tab_labels.contains(&"News, 2 unread chats, Muted"));
     assert!(tab_labels.contains(&"Newsfeed"));
     assert!(tab_labels.contains(&"Archived"));
 
@@ -994,10 +994,15 @@ fn story_compact_keyboard_expand_escape_round_trip_and_mouse_invariance(cx: &mut
     assert!(tray_focused(&app, vcx));
 
     // Collapse back and verify mouse click with normal motion preserves the
-    // 200ms slide reveal (Principle 6) AND settling through the full slide
-    // transfers focus cleanly without stranding on unroled `focus_sidebar`.
+    // 200ms slide reveal (Principle 6) and, once it settles, leaves the
+    // keyboard with the composer: only a keyboard or screen-reader open moves
+    // it into `#story-tray`.
     vcx.simulate_keystrokes("escape");
     frames(vcx);
+    app.update_in(vcx, |app, window, cx| {
+        let composer = app.composer.read(cx).focus_handle(cx);
+        window.focus(&composer, cx);
+    });
     let compact_tree = draw_a11y_tree(vcx);
     let compact_bounds = find_node(&compact_tree, |n| {
         n.role == Role::Button && n.label.as_deref() == Some("Stories, 12, 2 unseen")
@@ -1012,25 +1017,47 @@ fn story_compact_keyboard_expand_escape_round_trip_and_mouse_invariance(cx: &mut
         app.read_with(vcx, |app, _| app.stories.strip.pull.revealing()),
         "mouse click with normal motion preserves animated slide reveal"
     );
+    assert!(
+        vcx.update(|window, cx| {
+            app.read(cx)
+                .composer
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        }),
+        "the composer must keep the keyboard while the strip slides in"
+    );
     settle_spring(vcx);
     assert!(!app.read_with(vcx, |app, _| app.stories.strip.pull.revealing()));
     assert!(
-        vcx.update(|window, cx| {
-            let app = app.read(cx);
-            app.stories.strip.focus_story_tray.is_focused(window)
-                && !app.focus_sidebar.is_focused(window)
-        }),
-        "settling mouse-click expand must transfer story_compact_focus to focus_story_tray (not strand on focus_sidebar)"
+        !tray_focused(&app, vcx),
+        "a mouse click must not move the keyboard into the story tray"
     );
-    let settled_tree = draw_a11y_tree(vcx);
     assert!(
-        settled_tree.focus.is_some(),
-        "settled mouse-click expand must keep a roled AccessKit focus node"
+        vcx.update(|window, cx| {
+            app.read(cx)
+                .composer
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window)
+        }),
+        "a mouse click must leave the keyboard with the composer"
+    );
+    vcx.simulate_input("hi");
+    frames(vcx);
+    assert_eq!(
+        app.read_with(vcx, |app, cx| app.composer.read(cx).value().to_string()),
+        "hi"
     );
 
     // Regression: switching to Archived while `story_compact_focus` is focused
     // unmounts `story-compact` and transfers focus to `focus_chat_list`.
-    vcx.simulate_keystrokes("escape");
+    app.update_in(vcx, |app, window, cx| {
+        app.stories.strip.pull.collapse();
+        app.set_chat_list_scroll_top(0.);
+        window.focus(&app.stories.strip.story_compact_focus, cx);
+        app.notify_sidebar(cx);
+    });
     frames(vcx);
     assert!(vcx.update(|window, cx| {
         app.read(cx)
@@ -1141,6 +1168,18 @@ fn story_tray_nav_prerender_scroll_replay_actions_and_menu(cx: &mut TestAppConte
             "mouse-only story overlays must not expose nested Role::Button inside tile Button"
         );
     }
+    // Only some tiles are drawn, so each says where it sits among all of
+    // them ("3 of 13").
+    let total = app.read_with(vcx, |app, _| app.stories.strip.tiles.len());
+    assert!(tray_buttons.len() < total);
+    assert_eq!(tray.size_of_set, Some(total));
+    let mut positions: Vec<Option<usize>> =
+        tray_buttons.iter().map(|n| n.position_in_set).collect();
+    positions.sort();
+    assert_eq!(
+        positions,
+        (0..tray_buttons.len()).map(Some).collect::<Vec<_>>()
+    );
     let first_tile = tray_buttons.first().expect("first story tile button");
     assert_eq!(first_tile.label.as_deref(), Some("Add Story"));
     assert_eq!(
@@ -1211,6 +1250,7 @@ fn story_tray_nav_prerender_scroll_replay_actions_and_menu(cx: &mut TestAppConte
     let active_node = find_node(&end_tree, |n| n.id == active_id).expect("active tile node");
     assert_eq!(active_node.role, Role::Button);
     assert_eq!(active_node.label.as_deref(), Some("Poster 312, unseen"));
+    assert_eq!(active_node.position_in_set, Some(total - 1));
 
     // `Shift+F10` opens `story_menu` for active tile (312), AccessKit Click is
     // blocked while the menu is open, and `Escape` restores focus to `#story-tray`.

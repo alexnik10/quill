@@ -405,7 +405,7 @@ pub fn format_community_row_label(
 }
 
 /// Format the screen-reader label for a folder tab (horizontal strip or
-/// vertical left rail): `"{name}"`, plus `", {N} unread"` when a badge
+/// vertical left rail): `"{name}"`, plus `", {N} unread chats"` when a badge
 /// is shown, plus `", Muted"` when every counted unread chat in the folder is
 /// muted.
 pub fn format_folder_tab_label(name: &str, badge: Option<crate::state::FolderBadge>) -> String {

@@ -664,11 +664,11 @@ fn archive_and_community_row_labels_handle_plurals_and_optional_segments() {
     assert_eq!(format_archive_row_label(0, None), "Archived chats");
     assert_eq!(
         format_archive_row_label(1, None),
-        "Archived chats, 1 unread"
+        "Archived chats, 1 unread chat"
     );
     assert_eq!(
         format_archive_row_label(3, Some("Work, Friends and 2 more chats")),
-        "Archived chats, 3 unread, Work, Friends and 2 more chats"
+        "Archived chats, 3 unread chats, Work, Friends and 2 more chats"
     );
 
     assert_eq!(
@@ -679,7 +679,7 @@ fn archive_and_community_row_labels_handle_plurals_and_optional_segments() {
             "General, Announcements",
             Some("today at 11:00"),
         ),
-        "Community, Rustaceans, 2 unread, has mentions, General, Announcements, today at 11:00"
+        "Community, Rustaceans, 2 unread chats, has mentions, General, Announcements, today at 11:00"
     );
     assert_eq!(
         format_community_row_label("Quiet Club", 0, false, "", None),
@@ -770,7 +770,7 @@ fn folder_tab_label_formats_plain_unread_and_muted_counts() {
                 muted: false
             })
         ),
-        "Work, 1 unread"
+        "Work, 1 unread chat"
     );
     assert_eq!(
         format_folder_tab_label(
@@ -780,7 +780,7 @@ fn folder_tab_label_formats_plain_unread_and_muted_counts() {
                 muted: false
             })
         ),
-        "Work, 3 unread"
+        "Work, 3 unread chats"
     );
     assert_eq!(
         format_folder_tab_label(
@@ -790,7 +790,7 @@ fn folder_tab_label_formats_plain_unread_and_muted_counts() {
                 muted: true
             })
         ),
-        "News, 2 unread, Muted"
+        "News, 2 unread chats, Muted"
     );
     assert_eq!(
         format_folder_tab_label(
@@ -824,7 +824,7 @@ fn folder_tab_label_formats_plain_unread_and_muted_counts() {
                 muted: false
             })
         ),
-        "3 unread"
+        "3 unread chats"
     );
 }
 

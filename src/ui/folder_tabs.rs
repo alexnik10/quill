@@ -30,6 +30,10 @@ pub(super) const RAIL_WIDTH: f32 = 68.;
 /// Narrower column when only icons show.
 pub(super) const RAIL_WIDTH_ICONS: f32 = 52.;
 const RAIL_NAME_WIDTH: f32 = 54.;
+/// Key contexts over the tabs, so the history shortcuts can tell that the
+/// focused control moves with these keys itself.
+pub(super) const FOLDER_TABS_CONTEXT: &str = "QuillFolderTabs";
+pub(super) const FOLDER_RAIL_CONTEXT: &str = "QuillFolderRail";
 
 /// What a slot selects. The order of the slots is the order of the tabs:
 /// the folders with All at its position among them (Premium can move it),
@@ -639,6 +643,7 @@ impl QuillApp {
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
+                    .key_context(FOLDER_TABS_CONTEXT)
                     .capture_key_down(cx.listener(block_folder_tabs_key_under_overlay))
                     .on_scroll(cx.listener(|this, _, _, cx| this.notify_sidebar(cx)))
                     .child(self.folder_tab_bar(
@@ -897,6 +902,7 @@ impl QuillApp {
                     .min_h_0()
                     .w_full()
                     .overflow_hidden()
+                    .key_context(FOLDER_RAIL_CONTEXT)
                     .child(list)
                     .when(use_layered_indicator, |this| {
                         this.child(self.folders.rail_indicator.painter(Hsla::from(accent())))

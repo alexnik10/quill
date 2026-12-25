@@ -13,8 +13,10 @@
 use super::app::{ChatListFilter, PaneMode, QuillApp};
 use super::chat_row::ChatListItem;
 use super::chat_ui_state::A11yFocus;
+use super::folder_tabs::{FOLDER_RAIL_CONTEXT, FOLDER_TABS_CONTEXT};
 use super::history_a11y::A11yKey;
 use super::menu_states::ChatMenuState;
+use super::stories_strip_ui::STORY_TRAY_CONTEXT;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::ids::{ChatId, MessageId};
@@ -163,6 +165,14 @@ impl QuillApp {
             .any(|ctx| ctx.contains("Input"))
     }
 
+    /// Whether the focused element sits under one of these key contexts.
+    fn focus_is_within(window: &Window, names: &[&str]) -> bool {
+        window
+            .context_stack()
+            .iter()
+            .any(|ctx| names.iter().any(|name| ctx.contains(name)))
+    }
+
     fn composer_text_is_empty(&self, cx: &App) -> bool {
         self.composer.read(cx).value().is_empty()
     }
@@ -278,7 +288,10 @@ impl QuillApp {
             return false;
         }
         if matches!(key, HistoryKey::Top | HistoryKey::Bottom)
-            && self.focus_sidebar.contains_focused(window, cx)
+            && Self::focus_is_within(
+                window,
+                &[FOLDER_TABS_CONTEXT, FOLDER_RAIL_CONTEXT, STORY_TRAY_CONTEXT],
+            )
         {
             return false;
         }
@@ -514,7 +527,8 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.focus_sidebar.contains_focused(window, cx) {
+        // The vertical folder rail moves with Up and Down itself.
+        if Self::focus_is_within(window, &[FOLDER_RAIL_CONTEXT]) {
             return false;
         }
         let Some(chat_id) = self.session().and_then(|s| s.open_chat_id()) else {

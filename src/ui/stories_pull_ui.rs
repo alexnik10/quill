@@ -102,16 +102,15 @@ impl QuillApp {
                 }
             }
         }
+        // A keyboard or screen-reader open moves into the tray itself
+        // (`expand_story_strip_keyboard`), and a mouse press never takes the
+        // keyboard to the stack. What is left is a stack that was tabbed to
+        // and then faded under the pointer: hand it to the list.
         if self.stories.strip.story_compact_focus.is_focused(window)
             && !self.search_is_open()
             && self.story_stack_opacity() <= 0.0
         {
-            if self.stories.strip.pull.expanded() {
-                window.focus(&self.stories.strip.focus_story_tray, cx);
-                self.notify_sidebar(cx);
-            } else {
-                self.focus_chat_list(window, cx);
-            }
+            self.focus_chat_list(window, cx);
         }
         if self.stories.strip.pull.revealing() {
             self.request_animation_tick(60, cx);

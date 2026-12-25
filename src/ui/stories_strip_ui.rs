@@ -623,6 +623,9 @@ impl QuillApp {
                 .role(gpui_kit::Role::Toolbar)
                 .aria_orientation(gpui_kit::accesskit::Orientation::Horizontal)
                 .aria_label(tr(keys::Q_MEDIA_STORIES))
+                // Off-screen tiles are not drawn: the total is told here,
+                // each tile's place below.
+                .aria_size_of_set(count)
                 .key_context(STORY_TRAY_CONTEXT)
                 // Capture-phase prevent_default blocks `Div` auto-focus on Left,
                 // Right, and Middle presses over both blank space and tiles
@@ -712,6 +715,7 @@ impl QuillApp {
                 item = item
                     .role(gpui_kit::Role::Button)
                     .aria_label(a11y_label)
+                    .aria_position_in_set(index + 1)
                     .on_a11y_action(
                         AccessibleAction::Click,
                         self.story_tile_a11y_action(
@@ -887,6 +891,10 @@ impl QuillApp {
                 .aria_label(a11y_label)
                 .track_focus(&self.stories.strip.story_compact_focus)
                 .focus_visible(move |style| style.rounded_md().shadow(vec![ring]))
+                // A mouse press leaves the keyboard where it is (the
+                // composer): the stack fades as the strip opens, and focus
+                // left on it would be lost.
+                .capture_any_mouse_down(|_, window, _| window.prevent_default())
                 .cursor_pointer()
                 .flex_none()
                 .overflow_hidden()
