@@ -745,3 +745,215 @@ fn clean_forum_topic_name_strips_general_prefix_and_sanitizes() {
     assert_eq!(clean_forum_topic_name("#   \t "), None);
     assert_eq!(clean_forum_topic_name("   "), None);
 }
+
+#[test]
+fn folder_tab_label_formats_plain_unread_and_muted_counts() {
+    use super::format_folder_tab_label;
+    use crate::state::FolderBadge;
+
+    assert_eq!(format_folder_tab_label("All", None), "All");
+    assert_eq!(
+        format_folder_tab_label(
+            "All",
+            Some(FolderBadge {
+                count: 0,
+                muted: false
+            })
+        ),
+        "All"
+    );
+    assert_eq!(
+        format_folder_tab_label(
+            "Work",
+            Some(FolderBadge {
+                count: 1,
+                muted: false
+            })
+        ),
+        "Work, 1 unread chat"
+    );
+    assert_eq!(
+        format_folder_tab_label(
+            "Work",
+            Some(FolderBadge {
+                count: 3,
+                muted: false
+            })
+        ),
+        "Work, 3 unread chats"
+    );
+    assert_eq!(
+        format_folder_tab_label(
+            "News",
+            Some(FolderBadge {
+                count: 2,
+                muted: true
+            })
+        ),
+        "News, 2 unread chats, Muted"
+    );
+    assert_eq!(
+        format_folder_tab_label(
+            "News",
+            Some(FolderBadge {
+                count: 0,
+                muted: true
+            })
+        ),
+        "News"
+    );
+    assert_eq!(
+        format_folder_tab_label(
+            "News",
+            Some(FolderBadge {
+                count: -1,
+                muted: true
+            })
+        ),
+        "News"
+    );
+    assert_eq!(
+        format_folder_tab_label("  \u{202A}News\nfeed\u{202C}  ", None),
+        "News feed"
+    );
+    assert_eq!(
+        format_folder_tab_label(
+            "   ",
+            Some(FolderBadge {
+                count: 3,
+                muted: false
+            })
+        ),
+        "3 unread chats"
+    );
+}
+
+#[test]
+fn story_compact_and_tile_labels_cover_all_states() {
+    use super::{
+        StoryTileA11yInput, StoryTileUploadView, format_story_compact_label,
+        format_story_tile_label,
+    };
+
+    assert_eq!(format_story_compact_label(0, 0), "Show stories");
+    assert_eq!(format_story_compact_label(3, 0), "Stories, 3");
+    assert_eq!(format_story_compact_label(3, 1), "Stories, 3, 1 unseen");
+    assert_eq!(format_story_compact_label(4, 2), "Stories, 4, 2 unseen");
+
+    // Own empty placeholder vs own active story (unseen and viewed).
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: "My Story",
+            own: true,
+            has_active_story: false,
+            unread_count: 0,
+            has_close_friends: false,
+            has_live: false,
+            upload: StoryTileUploadView::None,
+        }),
+        "Add Story"
+    );
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: "My Story",
+            own: true,
+            has_active_story: true,
+            unread_count: 0,
+            has_close_friends: false,
+            has_live: false,
+            upload: StoryTileUploadView::None,
+        }),
+        "My Story"
+    );
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: "My Story",
+            own: true,
+            has_active_story: true,
+            unread_count: 1,
+            has_close_friends: true,
+            has_live: false,
+            upload: StoryTileUploadView::None,
+        }),
+        "My Story, unseen, Close friends"
+    );
+
+    // Peer tile with viewed story vs multiple unseen stories and live flag.
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: "Alice",
+            own: false,
+            has_active_story: true,
+            unread_count: 0,
+            has_close_friends: false,
+            has_live: false,
+            upload: StoryTileUploadView::None,
+        }),
+        "Alice"
+    );
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: "Alice",
+            own: false,
+            has_active_story: true,
+            unread_count: 3,
+            has_close_friends: false,
+            has_live: true,
+            upload: StoryTileUploadView::None,
+        }),
+        "Alice, 3 unseen, Live story"
+    );
+
+    // Blank / control-only peer title falls back cleanly without a trailing space.
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: " \u{202A}\u{202C} ",
+            own: false,
+            has_active_story: true,
+            unread_count: 1,
+            has_close_friends: false,
+            has_live: false,
+            upload: StoryTileUploadView::None,
+        }),
+        "Stories, unseen"
+    );
+
+    // Upload status supersedes unseen count and uses "My Story" even before a
+    // first story finishes posting.
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: "My Story",
+            own: true,
+            has_active_story: false,
+            unread_count: 0,
+            has_close_friends: false,
+            has_live: false,
+            upload: StoryTileUploadView::Uploading,
+        }),
+        "My Story, uploading"
+    );
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: "My Story",
+            own: true,
+            has_active_story: true,
+            unread_count: 2,
+            has_close_friends: false,
+            has_live: false,
+            upload: StoryTileUploadView::Uploading,
+        }),
+        "My Story, uploading"
+    );
+    assert_eq!(
+        format_story_tile_label(&StoryTileA11yInput {
+            title: "My Story",
+            own: true,
+            has_active_story: false,
+            unread_count: 0,
+            has_close_friends: false,
+            has_live: false,
+            upload: StoryTileUploadView::Failed,
+        }),
+        "My Story, Failed"
+    );
+}

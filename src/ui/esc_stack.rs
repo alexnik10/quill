@@ -444,6 +444,19 @@ const MENU_BAR_OPEN_LAYERS: &[&str] = &[
     "info-panel",
 ];
 
+/// Right-column conversation and composer panels that block the menu bar
+/// (absent from [`MENU_BAR_OPEN_LAYERS`]) but leave the left sidebar uncovered,
+/// so folder tabs, the stories strip, and chat-list rows stay interactive.
+const SIDEBAR_OPEN_CONVERSATION_LAYERS: &[&str] = &[
+    "pinned-messages",
+    "gif-panel",
+    "sticker-panel",
+    "recording",
+    "record-discard-confirm",
+    "send-as",
+    "reply-panels",
+];
+
 /// Layers that give focus back to whatever had it before they opened.
 const FOCUS_RETURN_LAYERS: &[&str] = &[
     "profile-modal",
@@ -604,6 +617,18 @@ impl QuillApp {
         })
     }
 
+    /// Whether a main-window layer that covers the left sidebar is open:
+    /// any non-call layer outside [`MENU_BAR_OPEN_LAYERS`] and
+    /// [`SIDEBAR_OPEN_CONVERSATION_LAYERS`].
+    pub(super) fn sidebar_blocking_layer_open(&self) -> bool {
+        ESC_LAYERS.iter().any(|layer| {
+            !CALL_WINDOW_LAYERS.contains(&layer.name)
+                && !MENU_BAR_OPEN_LAYERS.contains(&layer.name)
+                && !SIDEBAR_OPEN_CONVERSATION_LAYERS.contains(&layer.name)
+                && (layer.is_open)(self)
+        })
+    }
+
     /// Escape: close the topmost open layer and nothing else. Returns
     /// whether a layer was closed. The lock screen swallows Escape.
     pub(super) fn dismiss_topmost_layer(
@@ -641,6 +666,7 @@ mod table_tests {
             .iter()
             .chain(super::CALL_WINDOW_LAYERS)
             .chain(super::MENU_BAR_OPEN_LAYERS)
+            .chain(super::SIDEBAR_OPEN_CONVERSATION_LAYERS)
             .chain(super::FOCUS_RETURN_LAYERS)
             .chain(super::UNDER_SETTINGS_LAYERS)
         {

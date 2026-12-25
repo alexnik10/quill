@@ -10,10 +10,13 @@ use crate::ui::screenshot_demo::ScreenshotDemo;
 use crate::ui::shell::QuillShell;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{AppContext, Entity, Focusable, TestAppContext, VisualTestContext, px, size};
+use gpui_kit::{
+    AccessibleAction, AppContext, Entity, Focusable, TestAppContext, VisualTestContext, px, size,
+};
 use quill::composer::ComposerEdit;
 use quill::diagnostics::{DiagnosticSink, MemorySink};
 use quill::ids::{ChatId, MessageId};
+use quill::lang::{keys, tr};
 use quill::telegram::client::copy_and_parse;
 use quill::telegram::envelope::MessageContent;
 use std::sync::Arc;
@@ -633,5 +636,68 @@ fn unfocused_editor_preserves_history_home_end_page_scrolling(cx: &mut TestAppCo
     assert_eq!(
         app.read_with(vcx, |app, cx| app.composer.read(cx).cursor()),
         5
+    );
+}
+
+/// Give the keyboard to the sidebar button named `label`, as a screen reader
+/// would.
+fn focus_sidebar_button(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, label: &str) {
+    let tree = vcx.update(|window, cx| {
+        window.set_a11y_forced(true);
+        window.draw(cx).clear(cx);
+        window.a11y_tree_snapshot().expect("a11y tree")
+    });
+    let id = tree
+        .nodes
+        .iter()
+        .find(|node| node.label.as_deref() == Some(label))
+        .expect("sidebar button")
+        .id;
+    vcx.update(|window, cx| {
+        window.simulate_a11y_action(id, AccessibleAction::Focus, None, cx);
+    });
+    frames(vcx);
+    assert!(vcx.update(|window, cx| {
+        let sidebar = &app.read(cx).focus_sidebar;
+        sidebar.contains_focused(window, cx) && !sidebar.is_focused(window)
+    }));
+}
+
+/// A sidebar button has no use for Home, End, Up or Down: they stay with the
+/// open chat.
+#[gpui_kit::test]
+fn sidebar_button_focus_leaves_navigation_keys_to_the_chat(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open_scrollable_chat(cx);
+    let vcx = &mut vcx;
+    let start = scroll_history_middle(&app, vcx);
+    let button = tr(keys::Q_CHATLIST_MANAGE_CHAT_FOLDERS);
+    focus_sidebar_button(&app, vcx, button);
+
+    vcx.simulate_keystrokes("end");
+    frames(vcx);
+    assert!(
+        history_probe(&app, vcx).1 > start.1,
+        "End must scroll the chat"
+    );
+
+    vcx.simulate_keystrokes("home");
+    frames(vcx);
+    assert!(
+        history_probe(&app, vcx).0 < start.0,
+        "Home must scroll the chat"
+    );
+
+    app.update_in(vcx, |app, window, cx| {
+        assert!(app.toggle_focused_selection_by_key(window, cx));
+    });
+    frames(vcx);
+    let selected_row = app.read_with(vcx, |app, _| app.chat_ui.focus.row());
+    focus_sidebar_button(&app, vcx, button);
+    vcx.simulate_keystrokes("up");
+    frames(vcx);
+    assert_ne!(
+        app.read_with(vcx, |app, _| app.chat_ui.focus.row()),
+        selected_row,
+        "Up must move the selection focus"
     );
 }

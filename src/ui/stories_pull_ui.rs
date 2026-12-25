@@ -4,9 +4,11 @@
 //! The list is wrapped in the kit's `ScrollBounce`, which stretches either
 //! end while a trackpad drags past it and springs back. The strip rests
 //! collapsed; pulling the list down at its top reveals the strip in the gap,
-//! and a pull past tdesktop's threshold expands it: the strip becomes the
-//! list's first row and slides into view. Everything here reads the kit's
-//! reported displacement and the list's scroll offset; nothing owns physics.
+//! and a pull past tdesktop's threshold expands it: `v_virtual_list` inserts
+//! an empty `StoryStrip` spacer row while `#story-tray` rides as a sibling
+//! overlay via `ScrollFollowTop` and slides into view. Everything here reads
+//! the kit's reported displacement and the list's scroll offset; nothing owns
+//! physics.
 #![deny(clippy::indexing_slicing)]
 
 use super::app::{ChatListFilter, QuillApp};
@@ -50,7 +52,7 @@ impl QuillApp {
     /// offset shifts by its height, or the rows would jump; and the kit
     /// reports the pull only after painting, so render is the first place
     /// both are in hand.
-    pub(super) fn follow_story_pull(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn follow_story_pull(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let context: PullContext = (
             self.chat_list.view.folder(),
             self.chat_list.view.filter(),
@@ -61,8 +63,18 @@ impl QuillApp {
         let scroll_top = self.chat_list_scroll_top();
         if !self.story_strip_available() || changed {
             if self.stories.strip.pull.expanded() {
+                let had_focus = self.stories.strip.focus_story_tray.is_focused(window);
                 self.stories.strip.pull.collapse();
                 self.set_chat_list_scroll_top((scroll_top - metrics::FULL_HEIGHT).max(0.));
+                if had_focus {
+                    self.focus_chat_list(window, cx);
+                }
+            }
+            if !self.story_strip_available()
+                && !self.search_is_open()
+                && self.stories.strip.story_compact_focus.is_focused(window)
+            {
+                self.focus_chat_list(window, cx);
             }
             return;
         }
@@ -71,8 +83,13 @@ impl QuillApp {
             self.set_chat_list_scroll_top(top);
         } else if self.stories.strip.pull.expanded() {
             if collapse_due(scroll_top, self.stories.strip.pull.revealing()) {
+                let had_focus = self.stories.strip.focus_story_tray.is_focused(window);
                 self.stories.strip.pull.collapse();
                 self.set_chat_list_scroll_top(scroll_top - metrics::FULL_HEIGHT);
+                if had_focus {
+                    self.chat_list.keys.request_preserve_scroll_on_focus();
+                    self.focus_chat_list(window, cx);
+                }
             }
         } else {
             let pulled = self.stories.strip.bounce.get();
@@ -85,12 +102,22 @@ impl QuillApp {
                 }
             }
         }
+        // A keyboard or screen-reader open moves into the tray itself
+        // (`expand_story_strip_keyboard`), and a mouse press never takes the
+        // keyboard to the stack. What is left is a stack that was tabbed to
+        // and then faded under the pointer: hand it to the list.
+        if self.stories.strip.story_compact_focus.is_focused(window)
+            && !self.search_is_open()
+            && self.story_stack_opacity() <= 0.0
+        {
+            self.focus_chat_list(window, cx);
+        }
         if self.stories.strip.pull.revealing() {
             self.request_animation_tick(60, cx);
         }
     }
 
-    fn set_chat_list_scroll_top(&self, top: f32) {
+    pub(super) fn set_chat_list_scroll_top(&self, top: f32) {
         let mut offset = self.chat_list.scroll.offset();
         offset.y = px(-top.max(0.));
         self.chat_list.scroll.set_offset(offset);
@@ -134,9 +161,43 @@ impl QuillApp {
         self.notify_sidebar(cx);
     }
 
+    /// The expanded stories strip positioned as a sibling before `#chat-rows`
+    /// inside `ScrollBounce`, tracking the chat list's vertical scroll offset
+    /// over the virtual list's empty `StoryStrip` spacer row.
+    pub(super) fn story_tray_overlay(
+        &mut self,
+        content_height: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !self.stories.strip.pull.expanded() || !self.story_strip_available() {
+            return None;
+        }
+        Some(
+            ScrollFollowTop {
+                scroll: self.chat_list.scroll.clone(),
+                content_height,
+                revealing: self.stories.strip.pull.revealing(),
+                focus_story_tray: self.stories.strip.focus_story_tray.clone(),
+                child: div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .child(self.story_strip_element(true, window, cx))
+                    .into_any_element(),
+            }
+            .into_any_element(),
+        )
+    }
+
     /// The strip drawn into the gap a pull opens above the list. It sits
     /// just above the list's top, so the list's own displacement reveals it.
-    pub(super) fn story_pull_gap(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn story_pull_gap(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if self.stories.strip.pull.expanded()
             || !self.story_strip_available()
             || self.stories.strip.bounce.get().offset <= 0.
@@ -149,7 +210,7 @@ impl QuillApp {
                 .top(-px(metrics::FULL_HEIGHT))
                 .left_0()
                 .w_full()
-                .child(self.story_strip_element(cx))
+                .child(self.story_strip_element(false, window, cx))
                 .into_any_element(),
         )
     }
@@ -163,5 +224,105 @@ impl QuillApp {
             .enabled(true)
             .displacement(self.stories.strip.bounce.clone())
             .when(has_strip && at_top, |bounce| bounce.motion(pull_motion()))
+    }
+}
+
+/// Positions an absolutely-positioned child at the top of a scroll container,
+/// following its vertical scroll offset in `prepaint` and checking the live
+/// offset again in `paint` (after the sibling virtual list resolves any
+/// pending `scroll_to_item`) so the overlay neither bleeds over scrolled rows
+/// nor drops `focus_story_tray` before `follow_story_pull` transfers focus on
+/// the next frame.
+struct ScrollFollowTop {
+    scroll: gpui_base::VirtualListScrollHandle,
+    content_height: Pixels,
+    revealing: bool,
+    focus_story_tray: FocusHandle,
+    child: AnyElement,
+}
+
+struct ScrollFollowTopState {
+    offset_y: Pixels,
+    visible: bool,
+}
+
+impl Element for ScrollFollowTop {
+    type RequestLayoutState = ();
+    type PrepaintState = ScrollFollowTopState;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        let viewport_h = self.scroll.bounds().size.height;
+        let max_y = if viewport_h > px(0.) {
+            (self.content_height - viewport_h).max(px(0.))
+        } else {
+            self.scroll.max_offset().y.max(px(0.))
+        };
+        let offset_y = self.scroll.offset().y.clamp(-max_y, px(0.));
+        let collapsed = collapse_due(-f32::from(offset_y), self.revealing);
+        if collapsed {
+            let view = window.current_view();
+            window.on_next_frame(move |_, cx| cx.notify(view));
+        }
+        // When `#story-tray` currently holds focus, keep prepainting it on
+        // this frame (without painting) so GPUI does not fire `on_focus_lost`
+        // before Frame 1 `follow_story_pull` hands focus to `#chat-rows`.
+        if !collapsed || self.focus_story_tray.is_focused(window) {
+            window.with_element_offset(point(px(0.), offset_y), |window| {
+                self.child.prepaint(window, cx);
+            });
+        }
+        ScrollFollowTopState {
+            offset_y,
+            visible: !collapsed,
+        }
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut Self::RequestLayoutState,
+        state: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if !state.visible {
+            return;
+        }
+        let live_offset_y = self.scroll.offset().y;
+        if live_offset_y != state.offset_y {
+            let view = window.current_view();
+            window.on_next_frame(move |_, cx| cx.notify(view));
+        }
+        if !collapse_due(-f32::from(live_offset_y), self.revealing) {
+            self.child.paint(window, cx);
+        }
     }
 }

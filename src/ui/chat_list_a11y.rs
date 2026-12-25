@@ -34,6 +34,7 @@ pub(super) fn install_chat_list_focus(
             this.in_window_scope(None, cx, |this, cx| {
                 if !this.chat_list.focus_chat_list.is_focused(window) {
                     this.chat_list.keys.clear_reenter_view();
+                    let _ = this.chat_list.keys.take_preserve_scroll_on_focus();
                 }
                 this.notify_sidebar(cx);
             });
@@ -85,6 +86,7 @@ impl QuillApp {
     /// a valid row is highlighted and scrolled into view without changing the
     /// open chat.
     fn chat_list_focus_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let preserve_scroll = self.chat_list.keys.take_preserve_scroll_on_focus();
         self.notify_sidebar(cx);
         if !self.chat_list_wants_keyboard_focus(window) {
             return;
@@ -94,6 +96,10 @@ impl QuillApp {
             if self.chat_list.keys.list_keyboard().is_none() {
                 self.chat_list.keys.request_reenter_view();
             }
+            return;
+        }
+        if preserve_scroll {
+            self.select_visible_list_row_preserving_scroll();
             return;
         }
         // Priority 1: keep a valid existing keyboard highlight and scroll it back
@@ -112,6 +118,57 @@ impl QuillApp {
         }
         // Priority 2 & 3: highlight the open chat if present, else the first selectable row.
         self.select_default_list_row(&rows);
+    }
+
+    /// Highlight a row already visible at the current chat-list scroll offset
+    /// without scrolling, used when scroll-collapsing `#story-tray` hands focus
+    /// passively to `#chat-rows`.
+    fn select_visible_list_row_preserving_scroll(&mut self) {
+        let scroll_top = self.chat_list_scroll_top();
+        let viewport_h = f32::from(self.chat_list.scroll.bounds().size.height);
+        let viewport_bottom = if viewport_h > 0. {
+            scroll_top + viewport_h
+        } else {
+            f32::INFINITY
+        };
+        let current = self.chat_list.keys.list_keyboard();
+        let mut y = 0.0_f32;
+        let mut sel_ix = 0_usize;
+        let mut first_row: Option<(usize, ListRow)> = None;
+        let mut first_overlapping: Option<(usize, ListRow)> = None;
+        let mut first_midpoint: Option<(usize, ListRow)> = None;
+
+        for item in &self.chat_list.items {
+            let top = y;
+            let bottom = y + f32::from(item.height());
+            y = bottom;
+            let Some(row) = item.list_row() else {
+                continue;
+            };
+            let idx = sel_ix;
+            sel_ix += 1;
+
+            if current == Some(row) && bottom > scroll_top && top < viewport_bottom {
+                self.chat_list.keys.set_list_index(Some(idx));
+                return;
+            }
+            if first_row.is_none() {
+                first_row = Some((idx, row));
+            }
+            if first_overlapping.is_none() && bottom > scroll_top && top < viewport_bottom {
+                first_overlapping = Some((idx, row));
+            }
+            if first_midpoint.is_none()
+                && (top + bottom) * 0.5 >= scroll_top
+                && top < viewport_bottom
+            {
+                first_midpoint = Some((idx, row));
+            }
+        }
+
+        if let Some((idx, row)) = first_midpoint.or(first_overlapping).or(first_row) {
+            self.chat_list.keys.select_list_keyboard(row, Some(idx));
+        }
     }
 
     /// Select the default keyboard row for `rows` (the open chat if present,
@@ -235,6 +292,26 @@ impl QuillApp {
         self.notify_sidebar(cx);
     }
 
+    /// Whether a lock screen, kit dialog, menu bar, context menu, modal/popup
+    /// overlay covering the sidebar (`sidebar_blocking_layer_open`), Settings,
+    /// onboarding, call overlay, disk screen, reaction selector, or main menu
+    /// grid is open and must block sidebar chat-list, folder-tab, and
+    /// stories-strip actions.
+    pub(super) fn sidebar_overlay_blocked(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.shortcut_blocked(window, cx)
+            || self.sidebar_blocking_layer_open()
+            || self.settings.open()
+            || self.first_run_active()
+            || self.call_overlay_open()
+            || self.shows_disk_screen()
+            || self.pickers.media_panel.selector_anchor().is_some()
+            || self.main_menu_grid_open()
+    }
+
     /// Whether `#chat-rows` is currently active, unobscured by a modal/viewer/
     /// menu/Settings overlay, and still contains `row`. Direct AccessKit row
     /// actions bypass pointer hit-testing, so every handler checks this inside
@@ -245,9 +322,7 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        !self.shortcut_blocked(window, cx)
-            && !self.context_menu_open()
-            && !self.settings.open()
+        !self.sidebar_overlay_blocked(window, cx)
             && self.chat_list.tab == SidebarTab::Chats
             && !self.newsfeed.is_open()
             && !self.search_is_open()

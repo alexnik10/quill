@@ -1,7 +1,9 @@
-//! Screen-reader accessible names for chat-list rows (`session_chat_row`,
-//! `archive-row`, `archive-bar`, `community-row`), following Unigram's flat
-//! 9-segment order while matching Quill's visual badges, reactions, and secret
-//! chat previews.
+//! Screen-reader accessible names for the chat-list sidebar: chat-list rows
+//! (`session_chat_row`, `archive-row`, `archive-bar`, `community-row`,
+//! following Unigram's flat 9-segment order while matching Quill's visual
+//! badges, reactions, and secret chat previews), folder tabs / rail
+//! (`format_folder_tab_label`), and the stories strip
+//! (`format_story_compact_label`, `format_story_tile_label`).
 #![deny(clippy::indexing_slicing)]
 
 use crate::display_text;
@@ -398,6 +400,113 @@ pub fn format_community_row_label(
     push_non_empty(&mut parts, one_line_trimmed(joined_names));
     if let Some(date) = date_audio.map(one_line_trimmed).filter(|s| !s.is_empty()) {
         parts.push(date);
+    }
+    parts.join(", ")
+}
+
+/// Format the screen-reader label for a folder tab (horizontal strip or
+/// vertical left rail): `"{name}"`, plus `", {N} unread chats"` when a badge
+/// is shown, plus `", Muted"` when every counted unread chat in the folder is
+/// muted.
+pub fn format_folder_tab_label(name: &str, badge: Option<crate::state::FolderBadge>) -> String {
+    let mut parts = Vec::new();
+    push_non_empty(&mut parts, one_line_trimmed(name));
+    if let Some(badge) = badge
+        && let Ok(count) = usize::try_from(badge.count)
+        && count > 0
+    {
+        parts.push(trn(keys::Q_CHATLIST_A11Y_UNREAD_CHATS, count));
+        if badge.muted {
+            parts.push(tr(keys::NOTIFICATION_EXCEPTIONS_MUTED).to_string());
+        }
+    }
+    parts.join(", ")
+}
+
+/// Format the screen-reader label for the collapsed `story-compact` stack
+/// button beside the search field.
+///
+/// Falls back to `Q_MEDIA_SHOW_STORIES` when `total == 0` (preserving the
+/// existing localized fallback key for empty/placeholder-only strips).
+pub fn format_story_compact_label(total: usize, unseen: usize) -> String {
+    if total == 0 {
+        return tr(keys::Q_MEDIA_SHOW_STORIES).to_string();
+    }
+    let total_text = total.to_string();
+    if unseen > 0 {
+        let unseen_text = trn(keys::Q_CHATLIST_A11Y_STORIES_UNSEEN, unseen);
+        tr_with(
+            keys::Q_CHATLIST_A11Y_STORIES_COMPACT_UNSEEN,
+            &[("count", &total_text), ("unseen", &unseen_text)],
+        )
+    } else {
+        tr_with(
+            keys::Q_CHATLIST_A11Y_STORIES_COMPACT,
+            &[("count", &total_text)],
+        )
+    }
+}
+
+/// Upload status surfaced on a story tile's accessible label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoryTileUploadView {
+    None,
+    Uploading,
+    Failed,
+}
+
+/// Pure inputs for [`format_story_tile_label`].
+#[derive(Debug, Clone, Copy)]
+pub struct StoryTileA11yInput<'a> {
+    pub title: &'a str,
+    pub own: bool,
+    pub has_active_story: bool,
+    pub unread_count: usize,
+    pub has_close_friends: bool,
+    pub has_live: bool,
+    pub upload: StoryTileUploadView,
+}
+
+/// Format the screen-reader label for one `#story-tray` tile.
+pub fn format_story_tile_label(input: &StoryTileA11yInput<'_>) -> String {
+    let base = if input.own {
+        if input.has_active_story || input.upload != StoryTileUploadView::None {
+            tr(keys::STORY_MY_STORY).to_string()
+        } else {
+            tr(keys::STORY_ADD_BUTTON).to_string()
+        }
+    } else {
+        let name = one_line_trimmed(input.title);
+        if name.is_empty() {
+            tr(keys::Q_MEDIA_STORIES).to_string()
+        } else {
+            name
+        }
+    };
+    let mut parts = vec![base];
+    match input.upload {
+        StoryTileUploadView::Uploading => {
+            parts.push(tr(keys::Q_CHATLIST_A11Y_STORY_UPLOADING).to_string());
+        }
+        StoryTileUploadView::Failed => {
+            parts.push(tr(keys::SR_CHAT_FAILED).to_string());
+        }
+        StoryTileUploadView::None => {
+            if input.unread_count == 1 {
+                parts.push(tr(keys::Q_CHATLIST_A11Y_STORY_UNSEEN).to_string());
+            } else if input.unread_count > 1 {
+                parts.push(trn(
+                    keys::Q_CHATLIST_A11Y_STORIES_UNSEEN,
+                    input.unread_count,
+                ));
+            }
+        }
+    }
+    if input.has_close_friends {
+        parts.push(tr(keys::Q_MEDIA_STORY_PRIVACY_CLOSE_FRIENDS).to_string());
+    }
+    if input.has_live {
+        parts.push(tr(keys::Q_MEDIA_STORY_VIEWER_LIVE).to_string());
     }
     parts.join(", ")
 }

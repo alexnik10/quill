@@ -42,7 +42,10 @@ impl QuillApp {
                 self.archive_row_element(height, selecting, pos_in_set, cx)
             }
             Some(ChatListItem::ArchiveBar) => self.archive_bar_element(selecting, pos_in_set, cx),
-            Some(ChatListItem::StoryStrip) => self.story_strip_element(cx),
+            Some(ChatListItem::StoryStrip) => div()
+                .w_full()
+                .h(px(quill::stories_strip::FULL_HEIGHT))
+                .into_any_element(),
             Some(ChatListItem::Community {
                 community_id,
                 height,

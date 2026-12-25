@@ -291,3 +291,14 @@
 "qll_chatlist_other_accounts_unread" = "Unread messages in other accounts";
 "qll_chatlist_open_topic" = "Open topic {topic}";
 "qll_chatlist_retry_loading_topics" = "Retry loading topics";
+
+// folder_tabs & stories_strip_ui (folder tabs, folder rail, and stories strip).
+"qll_chatlist_all_folders" = "All folders";
+// Screen-reader label for the collapsed stories button; {count} is the number of active story posters.
+"qll_chatlist_a11y_stories_compact" = "Stories, {count}";
+// Same as above when unseen stories exist; {unseen} is formatted with qll_chatlist_a11y_stories_unseen.
+"qll_chatlist_a11y_stories_compact_unseen" = "Stories, {count}, {unseen}";
+"qll_chatlist_a11y_stories_unseen#one" = "{count} unseen";
+"qll_chatlist_a11y_stories_unseen#other" = "{count} unseen";
+"qll_chatlist_a11y_story_unseen" = "unseen";
+"qll_chatlist_a11y_story_uploading" = "uploading";

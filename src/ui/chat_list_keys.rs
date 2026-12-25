@@ -137,13 +137,15 @@ pub(super) enum SearchRow {
 }
 
 /// Follow-up highlight/scroll adjustment to apply on the next `sidebar_chats`
-/// pass once `self.chat_list.items` has been rebuilt for the active view.
+/// pass once `self.chat_list.items` has been rebuilt for the active view, or
+/// on the next `chat_list_focus_in` handoff.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::ui) enum ListViewFocus {
     #[default]
     None,
     RevealSelected,
     ReenterView,
+    PreserveScrollOnFocus,
 }
 
 /// The selection state (a `ChatListUi` field).
@@ -163,7 +165,8 @@ pub(crate) struct ChatListKeys {
     /// Follow-up focus/scroll action once the next `items` build completes
     /// (`RevealSelected` for restoring `Archive`/`Community` highlight on
     /// `Escape`, `ReenterView` when `#chat-rows` stays focused across a view
-    /// switch).
+    /// switch, `PreserveScrollOnFocus` when scroll-collapsing `#story-tray`
+    /// hands focus to `#chat-rows` without changing its scroll position).
     view_focus: ListViewFocus,
     /// The results in the order the last frame drew them. A `Cell` that is
     /// taken and put back, so there is no borrow to clash with the render
@@ -231,6 +234,19 @@ impl ChatListKeys {
         self.view_focus = ListViewFocus::ReenterView;
     }
 
+    pub(super) fn request_preserve_scroll_on_focus(&mut self) {
+        self.view_focus = ListViewFocus::PreserveScrollOnFocus;
+    }
+
+    pub(super) fn take_preserve_scroll_on_focus(&mut self) -> bool {
+        if matches!(self.view_focus, ListViewFocus::PreserveScrollOnFocus) {
+            self.view_focus = ListViewFocus::None;
+            true
+        } else {
+            false
+        }
+    }
+
     pub(super) fn clear_reenter_view(&mut self) {
         if matches!(self.view_focus, ListViewFocus::ReenterView) {
             self.view_focus = ListViewFocus::None;
@@ -238,11 +254,19 @@ impl ChatListKeys {
     }
 
     pub(super) fn has_view_focus(&self) -> bool {
-        self.view_focus != ListViewFocus::None
+        matches!(
+            self.view_focus,
+            ListViewFocus::RevealSelected | ListViewFocus::ReenterView
+        )
     }
 
     pub(super) fn take_view_focus(&mut self) -> ListViewFocus {
-        std::mem::take(&mut self.view_focus)
+        match self.view_focus {
+            ListViewFocus::RevealSelected | ListViewFocus::ReenterView => {
+                std::mem::take(&mut self.view_focus)
+            }
+            ListViewFocus::None | ListViewFocus::PreserveScrollOnFocus => ListViewFocus::None,
+        }
     }
 
     /// Forget view-local keyboard highlight and index when switching chat-list
