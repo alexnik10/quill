@@ -271,6 +271,8 @@ impl QuillApp {
             return false;
         }
         for (old, new) in upgrades {
+            // A message being recorded in the group goes with it, unasked.
+            self.recording.move_chat(old, new);
             if self
                 .admin
                 .group_settings_dialog

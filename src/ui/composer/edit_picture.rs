@@ -230,7 +230,10 @@ impl QuillApp {
     }
 
     /// The client of `account`, on screen or in the background.
-    fn client_of(&mut self, account: &AccountKey) -> Option<&mut quill::connect::LiveConnect> {
+    pub(in crate::ui) fn client_of(
+        &mut self,
+        account: &AccountKey,
+    ) -> Option<&mut quill::connect::LiveConnect> {
         if self
             .live
             .as_ref()

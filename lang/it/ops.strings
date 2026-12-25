@@ -614,6 +614,7 @@
 "qll_ops_send_now" = "Invia ora";
 "qll_ops_send_the_code_again" = "Invia di nuovo il codice";
 "qll_ops_send_to_bot" = "Invia al bot";
+"qll_ops_scheduled_failed" = "Invio non riuscito";
 "qll_ops_send_when_online" = "invia quando online";
 "qll_ops_send_without_sound" = "Invia senza suono";
 "qll_ops_sending" = "Invio…";

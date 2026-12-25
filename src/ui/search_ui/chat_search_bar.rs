@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui::chrome::bars::BarLine;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use quill::lang::{keys, tr, tr_with};
 
@@ -432,6 +433,11 @@ impl QuillApp {
             self.open_saved_messages(window, cx);
             return;
         }
+        if self.hold_move(MoveTo::Chat(chat_id), cx, move |this, window, cx| {
+            this.select_search_chat(chat_id, window, cx)
+        }) {
+            return;
+        }
         // A chat with a window of its own shows there; one asked for inside
         // a chat window shows in the main window.
         if self
@@ -490,6 +496,11 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         if !self.agent_may_open(chat_id) {
+            return;
+        }
+        if self.hold_move(MoveTo::Chat(chat_id), cx, move |this, window, cx| {
+            this.select_search_message(chat_id, message_id, window, cx)
+        }) {
             return;
         }
         let open = crate::ui::chat_window::ChatOpen::new(chat_id).at(message_id);

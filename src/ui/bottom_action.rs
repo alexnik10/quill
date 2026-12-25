@@ -88,7 +88,17 @@ impl QuillApp {
             return None;
         }
         let chat = session.chats.get(&session.open_chat_id()?.0)?;
-        match bottom_bar(&self.bottom_bar_facts(session, chat))? {
+        let bar = bottom_bar(&self.bottom_bar_facts(session, chat))?;
+        // Comments are open to people who never joined the discussion group,
+        // unless it wants them to (tdesktop `Data::CanSendAnyOf`: `HasLink`
+        // and not `JoinToWrite`).
+        let open_comments = session.thread_for_chat(chat.id).is_some_and(|thread| {
+            thread.is_comments() || session.chat_linked_chat(chat.id).is_some()
+        }) && !session.chat_join_to_send(chat.id);
+        if open_comments && matches!(bar, BottomBar::JoinGroup | BottomBar::ApplyToJoin) {
+            return None;
+        }
+        match bar {
             bar @ (BottomBar::Unblock { .. }
             | BottomBar::Start
             | BottomBar::Starting { .. }

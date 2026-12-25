@@ -137,6 +137,20 @@ impl ComposerReplyTo {
         reply
     }
 
+    /// The reply bar a stored draft brings back, its partial quote and
+    /// checklist task or poll option included.
+    pub fn from_draft(
+        chat_id: ChatId,
+        draft: &crate::telegram::envelope::ChatDraft,
+    ) -> Option<Self> {
+        let id = draft.reply_to_message_id()?;
+        let reply = match draft.quote() {
+            Some(quote) => Self::with_quote(chat_id, id, quote.clone()),
+            None => Self::new(chat_id, id),
+        };
+        Some(reply.to_item(draft.item()))
+    }
+
     /// Slice G1: reply carrying a validated partial quote.
     pub fn with_quote(chat_id: ChatId, message_id: MessageId, quote: QuoteSelection) -> Self {
         Self {

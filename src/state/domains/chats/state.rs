@@ -97,7 +97,46 @@ impl InstalledBackgrounds {
     }
 }
 
+/// What a chat an answer names does (a created private chat, a new group):
+/// it opens, or, while a message is being recorded in the main window, waits
+/// for the UI to ask about the recording.
+#[derive(Debug, Default, PartialEq)]
+pub enum LaterOpens {
+    #[default]
+    Go,
+    Wait(Vec<ChatId>),
+}
+
+impl LaterOpens {
+    /// Set whether opens wait from here on, and hand back the ones that
+    /// waited, for the UI to open (through the question while waiting).
+    pub fn set_waiting(&mut self, wait: bool) -> Vec<ChatId> {
+        let next = if wait {
+            Self::Wait(Vec::new())
+        } else {
+            Self::Go
+        };
+        match std::mem::replace(self, next) {
+            Self::Wait(chats) => chats,
+            Self::Go => Vec::new(),
+        }
+    }
+
+    /// Keep `chat_id` for later. `false` when nothing is waiting.
+    pub fn hold(&mut self, chat_id: ChatId) -> bool {
+        match self {
+            Self::Go => false,
+            Self::Wait(chats) => {
+                chats.push(chat_id);
+                true
+            }
+        }
+    }
+}
+
 pub struct ChatsState {
+    /// See [`LaterOpens`].
+    pub opens: LaterOpens,
     /// `getInstalledBackgrounds` answers, per theme; nothing until fetched.
     pub installed_backgrounds: InstalledBackgrounds,
     /// The account's default wallpaper per theme (`false` light, `true`
@@ -192,6 +231,7 @@ pub struct ChatsState {
 impl ChatsState {
     pub(crate) fn new() -> Self {
         Self {
+            opens: LaterOpens::default(),
             installed_backgrounds: InstalledBackgrounds::default(),
             default_backgrounds: HashMap::new(),
             chat_backgrounds: HashMap::new(),

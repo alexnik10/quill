@@ -5,6 +5,27 @@
 use crate::composer::{ComposerScheduling, SendOptions};
 use serde_json::Value;
 
+/// Set `disable_notification` on a built send request, keeping whatever
+/// else its options say.
+pub fn silence_request(json: String) -> String {
+    let Ok(mut value) = serde_json::from_str::<Value>(&json) else {
+        return json;
+    };
+    match value.get_mut("options").and_then(Value::as_object_mut) {
+        Some(options) => {
+            options.insert("disable_notification".into(), Value::Bool(true));
+        }
+        None => {
+            let options = super::message_send_options(&SendOptions {
+                disable_notification: true,
+                ..SendOptions::default()
+            });
+            crate::json_access::set(&mut value, "options", options);
+        }
+    }
+    value.to_string()
+}
+
 /// Set `options` on a built send request when the user chose to send
 /// silently or on a schedule. `single` is false for `sendMessageAlbum`:
 /// TDLib accepts a repeat period only on `sendMessage` (and a one-message

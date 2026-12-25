@@ -15,7 +15,7 @@ use quill::composer::ComposerReplyTo;
 use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr};
 use quill::state::ForceReplyTarget;
-use quill::telegram::envelope::{KeyboardButton, KeyboardButtonType, ReplyKeyboard};
+use quill::telegram::envelope::{ChatKind, KeyboardButton, KeyboardButtonType, ReplyKeyboard};
 
 /// tdesktop `botKbButton.height`.
 const KEYBOARD_BUTTON_HEIGHT: f32 = 38.;
@@ -193,8 +193,35 @@ impl QuillApp {
     ) {
         // Only a button whose text went out takes the keyboard with it: a
         // held-back send (slow mode, an error) leaves it to press again.
-        if self.send_command_text(chat_id, text, cx) && one_time {
-            self.dismiss_custom_keyboard(chat_id, message_id, cx);
+        // tdesktop `sendBotCommand`: in a group the text replies to the
+        // keyboard's message, so the bot reads it; with one person it takes
+        // the reply already set, if any.
+        let private = self
+            .session()
+            .and_then(|session| session.chats.get(&chat_id.0))
+            .is_some_and(|chat| {
+                matches!(
+                    chat.kind,
+                    ChatKind::Private { .. } | ChatKind::Secret { .. }
+                )
+            });
+        let reply = if private {
+            self.chat_ui.reply().cloned()
+        } else {
+            Some(ComposerReplyTo::new(chat_id, message_id))
+        };
+        if self.send_command_text(chat_id, text, reply, cx) {
+            // The reply a force-reply set on this message is answered now.
+            if self
+                .chat_ui
+                .reply()
+                .is_some_and(|reply| reply.chat_id == chat_id && reply.message_id == message_id)
+            {
+                self.consume_sent_reply(chat_id, cx);
+            }
+            if one_time {
+                self.dismiss_custom_keyboard(chat_id, message_id, cx);
+            }
         }
         cx.notify();
     }

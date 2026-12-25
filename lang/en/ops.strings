@@ -897,6 +897,7 @@
 "qll_ops_send_now" = "Send now";
 "qll_ops_send_the_code_again" = "Send the code again";
 "qll_ops_send_to_bot" = "Send to bot";
+"qll_ops_scheduled_failed" = "Couldn't send";
 "qll_ops_send_when_online" = "send when online";
 "qll_ops_send_without_sound" = "Send without sound";
 "qll_ops_sending" = "Sending…";

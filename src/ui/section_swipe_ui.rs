@@ -359,17 +359,14 @@ impl QuillApp {
     /// `CanSendReply`: the chat takes messages, and TDLib, when it has been
     /// asked about this one, allows a reply.
     fn swipe_can_reply_here(&self, chat: ChatId, message: MessageId) -> bool {
-        self.session().is_some_and(|session| {
-            session
-                .chats
-                .get(&chat.0)
-                .is_some_and(|chat| chat.can_post() && chat.can_send_basic_messages())
-                && session
+        self.open_chat_takes_messages()
+            && self.session().is_some_and(|session| {
+                session
                     .messages
                     .menu_actions
                     .get(chat, message)
                     .is_none_or(|actions| actions.can_be_replied)
-        })
+            })
     }
 
     /// "Reply in Another Chat": the chat allows it, and TDLib, when it has

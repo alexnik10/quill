@@ -146,6 +146,17 @@ pub(in crate::ui) fn intercept_window_keys(cx: &mut Context<QuillApp>) {
                 return;
             }
         }
+        if !capturing && event.keystroke.key == "enter" {
+            let taken = menu_app
+                .update(cx, |this, cx| {
+                    this.composer_enter_key(&event.keystroke, window, cx)
+                })
+                .unwrap_or(false);
+            if taken {
+                cx.stop_propagation();
+                return;
+            }
+        }
         if capturing || event.keystroke.modifiers.modified() {
             return;
         }
@@ -168,9 +179,9 @@ pub(in crate::ui) fn intercept_window_keys(cx: &mut Context<QuillApp>) {
                         || (!panel_covered && this.close_media_panel(cx))
                         || (!covered
                             && (this.close_inline_results(cx)
-                                || this.close_mention_menu(cx)
+                                || this.dismiss_mention_menu(cx)
                                 || this.close_suggest_menu(true, cx)
-                                || this.close_command_menu(cx)
+                                || this.dismiss_command_menu(cx)
                                 || this.dismiss_sticker_suggestions(window, cx)))
                 })
                 .unwrap_or(false),

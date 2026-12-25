@@ -259,64 +259,6 @@ impl QuillApp {
             .on_click(cx.listener(|this, _, _, cx| this.saved_back(cx)))
     }
 
-    pub(super) fn saved_back(&mut self, cx: &mut Context<Self>) {
-        let tag = self
-            .session()
-            .is_some_and(|s| s.threads.saved.tag_search.is_some());
-        if let Some(live) = self.live.as_mut() {
-            if tag {
-                live.driver.clear_saved_tag_filter();
-            } else {
-                live.driver.close_saved_sublist();
-            }
-        } else if let Some(session) = self.demo_session.as_mut() {
-            if tag {
-                session.clear_saved_tag_search();
-            } else {
-                session.close_saved_sublist();
-            }
-        }
-        cx.notify();
-    }
-
-    /// "View as Chats" / "View as Messages" for the open chat.
-    pub(super) fn set_chat_view_as_topics_ui(
-        &mut self,
-        chat_id: ChatId,
-        view_as_topics: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(live) = self.live.as_mut() {
-            if live
-                .driver
-                .toggle_view_as_topics(chat_id, view_as_topics)
-                .is_err()
-            {
-                self.set_note(StatusNote::error(tr(
-                    keys::Q_PEOPLE_COULD_NOT_CHANGE_THE_VIEW,
-                )));
-            } else if view_as_topics && live.driver.session.is_saved_messages(chat_id) {
-                restart_saved_topics(&mut live.driver, &self.screen.dialogs.saved_asked);
-            }
-        } else if let Some(session) = self.demo_session.as_mut() {
-            session.set_chat_view_as_topics(chat_id.0, view_as_topics);
-        }
-        cx.notify();
-    }
-
-    pub(super) fn open_saved_sublist_ui(&mut self, topic_id: i64, cx: &mut Context<Self>) {
-        if let Some(live) = self.live.as_mut() {
-            if live.driver.open_saved_sublist(topic_id).is_err() {
-                self.set_note(StatusNote::error(tr(
-                    keys::Q_PEOPLE_COULD_NOT_OPEN_THE_SAVED,
-                )));
-            }
-        } else if let Some(session) = self.demo_session.as_mut() {
-            session.open_saved_sublist(topic_id);
-        }
-        cx.notify();
-    }
-
     fn pin_saved_sublist_ui(&mut self, topic_id: i64, pinned: bool, cx: &mut Context<Self>) {
         // tdesktop `PinnedLimitReached` for a sublist: the limit box, not
         // the request.

@@ -10,6 +10,7 @@
 use super::app::QuillApp;
 use super::*;
 use crate::ui::composer_sends::SendOnce;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
@@ -101,6 +102,7 @@ impl QuillApp {
     pub(in crate::ui) fn share_dest_refusal(
         &mut self,
         dest: ChatId,
+        scheduled: bool,
         cx: &mut Context<Self>,
     ) -> Option<String> {
         // Phase S1: messages cannot be forwarded to secret chats (TGX
@@ -113,8 +115,9 @@ impl QuillApp {
             return Some(tr(keys::Q_OPS_THIS_MESSAGE_CANNOT_BE_FORWARDED).into());
         }
         // Phase A1: slow-mode gate applies to forwards — forwarding sends
-        // messages to the destination chat.
-        if self.slow_mode_blocked(dest, cx) {
+        // messages to the destination chat. A scheduled one goes later and
+        // is not held.
+        if !scheduled && self.slow_mode_blocked(dest, cx) {
             return Some(self.connection.status_note().to_string());
         }
         None
@@ -143,8 +146,9 @@ impl QuillApp {
             cx.notify();
             return;
         }
+        let scheduled = matches!(mode, ShareSend::Scheduled(_));
         for dest in &dests {
-            if let Some(note) = self.share_dest_refusal(*dest, cx) {
+            if let Some(note) = self.share_dest_refusal(*dest, scheduled, cx) {
                 self.set_note(StatusNote::error(note));
                 cx.notify();
                 return;
@@ -257,9 +261,12 @@ impl QuillApp {
         let Some(dest) = self.share.single_tick() else {
             return;
         };
-        if let Some(note) = self.share_dest_refusal(dest, cx) {
+        if let Some(note) = self.share_dest_refusal(dest, false, cx) {
             self.set_note(StatusNote::error(note));
             cx.notify();
+            return;
+        }
+        if self.hold_move(MoveTo::Chat(dest), cx, Self::share_continue_in_chat) {
             return;
         }
         let comment = self.share.comment_input.read(cx).value().trim().to_string();
@@ -299,7 +306,7 @@ impl QuillApp {
         else {
             return;
         };
-        if let Some(note) = self.share_dest_refusal(dest, cx) {
+        if let Some(note) = self.share_dest_refusal(dest, false, cx) {
             self.set_note(StatusNote::error(note));
             cx.notify();
             return;

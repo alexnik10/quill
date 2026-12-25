@@ -1340,7 +1340,10 @@ fn a_released_menu_command_clears_its_reply_and_token(cx: &mut TestAppContext) {
     app.update(vcx, |app, _| app.chat_ui.set_reply(Some(reply.clone())));
     vcx.update(|window, cx| {
         app.update(cx, |app, cx| {
-            app.chat_ui.command_menu = crate::ui::composer::CommandMenu::Typed { selected: 0 };
+            app.chat_ui.command_menu = crate::ui::composer::CommandMenu::Typed {
+                selected: 0,
+                filter: Default::default(),
+            };
             app.apply_menu_release(release(reply.clone()), window, cx)
         })
     });

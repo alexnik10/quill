@@ -8,7 +8,7 @@
 #   quill-source-tgcalls-<commit>.tar.xz           tgcalls at the commit libquill_calls is
 #                                                  built from (scripts/build-tgcalls.sh)
 #   quill-source-dav1d-<tag>.tar.xz                dav1d (BSD-2-Clause), linked into the
-#                                                  Linux and Windows libavcodec
+#                                                  libavcodec of every package
 #                                                  (scripts/dav1d.sh)
 #   LGPL-SOURCES.txt                               exact URLs, commits and the written offer
 #
@@ -74,7 +74,7 @@ FFmpeg $FFMPEG_TAG (LGPL-2.1-or-later), all packages
   Archive: quill-source-ffmpeg-$FFMPEG_TAG.tar.xz
   Built unmodified by scripts/build-ffmpeg.sh in the Quill tree; the exact
   configure line is in licenses/ffmpeg/FFMPEG-SOURCE.txt inside each package.
-  The Linux and Windows libavcodec also contains dav1d $DAV1D_TAG (BSD-2-Clause),
+  The libavcodec of every package (Linux, macOS, Windows) also contains dav1d $DAV1D_TAG (BSD-2-Clause),
   linked statically and built unmodified by scripts/dav1d.sh.
   Source:  https://code.videolan.org/videolan/dav1d/-/tree/$DAV1D_TAG  (commit $DAV1D_COMMIT)
   Archive: quill-source-dav1d-$DAV1D_TAG.tar.xz

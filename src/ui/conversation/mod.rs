@@ -363,7 +363,14 @@ impl QuillApp {
                 let restricted = self.composer_restriction().is_some();
                 match (chat, topic) {
                     (Some(c), Some(t)) => {
-                        c.can_post() && !t.is_closed && c.can_send_basic_messages() && !restricted
+                        // The group's default rights bind members, not its
+                        // owner and admins (`SendRights::exempt`).
+                        let writes = c.can_send_basic_messages()
+                            || self
+                                .open_send_rights()
+                                .is_some_and(|rights| rights.exempt());
+                        let closed = session.is_some_and(|s| s.topic_closed_to_viewer(c.id, &t));
+                        c.can_post() && !closed && writes && !restricted
                     }
                     // Saved sublists and tag filters are read-only views.
                     (Some(_), None) if self.saved_readonly() => false,

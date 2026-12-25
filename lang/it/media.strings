@@ -455,7 +455,6 @@
 "qll_media_reposted_story" = "Storia ripubblicata";
 "qll_media_request_already_in_flight" = "Sto ancora elaborando l'ultima modifica…";
 "qll_media_requests_access_to_set_your" = "{bot_name} richiede l'accesso per impostare il tuo stato emoji. Potrai revocare questo accesso nella pagina del profilo di {bot_name_2}.";
-"qll_media_resolving" = "Ricerca di @{username}…";
 "qll_media_restart_bot" = "Riavvia bot";
 "qll_media_result" = "Risultato";
 "qll_media_resume" = "Riprendi";

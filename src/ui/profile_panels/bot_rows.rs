@@ -6,6 +6,7 @@
 
 use crate::ui::app::QuillApp;
 use crate::ui::pressable::action_row;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::{TestSupportExt, *};
@@ -184,8 +185,14 @@ impl QuillApp {
             self.open_user_chat(user_id, window, cx);
             return;
         };
+        let held = command.to_string();
+        if self.hold_move(MoveTo::Chat(chat_id), cx, move |this, window, cx| {
+            this.send_profile_bot_command(user_id, &held, window, cx)
+        }) {
+            return;
+        }
         self.select_listed_chat(chat_id, window, cx);
-        self.send_command_text(chat_id, &format!("/{command}"), cx);
+        self.send_command_text(chat_id, &format!("/{command}"), None, cx);
     }
 
     /// Bot Privacy Policy: the published link, else `/privacy`, else the
@@ -238,7 +245,16 @@ impl QuillApp {
             cx.notify();
             return;
         }
-        match self.listed_private_chat(user_id) {
+        let listed = self.listed_private_chat(user_id);
+        // A bot's private chat has the bot's id; one not listed yet opens in
+        // the main window.
+        let to = MoveTo::Chat(listed.unwrap_or(ChatId(user_id)));
+        if self.hold_move(to, cx, move |this, window, cx| {
+            this.toggle_bot_block(user_id, blocked, window, cx)
+        }) {
+            return;
+        }
+        match listed {
             Some(chat_id) => {
                 self.unblock_peer(chat_id, true, cx);
                 self.select_listed_chat(chat_id, window, cx);

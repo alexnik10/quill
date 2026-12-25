@@ -155,10 +155,11 @@ for the 512 px sticker), counted against the sticker cache's byte budget.
 
 ## Not covered
 
-- macOS release builds ship no FFmpeg (AVPlayer plays video there,
-  `codex-video-cross-platform.md`), so on macOS video stickers still need a
-  system `ffmpeg` with libvpx, as before. Bundling the FFmpeg libraries in
-  `Quill.app` would remove that and is a packaging change of its own.
+- When this was written macOS release builds shipped no FFmpeg, so video
+  stickers there needed a system `ffmpeg` with libvpx. `Quill.app` now ships
+  the FFmpeg libraries and the shim
+  ([claude-av1-video-1729.md](claude-av1-video-1729.md)) and decodes them in
+  process.
 - Not run on real Windows or Linux desktops. The Windows job builds the DLL
   but runs no decoder tests (that workflow is changed by #859, so this PR
   leaves it alone).

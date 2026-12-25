@@ -13,6 +13,10 @@ use quill::telegram::envelope::ChatDraft;
 pub(super) struct DraftClear {
     pub(super) chat_id: ChatId,
     pub(super) sent: Option<String>,
+    /// TDLib held a draft when a send that does not clear it (media, a
+    /// recording) took the composer: the ack's clear goes out even though
+    /// the local copy went with the send.
+    pub(super) left_on_server: bool,
     stage: ClearStage,
 }
 
@@ -110,8 +114,15 @@ impl DraftClear {
         Self {
             chat_id,
             sent,
+            left_on_server: false,
             stage: ClearStage::Unasked,
         }
+    }
+
+    /// [`Self::left_on_server`].
+    pub(super) fn leaving(mut self, left_on_server: bool) -> Self {
+        self.left_on_server = left_on_server;
+        self
     }
 
     /// The whole composer's clear, held for a recording until its file is

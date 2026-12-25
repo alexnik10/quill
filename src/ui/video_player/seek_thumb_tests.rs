@@ -259,3 +259,40 @@ fn partial_stream_recovers_after_early_hover_and_never_wakes_downloader() {
     );
     assert_eq!(wakes.load(Ordering::SeqCst), 0);
 }
+
+/// AVFoundation has no decoder for AV1 before the M3, and while a clip
+/// downloads it could only answer "not there yet".
+#[cfg(target_os = "macos")]
+#[test]
+fn a_downloading_av1_clip_gets_a_preview() {
+    if !quill::video_decode::available() {
+        return;
+    }
+    let path = fixture("clip-av1-aac.mp4");
+    let total = std::fs::metadata(&path).expect("fixture").len();
+    let stream = quill::video_stream::StreamBuffer::new(quill::ids::FileId(1), total, "video/mp4");
+    let prefix = total - 200;
+    stream.on_file_update(&quill::telegram::envelope::ParsedFile {
+        id: quill::ids::FileId(1),
+        size: total as i64,
+        expected_size: total as i64,
+        remote_unique_id: "r".into(),
+        local: quill::telegram::envelope::LocalFileState::from_parts(
+            path.to_str().expect("utf8 path"),
+            true,
+            true,
+            false,
+            prefix as i64,
+        )
+        .with_prefix(0, prefix as i64),
+    });
+    let mut decoder = BackendDecoder::new(SeekThumbSource::Stream(stream));
+    let outcome = decoder.decode(ThumbRequest {
+        request: RequestId(1),
+        bucket_ms: 0,
+        duration_secs: 1.5,
+        max_px: (160, 90),
+        turns: 0,
+    });
+    assert!(matches!(outcome, ThumbOutcome::Frame(_)));
+}

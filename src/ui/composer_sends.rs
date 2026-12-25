@@ -1,6 +1,6 @@
 //! The next send's choices, kept per account, chat and topic: the
 //! attachment tray and its options, the schedule and the link preview
-//! choice, plus each chat's "send silently" override. The composer reads
+//! choice. The composer reads
 //! the entry for the open chat on every render, so opening another chat
 //! (or account) by any path shows that chat's entry and nothing chosen
 //! elsewhere goes with its messages
@@ -17,6 +17,7 @@
 use super::app::QuillApp;
 use super::composer::LeftSend;
 use super::composer::edit_picture::ParkedSave;
+use super::composer::kept_edit::KeptEdit;
 use super::composer_state::{DraftClear, Reservation};
 use quill::composer::{
     AttachmentId, ComposerAttachment, ComposerScheduling, DraftKey, LinkPreviewChoice,
@@ -289,10 +290,6 @@ pub(crate) struct TrayItem {
 struct AccountSends {
     /// Keyed like the text draft (tdesktop's `Data::DraftKey`).
     slots: HashMap<DraftKey, PendingSend>,
-    /// "Send silently" chosen against the chat's
-    /// `default_disable_notification`, per chat (tdesktop's silent toggle
-    /// is the channel's own setting).
-    silent: HashMap<ChatId, bool>,
     /// The sends whose acknowledgement clears their slot's draft, one per
     /// slot, whichever window sent them (a slot is one chat and topic of
     /// this account). An entry goes with its ack; a newer send of the slot
@@ -304,6 +301,9 @@ struct AccountSends {
     /// Saves of edits whose bar went away while their file was read
     /// (`composer/edit_picture.rs`); each goes when its file was read.
     parked: Vec<ParkedSave>,
+    /// Edits of chats the view left, one per slot, until it shows them
+    /// again (tdesktop `setLocalEditDraft`).
+    edits: HashMap<DraftKey, KeptEdit>,
 }
 
 /// How many left sends an account keeps waiting; an older one is forgotten.
@@ -312,10 +312,10 @@ const KEPT_LEFT_SENDS: usize = 8;
 impl AccountSends {
     fn is_empty(&self) -> bool {
         self.slots.is_empty()
-            && self.silent.is_empty()
             && self.draft_clears.is_empty()
             && self.left_sends.is_empty()
             && self.parked.is_empty()
+            && self.edits.is_empty()
     }
 }
 
@@ -341,6 +341,17 @@ impl ComposerSends {
         let claim = Reservation::new();
         self.set_draft_clear(slot, Some(DraftClear::reserved(chat, claim.clone())));
         claim
+    }
+
+    /// [`DraftClear::left_on_server`] for the slot's clear.
+    pub(super) fn note_draft_left_on_server(&mut self, slot: &SendSlot, held: bool) {
+        if let Some(clear) = self
+            .accounts
+            .get_mut(&slot.account)
+            .and_then(|account| account.draft_clears.get_mut(&slot.draft))
+        {
+            clear.left_on_server = held;
+        }
     }
 
     /// The recording `claim` was sent as `request`: its clear waits for the
@@ -386,6 +397,40 @@ impl ComposerSends {
         self.accounts
             .get(account)
             .map_or(&[], |sends| sends.parked.as_slice())
+    }
+
+    pub(super) fn keep_edit(&mut self, slot: SendSlot, edit: KeptEdit) {
+        self.accounts
+            .entry(slot.account)
+            .or_default()
+            .edits
+            .insert(slot.draft, edit);
+    }
+
+    pub(super) fn take_kept_edit(&mut self, slot: &SendSlot) -> Option<KeptEdit> {
+        let edit = self
+            .accounts
+            .get_mut(&slot.account)?
+            .edits
+            .remove(&slot.draft)?;
+        self.drop_if_empty(&slot.account);
+        Some(edit)
+    }
+
+    /// The kept edits whose Save is out, with the request each waits for.
+    pub(super) fn kept_edits_sending(&self) -> Vec<(SendSlot, RequestId)> {
+        self.accounts
+            .iter()
+            .flat_map(|(account, sends)| {
+                sends.edits.iter().filter_map(|(draft, edit)| {
+                    let slot = SendSlot {
+                        account: account.clone(),
+                        draft: *draft,
+                    };
+                    Some((slot, edit.sending()?))
+                })
+            })
+            .collect()
     }
 
     pub(super) fn parked_mut(&mut self, account: &AccountKey) -> &mut Vec<ParkedSave> {
@@ -517,31 +562,6 @@ impl ComposerSends {
             .flat_map(|account| account.slots.values())
             .flat_map(|send| send.attachments.iter())
             .any(|attachment| attachment.path == path)
-    }
-
-    pub(super) fn silent_override(&self, account: &AccountKey, chat_id: ChatId) -> Option<bool> {
-        self.accounts.get(account)?.silent.get(&chat_id).copied()
-    }
-
-    pub(super) fn set_silent(
-        &mut self,
-        account: &AccountKey,
-        chat_id: ChatId,
-        silent: bool,
-        chat_default: bool,
-    ) {
-        if silent == chat_default {
-            if let Some(sends) = self.accounts.get_mut(account) {
-                sends.silent.remove(&chat_id);
-            }
-            self.drop_if_empty(account);
-        } else {
-            self.accounts
-                .entry(account.clone())
-                .or_default()
-                .silent
-                .insert(chat_id, silent);
-        }
     }
 
     /// A send of `slot` was made: its ack clears the slot's draft. `None`
@@ -884,6 +904,9 @@ impl QuillApp {
         };
         if saw_logging_out || session_ended(prev, &session.auth) {
             let account = session.account.clone();
+            if let Some(session) = self.session_mut() {
+                session.sync.forget_silent_choices(&account);
+            }
             self.forget_account_sends(&account);
         }
     }
@@ -930,15 +953,10 @@ impl QuillApp {
     }
 
     /// Whether a send to `chat_id` of the account on screen goes without
-    /// sound: the user's "send silently" choice for that chat, else its
-    /// `default_disable_notification`.
+    /// sound (`UpdatesSync::sends_silent`, which the driver also applies).
     pub(in crate::ui) fn chat_sends_silent(&self, chat_id: ChatId) -> bool {
-        let Some(account) = self.session().map(|session| &session.account) else {
-            return false;
-        };
-        self.composer_sends
-            .silent_override(account, chat_id)
-            .unwrap_or_else(|| self.chat_default_silent(chat_id))
+        self.session()
+            .is_some_and(|session| session.sync.sends_silent(&session.account, chat_id.0))
     }
 
     /// Flip "send silently" for the open chat; stays until flipped back.
@@ -946,15 +964,11 @@ impl QuillApp {
         let Some(slot) = self.send_slot() else {
             return;
         };
-        let chat_id = ChatId(slot.draft.chat_id);
         let next = !self.composer_effective_silent();
-        let chat_default = self.chat_default_silent(chat_id);
-        self.composer_sends
-            .set_silent(&slot.account, chat_id, next, chat_default);
-    }
-
-    fn chat_default_silent(&self, chat_id: ChatId) -> bool {
-        self.session()
-            .is_some_and(|session| session.sync.is_default_silent(chat_id.0))
+        if let Some(session) = self.session_mut() {
+            session
+                .sync
+                .choose_silent(&slot.account, slot.draft.chat_id, next);
+        }
     }
 }

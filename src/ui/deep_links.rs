@@ -12,6 +12,7 @@ use super::chat_window::AskWaits;
 use super::links_state::{PendingOpen, QueuedLink, ResolvedLink, ResolvedStep};
 use super::shell::{DialogKind, QuillShell};
 use super::*;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
@@ -437,6 +438,20 @@ impl QuillApp {
         // tdesktop's `resolveBoostState` it does not open the channel.
         if matches!(action, DeepLinkAction::OpenChannelBoost { .. }) {
             self.open_boost_box_for(chat_id, cx);
+            return;
+        }
+        if self.leaves_recording(MoveTo::Chat(chat_id)) {
+            let action = action.clone();
+            self.ask_about_recording(
+                Box::new(move |this, window, cx| {
+                    this.open_deep_link_chat_now(chat_id, &action, flow, window, cx);
+                }),
+                // "Keep" ends the inline button's trip to this chat.
+                Some(Box::new(move |this, _| {
+                    drop(this.take_waiting_inline_return(chat_id));
+                })),
+                cx,
+            );
             return;
         }
         let (text, reply, now_ms) = self.leaving_draft_parts(cx);

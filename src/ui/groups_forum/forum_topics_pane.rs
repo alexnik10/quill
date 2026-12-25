@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::ui::history_state::ForumPeek;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::menu::PopupMenu;
+use quill::ids::TopicId;
 use quill::lang::{keys, tr, trn};
 
 impl QuillApp {
@@ -324,6 +326,15 @@ impl QuillApp {
     /// Phase 5.1: select a forum topic (live: `searchChatMessages` with
     /// `topic_id`; demo: the seeded session takes it directly).
     pub(in crate::ui) fn select_topic_ui(&mut self, forum_topic_id: i32, cx: &mut Context<Self>) {
+        if let Some(chat_id) = self.open_chat_id()
+            && self.hold_move(
+                MoveTo::Topic(chat_id, TopicId::forum(forum_topic_id)),
+                cx,
+                move |this, _, cx| this.select_topic_ui(forum_topic_id, cx),
+            )
+        {
+            return;
+        }
         // The composer belongs to the slot being left (the chat's "All"
         // view or the previous topic): save it there, then restore the new
         // topic's draft once the switch is done.
@@ -357,6 +368,11 @@ impl QuillApp {
 
     /// Phase 5.1: leave the topic view, back to the forum's topic list.
     pub(in crate::ui) fn deselect_topic_ui(&mut self, cx: &mut Context<Self>) {
+        if self.hold_move(MoveTo::Elsewhere, cx, |this, _, cx| {
+            this.deselect_topic_ui(cx)
+        }) {
+            return;
+        }
         self.flush_leaving_draft(cx);
         if let Some(live) = self.live.as_mut() {
             live.driver.deselect_topic();

@@ -44,6 +44,7 @@ jobs:
           brew list meson >/dev/null 2>&1 || brew install meson
           brew list ninja >/dev/null 2>&1 || brew install ninja
           brew list nasm >/dev/null 2>&1 || brew install nasm
+          brew list pkgconf >/dev/null 2>&1 || brew install pkgconf
       - name: restore OpenSSL build
         id: openssl-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0, SHA-pinned
@@ -89,6 +90,6 @@ jobs:
           QUILL_TDJSON_PATH: ${{ github.workspace }}/native/prefix/lib/libtdjson.dylib
         run: |
           bash scripts/macos-package-smoke.sh
-          for lib in libtdjson.dylib libquill_calls.dylib libssl.3.dylib libcrypto.3.dylib; do
+          for lib in libtdjson.dylib libquill_calls.dylib libquillvideo.dylib libssl.3.dylib libcrypto.3.dylib; do
             test -f "dist/Quill.app/Contents/Frameworks/$lib" || { echo "missing Frameworks/$lib" >&2; exit 1; }
           done

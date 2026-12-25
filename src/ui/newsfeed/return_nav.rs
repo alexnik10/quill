@@ -8,6 +8,7 @@ use super::super::newsfeed_state::{
     NewsfeedReturnPoint, NewsfeedSavedSearch, NewsfeedScreen, PendingNewsfeedScroll,
     ViewModeTransition,
 };
+use crate::ui::recording_leave::MoveTo;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
@@ -79,6 +80,11 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.chat_ui.newsfeed_return.is_some()
+            && self.hold_move(MoveTo::Elsewhere, cx, Self::return_to_newsfeed)
+        {
+            return;
+        }
         let Some(ret) = self.chat_ui.newsfeed_return.take() else {
             return;
         };

@@ -778,7 +778,8 @@ Section 6 built, on `claude/sm-chat-scope`.
 - **`ChatUi`** (`src/ui/chat_ui_state.rs`): one value for the chat the
   view shows, a boxed field of `OnScreen` and of every `WindowSlot`.
   `enter_chat_ui` replaces it when the chat changes, carrying a reply or
-  edit aimed at the next chat; `leave_chat_ui` drops it; `sync_chat_ui`
+  edit aimed at the next chat; `leave_chat_ui` drops the value (an edit
+  in it is kept for its draft slot, `composer/kept_edit.rs`); `sync_chat_ui`
   at the top of `frame_upkeep` catches a chat changed by a path that
   skipped both. `dismiss_cross_chat_state` is gone. Fields:
   `rich_editor_open`, `send_as_open`, `link_popup`, the reply and edit
@@ -925,8 +926,9 @@ those structs the screen's.
   moves. The steps were planned on the old account's tree.
 - **`ChatUi` by topic.** It carries the topic too. In the same chat,
   another topic gets a fresh value. A pending reply carries over, as a
-  reply carried into another chat already does, but the edit is dropped:
-  it belonged to a message of the old topic.
+  reply carried into another chat already does, but the edit does not: it
+  belongs to a message of the old topic, is kept under that topic's draft
+  slot and comes back with it.
 - **Owner keys for caches.** `players.emoji_plays` is
   `OwnedBy<EmojiPlays>` (`src/ids.rs`), which resets when the account
   asking differs. `InlineVideos` records its owner and clears its players

@@ -7,6 +7,7 @@
 //! loaded on demand when the call came in) and answers there.
 
 use super::*;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::shell::{DialogKind, QuillShell};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
@@ -225,6 +226,10 @@ impl QuillApp {
         let Some(account) = self.background_ring_account().cloned() else {
             return;
         };
+        // The call keeps ringing while the recording is asked about.
+        if self.hold_move(MoveTo::Account, cx, Self::answer_background_call) {
+            return;
+        }
         // Its OS "Incoming call" notification goes with the ring: an
         // answer from the lock card (or the prompt) leaves no stale toast.
         self.end_background_ring(cx);

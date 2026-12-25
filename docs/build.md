@@ -54,11 +54,11 @@ cargo test --no-default-features
 cargo build --features ui --release
 ```
 
-On macOS, `bash scripts/macos-package-smoke.sh` copies the binary into `dist/Quill.app`. Nested `libtdjson` is included only when `QUILL_TDJSON_PATH` points at a locally built library (see `docs/native-bundle.md`); its OpenSSL dylibs are bundled automatically and `scripts/check-bundle-macho.sh` fails the step if anything references a non-system absolute path. `QUILL_BIN=<path>` skips the cargo build and packages an existing binary. With `vendor/quill-calls/lib/libquill_calls.dylib` (`scripts/build-tgcalls.sh`, which needs `cmake`, `meson`, `ninja`, and `nasm` to build Opus 1.6.1 DRED, dav1d 1.5.5, tg_owt, and tgcalls) the script also ships the call library in `Contents/Frameworks`, with the FFmpeg dylibs (`vendor/ffmpeg/prefix`) and OpenSSL (`OPENSSL_ROOT_DIR`) it links.
+On macOS, `bash scripts/macos-package-smoke.sh` copies the binary into `dist/Quill.app`. Nested `libtdjson` is included only when `QUILL_TDJSON_PATH` points at a locally built library (see `docs/native-bundle.md`); its OpenSSL dylibs are bundled automatically and `scripts/check-bundle-macho.sh` fails the step if anything references a non-system absolute path. `QUILL_BIN=<path>` skips the cargo build and packages an existing binary. With `vendor/quill-calls/lib/libquill_calls.dylib` (`scripts/build-tgcalls.sh`, which needs `cmake`, `meson`, `ninja`, and `nasm` to build Opus 1.6.1 DRED, dav1d 1.5.5, tg_owt, and tgcalls) the script also ships the call library in `Contents/Frameworks`, with the FFmpeg dylibs (`vendor/ffmpeg/prefix`) and OpenSSL (`OPENSSL_ROOT_DIR`) it links. With `vendor/ffmpeg/prefix/lib/libquillvideo.dylib` (`scripts/build-ffmpeg.sh`, which needs `meson`, `ninja` and `pkg-config` for dav1d: `brew install meson ninja pkgconf`) it also ships the video decoder for what AVFoundation can't play (AV1 before the M3, [claude-av1-video-1729.md](decisions/claude-av1-video-1729.md)) and checks that the packaged app decodes the AV1 test clip.
 
 ## Linux package
 
-`bash scripts/linux-package.sh` (after `cargo build --release --features ui`, `scripts/build-tdlib.sh`, `scripts/build-ffmpeg.sh`, `scripts/build-tgcalls.sh`) writes `dist/linux/quill-linux-<arch>/` and `quill-linux-<arch>-bundle.tar.gz` (`x86_64` or `aarch64`, the build machine's CPU): `quill` plus `lib/` (tdjson, the call library libquill_calls, FFmpeg, bundled OpenSSL 3), RUNPATH `$ORIGIN/lib`, a `.desktop` file, icon, `install.sh` and a README. `scripts/check-bundle-elf.sh <dir>` fails if any ELF needs a library that is neither bundled nor an allowed system library. Needs `patchelf`. `build-ffmpeg.sh` also needs `meson`, `ninja` and `nasm` for dav1d (AV1, [claude-av1-video-1729.md](decisions/claude-av1-video-1729.md)). The CI `linux-package` job runs all of this with the libquill_calls the `quill-calls` workflow built earlier in the run, and uploads the tarball. Details: `docs/decisions/codex-linux-package.md`.
+`bash scripts/linux-package.sh` (after `cargo build --release --features ui`, `scripts/build-tdlib.sh`, `scripts/build-ffmpeg.sh`, `scripts/build-tgcalls.sh`) writes `dist/linux/quill-linux-<arch>/` and `quill-linux-<arch>-bundle.tar.gz` (`x86_64` or `aarch64`, the build machine's CPU): `quill` plus `lib/` (tdjson, the call library libquill_calls, FFmpeg, bundled OpenSSL 3), RUNPATH `$ORIGIN/lib`, a `.desktop` file, icon, `install.sh` and a README. `scripts/check-bundle-elf.sh <dir>` fails if any ELF needs a library that is neither bundled nor an allowed system library. Needs `patchelf`. `build-ffmpeg.sh` also needs `meson`, `ninja`, `pkg-config` and `nasm` for dav1d (AV1, [claude-av1-video-1729.md](decisions/claude-av1-video-1729.md)). The CI `linux-package` job runs all of this with the libquill_calls the `quill-calls` workflow built earlier in the run, and uploads the tarball. Details: `docs/decisions/codex-linux-package.md`.
 
 ## Windows package
 
@@ -105,8 +105,10 @@ The package is a flat directory: `quill.exe` plus the DLLs beside it. Everything
   64 KiB or more (video pictures, not glyphs). The analysis script
   summarises both; the NV12 before/after run is in
   `docs/decisions/video-player-nv12.md`.
-- `QUILL_VIDEO_BACKEND=ffmpeg` (macOS, development) plays through the
-  bundled FFmpeg shim instead of AVPlayer, the path Linux and Windows use.
+- `QUILL_VIDEO_BACKEND=ffmpeg` (macOS, development) plays every video
+  through the bundled FFmpeg shim, the path Linux and Windows use. Without
+  it macOS uses AVPlayer and only hands over a video AVFoundation can't
+  decode (`src/ui/video_player/system_first.rs`).
 - `QUILL_LIVE_BGRA=1` (demo-capture builds, macOS and Windows) shows live
   pictures as BGRA images instead of NV12 surfaces, the path Linux uses
   and the one a refused surface falls back to

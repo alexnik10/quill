@@ -3,7 +3,9 @@
 //! (`docs/decisions/video-player-core.md`).
 //!
 //! - macOS: AVPlayer decodes in hardware ([`backend_avplayer`]); pictures
-//!   are GPU pixel buffers drawn through GPUI's `surface`.
+//!   are GPU pixel buffers drawn through GPUI's `surface`. A video macOS
+//!   says it can't decode here (AV1 before the M3, VP9 in WebM) is handed
+//!   to the FFmpeg shim, clip by clip ([`system_first`]).
 //! - Linux and Windows (and macOS with `QUILL_VIDEO_BACKEND=ffmpeg`): the
 //!   bundled FFmpeg shim ([`backend_ffmpeg`]); the decoder hands over NV12
 //!   and the DirectX (Windows) or wgpu (Linux) renderer converts it on the
@@ -31,12 +33,17 @@ mod live_follow;
 mod live_picture;
 #[cfg(any(not(target_os = "macos"), test))]
 mod live_surface;
+mod open;
 mod open_wait;
 pub(super) mod pacing;
 mod picture;
 mod rotate;
 pub(crate) mod seek_thumb;
 pub(crate) mod surface;
+#[cfg(any(target_os = "macos", test))]
+mod system_first;
+#[cfg(target_os = "macos")]
+mod system_video;
 mod trace;
 mod transport;
 use trace::{picture_trace_line, trace_rate};
@@ -62,6 +69,10 @@ pub(crate) use live_follow::{follow_live_feed, follow_live_slot, shows_feed};
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 pub(crate) use live_picture::{bgra_only, take_made_images};
+#[cfg(test)]
+use open::gif_player_from;
+pub(crate) use open::{decodes_in_process, plays_gif_files};
+use open::{open_backend, open_stream_backend};
 pub(crate) use picture::Picture;
 pub(crate) use picture::SurfaceHandle;
 use picture::turn;
@@ -209,6 +220,18 @@ trait Backend {
     fn replace_refused(&mut self, _now: Instant) -> Option<Picture> {
         None
     }
+    /// The clip moved to another decoder since the last [`Self::on_open`],
+    /// whose open is the one to wait for now.
+    fn handed_over(&self) -> bool {
+        false
+    }
+    /// The system's player gave the clip up to the in-process decoder.
+    fn fell_back(&self) -> bool {
+        false
+    }
+    /// The clip's size as its message gives it, for a file the player can't
+    /// read it from.
+    fn expect_size(&mut self, _size: (u32, u32)) {}
 }
 
 /// The player. Cheap to clone (a shared handle); the clip stops when the
@@ -397,6 +420,19 @@ impl VideoPlayer {
         let result = f(backend.as_mut());
         self.0.backend.set(Some(backend));
         Some(result)
+    }
+
+    /// Whether this clip went to the in-process decoder because the
+    /// system's player could not decode it ([`decodes_in_process`] says it
+    /// for every clip).
+    pub(crate) fn fell_back(&self) -> bool {
+        self.with_backend(|backend| backend.fell_back()) == Some(true)
+    }
+
+    /// Tell the backend the size the clip's message gives
+    /// ([`Backend::expect_size`]); before it is first polled.
+    pub(crate) fn expect_size(&self, size: (u32, u32)) {
+        self.with_backend(|backend| backend.expect_size(size));
     }
 
     fn with_inner<R>(&self, f: impl FnOnce(&mut Inner) -> R) -> Option<R> {
@@ -904,80 +940,6 @@ impl Drop for Inner {
         let images = [self.turned_image.take(), self.orphan.take()];
         super::image_budget::retire_all(images.into_iter().flatten());
     }
-}
-
-/// The backend for this file: a still first picture in screenshot
-/// captures; AVPlayer on macOS (unless `QUILL_VIDEO_BACKEND=ffmpeg`); the
-/// FFmpeg shim elsewhere.
-fn open_backend(path: &Path, purpose: Purpose) -> Result<Box<dyn Backend>, PlayerError> {
-    #[cfg(test)]
-    if let Some(backend) = tests::take_scripted_backend() {
-        return Ok(backend);
-    }
-    // Only capture builds render a still (a blocking decode of up to two
-    // seconds); the variable means nothing to other builds.
-    // `QUILL_DEMO_REAL_PLAYER=1` keeps the real backend in a capture, for
-    // playback and seek paths a still cannot exercise.
-    #[cfg(feature = "demo-capture")]
-    if std::env::var_os("QUILL_DEMO_CAPTURE").is_some()
-        && std::env::var_os("QUILL_DEMO_REAL_PLAYER").is_none()
-    {
-        return backend_still::StillBackend::open(path).map(|b| Box::new(b) as Box<dyn Backend>);
-    }
-    #[cfg(target_os = "macos")]
-    if !backend_ffmpeg::preferred_on_macos() {
-        return backend_avplayer::AvPlayerBackend::open(path)
-            .map(|b| Box::new(b) as Box<dyn Backend>);
-    }
-    backend_ffmpeg::FfmpegBackend::open(path, purpose).map(|b| Box::new(b) as Box<dyn Backend>)
-}
-
-fn open_stream_backend(
-    stream: Arc<quill::video_stream::StreamBuffer>,
-    purpose: Purpose,
-) -> Result<Box<dyn Backend>, PlayerError> {
-    #[cfg(test)]
-    if let Some(backend) = tests::take_scripted_backend() {
-        return Ok(backend);
-    }
-    #[cfg(feature = "demo-capture")]
-    if std::env::var_os("QUILL_DEMO_CAPTURE").is_some()
-        && std::env::var_os("QUILL_DEMO_REAL_PLAYER").is_none()
-    {
-        return backend_still::StillBackend::open_stream(stream)
-            .map(|b| Box::new(b) as Box<dyn Backend>);
-    }
-    #[cfg(target_os = "macos")]
-    if !backend_ffmpeg::preferred_on_macos() {
-        return backend_avplayer::AvPlayerBackend::open_stream(stream)
-            .map(|b| Box::new(b) as Box<dyn Backend>);
-    }
-    backend_ffmpeg::FfmpegBackend::open_stream(stream, purpose)
-        .map(|b| Box::new(b) as Box<dyn Backend>)
-}
-
-/// Whether pictures are decoded in software into BGRA images in this
-/// process (FFmpeg): inline tiles then decode at their own size, leave
-/// clips above 1080p still and share a memory budget. AVPlayer decodes in
-/// hardware into buffers of its own.
-pub(crate) fn decodes_in_process() -> bool {
-    cfg!(not(target_os = "macos")) || backend_ffmpeg::preferred_on_macos()
-}
-
-/// Whether a `.gif` file can play through the player: only through FFmpeg
-/// (AVPlayer does not read GIF).
-pub(crate) fn plays_gif_files() -> bool {
-    if cfg!(target_os = "macos") {
-        return backend_ffmpeg::preferred_on_macos();
-    }
-    gif_player_from(quill::video_decode::available_now())
-}
-
-/// Only a finished load: a GIF opened while the shim still loads plays in
-/// process, which every GIF can, instead of failing later in a player
-/// whose shim turns out to be missing.
-fn gif_player_from(loaded: Option<bool>) -> bool {
-    loaded == Some(true)
 }
 
 /// A process-unique player id (the `QUILL_TRACE_VIDEO` column).

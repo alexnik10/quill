@@ -89,6 +89,7 @@ jobs:
           brew list meson >/dev/null 2>&1 || brew install meson
           brew list ninja >/dev/null 2>&1 || brew install ninja
           brew list nasm >/dev/null 2>&1 || brew install nasm
+          brew list pkgconf >/dev/null 2>&1 || brew install pkgconf
       - name: restore OpenSSL build
         id: openssl-cache
         if: runner.os == 'macOS'

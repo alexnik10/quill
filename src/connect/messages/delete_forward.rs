@@ -179,6 +179,9 @@ impl<S: JsonSender> ConnectDriver<S> {
             draft.remove_caption,
             options,
         );
+        // Silent for a chat whose messages go without sound, as any send
+        // (tdesktop `ShareBox`, `ApiWrap::forwardMessages`).
+        let json = self.silenced(dest, json);
         match self.sender.send_json(&json) {
             Ok(()) => Ok(extra),
             Err(err) => {

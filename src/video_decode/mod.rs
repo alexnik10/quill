@@ -24,10 +24,12 @@ mod clock;
 mod decode_loop;
 mod decoding;
 mod failure;
-pub use failure::{FailureCause, PlaybackError, failure_cause};
+pub use failure::{FailureCause, PlaybackError, failure_cause, no_decoder_error};
 mod presenting;
 mod waiting;
 use presenting::Presenting;
+mod library_path;
+pub(crate) use library_path::library_candidates;
 #[cfg(not(target_arch = "wasm32"))]
 mod ffi;
 #[cfg(target_arch = "wasm32")]

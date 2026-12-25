@@ -96,7 +96,14 @@ impl QuillApp {
         sendable: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let kind = self.send_button_kind_now(can_record, sendable);
+        // While a message records here the button is the recording's Send
+        // (tdesktop `SendButton::Type::Send`), with no send menu.
+        let recording = self.recording_message_here();
+        let kind = match self.send_button_kind_now(can_record, sendable) {
+            SendButtonKind::Slowmode => SendButtonKind::Slowmode,
+            _ if recording => SendButtonKind::Send,
+            kind => kind,
+        };
         let wait = self.slow_mode_wait_secs();
         if wait.is_some() {
             // The countdown on the button changes every second, while it
@@ -170,14 +177,16 @@ impl QuillApp {
             })
             .child(glyphs)
             .on_click(cx.listener(move |this, _, window, cx| {
-                if kind.submits() {
+                if this.recording_message_here() {
+                    this.send_recording(window, cx);
+                } else if kind.submits() {
                     this.submit_from_send_button(SendOnce::default(), window, cx);
                 } else {
                     this.start_recording(cx);
                 }
             }));
 
-        if kind.has_send_menu() {
+        if kind.has_send_menu() && !recording {
             // Right-click: send options (silent, schedule, link preview)
             // and, in a chat with a user, the effect picker
             // (`send_effects`).

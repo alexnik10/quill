@@ -611,6 +611,7 @@
 "qll_ops_send_now" = "立即发送";
 "qll_ops_send_the_code_again" = "重新发送验证码";
 "qll_ops_send_to_bot" = "发送给机器人";
+"qll_ops_scheduled_failed" = "发送失败";
 "qll_ops_send_when_online" = "在线时发送";
 "qll_ops_send_without_sound" = "无声发送";
 "qll_ops_sending" = "正在发送…";

@@ -22,6 +22,7 @@ use super::app::{ChatListFilter, QuillApp};
 use super::chat_list_pick::Pick;
 use super::chat_row::{ChatListItem, chat_row_height};
 use crate::ui::chat_list_state::SidebarTab;
+use crate::ui::recording_leave::MoveTo;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -766,6 +767,9 @@ impl QuillApp {
     /// Close the open chat and give the list the keyboard (Escape in the
     /// chat, and the one-column back button).
     pub(super) fn back_to_chat_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hold_move(MoveTo::Elsewhere, cx, Self::back_to_chat_list) {
+            return;
+        }
         if let Some(chat) = self.session().and_then(|s| s.open_chat_id()) {
             // The closed chat's row becomes the selection (tdesktop
             // keeps `_selected` on it), the one state the list paints

@@ -195,10 +195,7 @@ pub(super) static ESC_LAYERS: &[EscLayer] = &[
     layer!(
         "record-discard-confirm",
         |app| app.recording.discard_confirming() && app.recording_here(),
-        |app, _, cx| {
-            app.recording.set_discard_confirming(false);
-            cx.notify();
-        }
+        |app, _, cx| app.keep_recording(cx)
     ),
     layer!("recording", |app| app.recording_here(), |app, _, cx| {
         if app.recording.locked() {

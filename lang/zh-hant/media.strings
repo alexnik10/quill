@@ -456,7 +456,6 @@
 "qll_media_reposted_story" = "轉傳來的動態";
 "qll_media_request_already_in_flight" = "上一個改動還在處理…";
 "qll_media_requests_access_to_set_your" = "{bot_name} 要求設定你的表情符號狀態。你可以在 {bot_name_2} 的個人資料頁面收回這項權限。";
-"qll_media_resolving" = "正在尋找 @{username}…";
 "qll_media_restart_bot" = "重新啟動機器人";
 "qll_media_result" = "結果";
 "qll_media_resume" = "繼續";

@@ -8,7 +8,9 @@ viewer shelled out to an `ffmpeg` binary on `PATH` to extract PNG frames
 Linux and Windows the same players, in process, through a bundled FFmpeg —
 the decoder Telegram Desktop uses on every platform
 (`media/streaming/media_streaming_*.cpp`, `ffmpeg/ffmpeg_utility.cpp`).
-macOS keeps AVPlayer (hardware decode, already verified).
+macOS keeps AVPlayer (hardware decode, already verified). Since
+[claude-av1-video-1729.md](claude-av1-video-1729.md) the Mac package also
+ships the shim, for the videos AVFoundation can't decode.
 
 ## Options
 
@@ -60,7 +62,8 @@ video and audio streams (others `AVDISCARD_ALL`), and is built with
 - One script for Linux (gcc, nasm), Windows (MSYS2 UCRT64 MinGW-w64 gcc,
   nasm; `--enable-w32threads --disable-pthreads -static-libgcc` so the DLLs
   import only Windows system DLLs — `check-bundle-pe.ps1` enforces it) and
-  macOS (development only).
+  macOS (the Mac package ships it too; dav1d for AV1 was added later, see
+  [claude-av1-video-1729.md](claude-av1-video-1729.md)).
 - Output `vendor/ffmpeg/prefix` (git-ignored, like rlottie), including
   `share/quillvideo/` with `COPYING.LGPLv2.1`, FFmpeg's `LICENSE.md` and
   `FFMPEG-SOURCE.txt` (tag, commit, source URLs, the exact configure line).

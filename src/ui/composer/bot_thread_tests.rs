@@ -182,3 +182,38 @@ fn text_typed_while_the_thread_is_made_is_sent_with_it(cx: &mut TestAppContext) 
         assert_eq!(app.composer.read(cx).value().to_string(), "");
     });
 }
+
+/// The new thread takes the view along: a recording is asked about first.
+#[gpui_kit::test]
+fn a_new_bot_thread_waits_while_a_recording_is_asked_about(cx: &mut TestAppContext) {
+    use super::BotThreadStart;
+    let (app, mut vcx) = new_app(cx);
+    vcx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.composer
+                .update(cx, |input, cx| input.set_value("Plan a trip", window, cx));
+            app.submit_composer("Plan a trip".to_string(), Default::default(), window, cx);
+            // Recording by the time the thread's answer is taken.
+            app.hold_capture(
+                crate::ui::recording_state::CaptureMedia::Voice(
+                    quill::voice::VoiceCapture::preview(
+                        std::env::temp_dir().join("quill-bot-thread.ogg"),
+                        3,
+                        vec![4, 8],
+                    ),
+                ),
+                crate::ui::recording_state::CaptureFor::Message,
+            );
+        });
+    });
+    crate::ui::recording_leave_tests::assert_asks(&app, &mut vcx);
+    app.read_with(&vcx, |app, _| {
+        let session = app.session().expect("session");
+        assert_eq!(session.open_forum_topic(), None, "the view stayed");
+    });
+    crate::ui::recording_leave_tests::click(&mut vcx, "keep-recording");
+    app.read_with(&vcx, |app, cx| {
+        assert!(matches!(app.chat_ui.bot_thread, BotThreadStart::Idle));
+        assert_eq!(app.composer.read(cx).value().as_ref(), "Plan a trip");
+    });
+}

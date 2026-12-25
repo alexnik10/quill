@@ -222,6 +222,23 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.send_draft(chat_id, topic, None, None, None).map(Some)
     }
 
+    /// [`Self::clear_draft_after_send`] for a send that left TDLib's draft
+    /// behind after the local copy went (media, a recording): there is
+    /// nothing local to look at, and TDLib is still told.
+    pub fn clear_draft_left_by_send(
+        &mut self,
+        chat_id: ChatId,
+        topic: DraftTopic,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if self.session.draft_is_dirty(chat_id, topic)
+            || !self.session.accepts_composer_draft(chat_id, topic)
+        {
+            return Ok(None);
+        }
+        self.cancel_pending_draft_of(chat_id);
+        self.send_draft(chat_id, topic, None, None, None).map(Some)
+    }
+
     /// The agent path sent the composer's text (the window never sends it
     /// itself): clear the slot's draft here and in TDLib. The debounced
     /// save of the typed text can land after the send, so this clears

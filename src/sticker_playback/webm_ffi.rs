@@ -1,15 +1,14 @@
 //! The WebM sticker decoder inside the runtime-loaded `quillvideo` library
 //! (`native/quillvideo/quillsticker.{h,c}`, built into the same library as
 //! the video player's shim by `scripts/build-ffmpeg.sh`). Looked up where
-//! `video_decode` finds that library: `QUILL_VIDEO_LIB`, next to the binary
-//! or in its `lib/`, or a development build under `vendor/ffmpeg/prefix`.
+//! `video_decode` finds that library (`video_decode/library_path.rs`).
 //! A library without the `qs_*` symbols (built before them) counts as not
 //! installed, and stickers fall back to the `ffmpeg` binary.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
     use std::ffi::{c_char, c_void};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::sync::Mutex;
 
     /// `QS_ABI_VERSION` in `quillsticker.h`.
@@ -50,29 +49,6 @@ mod native {
         close: CloseFn,
     }
 
-    /// Where the library may live, most specific first (as `video_decode`).
-    fn candidates() -> Vec<PathBuf> {
-        let name = crate::video_decode::library_name();
-        let mut out: Vec<PathBuf> = std::env::var_os("QUILL_VIDEO_LIB")
-            .map(PathBuf::from)
-            .into_iter()
-            .collect();
-        if let Some(dir) = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(Path::to_path_buf))
-        {
-            out.push(dir.join(name));
-            out.push(dir.join("lib").join(name));
-            out.push(dir.join("../Frameworks").join(name));
-            for ancestor in dir.ancestors() {
-                let prefix = ancestor.join("vendor/ffmpeg/prefix");
-                out.push(prefix.join("lib").join(name));
-                out.push(prefix.join("bin").join(name));
-            }
-        }
-        out
-    }
-
     fn load_library(path: &Path) -> Result<libloading::Library, libloading::Error> {
         #[cfg(windows)]
         {
@@ -93,7 +69,7 @@ mod native {
     impl Api {
         fn load() -> Result<Self, String> {
             let mut last = format!("{} not found", crate::video_decode::library_name());
-            for path in candidates() {
+            for path in crate::video_decode::library_candidates() {
                 if !path.is_file() {
                     continue;
                 }

@@ -281,9 +281,9 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSAl
 # Native video playback (AVPlayer → CVPixelBuffer → GPUI surface).
 objc2 = { version = "0.6", optional = true }
 objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSURL", "NSDictionary", "NSValue", "NSObject", "NSError", "NSArray", "NSData", "NSGeometry", "NSAttributedString", "NSRange", "NSLocale", "NSTimer", "NSDate", "NSKeyValueObserving", "NSSet", "NSIndexSet", "NSEnumerator", "NSBundle", "NSTextCheckingResult", "NSOrthography", "block2"] }
-objc2-av-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "dispatch2", "objc2-core-media", "objc2-core-video", "objc2-core-graphics", "AVPlayer", "AVPlayerItem", "AVPlayerItemOutput", "AVPlayerItemTrack", "AVAsset", "AVAssetTrack", "AVAssetImageGenerator", "AVAssetResourceLoader", "AVAudioProcessingSettings", "AVTime", "AVMediaFormat", "AVCaptureDevice", "block2"] }
+objc2-av-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "dispatch2", "objc2-core-media", "objc2-core-video", "objc2-core-graphics", "AVPlayer", "AVPlayerItem", "AVPlayerItemOutput", "AVPlayerItemTrack", "AVAsset", "AVAssetTrack", "AVAssetImageGenerator", "AVAssetResourceLoader", "AVAudioProcessingSettings", "AVTime", "AVMediaFormat", "AVCaptureDevice", "block2", "objc2-core-foundation"] }
 block2 = { version = "0.6", optional = true }
-objc2-core-media = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CMTime", "CMTimeRange", "CMSampleBuffer", "objc2-core-video"] }
+objc2-core-media = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CMTime", "CMTimeRange", "CMSampleBuffer", "CMFormatDescription", "objc2-core-video"] }
 # GPUI's `surface` takes a `CFRetained<CVPixelBuffer>`; `CVHostTime` paces
 # AVPlayer pulls on Mach host ticks.
 objc2-core-video = { version = "0.3.2", optional = true, default-features = false, features = ["std", "objc2", "CVPixelBuffer", "CVPixelBufferPool", "CVImageBuffer", "CVBuffer", "CVReturn", "CVBase", "CVHostTime", "bitflags"] }

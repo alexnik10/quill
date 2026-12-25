@@ -307,7 +307,7 @@ impl QuillApp {
     }
 
     pub(super) fn restore_open_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.chat_ui.is_editing() {
+        if self.chat_ui.is_editing() || self.resume_kept_edit(window, cx) {
             return;
         }
         let Some(chat_id) = self.open_chat_id() else {
@@ -336,15 +336,10 @@ impl QuillApp {
             .as_ref()
             .map(|draft| draft.text().to_string())
             .unwrap_or_default();
-        let item = draft.as_ref().map(|draft| draft.item()).unwrap_or_default();
-        let restored_reply = preview.map(|id| {
-            // Slice G1: a draft saved with a partial quote restores the
-            // quote picker state, not just the replied-to message.
-            match draft.as_ref().and_then(|draft| draft.quote().cloned()) {
-                Some(quote) => ComposerReplyTo::with_quote(chat_id, id, quote),
-                None => ComposerReplyTo::new(chat_id, id),
-            }
-            .to_item(item)
+        let restored_reply = preview.and_then(|_| {
+            draft
+                .as_ref()
+                .and_then(|draft| ComposerReplyTo::from_draft(chat_id, draft))
         });
         self.chat_ui.set_reply(restored_reply);
         if draft.as_ref().is_some_and(|draft| draft.rich().is_some()) {

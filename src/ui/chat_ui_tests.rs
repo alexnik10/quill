@@ -226,10 +226,10 @@ fn a_chat_the_reducer_closed_does_not_keep_its_bars(cx: &mut TestAppContext) {
 }
 
 /// A forum's topics share the chat id: an edit opened in one topic does
-/// not stay in the next topic's composer, and the value is made for the
+/// not show in the next topic's composer (it is kept for its own), and the value is made for the
 /// topic shown.
 #[gpui_kit::test]
-fn another_forum_topic_drops_the_edit(cx: &mut TestAppContext) {
+fn another_forum_topic_does_not_show_the_edit(cx: &mut TestAppContext) {
     use crate::ui::demos::composer::{FORUM_CHAT, RELEASES_TOPIC};
     use quill::composer::{ComposerEdit, ComposerEditKind};
     cx.update(gpui_kit::init);

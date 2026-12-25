@@ -31,7 +31,7 @@ impl QuillApp {
     /// only the expiry changes while old and new are non-zero.
     pub(super) fn slow_mode_blocked(&mut self, chat_id: ChatId, cx: &mut Context<Self>) -> bool {
         let Some(wait) = self.slow_mode_wait_secs_for(chat_id) else {
-            return false;
+            return self.slow_mode_has_one_sending(chat_id, cx);
         };
         self.set_note(StatusNote::info(tr_with(
             keys::Q_REST_SLOW_MODE_WAIT_S_BEFORE,
@@ -54,6 +54,25 @@ impl QuillApp {
         }
         cx.notify();
         true
+    }
+
+    /// Slow mode takes one message at a time: while one is still being
+    /// sent, the next is held back (tdesktop `showSlowmodeError`,
+    /// `latestSendingMessage`).
+    fn slow_mode_has_one_sending(&mut self, chat_id: ChatId, cx: &mut Context<Self>) -> bool {
+        let sending = self.session().is_some_and(|session| {
+            session.slow_mode_applies(chat_id)
+                && session.histories.get(&chat_id.0).is_some_and(|history| {
+                    history.messages.values().any(|message| {
+                        message.is_outgoing && message.pending() && !message.failed()
+                    })
+                })
+        });
+        if sending {
+            self.set_note(StatusNote::info(tr(keys::SLOWMODE_NO_MANY)));
+            cx.notify();
+        }
+        sending
     }
 
     /// Slow mode lets one Send make one message (tdesktop

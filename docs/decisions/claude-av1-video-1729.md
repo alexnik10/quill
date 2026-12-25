@@ -24,33 +24,62 @@ at about 190 fps (120 fps on one thread), 10-bit at about 130 fps (75 on one
 thread). `libavcodec` grows from 8.7 to 10.8 MB on x86_64 Linux (stripped),
 about 0.9 MB compressed.
 
-## macOS (not built)
+## macOS
 
-Quill.app plays with AVPlayer, which by all the evidence found decodes AV1
-only on chips with an AV1 decoder (M3 and later). Nothing here was run on a
-Mac.
+Quill.app plays with AVPlayer. On a chip without an AV1 decoder (M1, M2)
+AVFoundation reads an AV1 file, reports it ready and plays the sound, but
+its video track says it is not decodable and no picture comes (measured on an
+M1 Pro: `VTIsHardwareDecodeSupported(AV1)` false, `isPlayable` and
+`isDecodable` false, `AVAssetReader` "Cannot Decode" after 0 frames; H.264 in
+the same test plays). Telegram Desktop doesn't use AVPlayer at all: it
+decodes with FFmpeg and falls back to dav1d.
 
-- Apple: [`VTIsHardwareDecodeSupported`](https://developer.apple.com/documentation/videotoolbox/vtishardwaredecodesupported(_:))
-  answers only for hardware. No Apple page found promises a software AV1
-  decoder for AVFoundation;
-  [a developer report](https://developer.apple.com/forums/thread/722933) has
-  `VTDecompressionSession` failing for AV1 although macOS carries one.
-  [`AVAssetTrack.isDecodable`](https://developer.apple.com/documentation/avfoundation/avassettrack/isdecodable)
-  is the per-file test.
-- What an M1/M2 user probably sees (not verified): sound over the still
-  picture with no message, or the "can't be played" plate. Previews in the
-  send box and video editor need an `ffmpeg` of the user's own.
-- Telegram Desktop does not use AVPlayer for this: it decodes with FFmpeg,
-  tries the hardware decoder and falls back to dav1d
-  (`ffmpeg/ffmpeg_utility.cpp`, `media/streaming/media_streaming_utility.cpp`).
+The owner chose to use Quill's FFmpeg only for what macOS can't play.
 
-| Option | App size | Effect |
-| --- | --- | --- |
-| **FFmpeg only for a track AVFoundation can't decode (recommended)** | about +0.9 MB installed, +0.4 MB download (estimate: the FFmpeg libraries already ship for calls; add dav1d and `libquillvideo.dylib`) | M1/M2 play AV1; H.264 and M3+ stay on AVPlayer. Medium work: the backend choice is per process today and must become per player. |
-| FFmpeg for every video on macOS | same | Less routing, but loses hardware decoding and AVPlayer's surfaces for H.264/HEVC, and AV1 is software on M3 too. |
-| Play an H.264 rendition from `alternative_videos` | 0 | Only when the message has one, which is often not the case; the original is preferred today. |
-| Only say the Mac can't play AV1 | 0 | Clear message, still no video. Worth having as the fallback of any option. |
+- **The choice is per clip and by what the system says about the file**, never
+  by chip name (`src/ui/video_player/system_first.rs`). Every clip opens on
+  AVPlayer. When its item leaves `unknown`: ready with a decodable video
+  track (or no video) stays; ready with none decodable
+  (`AVAssetTrack.isDecodable`, `system_video.rs`), or failed (AV1 or VP9 in
+  WebM, "Cannot Open"), goes to the FFmpeg backend Linux and Windows use.
+  M3 and later say "decodable" for AV1 and keep the system's decoder.
+- Until then the clip reads as opening and AVPlayer is not told to play, so
+  its sound never starts over an empty picture. What was asked meanwhile
+  (volume, seek) is replayed on the decoder.
+- A download in progress hands over too: AVPlayer's loader leaves the stream
+  running (`StreamResourceLoader::leave_stream`) and the decoder reads it.
+- If FFmpeg can't play it either, the viewer names the format, as on Linux
+  and Windows. A build without the libraries shows what the system said.
+- Seek previews and the send box / video editor preview use the same test and
+  the same decoder. The video editor's frames and export are done by the
+  `ffmpeg` program, unchanged.
+- A handed-over clip is software-decoded into BGRA images: inline tiles above
+  1080p stay stills (the viewer plays them; the message's size is used when
+  AVFoundation read none) and it counts against the inline decoded-picture
+  budget, as on Linux and Windows. Clips on AVPlayer cost that budget nothing
+  and are never refused. A taken-over clip that doesn't fit sleeps, in the
+  history or the GIF panel, until there is room
+  (`src/ui/inline_players/budget.rs`). It doesn't get AVPlayer's
+  hardware surfaces or HDR path; it is tone-mapped like the other platforms.
+- WebM video stickers are now decoded in process too: the library ships.
 
-With the recommended option, drop the `OS != macos` conditions in
-`build-ffmpeg.sh`, ship the shim in `macos-package-smoke.sh`, and run the
-`video_decode::tests::av1` tests on macOS.
+What checking costs: AVPlayer is told to play one poll after it is ready
+instead of at open. On an M1 Pro, an AVFoundation test of an H.264 file put
+the first picture 0 to 10 ms later (median of 15), under one 60 Hz frame;
+reading `isDecodable` itself took under 1 ms.
+
+### Package
+
+`build-ffmpeg.sh` builds dav1d on macOS as on the other systems (it needs
+`meson`, `ninja` and `pkg-config`). `macos-package-smoke.sh` ships
+`libquillvideo.dylib` in `Contents/Frameworks` beside the FFmpeg libraries
+the call library already brought, signs it with them, adds dav1d's licence
+text, and runs the packaged app's `--video-probe` on the AV1 test clip. A
+bundled Quill loads the library from its own `Contents/Frameworks` only
+(`src/video_decode/library_path.rs`), not from `QUILL_VIDEO_LIB` or a build
+tree. `release-lgpl-sources.sh` already archives the dav1d source.
+
+Size on an arm64 Mac, the FFmpeg libraries of a release build without dav1d
+against the same FFmpeg with it plus the shim, signatures removed:
+`libavcodec` 5.48 → 6.52 MB, `libquillvideo.dylib` 0.05 MB; together with the
+licence text about **+1.1 MB installed, +0.47 MB zipped**.

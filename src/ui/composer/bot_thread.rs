@@ -9,6 +9,7 @@
 
 use crate::ui::app::QuillApp;
 use crate::ui::composer_sends::SendOnce;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
 use quill::ids::{ChatId, RequestId};
@@ -90,6 +91,19 @@ impl QuillApp {
         let BotThreadStart::Asked { request, .. } = self.chat_ui.bot_thread else {
             return;
         };
+        // The new thread takes the view along: the recording is asked about
+        // first. "Keep" drops the start; the text stays in the field.
+        if self.leaves_recording(MoveTo::Elsewhere) {
+            if self
+                .session()
+                .is_some_and(|session| session.requests.get(request).is_none())
+            {
+                self.hold_queued_move(MoveTo::Elsewhere, cx, |this, _| {
+                    this.chat_ui.bot_thread = BotThreadStart::default();
+                });
+            }
+            return;
+        }
         let Some(session) = self.session_mut() else {
             return;
         };

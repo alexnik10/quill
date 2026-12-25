@@ -48,6 +48,12 @@ pub(super) struct InlineFrame {
     pub(super) speed_pill: Option<AnyElement>,
 }
 
+/// Whether a clip is small enough to play inline in software
+/// ([`MAX_INLINE_AREA`]); unknown sizes may try.
+pub(super) fn within_inline_area(w: i32, h: i32) -> bool {
+    w <= 0 || h <= 0 || i64::from(w) * i64::from(h) <= MAX_INLINE_AREA
+}
+
 /// A playing clip the history's animation layer redraws every frame
 /// (`anim_layer::tile`), while the conversation replays its cached frame.
 #[derive(Clone)]
@@ -132,6 +138,12 @@ impl InlineTile {
         }
     }
 
+    /// The media's size in pixels, when Telegram gave one.
+    pub(super) fn media_size(self) -> Option<(u32, u32)> {
+        let side = |value: i32| u32::try_from(value).ok().filter(|&value| value > 0);
+        side(self.media.0).zip(side(self.media.1))
+    }
+
     /// The longer side, in device pixels, to decode pictures at so that,
     /// drawn with `ObjectFit::Cover`, they fill the tile without upscaling
     /// on a `scale` display; bounded by [`INLINE_MAX_EDGE`].
@@ -184,11 +196,9 @@ impl InlineTile {
         w as usize * h as usize * 4 * (queued + 1 + idle)
     }
 
-    /// Whether the clip is small enough to play inline in software
-    /// ([`MAX_INLINE_AREA`]); unknown sizes may try.
+    /// [`within_inline_area`] of the clip.
     pub(super) fn within_inline_area(self) -> bool {
-        let (w, h) = self.media;
-        w <= 0 || h <= 0 || i64::from(w) * i64::from(h) <= MAX_INLINE_AREA
+        within_inline_area(self.media.0, self.media.1)
     }
 }
 

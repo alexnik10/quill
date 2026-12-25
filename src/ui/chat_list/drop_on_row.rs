@@ -490,7 +490,7 @@ impl QuillApp {
             Drop::Forward => {}
         }
         // Secret chats and slow mode refuse with their own notes.
-        if let Some(note) = self.share_dest_refusal(chat_id, cx) {
+        if let Some(note) = self.share_dest_refusal(chat_id, false, cx) {
             self.set_note(StatusNote::error(note));
             return;
         }

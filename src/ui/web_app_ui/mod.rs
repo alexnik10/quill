@@ -895,6 +895,7 @@ mod launch_flow;
 mod mini_app_poll;
 mod phone;
 mod popups;
+mod render_actions;
 mod spawn_mini_app_window;
 mod window;
 

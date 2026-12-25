@@ -3,6 +3,7 @@
 //! recognition quota, running live locations and age verification.
 //! Pure state and copy; the UI reads it and the reducer feeds it.
 use super::*;
+use crate::ids::AccountKey;
 use crate::ids::{ChatId, MessageId};
 use crate::lang::{keys, tr, tr_with};
 use crate::local_time::{civil_at, day_label};
@@ -40,6 +41,9 @@ pub struct LiveShare {
 #[derive(Debug, Clone, Default)]
 pub struct UpdatesSync {
     default_silent: HashSet<i64>,
+    /// "Send silently" chosen against the chat's default, per account and
+    /// chat (tdesktop's silent toggle is the channel's own setting).
+    silent_choice: HashMap<(AccountKey, i64), bool>,
     pub download_totals: Option<DownloadTotals>,
     /// File names of downloads that arrived through the list sync, for
     /// files whose message is not in a loaded history.
@@ -92,6 +96,34 @@ impl UpdatesSync {
     /// unless the user chose otherwise.
     pub fn is_default_silent(&self, chat_id: i64) -> bool {
         self.default_silent.contains(&chat_id)
+    }
+
+    /// The user's "send silently" toggle for `chat_id`; a choice that
+    /// matches the chat's default is not kept.
+    pub fn choose_silent(&mut self, account: &AccountKey, chat_id: i64, silent: bool) {
+        let key = (account.clone(), chat_id);
+        if silent == self.is_default_silent(chat_id) {
+            self.silent_choice.remove(&key);
+        } else {
+            self.silent_choice.insert(key, silent);
+        }
+    }
+
+    /// The choice kept for `chat_id`, if the user made one.
+    pub fn silent_choice(&self, account: &AccountKey, chat_id: i64) -> Option<bool> {
+        self.silent_choice.get(&(account.clone(), chat_id)).copied()
+    }
+
+    /// `account` logged out: its choices go.
+    pub fn forget_silent_choices(&mut self, account: &AccountKey) {
+        self.silent_choice.retain(|(owner, _), _| owner != account);
+    }
+
+    /// Whether a send to `chat_id` goes without sound: the user's choice,
+    /// else the chat's default.
+    pub fn sends_silent(&self, account: &AccountKey, chat_id: i64) -> bool {
+        self.silent_choice(account, chat_id)
+            .unwrap_or_else(|| self.is_default_silent(chat_id))
     }
 
     pub fn set_download_totals(&mut self, totals: DownloadTotals) {

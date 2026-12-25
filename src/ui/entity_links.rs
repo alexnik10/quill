@@ -25,7 +25,7 @@ use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use quill::composer::ComposerSnapshot;
+use quill::composer::{ComposerReplyTo, ComposerSnapshot};
 use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr, tr_with};
 use quill::link_policy::{OpenDecision, open_decision};
@@ -266,7 +266,7 @@ impl QuillApp {
             Some(bot) if in_group && !command.contains('@') => format!("{command}@{bot}"),
             _ => command.to_string(),
         };
-        self.send_command_text(chat_id, &text, cx);
+        self.send_command_text(chat_id, &text, None, cx);
     }
 
     /// Send `text` (a `/command`) to `chat_id`, unless slow mode holds it
@@ -276,6 +276,7 @@ impl QuillApp {
         &mut self,
         chat_id: ChatId,
         text: &str,
+        reply: Option<ComposerReplyTo>,
         cx: &mut Context<Self>,
     ) -> bool {
         let session = self.live.as_ref().map(|live| &live.driver.session);
@@ -287,7 +288,8 @@ impl QuillApp {
             return false;
         }
         if let Some(live) = self.live.as_mut() {
-            let snapshot = ComposerSnapshot::capture(chat_id, view_generation, text);
+            let snapshot =
+                ComposerSnapshot::capture(chat_id, view_generation, text).with_reply(reply);
             let sent = live.driver.send_snapshot(&snapshot).is_ok();
             self.screen.connection.set_note_for(
                 &self.screen.windows,

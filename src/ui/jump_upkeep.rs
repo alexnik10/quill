@@ -3,6 +3,7 @@
 //! finds nothing.
 use super::search_ui::chat_search_jump_note;
 use super::*;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::Context;
 use quill::ids::MessageId;
@@ -29,6 +30,17 @@ impl QuillApp {
             return;
         };
         let moves = from != to;
+        // The jump waits while a recording is asked about; "Keep" drops it.
+        if moves
+            && self.hold_queued_move(MoveTo::Elsewhere, cx, |this, cx| {
+                if let Some(session) = this.session_mut() {
+                    session.cancel_jump();
+                }
+                cx.notify();
+            })
+        {
+            return;
+        }
         if moves {
             // The composer's text belongs to the view being left, and the
             // pinned messages view would cover the one being opened.

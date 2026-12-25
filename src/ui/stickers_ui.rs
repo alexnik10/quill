@@ -70,7 +70,13 @@ impl QuillApp {
     /// the one after Send sets the field without a change event.
     fn composer_suggests(&self, emoji: Option<&str>, cx: &Context<Self>) -> bool {
         let text = self.composer.read(cx).value();
-        emoji.is_some() && suggest_emoji_for(&text) == emoji && !self.stickers_dismissed_for(&text)
+        // In an edit only a field that is one emoji suggests, as tdesktop's
+        // does: a pick would send a message out of the middle of the edit.
+        let lone = !self.chat_ui.is_editing() || emoji == Some(text.trim());
+        emoji.is_some()
+            && lone
+            && suggest_emoji_for(&text) == emoji
+            && !self.stickers_dismissed_for(&text)
     }
 
     /// Whether the user closed the sticker suggestions of `text` in the

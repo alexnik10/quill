@@ -209,10 +209,7 @@ impl QuillApp {
         if session.open_forum_topic().is_some() || self.thread_active() {
             return false;
         }
-        let Some(chat) = session.chats.get(&chat_id.0) else {
-            return false;
-        };
-        if !(chat.can_post() && chat.can_send_basic_messages()) {
+        if !self.open_chat_takes_messages() {
             return false;
         }
         if self
@@ -256,13 +253,7 @@ impl QuillApp {
         if self.shortcut_blocked(window, cx) || self.chat_ui.is_editing() {
             return false;
         }
-        let can_attach = self.session().is_some_and(|session| {
-            session
-                .open_chat_id()
-                .and_then(|chat| session.chats.get(&chat.0))
-                .is_some_and(|chat| chat.can_post() && chat.can_send_basic_messages())
-        });
-        if !can_attach {
+        if !self.open_chat_takes_messages() {
             return false;
         }
         self.pick_attachments(false, cx);

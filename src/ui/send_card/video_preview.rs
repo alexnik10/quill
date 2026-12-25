@@ -1,7 +1,8 @@
 //! The first frame and length of each video in a send tray (tdesktop
 //! `PrepareDetails` reads a video's cover and duration for the send box).
-//! macOS decodes with AVFoundation, which every Mac has; Linux and Windows
-//! cut the frame with the bundled ffmpeg. The frame is a JPEG on disk, shown
+//! macOS decodes with AVFoundation, which every Mac has, and a video it
+//! can't decode with the decoder that plays it (`video_decode`); Linux and
+//! Windows cut the frame with the bundled ffmpeg. The frame is a JPEG on disk, shown
 //! like a photo, and removed when its file leaves every tray.
 #![deny(clippy::indexing_slicing)]
 
@@ -86,7 +87,7 @@ pub(in crate::ui) fn discard(preview: &VideoPreview) {
 
 pub(in crate::ui) fn read_preview(path: &Path) -> VideoPreview {
     #[cfg(target_os = "macos")]
-    if let Some(preview) = macos::read(path) {
+    if let Some(preview) = macos::read(path).or_else(|| read_with_decoder(path)) {
         return preview;
     }
     read_with_ffmpeg(path)
@@ -99,6 +100,36 @@ fn read_with_ffmpeg(path: &Path) -> VideoPreview {
         .ok()
         .and_then(frame_at);
     VideoPreview { frame, duration }
+}
+
+/// The first frame and length through the in-process decoder; `None` where
+/// its libraries are missing or it can't read the file.
+#[cfg(target_os = "macos")]
+fn read_with_decoder(path: &Path) -> Option<VideoPreview> {
+    if !quill::video_decode::available() {
+        return None;
+    }
+    let mut decoder =
+        quill::video_decode::ThumbnailDecoder::open(path, FRAME_SIDE, FRAME_SIDE).ok()?;
+    let duration = decoder
+        .info()
+        .duration
+        .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+        .map(|seconds| seconds.round() as i32);
+    let frame = decoder.frame_at(0.0, false).ok()?;
+    let pixels = frame.into_bgra(decoder.bgra_pool())?;
+    let (width, height) = (pixels.width, pixels.height);
+    let quill::video_decode::Pixels::Bgra(mut bytes) = pixels.pixels else {
+        return None;
+    };
+    for pixel in bytes.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    let picture = image::RgbaImage::from_raw(width, height, bytes)?;
+    Some(VideoPreview {
+        frame: macos::write_frame(&picture),
+        duration,
+    })
 }
 
 fn frame_at(path: PathBuf) -> Option<Frame> {
@@ -115,16 +146,17 @@ fn frame_at(path: PathBuf) -> Option<Frame> {
     }
 }
 
+/// Big enough for the largest tile on a Retina screen.
+#[cfg(target_os = "macos")]
+const FRAME_SIDE: u32 = 640;
+
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::VideoPreview;
+    use super::{FRAME_SIDE, Frame, VideoPreview};
     use objc2_av_foundation::{AVAssetImageGenerator, AVURLAsset};
     use objc2_core_media::CMTime;
     use objc2_foundation::{NSString, NSURL};
     use std::path::Path;
-
-    /// Big enough for the largest tile on a Retina screen.
-    const FRAME_SIDE: u32 = 640;
 
     /// The first frame and length through AVFoundation; `None` when it
     /// can't open the file (a format only ffmpeg knows).
@@ -154,12 +186,37 @@ mod macos {
             ((f64::from(width) * scale).round() as u32).max(1),
             ((f64::from(height) * scale).round() as u32).max(1),
         );
-        let dir = quill::scratch::temp_work_dir("quill-send-previews");
-        let jpeg = crate::ui::send_box_thumbnails::write_jpeg(&picture, &dir)?;
+        let frame = write_frame(&picture);
         let duration = (seconds.is_finite() && seconds >= 0.0).then(|| seconds.round() as i32);
-        Some(VideoPreview {
-            frame: super::frame_at(jpeg),
-            duration,
-        })
+        Some(VideoPreview { frame, duration })
+    }
+
+    /// The picture as the JPEG a tray shows.
+    pub(super) fn write_frame(picture: &image::RgbaImage) -> Option<Frame> {
+        let dir = quill::scratch::temp_work_dir("quill-send-previews");
+        let jpeg = crate::ui::send_box_thumbnails::write_jpeg(picture, &dir)?;
+        super::frame_at(jpeg)
+    }
+}
+
+#[cfg(test)]
+#[cfg(target_os = "macos")]
+mod tests {
+    use super::read_with_decoder;
+    use std::path::Path;
+
+    /// The path a tray takes for a video AVFoundation can't read (AV1
+    /// before the M3).
+    #[test]
+    fn the_decoder_reads_an_av1_videos_first_frame() {
+        if !quill::video_decode::available() {
+            return;
+        }
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip-av1-aac.mp4");
+        let preview = read_with_decoder(&clip).expect("read");
+        assert_eq!(preview.duration, Some(2));
+        let frame = preview.frame.expect("a frame");
+        assert_eq!((frame.width, frame.height), (96, 64));
+        let _ = std::fs::remove_file(frame.path);
     }
 }

@@ -5,7 +5,7 @@
 # <dest>/licenses/ (native-library license texts, ThorVG's notices, the Unicode
 # emoji data license, the spellcheck word-list attribution). The app's
 # "Open-source licenses" entry opens <dest>/THIRD_PARTY.md. FFmpeg's texts are
-# staged separately by the Linux/Windows package scripts (licenses/ffmpeg/).
+# staged separately by the package scripts (licenses/ffmpeg/).
 # scripts/windows-package.ps1 mirrors this list; keep the two in sync.
 set -euo pipefail
 

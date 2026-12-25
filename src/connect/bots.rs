@@ -6,6 +6,7 @@ use crate::state::{
     InlineBotResolve, InlineMore, InlineQueryFetch, InlineQuerySlot, LoginUrlRequest,
     RequestPurpose,
 };
+use crate::telegram::SendReply;
 use crate::telegram::envelope::ChatKind;
 use crate::telegram::requests::{
     delete_chat_reply_markup as delete_chat_reply_markup_request, get_bot_similar_bots,
@@ -787,6 +788,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         chat_id: ChatId,
         query_id: i64,
         result_id: &str,
+        reply_to: Option<SendReply>,
     ) -> Result<Option<RequestId>, ConnectSendError> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
@@ -794,9 +796,17 @@ impl<S: JsonSender> ConnectDriver<S> {
         let extra = self
             .session
             .request(RequestPurpose::SendInlineQueryResult, Some(chat_id));
+        let place = self.send_place(chat_id);
         let json = send_inline_query_result_message(
-            extra, chat_id, None, None, query_id, result_id, false,
+            extra,
+            chat_id,
+            place.topic,
+            reply_to,
+            query_id,
+            result_id,
+            false,
         );
+        let json = self.place_routed(chat_id, &place, json);
         match self.sender.send_json(&json) {
             Ok(()) => Ok(Some(extra)),
             Err(err) => {

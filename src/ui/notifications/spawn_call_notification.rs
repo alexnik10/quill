@@ -1,6 +1,7 @@
 //! Methods moved out of `notifications.rs` to keep files under 1000 lines.
 
 use super::*;
+use crate::ui::recording_leave::MoveTo;
 use quill::ids::AccountKey;
 
 impl QuillApp {
@@ -89,6 +90,21 @@ impl QuillApp {
         if self.account.passcode.is_locked() {
             cx.activate(true);
             window.activate_window();
+            return;
+        }
+        // Asked before the click takes anything along (`recording_leave`).
+        if self.leaves_recording(MoveTo::Chat(chat_id)) {
+            cx.activate(true);
+            window.activate_window();
+        }
+        if let Some(account) = self.current_account()
+            && self.hold_move(MoveTo::Chat(chat_id), cx, move |this, window, cx| {
+                // A click belongs to its account.
+                if this.current_account().as_ref() == Some(&account) {
+                    this.run_notification_action(chat_id, action, window, cx);
+                }
+            })
+        {
             return;
         }
         // A reaction's notification goes to the message reacted to.
@@ -483,7 +499,11 @@ impl QuillApp {
                 continue;
             }
             if let Some(live) = self.live.as_mut() {
-                let _ = live.driver.clear_draft_after_send(chat_id, topic, true);
+                let _ = if flag.left_on_server && stored.is_none() {
+                    live.driver.clear_draft_left_by_send(chat_id, topic)
+                } else {
+                    live.driver.clear_draft_after_send(chat_id, topic, true)
+                };
             }
         }
     }

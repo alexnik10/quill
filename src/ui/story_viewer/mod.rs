@@ -9,6 +9,7 @@ use super::nested_click::SwallowPress;
 use super::pressable::PressableDiv;
 use super::search_ui::chat_search_jump_note;
 use super::*;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use crate::ui::stories_state::{PanelKind, ViewerPanel};
 use gpui_kit::component::button::*;
@@ -355,6 +356,11 @@ impl QuillApp {
         message_id: MessageId,
         cx: &mut Context<Self>,
     ) {
+        if self.hold_move(MoveTo::Chat(chat_id), cx, move |this, _, cx| {
+            this.story_area_open_message(chat_id, message_id, cx)
+        }) {
+            return;
+        }
         self.record_story_repost_message_view(chat_id, message_id);
         self.flush_newsfeed_view_metrics();
         self.close_story_viewer(cx);

@@ -256,7 +256,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.send_topic(chat_id).is_some_and(|_| {
             self.session
                 .open_topic_info(chat_id)
-                .is_some_and(|topic| topic.is_closed)
+                .is_some_and(|topic| self.session.topic_closed_to_viewer(chat_id, &topic))
         })
     }
 

@@ -456,7 +456,6 @@
 "qll_media_reposted_story" = "转发来的动态";
 "qll_media_request_already_in_flight" = "上一次改动还在处理…";
 "qll_media_requests_access_to_set_your" = "{bot_name} 请求设置你的表情符号状态。你可以在 {bot_name_2} 的个人资料页里取消这个权限。";
-"qll_media_resolving" = "正在查找 @{username}…";
 "qll_media_restart_bot" = "重启机器人";
 "qll_media_result" = "结果";
 "qll_media_resume" = "继续";

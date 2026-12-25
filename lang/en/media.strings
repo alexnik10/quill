@@ -620,7 +620,6 @@
 "qll_media_reposted_story" = "Reposted story";
 "qll_media_request_already_in_flight" = "Still working on the last change…";
 "qll_media_requests_access_to_set_your" = "{bot_name} requests access to set your emoji status. You will be able to revoke this access in the profile page of {bot_name_2}.";
-"qll_media_resolving" = "Resolving @{username}…";
 "qll_media_restart_bot" = "Restart bot";
 "qll_media_result" = "Result";
 "qll_media_resume" = "Resume";

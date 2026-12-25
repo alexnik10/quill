@@ -301,6 +301,8 @@ impl QuillApp {
         let (edit, _, saved, stashed) =
             begin_edit_keeping_reply(current, edit, original.text.clone(), reply);
         self.chat_ui.enter_edit(edit, saved, stashed);
+        let slot = self.send_slot();
+        self.chat_ui.set_edit_slot(slot);
         self.set_composer_formatted(&original, window, cx);
         let filled = field_doc(self.composer.read(cx)).to_formatted().text;
         self.chat_ui.start_edit_marks(&filled);

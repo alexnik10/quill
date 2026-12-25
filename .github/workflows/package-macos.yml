@@ -123,6 +123,10 @@ jobs:
       - name: build tools
         run: |
           brew list gperf >/dev/null 2>&1 || brew install gperf
+          # dav1d in FFmpeg (AV1).
+          for tool in meson ninja pkgconf; do
+            brew list "$tool" >/dev/null 2>&1 || brew install "$tool"
+          done
       - name: restore OpenSSL build
         id: openssl-cache
         uses: actions/cache/restore@v6
@@ -273,7 +277,7 @@ jobs:
         run: |
           QUILL_BIN="$PWD/target/release/quill" QUILL_TDJSON_PATH="$PWD/native/prefix/lib/libtdjson.dylib" \
             bash scripts/macos-package-smoke.sh
-          for lib in libtdjson.dylib libquill_calls.dylib libssl.3.dylib libcrypto.3.dylib; do
+          for lib in libtdjson.dylib libquill_calls.dylib libquillvideo.dylib libssl.3.dylib libcrypto.3.dylib; do
             test -f "dist/Quill.app/Contents/Frameworks/$lib" || { echo "missing Frameworks/$lib" >&2; exit 1; }
           done
           ls dist/Quill.app/Contents/Frameworks/libavcodec.*.dylib

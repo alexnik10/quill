@@ -41,6 +41,12 @@ impl Player {
     }
 }
 
+/// The decoder's words for a video in `codec` (FFmpeg's name) that nothing
+/// here decodes, for a caller that learned it without the decoder.
+pub fn no_decoder_error(codec: &str) -> String {
+    format!("{NO_DECODER}{codec}")
+}
+
 pub fn failure_cause(error: &str) -> FailureCause {
     if let Some(codec) = error.strip_prefix(NO_DECODER) {
         let name = match codec {

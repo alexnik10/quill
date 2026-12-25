@@ -616,6 +616,7 @@
 "qll_ops_send_now" = "Отправить сейчас";
 "qll_ops_send_the_code_again" = "Отправить код ещё раз";
 "qll_ops_send_to_bot" = "Отправить боту";
+"qll_ops_scheduled_failed" = "Не удалось отправить";
 "qll_ops_send_when_online" = "отправить, когда я в сети";
 "qll_ops_send_without_sound" = "Отправить без звука";
 "qll_ops_sending" = "Отправляем…";

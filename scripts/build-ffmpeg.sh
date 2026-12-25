@@ -6,18 +6,20 @@
 # video editor, photo downscale, round-video recording and camera preview run
 # (src/media_tools.rs; docs/decisions/sweep-ffmpeg-tools-bundled.md).
 #
-# Runs on Linux, macOS (development only: Quill.app keeps AVPlayer) and Windows
-# under MSYS2 UCRT64 (MinGW-w64 GCC). Output, all under vendor/ffmpeg/prefix:
+# Runs on Linux, macOS and Windows under MSYS2 UCRT64 (MinGW-w64 GCC). Quill.app
+# plays video with AVPlayer and hands a video macOS can't decode to these
+# libraries (docs/decisions/claude-av1-video-1729.md). Output, all under
+# vendor/ffmpeg/prefix:
 #   Linux    lib/libquillvideo.so  lib/libav{codec,format,util,filter,device}.so.N  lib/libsw{scale,resample}.so.N  bin/ffmpeg bin/ffprobe
-#   macOS    lib/libquillvideo.dylib + the FFmpeg dylibs + bin/ffmpeg bin/ffprobe (development only)
+#   macOS    lib/libquillvideo.dylib + the FFmpeg dylibs + bin/ffmpeg bin/ffprobe (the programs are not shipped)
 #   Windows  bin/quillvideo.dll    bin/av{codec,format,util,filter,device}-N.dll  bin/sw{scale,resample}-N.dll  bin/ffmpeg.exe bin/ffprobe.exe
 #   share/quillvideo/  FFmpeg's and dav1d's license texts and the exact source + configure line
 #
 # LGPL posture: no --enable-gpl / --enable-nonfree, no external libraries but
 # the ones named here (--disable-autodetect), dynamic linking of FFmpeg only.
-# AV1 (Linux and Windows) is dav1d (BSD-2-Clause, scripts/dav1d.sh), linked
-# statically into libavcodec, so there is no extra library to install. Telegram Desktop builds FFmpeg's
-# release/8.1 branch (Telegram/build/prepare/prepare.py); Quill follows FFmpeg
+# AV1 is dav1d (BSD-2-Clause, scripts/dav1d.sh), linked statically into
+# libavcodec, so there is no extra library to install. Telegram Desktop builds
+# FFmpeg's release/8.1 branch (Telegram/build/prepare/prepare.py); Quill follows FFmpeg
 # releases (docs/dependency-updates.md).
 set -euo pipefail
 
@@ -100,28 +102,23 @@ case "$OS" in
     --enable-hwaccel=h264_d3d11va2,hevc_d3d11va2,vp9_d3d11va2,h264_dxva2,hevc_dxva2,vp9_dxva2) ;;
 esac
 # AV1: FFmpeg's own av1 decoder only drives graphics hardware, so libdav1d
-# decodes it. macOS is left out: Quill.app plays video with AVFoundation
-# (docs/decisions/claude-av1-video-1729.md).
+# decodes it.
 DAV1D_PREFIX="$DEST/dav1d-prefix"
-if [[ "$OS" != macos ]]; then
-  CONFIG+=(--enable-libdav1d --enable-decoder=libdav1d --enable-parser=av1 --pkg-config-flags=--static)
-fi
-if [[ "$OS" != macos ]] && ! command -v pkg-config >/dev/null; then
-  echo "error: pkg-config is required to find dav1d, libpulse and libasound (apt install pkg-config libpulse-dev libasound2-dev / pacman -S pkgconf)" >&2
+CONFIG+=(--enable-libdav1d --enable-decoder=libdav1d --enable-parser=av1 --pkg-config-flags=--static)
+if ! command -v pkg-config >/dev/null; then
+  echo "error: pkg-config is required to find dav1d, libpulse and libasound (apt install pkg-config libpulse-dev libasound2-dev / pacman -S pkgconf / brew install pkgconf)" >&2
   exit 2
 fi
-if [[ "$OS" != macos && "$(uname -m)" == x86_64 ]] && ! command -v nasm >/dev/null; then
-  echo "error: nasm is required for FFmpeg's x86 assembly (apt install nasm / pacman -S nasm)" >&2
+if [[ "$(uname -m)" == x86_64 ]] && ! command -v nasm >/dev/null; then
+  echo "error: nasm is required for FFmpeg's x86 assembly (apt install nasm / pacman -S nasm / brew install nasm)" >&2
   exit 2
 fi
 
 BUILD="$DEST/build"
 rm -rf "$BUILD" "$PREFIX" "$DAV1D_PREFIX"
 mkdir -p "$BUILD"
-if [[ "$OS" != macos ]]; then
-  dav1d_build "$DEST/dav1d" "$DAV1D_PREFIX"
-  export PKG_CONFIG_PATH="$DAV1D_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
-fi
+dav1d_build "$DEST/dav1d" "$DAV1D_PREFIX"
+export PKG_CONFIG_PATH="$DAV1D_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
 (
   cd "$BUILD"
   "$SRC/configure" "${CONFIG[@]}"
@@ -155,9 +152,7 @@ esac
 SHARE="$PREFIX/share/quillvideo"
 mkdir -p "$SHARE"
 cp "$SRC/COPYING.LGPLv2.1" "$SRC/LICENSE.md" "$SHARE/"
-if [[ "$OS" != macos ]]; then
-  cp "$DEST/dav1d/COPYING" "$SHARE/DAV1D-COPYING"
-fi
+cp "$DEST/dav1d/COPYING" "$SHARE/DAV1D-COPYING"
 {
   echo "FFmpeg $TAG (commit $COMMIT), unmodified, from https://github.com/FFmpeg/FFmpeg"
   echo "Built by Quill's scripts/build-ffmpeg.sh as shared libraries plus the ffmpeg and ffprobe"
@@ -165,12 +160,10 @@ fi
   echo "Source: https://github.com/FFmpeg/FFmpeg/tree/$TAG"
   echo "        https://ffmpeg.org/releases/ffmpeg-${TAG#n}.tar.xz"
   echo "Configure: ${CONFIG[*]}"
-  if [[ "$OS" != macos ]]; then
-    echo
-    echo "dav1d $DAV1D_TAG (commit $DAV1D_COMMIT), unmodified, BSD-2-Clause (DAV1D-COPYING),"
-    echo "linked statically into libavcodec, built by scripts/dav1d.sh."
-    echo "Source: https://code.videolan.org/videolan/dav1d/-/tree/$DAV1D_TAG"
-  fi
+  echo
+  echo "dav1d $DAV1D_TAG (commit $DAV1D_COMMIT), unmodified, BSD-2-Clause (DAV1D-COPYING),"
+  echo "linked statically into libavcodec, built by scripts/dav1d.sh."
+  echo "Source: https://code.videolan.org/videolan/dav1d/-/tree/$DAV1D_TAG"
   echo
   echo "The quillvideo shim (quillvideo.c, MIT) is Quill source: native/quillvideo/."
   echo "Replace the FFmpeg libraries with a compatible build of your own to relink."

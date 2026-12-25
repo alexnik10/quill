@@ -113,6 +113,8 @@ struct Script {
     /// waits here.
     signals: bool,
     wake: Option<Box<dyn FnOnce() + Send>>,
+    /// Quill's decoder took the clip over from the system's player.
+    fell_back: bool,
 }
 
 struct Scripted(Rc<RefCell<Script>>);
@@ -131,6 +133,13 @@ fn image() -> Arc<RenderImage> {
 }
 
 impl Backend for Scripted {
+    fn fell_back(&self) -> bool {
+        self.0.borrow().fell_back
+    }
+    fn expect_size(&mut self, size: (u32, u32)) {
+        let call = format!("size {}x{}", size.0, size.1);
+        self.0.borrow_mut().calls.push(call);
+    }
     fn on_open(&mut self, wake: Box<dyn FnOnce() + Send>) -> bool {
         let mut script = self.0.borrow_mut();
         script.wake = Some(wake);
@@ -653,6 +662,13 @@ mod video_avatar;
 /// Video userpics beside messages and in the chat list.
 #[cfg(feature = "demo-capture")]
 mod userpics;
+
+/// The inline decoded-memory budget with the system's player (macOS).
+#[cfg(feature = "demo-capture")]
+#[cfg(target_os = "macos")]
+mod inline_budget;
+
+mod system_first;
 
 /// The viewer on a clip that is still opening: the transport shows it,
 /// and closing then drops the player without a crash.
