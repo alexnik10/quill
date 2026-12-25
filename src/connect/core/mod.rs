@@ -610,6 +610,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.ask_unlisted_open_topics();
         }
         self.maybe_refresh_forum_topic(topic_refresh);
+        self.ask_owed_topics();
         if self.session.last_seq != previous_seq {
             self.session.remember_emoji_pack_usage(&used_emoji);
         }
@@ -700,7 +701,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         // history load. `let _` on purpose: the chat is already in the
         // model; a failed open must not fail the ingest.
         if let Some(chat_id) = created_chat {
-            let _ = self.select_chat(chat_id);
+            self.open_from_answer(chat_id);
         }
         self.open_chats_named_by_answers(support_chat);
         // Slice (communities backend core): resolve a just-created

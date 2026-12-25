@@ -78,11 +78,7 @@ pub fn write_video_note_thumbnail(src: &Path) -> Option<VideoNoteThumbnail> {
     let _guard = crate::local_path::lock_shared_media_cache();
     let dir = video_note_thumbnail_dir();
     crate::local_path::secure_create_dir(&dir).ok()?;
-    let nanos = crate::clock::SystemTime::now()
-        .duration_since(crate::clock::UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    let dest = dir.join(format!("{}-{nanos}.jpg", std::process::id()));
+    let dest = dir.join(format!("{}.jpg", crate::scratch::unique_stamp()));
     let mut command = crate::media_tools::command("ffmpeg");
     command
         .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])

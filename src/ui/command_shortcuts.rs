@@ -127,7 +127,7 @@ impl QuillApp {
         if self.shortcut_blocked(window, cx) || self.writable_open_chat().is_none() {
             return false;
         }
-        let text = self.composer.read(cx).value().to_string();
+        let text = self.composer_link_text(cx);
         let choice = self.preview_choice();
         if choice.disabled {
             self.set_preview_choice(quill::composer::LinkPreviewChoice::default());

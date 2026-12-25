@@ -364,10 +364,7 @@ impl QuillApp {
                 }
                 RowAction::PickPersonalChannel => this.open_personal_channel_dialog(cx),
                 RowAction::PickMainTab => this.open_main_tab_dialog(cx),
-                RowAction::OpenChat(chat_id) => {
-                    this.dismiss_profile_modal();
-                    this.select_listed_chat(*chat_id, window, cx);
-                }
+                RowAction::OpenChat(chat_id) => this.open_chat_from_profile(*chat_id, window, cx),
                 RowAction::EditNote(user_id) => this.open_edit_contact_dialog(*user_id, window, cx),
                 RowAction::Collectible { entity, copy_text } => this.open_collectible_info(
                     entity,

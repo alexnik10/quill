@@ -418,8 +418,14 @@ impl QuillApp {
     /// message is replaced by the newest page (the scroller re-anchors at
     /// the bottom when it lands); otherwise just scroll down.
     pub(in crate::ui) fn jump_to_latest_messages(&mut self, cx: &mut Context<Self>) {
+        self.cancel_unread_seek();
         self.end_landing();
         self.forget_scroll_on_return_to_latest();
+        // Also when the view only scrolls: a later window would still land
+        // on an old jump's target.
+        if let Some(session) = self.session_mut() {
+            session.cancel_jump();
+        }
         let in_thread = self.thread_active();
         // Inside a thread the button addresses the thread's window: its
         // divider goes, and a window short of the newest replies is
@@ -428,7 +434,15 @@ impl QuillApp {
             .live
             .as_ref()
             .is_some_and(|live| live.driver.session.open_forum_topic().is_some());
-        let replaced = if in_thread {
+        // A Saved Messages sublist (or tag filter) pages from its newest
+        // message, so it never stops short of it; the chat's own history
+        // under it is not this view's.
+        let in_sublist = self.session().is_some_and(|session| {
+            session.threads.saved.sublist.is_some() || session.threads.saved.tag_search.is_some()
+        });
+        let replaced = if in_sublist {
+            false
+        } else if in_thread {
             self.live
                 .as_mut()
                 .is_some_and(|live| matches!(live.driver.thread_jump_to_latest(), Ok(Some(_))))
@@ -447,6 +461,7 @@ impl QuillApp {
         };
         if !replaced {
             if !in_thread
+                && !in_sublist
                 && let Some(session) = self.session_mut()
                 && let Some(chat) = session.open_chat_id()
                 && let Some(history) = session.histories.get_mut(&chat.0)
@@ -456,34 +471,6 @@ impl QuillApp {
             self.history
                 .scroller
                 .update(cx, |state, cx| state.scroll_to_end(cx));
-        }
-        cx.notify();
-    }
-
-    /// The jump-down button (tdesktop `CornerButtons::downClick`): the
-    /// first unread message under the "Unread messages" bar while it is
-    /// still below the view (the scroller re-anchors there, or when the
-    /// window around it lands), else the latest, so a second press goes to
-    /// the bottom. A thread keeps jumping to its latest replies.
-    pub(in crate::ui) fn jump_down_messages(&mut self, cx: &mut Context<Self>) {
-        let unread = !self.thread_active()
-            && self
-                .session()
-                .and_then(|session| session.open_chat_id())
-                .is_some_and(|chat| self.first_unread_below_view(chat));
-        if !unread {
-            self.jump_to_latest_messages(cx);
-            return;
-        }
-        self.end_landing();
-        self.forget_scroll_on_return_to_latest();
-        if let Some(live) = self.live.as_mut() {
-            let _ = live.driver.jump_down();
-        } else if let Some(session) = self.demo_session.as_mut()
-            && let Some(chat) = session.open_chat_id()
-        {
-            // The demo history is all in memory: no page to load.
-            let _ = session.show_first_unread(chat);
         }
         cx.notify();
     }

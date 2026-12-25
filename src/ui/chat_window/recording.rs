@@ -10,6 +10,7 @@
 //! ends when that window closes.
 
 use super::super::app::QuillApp;
+use crate::ui::recording_state::CaptureFor;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
 use quill::ids::ChatId;
@@ -30,6 +31,11 @@ impl QuillApp {
         }
     }
 
+    /// A message is being recorded in this window.
+    pub(in crate::ui) fn recording_message_here(&self) -> bool {
+        self.recording_here() && self.recording.purpose() == Some(CaptureFor::Message)
+    }
+
     /// Send the finished recording to the chat of the window it was
     /// recorded in, whichever window asks.
     pub(in crate::ui) fn send_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -46,6 +52,11 @@ impl QuillApp {
     /// now through the window it was recorded in. GPUI does not draw a
     /// covered or minimized window, so this does not wait for a draw.
     pub(in crate::ui) fn send_recording_at_time_limit(&mut self, cx: &mut Context<Self>) {
+        // The user is being asked whether to discard it: their answer
+        // decides (`keep_recording` sends).
+        if self.recording.discard_confirming() {
+            return;
+        }
         let Some(origin) = self.recording.origin() else {
             return;
         };

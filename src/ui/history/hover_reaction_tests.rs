@@ -410,7 +410,7 @@ fn a_chat_switch_gives_the_options_back(cx: &mut TestAppContext) {
     show_button(&app, &mut vcx);
     assert!(offered(&app, &vcx));
     app.update(&mut vcx, |app, cx| {
-        app.leave_chat_ui();
+        app.leave_chat_ui(cx);
         cx.notify();
     });
     assert!(!offered(&app, &vcx));

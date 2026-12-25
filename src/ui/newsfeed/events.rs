@@ -6,6 +6,7 @@
 use super::super::app::QuillApp;
 use super::super::chat_window::ChatOpen;
 use super::super::newsfeed_state::HiddenChannelEntry;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
 use quill::ids::{ChatId, MessageId};
@@ -137,6 +138,11 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.hold_move(MoveTo::Chat(chat_id), cx, move |this, window, cx| {
+            this.newsfeed_open_chat(chat_id, message_id, recommendation, window, cx)
+        }) {
+            return;
+        }
         self.send_newsfeed_action(
             chat_id.0,
             message_id,
@@ -152,7 +158,7 @@ impl QuillApp {
 
     /// Jumps to a specific post in its channel and reports
     /// `NewsfeedAction::OpenMessage`.
-    pub(super) fn newsfeed_open_message(
+    pub(in crate::ui) fn newsfeed_open_message(
         &mut self,
         chat_id: ChatId,
         message_id: MessageId,
@@ -160,6 +166,11 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.hold_move(MoveTo::Chat(chat_id), cx, move |this, window, cx| {
+            this.newsfeed_open_message(chat_id, message_id, recommendation, window, cx)
+        }) {
+            return;
+        }
         self.send_newsfeed_action(
             chat_id.0,
             message_id.0,
@@ -275,6 +286,11 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.hold_move(MoveTo::Chat(chat_id), cx, move |this, window, cx| {
+            this.newsfeed_open_media(chat_id, message_id, file_type, recommendation, window, cx)
+        }) {
+            return;
+        }
         self.send_newsfeed_action(
             chat_id.0,
             message_id.0,

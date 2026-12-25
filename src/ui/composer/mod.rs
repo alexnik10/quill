@@ -87,7 +87,7 @@ impl QuillApp {
                     return;
                 }
                 if self.chat_ui.is_editing() {
-                    self.submit_edit(text, window, cx);
+                    self.submit_edit(window, cx);
                     return;
                 }
                 if self.submit_suggested_change(&text, window, cx) {
@@ -334,9 +334,14 @@ impl QuillApp {
                         }
                     }
                     // Phase A1: slow-mode gate (centralized in
-                    // `slow_mode_blocked`).
-                    if self.slow_mode_refuses(chat_id, snaps.len(), cx)
-                        || self.slow_mode_blocked(chat_id, cx)
+                    // `slow_mode_blocked`). A scheduled message goes later
+                    // and is not held (tdesktop `HistoryWidget::send`).
+                    let scheduled = snaps.first().is_some_and(|snap| {
+                        snap.send_options.scheduling != ComposerScheduling::None
+                    });
+                    if !scheduled
+                        && (self.slow_mode_refuses(chat_id, snaps.len(), cx)
+                            || self.slow_mode_blocked(chat_id, cx))
                     {
                         return;
                     }
@@ -500,7 +505,8 @@ impl QuillApp {
             cx.notify();
             return;
         }
-        if self.slow_mode_blocked(chat_id, cx) {
+        let scheduled = self.composer_post_options(once).scheduling != ComposerScheduling::None;
+        if !scheduled && self.slow_mode_blocked(chat_id, cx) {
             return;
         }
         // M2: an explicitly attached document becomes an inline document
@@ -818,164 +824,16 @@ impl QuillApp {
     }
 }
 
-impl QuillApp {
-    /// The composer's `@` suggestions as `(user_id, name, username)`:
-    /// group members matching the `@query` being typed.
-    pub(super) fn mention_menu_items(&self, cx: &Context<Self>) -> Vec<(i64, String, String)> {
-        let text = self.composer.read(cx).value().to_string();
-        if self.mention_trigger(cx).is_none() {
-            return Vec::new();
-        }
-        let Some(session) = self.session() else {
-            return Vec::new();
-        };
-        // A lone "@" in an empty message offers the recent inline bots
-        // first (tdesktop `FieldAutocomplete`, `getRecentInlineBots`).
-        let mut items: Vec<(i64, String, String)> = Vec::new();
-        if text.trim() == "@" {
-            items.extend(
-                session
-                    .recent_inline_bots()
-                    .iter()
-                    .filter_map(|id| session.user(*id))
-                    .filter(|user| !user.username.is_empty())
-                    .map(|user| (user.id, user.display_name(), user.username.clone())),
-            );
-        }
-        if let Some(search) = session
-            .messages
-            .mention_search
-            .as_ref()
-            .filter(|search| Some(search.chat_id) == session.open_chat_id())
-        {
-            for user in search.user_ids().iter().filter_map(|id| session.user(*id)) {
-                if !items.iter().any(|(id, _, _)| *id == user.id) {
-                    items.push((user.id, user.display_name(), user.username.clone()));
-                }
-            }
-        }
-        items.truncate(8);
-        items
-    }
-
-    /// The `@name` token before the caret: its byte range and the name
-    /// typed after the `@`. Not over a selection.
-    pub(in crate::ui) fn mention_trigger(
-        &self,
-        cx: &App,
-    ) -> Option<(std::ops::Range<usize>, String)> {
-        let input = self.composer.read(cx);
-        let caret = input.selected_range();
-        if !caret.is_empty() {
-            return None;
-        }
-        let text = input.value();
-        let token = quill::composer::mention_trigger(&text, caret.start)?;
-        Some((token.range, token.query.to_string()))
-    }
-
-    /// Track the `@query` before the caret: search the open group's
-    /// members for it, or drop the suggestions when there is none.
-    pub(super) fn sync_mention_menu(&mut self, cx: &mut Context<Self>) {
-        let text = self.composer.read(cx).value();
-        let query = self.mention_trigger(cx).map(|(_, query)| query);
-        let Some(live) = self.live.as_mut() else {
-            return;
-        };
-        let before = live
-            .driver
-            .session
-            .messages
-            .mention_search
-            .as_ref()
-            .map(|s| s.query.clone());
-        let _ = live.driver.search_mentions(query.as_deref());
-        if text.trim() == "@" {
-            let _ = live.driver.maybe_fetch_recent_inline_bots();
-        }
-        if before != query {
-            self.composer_ui.mention_selected = 0;
-            cx.notify();
-        }
-    }
-
-    /// Esc / blur: drop the suggestions. True when they were showing.
-    pub(super) fn close_mention_menu(&mut self, cx: &mut Context<Self>) -> bool {
-        let showing = !self.mention_menu_items(cx).is_empty();
-        if let Some(live) = self.live.as_mut() {
-            live.driver.end_mention_search();
-        }
-        if showing {
-            cx.notify();
-        }
-        showing
-    }
-
-    /// Up/Down through the suggestions (wrapping). True when consumed.
-    pub(super) fn step_mention_menu(&mut self, delta: i32, cx: &mut Context<Self>) -> bool {
-        let rows = self.mention_menu_items(cx).len();
-        if rows == 0 {
-            return false;
-        }
-        self.composer_ui.mention_selected =
-            (self.composer_ui.mention_selected as i32 + delta).rem_euclid(rows as i32) as usize;
-        cx.notify();
-        true
-    }
-
-    /// Enter / Tab: complete the highlighted suggestion. True when consumed.
-    pub(super) fn pick_mention_selection(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let items = self.mention_menu_items(cx);
-        if items.is_empty() {
-            return false;
-        }
-        let index = self.composer_ui.mention_selected.min(items.len() - 1);
-        self.pick_mention_index(index, window, cx);
-        true
-    }
-
-    pub(super) fn pick_mention_index(
-        &mut self,
-        index: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some((user_id, name, username)) = self.mention_menu_items(cx).into_iter().nth(index)
-        else {
-            return;
-        };
-        // A user without a username becomes a mention tag over their first
-        // name (codex:composer-input), sent as a mention-name entity.
-        let first = self
-            .session()
-            .and_then(|s| s.user(user_id))
-            .map(|user| user.first_name.clone())
-            .unwrap_or_default();
-        let shown = super::composer_field::mention_name(&first, &name);
-        self.insert_composer_mention(user_id, &shown, &username, window, cx);
-        self.composer
-            .update(cx, |input, cx| input.focus(window, cx));
-        if let Some(live) = self.live.as_mut() {
-            live.driver.end_mention_search();
-        }
-        let completed = self.composer.read(cx).value().to_string();
-        self.sync_composer_typing(&completed);
-        self.composer_ui.mention_selected = 0;
-        cx.notify();
-    }
-}
-
 mod attach_picker;
 mod bar_clicks;
 pub(in crate::ui) mod bot_thread;
 mod cancel_edit_confirm;
 mod command_menu;
+pub(in crate::ui) mod kept_edit;
+mod mention_menu;
 pub(super) use command_menu::CommandMenu;
 mod copy_inline_text;
+pub(in crate::ui) mod edit_picture;
 mod field_placeholder;
 mod scheduled_load;
 pub(in crate::ui) mod send_bot_command;
@@ -987,3 +845,13 @@ pub(in crate::ui) use sent_text::{AiAsk, LeftSend, SentText};
 mod send_options_to_tests;
 mod toggle_composer_silent;
 pub(in crate::ui) use toggle_composer_silent::option_chip;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod dib_tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod edit_format_tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod edit_picture_tests;

@@ -32,7 +32,8 @@ enum DecoderLoad {
 
 impl Global for DecoderLoad {}
 
-/// Whether clips can play in this process: always on macOS (AVPlayer);
+/// Whether clips can play in this process: always on macOS (AVPlayer, and
+/// the shim only for what AVPlayer can't decode, which loads it then);
 /// elsewhere once the bundled FFmpeg shim has loaded. In tests, also once
 /// the test scripted a backend (CI has no shim).
 pub(crate) fn supported() -> bool {

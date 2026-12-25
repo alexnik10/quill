@@ -454,7 +454,6 @@
 "qll_media_reposted_story" = "Репост истории";
 "qll_media_request_already_in_flight" = "Предыдущее изменение ещё применяется…";
 "qll_media_requests_access_to_set_your" = "{bot_name} запрашивает доступ к установке вашего эмодзи-статуса. Отозвать этот доступ можно на странице профиля {bot_name_2}.";
-"qll_media_resolving" = "Поиск @{username}…";
 "qll_media_restart_bot" = "Перезапустить бота";
 "qll_media_result" = "Результат";
 "qll_media_resume" = "Продолжить";

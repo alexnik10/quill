@@ -5,6 +5,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
+use super::chat_palette::on_bubble;
 use super::message_text::format_unix_date_time;
 use super::pressable::PressableDiv;
 use super::*;
@@ -74,7 +75,7 @@ pub(super) fn checklist_body(
         .child(
             div()
                 .text_xs()
-                .text_color(text_muted())
+                .text_color(on_bubble(text_muted()))
                 .child(checklist_kind_label(list)),
         )
         .child(
@@ -85,7 +86,7 @@ pub(super) fn checklist_body(
         .child(
             div()
                 .text_xs()
-                .text_color(text_muted())
+                .text_color(on_bubble(text_muted()))
                 .child(completed_label(done, total)),
         )
         .child(
@@ -109,7 +110,7 @@ pub(super) fn checklist_body(
             Button::new(format!("checklist-add-{}", message_id.0))
                 .label(tr(keys::Q_MEDIA_ADD_A_TASK_2))
                 .ghost()
-                .text_color(accent())
+                .text_color(on_bubble(accent()))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_checklist_add_tasks(chat_id, message_id, window, cx);
                 })),
@@ -145,13 +146,13 @@ fn checklist_task_row(
     let mut text = div().flex().flex_col().flex_1().min_w_0().child(
         super::bidi_line::aligned_block(task.text.clone())
             .text_sm()
-            .text_color(if done { text_muted() } else { text_menu() }),
+            .text_color(on_bubble(if done { text_muted() } else { text_menu() })),
     );
     if let Some(caption) = completion_caption(session, task) {
         text = text.child(
             super::bidi_line::aligned_block(caption)
                 .text_xs()
-                .text_color(text_muted()),
+                .text_color(on_bubble(text_muted())),
         );
     }
     let mut row = div()

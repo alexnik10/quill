@@ -6,7 +6,8 @@
 //!   `maximumSize`, fast keyframe tolerance on clips `> 30 s`, and ColorSync
 //!   HDR10/HLG/P3 → sRGB conversion via `image_decode::draw_srgb`. Progressive
 //!   streams use a strict read-only `AVAssetResourceLoaderDelegate` backed by
-//!   `StreamBuffer::read_local_only` (zero TDLib downloads).
+//!   `StreamBuffer::read_local_only` (zero TDLib downloads). A file whose
+//!   video macOS can't decode goes to the FFmpeg decoder below.
 //! - **Linux & Windows (and macOS `QUILL_VIDEO_BACKEND=ffmpeg`):**
 //!   `quill::video_decode::ThumbnailDecoder` (software, 1 thread, no audio,
 //!   fast `qv_seek_keyframe`, SAR/display-matrix rotation, PQ/HLG tone map,
@@ -360,7 +361,17 @@ mod native {
         health: DecoderHealth,
         ffmpeg: Option<(FfmpegSourceKey, ThumbnailDecoder)>,
         #[cfg(target_os = "macos")]
-        macos: Option<macos::MacThumbGenerator>,
+        macos: SystemThumbs,
+    }
+
+    /// Where the system's generator stands for this source.
+    #[cfg(target_os = "macos")]
+    enum SystemThumbs {
+        /// None made, or the last one dropped before it showed a frame.
+        Closed,
+        Open(macos::MacThumbGenerator),
+        /// macOS can't decode this video: FFmpeg has it from now on.
+        Refused,
     }
 
     #[derive(Clone, PartialEq, Eq)]
@@ -376,7 +387,7 @@ mod native {
                 health: DecoderHealth::Unproven,
                 ffmpeg: None,
                 #[cfg(target_os = "macos")]
-                macos: None,
+                macos: SystemThumbs::Closed,
             }
         }
 
@@ -394,7 +405,8 @@ mod native {
                 return ThumbOutcome::Unbuffered;
             }
             #[cfg(target_os = "macos")]
-            if !backend_ffmpeg::preferred_on_macos() {
+            if !backend_ffmpeg::preferred_on_macos() && !matches!(self.macos, SystemThumbs::Refused)
+            {
                 match self.decode_macos(secs, req) {
                     ThumbOutcome::Frame(image) => return ThumbOutcome::Frame(image),
                     ThumbOutcome::Unbuffered => return ThumbOutcome::Unbuffered,
@@ -420,19 +432,21 @@ mod native {
                 }
             };
             if let Some(path) = local_path {
-                let need_open = self
-                    .macos
-                    .as_ref()
-                    .is_none_or(|generator| !generator.matches_local(&path));
-                if need_open {
-                    self.macos = macos::MacThumbGenerator::open_local(&path);
+                let kept = matches!(
+                    &self.macos,
+                    SystemThumbs::Open(generator) if generator.matches_local(&path)
+                );
+                if !kept {
+                    self.macos = macos::MacThumbGenerator::open_local(&path)
+                        .map_or(SystemThumbs::Closed, SystemThumbs::Open);
                 }
             } else if let SeekThumbSource::Stream(stream) = &self.source
-                && self.macos.is_none()
+                && matches!(self.macos, SystemThumbs::Closed)
             {
-                self.macos = macos::MacThumbGenerator::open_stream(stream.clone());
+                self.macos = macos::MacThumbGenerator::open_stream(stream.clone())
+                    .map_or(SystemThumbs::Closed, SystemThumbs::Open);
             }
-            let Some(generator) = self.macos.as_mut() else {
+            let SystemThumbs::Open(generator) = &mut self.macos else {
                 return match &self.source {
                     SeekThumbSource::Stream(stream) if !stream.is_completed() => {
                         ThumbOutcome::Unbuffered
@@ -443,6 +457,10 @@ mod native {
             let decode_max_px = pre_turn_max_px(req.max_px, req.turns);
             let outcome = generator.frame_at(secs, req.duration_secs, decode_max_px);
             let proven = generator.is_proven();
+            if !proven && !matches!(outcome, ThumbOutcome::Frame(_)) && generator.cannot_decode() {
+                self.macos = SystemThumbs::Refused;
+                return ThumbOutcome::Unavailable;
+            }
             match outcome {
                 ThumbOutcome::Frame(image) => ThumbOutcome::Frame(apply_turns(image, req.turns)),
                 ThumbOutcome::Unavailable if proven => ThumbOutcome::Missed,
@@ -451,7 +469,7 @@ mod native {
                         // Drop an unproven generator on failure so the next
                         // hover creates a fresh AVURLAsset once the MP4 header
                         // arrives instead of staying poisoned until completion.
-                        self.macos = None;
+                        self.macos = SystemThumbs::Closed;
                     }
                     other
                 }
@@ -693,6 +711,14 @@ mod native {
 
             pub(super) fn is_proven(&self) -> bool {
                 matches!(self.health, DecoderHealth::Proven)
+            }
+
+            /// Whether macOS has no decoder for this file's video. `false`
+            /// while a stream has not shown its tracks.
+            pub(super) fn cannot_decode(&self) -> bool {
+                autoreleasepool(|_| {
+                    crate::ui::video_player::system_video::undecodable_video(&self._asset).is_some()
+                })
             }
 
             pub(super) fn open_local(path: &Path) -> Option<Self> {

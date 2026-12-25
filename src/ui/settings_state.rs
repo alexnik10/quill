@@ -22,6 +22,8 @@ pub(crate) struct SettingsUi {
     pub(super) arrival: Option<super::settings_window::Arrival>,
     /// Scrolls every page without a handle of its own.
     pub(super) page_scroll: ScrollHandle,
+    /// Where each view open inside a page was opened from.
+    pub(super) view_scroll: super::settings_window::ViewScroll,
     /// Scrolls the screen in `sub`.
     pub(super) sub_scroll: ScrollHandle,
     /// Holds focus inside the settings window, so Esc steps back.
@@ -134,6 +136,7 @@ impl SettingsUi {
             search: Default::default(),
             arrival: None,
             page_scroll: ScrollHandle::new(),
+            view_scroll: Default::default(),
             sub_scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
             sticker_manager: Default::default(),

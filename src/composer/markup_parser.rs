@@ -10,6 +10,19 @@ pub fn parse_format_markup(text: &str) -> (String, Vec<ComposerEntity>) {
     (parser.out, parser.entities)
 }
 
+/// [`parse_format_markup`] that also says where in `text` each character of
+/// the result came from: its byte offset there, in order.
+pub(super) fn parse_format_markup_mapped(
+    text: &str,
+) -> (String, Vec<ComposerEntity>, Vec<(usize, usize)>) {
+    let mut ahead = Lookahead::new(text);
+    let mut parser = MarkupParser::new(text, &mut ahead, text.len());
+    parser.sources = Some(Vec::new());
+    parser.parse_top();
+    let sources = parser.sources.unwrap_or_default();
+    (parser.out, parser.entities, sources)
+}
+
 #[derive(Clone, Copy)]
 struct OutPosition {
     utf16: i32,
@@ -142,6 +155,8 @@ struct MarkupParser<'t, 'a> {
     out16: i32,
     entities: Vec<ComposerEntity>,
     last_quote: Option<usize>,
+    /// `(offset in out, offset in text)` of each character, when asked for.
+    sources: Option<Vec<(usize, usize)>>,
 }
 
 impl<'t, 'a> MarkupParser<'t, 'a> {
@@ -153,6 +168,7 @@ impl<'t, 'a> MarkupParser<'t, 'a> {
             out16: 0,
             entities: Vec::new(),
             last_quote: None,
+            sources: None,
         }
     }
 
@@ -196,7 +212,7 @@ impl<'t, 'a> MarkupParser<'t, 'a> {
             {
                 i += markup_boundary::ESCAPE.len_utf8();
                 if let Some(ch) = self.text.get(i..to).and_then(|rest| rest.chars().next()) {
-                    self.push_char(ch);
+                    self.push_char(ch, i);
                     i += ch.len_utf8();
                 }
                 continue;
@@ -235,7 +251,7 @@ impl<'t, 'a> MarkupParser<'t, 'a> {
             let Some(ch) = self.text.get(i..).and_then(|rest| rest.chars().next()) else {
                 break;
             };
-            self.push_char(ch);
+            self.push_char(ch, i);
             i += ch.len_utf8();
         }
     }
@@ -398,15 +414,18 @@ impl<'t, 'a> MarkupParser<'t, 'a> {
 
     fn push_range(&mut self, from: usize, to: usize) {
         let text = self.text.get(from..to).unwrap_or_default();
-        for ch in text.chars() {
+        for (at, ch) in text.char_indices() {
             scan_work::add(ch.len_utf8());
-            self.push_char(ch);
+            self.push_char(ch, from + at);
         }
     }
 
-    fn push_char(&mut self, ch: char) {
+    fn push_char(&mut self, ch: char, source: usize) {
         if matches!(ch, markup_boundary::BARRIER | markup_boundary::ESCAPE) {
             return;
+        }
+        if let Some(sources) = self.sources.as_mut() {
+            sources.push((self.out.len(), source));
         }
         self.out.push(ch);
         self.out16 += ch.len_utf16() as i32;

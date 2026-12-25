@@ -14,7 +14,8 @@
 use std::ops::Range;
 
 use crate::composer::markup_boundary::{closer_ok, opener_ok};
-use crate::composer::{FormatKind, parse_format_markup, scan_work};
+use crate::composer::{FormatKind, FormattedText, parse_format_markup, scan_work};
+use crate::text::date_time_format::DateTimeFormat;
 use crate::text::{TextEntity, TextEntityKind};
 
 mod writer;
@@ -33,7 +34,12 @@ pub enum ComposerTag {
     /// A code block with its language (may be empty).
     Pre(String),
     Quote,
+    /// A quote that reads folded (`textEntityTypeExpandableBlockQuote`).
+    ExpandableQuote,
     Link(String),
+    /// A date with the format it was received with
+    /// (`textEntityTypeDateTime`). One typed in Quill is a `tg://time` link.
+    Date(i32, DateTimeFormat),
     /// A mention of a user without a username (`textEntityTypeMentionName`).
     Mention(i64),
 }
@@ -50,6 +56,8 @@ impl ComposerTag {
             Self::Pre(language) if language.is_empty() => "pre".into(),
             Self::Pre(language) => format!("pre:{language}"),
             Self::Quote => "quote".into(),
+            Self::ExpandableQuote => "quote+".into(),
+            Self::Date(unix, format) => format!("date:{unix}:{}", format.to_json()),
             Self::Link(url) => format!("link:{url}"),
             Self::Mention(user_id) => format!("mention:{user_id}"),
         }
@@ -65,9 +73,17 @@ impl ComposerTag {
             "code" => Self::Code,
             "pre" => Self::Pre(String::new()),
             "quote" => Self::Quote,
+            "quote+" => Self::ExpandableQuote,
             _ => {
                 if let Some(language) = tag.strip_prefix("pre:") {
                     Self::Pre(language.to_string())
+                } else if let Some(date) = tag.strip_prefix("date:") {
+                    let (unix, format) = date.split_once(':')?;
+                    let format = serde_json::from_str::<serde_json::Value>(format).ok()?;
+                    Self::Date(
+                        unix.parse().ok()?,
+                        DateTimeFormat::from_json(Some(&format))?,
+                    )
                 } else if let Some(url) = tag.strip_prefix("link:") {
                     Self::Link(url.to_string())
                 } else {
@@ -82,19 +98,25 @@ impl ComposerTag {
     /// addresses are one kind).
     pub fn same_kind(&self, other: &Self) -> bool {
         std::mem::discriminant(self) == std::mem::discriminant(other)
+            || self.is_quote() && other.is_quote()
+    }
+
+    /// A quote of either kind.
+    pub fn is_quote(&self) -> bool {
+        matches!(self, Self::Quote | Self::ExpandableQuote)
     }
 
     fn is_link_like(&self) -> bool {
-        matches!(self, Self::Link(_) | Self::Mention(_))
+        matches!(self, Self::Link(_) | Self::Mention(_) | Self::Date(..))
     }
 
     /// Nesting preference when two spans start together and end together:
     /// lower opens first (outside).
     fn nesting(&self) -> u8 {
         match self {
-            Self::Quote => 0,
+            Self::Quote | Self::ExpandableQuote => 0,
             Self::Pre(_) => 1,
-            Self::Link(_) | Self::Mention(_) => 2,
+            Self::Link(_) | Self::Mention(_) | Self::Date(..) => 2,
             Self::Spoiler => 3,
             Self::Bold => 4,
             Self::Underline => 5,
@@ -229,6 +251,118 @@ impl ComposerDoc {
         }
         doc.normalize();
         doc
+    }
+
+    /// The document of a message being edited. Unlike
+    /// [`Self::from_entities`] it keeps everything the entities say: the
+    /// kind of each quote, quotes on adjacent lines apart, a date's format.
+    pub fn from_formatted(formatted: &FormattedText) -> Self {
+        let text = &formatted.text;
+        let mut doc = Self::plain(text.clone());
+        for entity in &formatted.entities {
+            let range = entity.utf8_start..entity.utf8_end;
+            if range.is_empty() || text.get(range.clone()).is_none() {
+                continue;
+            }
+            let tag = match &entity.kind {
+                TextEntityKind::Bold => ComposerTag::Bold,
+                TextEntityKind::Italic => ComposerTag::Italic,
+                TextEntityKind::Underline => ComposerTag::Underline,
+                TextEntityKind::Strikethrough => ComposerTag::Strikethrough,
+                TextEntityKind::Spoiler => ComposerTag::Spoiler,
+                TextEntityKind::Code => ComposerTag::Code,
+                TextEntityKind::Pre => ComposerTag::Pre(String::new()),
+                TextEntityKind::PreCode { language } => ComposerTag::Pre(language.clone()),
+                TextEntityKind::BlockQuote => ComposerTag::Quote,
+                TextEntityKind::ExpandableBlockQuote => ComposerTag::ExpandableQuote,
+                TextEntityKind::TextUrl { url } => ComposerTag::Link(url.clone()),
+                TextEntityKind::MentionName { user_id } => ComposerTag::Mention(*user_id),
+                TextEntityKind::DateTime { unix_time, format } => {
+                    ComposerTag::Date(*unix_time, *format)
+                }
+                TextEntityKind::CustomEmoji { custom_emoji_id } => {
+                    doc.emoji.push(DocEmoji {
+                        range,
+                        custom_emoji_id: *custom_emoji_id,
+                    });
+                    continue;
+                }
+                // TDLib finds these again.
+                TextEntityKind::Url
+                | TextEntityKind::Mention
+                | TextEntityKind::Hashtag
+                | TextEntityKind::Cashtag
+                | TextEntityKind::BotCommand
+                | TextEntityKind::EmailAddress
+                | TextEntityKind::PhoneNumber
+                | TextEntityKind::BankCardNumber
+                | TextEntityKind::TonAddress
+                | TextEntityKind::MediaTimestamp { .. } => continue,
+            };
+            doc.spans.push(DocSpan::new(range, tag));
+        }
+        doc.spans = normalize_spans(doc.spans);
+        doc.emoji.sort_by_key(|emoji| emoji.range.start);
+        doc
+    }
+
+    /// The text and entities this document is, with nothing read as markup.
+    pub fn to_formatted(&self) -> FormattedText {
+        let entity = |range: &Range<usize>, kind| TextEntity {
+            utf8_start: range.start,
+            utf8_end: range.end,
+            kind,
+        };
+        let spans = normalize_spans(self.spans.clone());
+        let mut entities: Vec<TextEntity> = spans
+            .iter()
+            .map(|span| {
+                let kind = match &span.tag {
+                    ComposerTag::Bold => TextEntityKind::Bold,
+                    ComposerTag::Italic => TextEntityKind::Italic,
+                    ComposerTag::Underline => TextEntityKind::Underline,
+                    ComposerTag::Strikethrough => TextEntityKind::Strikethrough,
+                    ComposerTag::Spoiler => TextEntityKind::Spoiler,
+                    ComposerTag::Code => TextEntityKind::Code,
+                    ComposerTag::Pre(language) if language.is_empty() => TextEntityKind::Pre,
+                    ComposerTag::Pre(language) => TextEntityKind::PreCode {
+                        language: language.clone(),
+                    },
+                    ComposerTag::Quote => TextEntityKind::BlockQuote,
+                    ComposerTag::ExpandableQuote => TextEntityKind::ExpandableBlockQuote,
+                    ComposerTag::Mention(user_id) => {
+                        TextEntityKind::MentionName { user_id: *user_id }
+                    }
+                    ComposerTag::Date(unix_time, format) => TextEntityKind::DateTime {
+                        unix_time: *unix_time,
+                        format: *format,
+                    },
+                    // What the field's link, date and mention actions write.
+                    ComposerTag::Link(url) => {
+                        if let Some(unix_time) = crate::composer::date_link_time(url) {
+                            TextEntityKind::DateTime {
+                                unix_time,
+                                format: DateTimeFormat::Unset,
+                            }
+                        } else if let Some(user_id) = crate::composer::mention_user_id(url) {
+                            TextEntityKind::MentionName { user_id }
+                        } else {
+                            TextEntityKind::TextUrl { url: url.clone() }
+                        }
+                    }
+                };
+                entity(&span.range, kind)
+            })
+            .collect();
+        entities.extend(self.emoji.iter().map(|emoji| {
+            let custom_emoji_id = emoji.custom_emoji_id;
+            entity(
+                &emoji.range,
+                TextEntityKind::CustomEmoji { custom_emoji_id },
+            )
+        }));
+        entities.sort_by_key(|entity| (entity.utf8_start, entity.utf8_end));
+        FormattedText::new(self.text.clone(), entities).trimmed()
     }
 
     /// Sort spans and emoji, merge touching spans of one tag, drop empty
@@ -492,7 +626,7 @@ pub fn toggle_tag(
     range: Range<usize>,
     tag: ComposerTag,
 ) -> Vec<DocSpan> {
-    let range = if matches!(tag, ComposerTag::Quote) {
+    let range = if tag.is_quote() {
         block_range(text, &range)
     } else {
         range
@@ -505,11 +639,25 @@ pub fn toggle_tag(
         return normalize_spans(carve(spans, &range, |t| t.same_kind(&tag)));
     }
     let mut spans = match &tag {
-        ComposerTag::Code | ComposerTag::Pre(_) => {
-            carve(spans, &range, |t| !matches!(t, ComposerTag::Quote))
-        }
-        ComposerTag::Link(_) | ComposerTag::Mention(_) => {
+        ComposerTag::Code | ComposerTag::Pre(_) => carve(spans, &range, |t| !t.is_quote()),
+        ComposerTag::Link(_) | ComposerTag::Mention(_) | ComposerTag::Date(..) => {
             carve(spans, &range, ComposerTag::is_link_like)
+        }
+        // A quote replaces the quotes under it, of either kind: what is left
+        // of one keeps to its own lines.
+        ComposerTag::Quote | ComposerTag::ExpandableQuote => {
+            carve(spans, &range, ComposerTag::is_quote)
+                .into_iter()
+                .filter_map(|span| {
+                    if !span.tag.is_quote() {
+                        return Some(span);
+                    }
+                    let part = text.get(span.range.clone())?;
+                    let start = span.range.start + part.len() - part.trim_start_matches('\n').len();
+                    let end = start + part.trim_matches('\n').len();
+                    (start < end).then(|| DocSpan::new(start..end, span.tag))
+                })
+                .collect()
         }
         _ => spans,
     };

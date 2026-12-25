@@ -521,3 +521,30 @@ fn a_refused_open_keeps_the_drop_in_the_chooser_with_a_note(cx: &mut TestAppCont
     let noted = app.read_with(vcx, |app, _| !app.connection.note().text().is_empty());
     assert!(noted, "the person is told");
 }
+
+/// What was dropped, and the topic picked, wait with the recording.
+#[gpui_kit::test]
+fn choosing_a_topic_during_a_recording_asks_and_then_takes_the_files(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open(cx, "ready-forum-row-topics");
+    let vcx = &mut vcx;
+    let before = open_chat(&app, vcx);
+    drop_file_on(vcx, 71);
+    let topic = app.read_with(vcx, |app, _| {
+        app.session().and_then(|s| {
+            s.ordered_forum_topic_refs(ChatId(71))
+                .first()
+                .map(|t| t.forum_topic_id)
+        })
+    });
+    assert!(topic.is_some(), "the forum lists a topic");
+    crate::ui::task_rig_tests::record(&app, vcx);
+    choose(&app, vcx, topic);
+    crate::ui::recording_leave_tests::assert_asks(&app, vcx);
+    assert!(chooser_open(&app, vcx) || open_chat(&app, vcx) == before);
+    assert_eq!(open_chat(&app, vcx), before, "nothing opened");
+    crate::ui::recording_leave_tests::click(vcx, "discard-record-confirm");
+    frames(vcx);
+    assert_eq!(open_chat(&app, vcx), Some(ChatId(71)));
+    assert_eq!(open_topic(&app, vcx), topic);
+    assert_eq!(attached(&app, vcx), 1, "the file came along");
+}

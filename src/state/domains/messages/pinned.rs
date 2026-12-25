@@ -263,6 +263,7 @@ mod tests {
                 text: format!("pinned {id}"),
                 entities: Vec::new(),
                 link_preview: None,
+                link_preview_options: None,
                 animated: None,
             }),
             reply_to: None,

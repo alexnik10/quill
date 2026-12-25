@@ -116,10 +116,7 @@ pub(super) fn write_jpeg(picture: &image::RgbaImage, dir: &Path) -> Option<PathB
         image::Rgb([over(r), over(g), over(b)])
     });
     quill::local_path::secure_create_dir(dir).ok()?;
-    let nanos = quill::clock::SystemTime::now()
-        .duration_since(quill::clock::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    let dest = dir.join(format!("{}-{nanos}.jpg", std::process::id()));
+    let dest = dir.join(format!("{}.jpg", quill::scratch::unique_stamp()));
     let file = std::fs::File::create(&dest).ok()?;
     let mut encoder =
         image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(file), QUALITY);

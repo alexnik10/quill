@@ -106,13 +106,31 @@ if [[ -f "$CALLS_LIB" ]]; then
     install_name_tool -id "@rpath/$name" "$FW/$name"
     echo "  bundled $src -> Frameworks/$name (for libquill_calls)"
   done < <(otool -L "$FW/libquill_calls.dylib" | tail -n +2 | sed -E 's/^[[:space:]]+//; s/ \(compatibility version.*$//')
-  mkdir -p "$DIST/Contents/Resources/licenses/quill-calls" "$DIST/Contents/Resources/licenses/ffmpeg"
+  mkdir -p "$DIST/Contents/Resources/licenses/quill-calls"
   cp "$CALLS_DIR/share/SOURCES.txt" "$DIST/Contents/Resources/licenses/quill-calls/SOURCES.txt"
   cp -R "$CALLS_DIR/share/licenses" "$DIST/Contents/Resources/licenses/quill-calls/licenses"
-  if [[ -d "$FFMPEG_PREFIX/share/quillvideo" ]]; then
-    cp "$FFMPEG_PREFIX"/share/quillvideo/* "$DIST/Contents/Resources/licenses/ffmpeg/"
-  fi
-  chmod -R u=rwX,go=rX "$DIST/Contents/Resources/licenses/quill-calls" "$DIST/Contents/Resources/licenses/ffmpeg"
+  chmod -R u=rwX,go=rX "$DIST/Contents/Resources/licenses/quill-calls"
+fi
+
+# Quill's FFmpeg decoder, which plays a video macOS can't decode (AV1 before
+# the M3; docs/decisions/claude-av1-video-1729.md). vendor_deps below brings
+# the FFmpeg libraries it links, the ones the call library uses.
+VIDEO_LIB="$FFMPEG_PREFIX/lib/libquillvideo.dylib"
+if [[ -f "$VIDEO_LIB" ]]; then
+  cp -L "$VIDEO_LIB" "$DIST/Contents/Frameworks/libquillvideo.dylib"
+  chmod u+w "$DIST/Contents/Frameworks/libquillvideo.dylib"
+  install_name_tool -id @rpath/libquillvideo.dylib "$DIST/Contents/Frameworks/libquillvideo.dylib"
+elif [[ "${QUILL_CODESIGN_IDENTITY:--}" != - ]]; then
+  # A signed build is one people get: it doesn't ship without it.
+  echo "error: $VIDEO_LIB not found (scripts/build-ffmpeg.sh): a signed Quill.app ships it" >&2
+  exit 1
+else
+  echo "warning: $VIDEO_LIB not found (scripts/build-ffmpeg.sh): this app can't play what macOS can't" >&2
+fi
+if [[ -f "$CALLS_LIB" || -f "$VIDEO_LIB" ]] && [[ -d "$FFMPEG_PREFIX/share/quillvideo" ]]; then
+  mkdir -p "$DIST/Contents/Resources/licenses/ffmpeg"
+  cp "$FFMPEG_PREFIX"/share/quillvideo/* "$DIST/Contents/Resources/licenses/ffmpeg/"
+  chmod -R u=rwX,go=rX "$DIST/Contents/Resources/licenses/ffmpeg"
 fi
 
 # Bundle every non-system dylib the bundled libraries link (OpenSSL for tdjson,
@@ -188,6 +206,14 @@ codesign "${SIGN_FLAGS[@]}" ${EXE_FLAGS[@]+"${EXE_FLAGS[@]}"} ${APP_FLAGS[@]+"${
 
 echo "Assembled $DIST"
 bash "$ROOT/scripts/check-bundle-macho.sh" "$DIST"
+# The finished app decodes AV1 with the libraries inside it (a bundled Quill
+# looks nowhere else).
+if [[ -f "$DIST/Contents/Frameworks/libquillvideo.dylib" ]]; then
+  probe="$(env -u DYLD_LIBRARY_PATH "$DIST/Contents/MacOS/quill" --video-probe "$ROOT/tests/fixtures/clip-av1-aac.mp4")"
+  echo "$probe"
+  grep -q '^video=av1 96x64 frames=15 audio=aac ' <<<"$probe" \
+    || { echo "error: the packaged app did not play the AV1 clip" >&2; exit 1; }
+fi
 if command -v otool >/dev/null; then
   echo "otool -L (must not list /opt/homebrew for tdjson):"
   otool -L "$DIST/Contents/MacOS/quill" || true

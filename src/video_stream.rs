@@ -365,6 +365,14 @@ impl StreamBuffer {
         }
     }
 
+    /// The reason given to [`StreamBuffer::fail`], or the download's own.
+    pub fn failure(&self) -> Option<String> {
+        match &lock_or_recover(&self.inner).status {
+            StreamStatus::Failed { reason } => Some(reason.clone()),
+            _ => None,
+        }
+    }
+
     pub fn cancel(&self) {
         let available_wake = {
             let mut inner = lock_or_recover(&self.inner);

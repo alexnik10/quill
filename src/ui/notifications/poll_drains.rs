@@ -201,7 +201,12 @@ impl QuillApp {
         for note in self
             .live
             .as_mut()
-            .map(|live| live.driver.session.messages.message_action_note.take_all())
+            .map(|live| {
+                let messages = &mut live.driver.session.messages;
+                let mut notes = messages.message_action_note.take_all();
+                notes.extend(messages.save_failed_note.take_all());
+                notes
+            })
             .unwrap_or_default()
         {
             self.set_note(StatusNote::info(note));

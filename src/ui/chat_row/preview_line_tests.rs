@@ -9,6 +9,7 @@ fn the_peek_preview_drops_zalgo_marks_and_tags() {
         text: format!("hi{} \u{1F4DA}\u{E0069}\u{E007F}", "\u{0300}".repeat(30)),
         entities: Vec::new(),
         link_preview: None,
+        link_preview_options: None,
         animated: None,
     });
     // Names arrive filtered from the parse (`json_name_str`).

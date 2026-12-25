@@ -476,3 +476,13 @@ fn a_swept_instant_view_request_falls_back_to_the_browser() {
         }]
     );
 }
+
+/// An edit still out at logout leaves no "Could not edit message" behind.
+#[test]
+fn logout_does_not_leave_a_failed_save_note() {
+    let mut session = ready_session();
+    session.request(RequestPurpose::EditMessage, Some(crate::ids::ChatId(1)));
+    session.settle_account_requests();
+    assert!(session.requests.is_empty(), "the edit was settled");
+    assert!(session.messages.save_failed_note.is_empty());
+}

@@ -42,6 +42,11 @@ for name in "${EXPECT[@]+"${EXPECT[@]}"}"; do
   grep -q -w "$name" <<<"$encoders" || { echo "FAIL: encoder $name is missing" >&2; exit 1; }
 done
 
+# AV1 is decoded by dav1d alone (scripts/build-ffmpeg.sh).
+decoders="$("$FFMPEG" -hide_banner -decoders 2>&1)"
+grep -q -w libdav1d <<<"$decoders" || { echo "FAIL: the AV1 decoder (libdav1d) is missing" >&2; exit 1; }
+AV1="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/fixtures/clip-av1-aac.mp4"
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 cd "$WORK"
@@ -67,4 +72,11 @@ run -ss 0.5 -t 1 -i clip.mp4 -vf "transpose=1,scale=-2:100,format=yuv420p" -an -
 run -ss 0.5 -i clip.mp4 -frames:v 1 -vf scale=-2:60 -q:v 4 frame.jpg
 run -i clip.mp4 -vf "fps=2,scale=32:32:force_original_aspect_ratio=decrease" -frames:v 2 frames-%03d.png
 [[ -s frames-002.png ]] || { echo "FAIL: frame extraction wrote nothing" >&2; exit 1; }
+# An AV1 file as a user sends one: probed, and a thumbnail frame cut from it.
+# On Windows the native programs need a C:/ path.
+command -v cygpath >/dev/null && AV1="$(cygpath -m "$AV1")"
+av1="$("$FFPROBE" -v error -select_streams v:0 -show_entries stream=codec_name,width,height,pix_fmt -of csv=p=0 "$AV1" | tr -d '\r')"
+[[ "$av1" == "av1,96,64,yuv420p" ]] || { echo "FAIL: ffprobe read '$av1' for the AV1 clip" >&2; exit 1; }
+run -ss 1 -i "$AV1" -frames:v 1 -q:v 4 av1.jpg
+[[ -s av1.jpg ]] || { echo "FAIL: no frame came out of the AV1 clip" >&2; exit 1; }
 echo "OK: bundled ffmpeg/ffprobe in $DIR start without a library path and encode, probe and filter"

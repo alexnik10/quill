@@ -11,6 +11,7 @@
 use super::app::QuillApp;
 use super::shell::{DialogKind, QuillShell};
 use super::*;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
@@ -143,6 +144,11 @@ impl QuillApp {
         if let Some(note) = self.start_files_refusal(chat) {
             self.set_note(StatusNote::error(note));
             cx.notify();
+            return;
+        }
+        if self.hold_move(MoveTo::Chat(chat), cx, move |this, window, cx| {
+            this.choose_start_files_chat(chat, window, cx)
+        }) {
             return;
         }
         self.select_listed_chat(chat, window, cx);

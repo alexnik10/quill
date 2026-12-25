@@ -5,6 +5,7 @@
 //! notification's account first).
 
 use super::*;
+use crate::ui::recording_leave::MoveTo;
 use quill::locks::LockExt;
 use quill::notify_accounts::{ChatClick, ClickPlan, plan_account_click};
 use quill::notify_focus::{AlertInput, dnd_active, plan_alert};
@@ -184,13 +185,7 @@ impl QuillApp {
                 ClickPlan::SwitchThenOpen(_) if self.refused_while_locked() => continue,
                 ClickPlan::SwitchThenOpen(_) => {}
             }
-            self.switch_account(&click.account, "", window, cx);
-            self.background.pending_open = Some(PendingOpen {
-                account: click.account,
-                chat_id: click.chat_id,
-                action: click.action,
-                until: Instant::now() + PENDING_OPEN_FOR,
-            });
+            self.switch_and_open(click, window, cx);
         }
         if !later.is_empty()
             && let Ok(mut guard) = self.background.clicks.lock()
@@ -205,6 +200,28 @@ impl QuillApp {
         }
         self.open_pending_account_chat(window, cx);
         self.flush_background_call_picks(window, cx);
+    }
+
+    /// Switch to the account a notification was for and open its chat.
+    pub(in crate::ui) fn switch_and_open(
+        &mut self,
+        click: ChatClick,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let held = click.clone();
+        if self.hold_move(MoveTo::Account, cx, move |this, window, cx| {
+            this.switch_and_open(held, window, cx)
+        }) {
+            return;
+        }
+        self.switch_account(&click.account, "", window, cx);
+        self.background.pending_open = Some(PendingOpen {
+            account: click.account,
+            chat_id: click.chat_id,
+            action: click.action,
+            until: Instant::now() + PENDING_OPEN_FOR,
+        });
     }
 
     /// Open the chat a notification switched accounts for, once that

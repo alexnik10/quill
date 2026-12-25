@@ -20,6 +20,7 @@
 //! closure, so only the chat's rows see it.
 #![deny(clippy::indexing_slicing)]
 
+use super::bubble_ink::{BubbleInk, OutgoingSurface, lost_on};
 use super::bubble_theme::OutgoingFill;
 use gpui_kit::{Hsla, Rgba};
 use quill::telegram::envelope::ThemeSettings;
@@ -43,6 +44,10 @@ pub(crate) struct ChatPalette {
     outgoing: Option<OutgoingTone>,
     /// Text (and on-fill marks) inside outgoing bubbles.
     outgoing_text: Option<u32>,
+    /// What outgoing rows' controls sit on (`bubble_ink`).
+    surface: OutgoingSurface,
+    /// The ink of `surface`, worked out with it (not the accent bubble's).
+    ink: Option<BubbleInk>,
     /// The wallpaper's average colour, for service pills.
     service_tone: Option<u32>,
 }
@@ -84,8 +89,39 @@ impl ChatPalette {
                 OutgoingTone::Flat(text)
             });
             palette.outgoing_text = Some(text);
+            palette.stand_on(OutgoingSurface::Theme(fill));
         }
         (palette != Self::default()).then_some(palette)
+    }
+
+    /// A palette that only says what outgoing controls sit on, for rows
+    /// that recolour nothing (high contrast, bubbles off).
+    pub(crate) fn surface_only(surface: OutgoingSurface) -> Option<Self> {
+        let mut palette = Self::default();
+        palette.stand_on(surface);
+        (palette != Self::default()).then_some(palette)
+    }
+
+    /// This palette with bubbles off: outgoing controls sit on `under`.
+    pub(crate) fn without_bubbles(palette: Option<Self>, under: OutgoingFill) -> Option<Self> {
+        let surface = OutgoingSurface::Plain(under);
+        match palette {
+            Some(mut palette) => {
+                palette.stand_on(surface);
+                Some(palette)
+            }
+            None => Self::surface_only(surface),
+        }
+    }
+
+    fn stand_on(&mut self, surface: OutgoingSurface) {
+        self.surface = surface;
+        self.ink = BubbleInk::of(surface);
+    }
+
+    #[cfg(test)]
+    pub(super) fn fills_bubbles(&self) -> bool {
+        !matches!(self.surface, OutgoingSurface::Plain(_))
     }
 
     /// `rgb` as this palette shows it, inside an outgoing bubble or not.
@@ -149,10 +185,17 @@ impl super::app::QuillApp {
         cx: &gpui_kit::App,
     ) -> Option<ChatPalette> {
         use gpui_kit::component::theme::ActiveTheme;
-        if super::chat_theme::high_contrast() {
-            return None;
-        }
         let dark = cx.theme().is_dark();
+        if super::chat_theme::high_contrast() {
+            // No recolouring, but a chat theme still fills the bubbles.
+            if !self.appearance.bubbles {
+                return ChatPalette::without_bubbles(None, under_plain_rows(look, cx));
+            }
+            let surface = look
+                .outgoing
+                .map_or(OutgoingSurface::Accent, OutgoingSurface::Theme);
+            return ChatPalette::surface_only(surface);
+        }
         // The chat's emoji theme, else the app theme's outgoing bubbles
         // (whose text takes its readable `windowFg`, else follows the fill's
         // lightness).
@@ -171,14 +214,33 @@ impl super::app::QuillApp {
             .as_ref()
             .filter(|w| !matches!(w, super::wallpaper::Wallpaper::Image { .. }))
             .map(super::wallpaper::Wallpaper::backdrop);
-        ChatPalette::build(
+        let palette = ChatPalette::build(
             theme,
             tone,
             dark,
             super::chat_theme::base_accent_hex(),
             outgoing_text,
-        )
+        );
+        if self.appearance.bubbles {
+            palette
+        } else {
+            ChatPalette::without_bubbles(palette, under_plain_rows(look, cx))
+        }
     }
+}
+
+/// What a message without a bubble is drawn on: the wallpaper's colors,
+/// else the window's (no wallpaper, or a photo), with the color received
+/// controls have there.
+fn under_plain_rows(look: &super::wallpaper::ChatLook, cx: &gpui_kit::App) -> OutgoingFill {
+    use gpui_kit::component::theme::ActiveTheme;
+    let colors = look
+        .wallpaper
+        .as_ref()
+        .and_then(super::wallpaper::Wallpaper::colors)
+        .unwrap_or_else(|| vec![to_rgb(cx.theme().background.into())]);
+    OutgoingFill::from_colors(&colors, cx.theme().is_dark())
+        .with_tone(to_rgb(cx.theme().primary.into()))
 }
 
 fn to_rgb(color: Rgba) -> u32 {
@@ -225,6 +287,44 @@ pub(crate) fn on_fill_text() -> Option<Rgba> {
         .with(Cell::get)
         .and_then(|p| p.outgoing_text)
         .map(|rgb| from_rgb(rgb, 1.))
+}
+
+/// The colors of the controls in an outgoing bubble of the active chat.
+pub(super) fn outgoing_ink() -> BubbleInk {
+    if let Some(ink) = ACTIVE.with(Cell::get).and_then(|p| p.ink) {
+        return ink;
+    }
+    // Read as an outgoing row reads it: the fill the bubble paints.
+    let accent = with_palette(
+        ACTIVE.with(Cell::get),
+        true,
+        super::chat_theme::accent_strong,
+    );
+    BubbleInk::on_accent(to_rgb(accent))
+}
+
+/// A text action of your own that sits on the message's own surface (the
+/// replies bar): the bubble's text color, or with bubbles off the same ink
+/// as the other controls.
+pub(super) fn outgoing_action_color() -> gpui_kit::Hsla {
+    match ACTIVE.with(Cell::get).map(|p| p.surface) {
+        Some(OutgoingSurface::Plain(_)) => outgoing_ink().accent,
+        _ => super::chat_theme::text_on_fill().into(),
+    }
+}
+
+/// A theme color drawn straight on the bubble of the row being built:
+/// itself, or the bubble's text color where it would be lost on the fill.
+pub(crate) fn on_bubble(color: Rgba) -> Rgba {
+    let Some(palette) = ACTIVE.with(Cell::get) else {
+        return color;
+    };
+    match palette.outgoing_text {
+        Some(text) if OUTGOING.with(Cell::get) && lost_on(palette.surface, to_rgb(color)) => {
+            from_rgb(text, color.a)
+        }
+        _ => color,
+    }
 }
 
 /// A service pill background, toned by the wallpaper like tdesktop's

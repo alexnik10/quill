@@ -124,6 +124,7 @@
 "qll_av_choose_video" = "Choose Video";
 "qll_av_close_media_viewer" = "Close media viewer";
 "qll_av_close_player" = "Close player";
+"qll_av_codec_not_supported" = "the {codec} format isn't supported";
 "qll_av_connection_lost_click_to_rejoin" = "Connection lost. Click to rejoin.";
 "qll_av_copy" = "Copy";
 "qll_av_copy_frame" = "Copy Frame";
@@ -190,6 +191,7 @@
 "qll_av_fetching_message_link" = "Fetching message link…";
 "qll_av_fetching_the_stream_key" = "Fetching the stream key…";
 "qll_av_file" = "File";
+"qll_av_file_damaged" = "the file is damaged or incomplete";
 "qll_av_flip_horizontally" = "Flip Horizontally";
 "qll_av_flip_vertically" = "Flip Vertically";
 "qll_av_format_not_supported" = "{noun} format not supported";

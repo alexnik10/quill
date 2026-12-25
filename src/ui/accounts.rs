@@ -15,6 +15,7 @@
 use super::app::QuillApp;
 use super::shell::{DialogKind, QuillShell};
 use super::*;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
@@ -222,6 +223,12 @@ impl QuillApp {
         if self.refused_while_locked() {
             return;
         }
+        let (to, name) = (key.clone(), display_name.to_string());
+        if self.hold_move(MoveTo::Account, cx, move |this, window, cx| {
+            this.switch_account(&to, &name, window, cx);
+        }) {
+            return;
+        }
         self.switch_account_even_locked(key, display_name, window, cx);
     }
 
@@ -313,6 +320,10 @@ impl QuillApp {
     /// sign-in has a Back to the account it was added from
     /// (`sign_in_exit`).
     pub(crate) fn add_account_named(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Asked before the account is added: "Keep" leaves no trace of it.
+        if self.hold_move(MoveTo::Account, cx, Self::add_account_named) {
+            return;
+        }
         let name = self
             .account
             .accounts

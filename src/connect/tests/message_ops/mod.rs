@@ -286,6 +286,7 @@ fn driver_edit_snapshot_rejects_overlong_caption() {
         caption_above: false,
         media_edit: Default::default(),
         link_preview: Default::default(),
+        own_preview_url: String::new(),
     };
     let sent_before = recorder.snapshot().len();
     let err = driver.edit_snapshot(&edit, "toolong").unwrap_err();
@@ -323,6 +324,7 @@ fn driver_edit_snapshot_rejects_overlong_text() {
         caption_above: false,
         media_edit: Default::default(),
         link_preview: Default::default(),
+        own_preview_url: String::new(),
     };
     let sent_before = recorder.snapshot().len();
     let err = driver.edit_snapshot(&edit, "toolong").unwrap_err();
@@ -371,6 +373,10 @@ fn driver_edit_snapshot_with_replacement_sends_edit_message_media() {
             in_album: false,
             replacement: Some(EditMediaReplacement {
                 probe: crate::composer::ReplacementProbe::NotNeeded,
+                preview: None,
+                converted: None,
+                read_by: None,
+                as_file: false,
                 path: picked.clone(),
                 file_name: "replacement.png".into(),
                 kind: EditMediaKind::Photo,
@@ -381,6 +387,7 @@ fn driver_edit_snapshot_with_replacement_sends_edit_message_media() {
             ..MediaEdit::default()
         },
         link_preview: Default::default(),
+        own_preview_url: String::new(),
     };
     let extra = driver.edit_snapshot(&edit, "new caption").unwrap();
     let json = recorder.snapshot().last().cloned().expect("request");

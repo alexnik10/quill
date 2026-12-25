@@ -226,10 +226,10 @@ fn a_chat_the_reducer_closed_does_not_keep_its_bars(cx: &mut TestAppContext) {
 }
 
 /// A forum's topics share the chat id: an edit opened in one topic does
-/// not stay in the next topic's composer, and the value is made for the
+/// not show in the next topic's composer (it is kept for its own), and the value is made for the
 /// topic shown.
 #[gpui_kit::test]
-fn another_forum_topic_drops_the_edit(cx: &mut TestAppContext) {
+fn another_forum_topic_does_not_show_the_edit(cx: &mut TestAppContext) {
     use crate::ui::demos::composer::{FORUM_CHAT, RELEASES_TOPIC};
     use quill::composer::{ComposerEdit, ComposerEditKind};
     cx.update(gpui_kit::init);
@@ -270,6 +270,7 @@ fn another_forum_topic_drops_the_edit(cx: &mut TestAppContext) {
             caption_above: false,
             media_edit: Default::default(),
             link_preview: Default::default(),
+            own_preview_url: String::new(),
         };
         app.chat_ui.enter_edit(edit, String::new(), None);
         cx.notify();
@@ -665,6 +666,7 @@ fn an_edit_image_decode_answers_only_its_own_edit(cx: &mut TestAppContext) {
         caption_above: false,
         media_edit: Default::default(),
         link_preview: Default::default(),
+        own_preview_url: String::new(),
     };
     let answered = Rc::new(std::cell::Cell::new(0u32));
     let decode = |app: &mut QuillApp, cx: &mut gpui_kit::Context<QuillApp>| {

@@ -145,9 +145,18 @@ define_class!(
     }
 );
 
+/// What happens to the download when the loader goes.
+enum StreamEnd {
+    /// The player is done with the clip.
+    Cancel,
+    /// Another decoder reads it on.
+    Leave,
+}
+
 pub(super) struct StreamResourceLoader {
     _delegate: Retained<ResourceLoaderDelegate>,
     state: Arc<Mutex<LoaderState>>,
+    on_drop: StreamEnd,
 }
 
 struct WakeBox(Arc<Mutex<LoaderState>>);
@@ -205,16 +214,26 @@ impl StreamResourceLoader {
             Self {
                 _delegate: delegate,
                 state,
+                on_drop: StreamEnd::Cancel,
             },
         )
+    }
+}
+
+impl StreamResourceLoader {
+    /// Go without ending the clip's download.
+    pub(super) fn leave_stream(mut self) {
+        self.on_drop = StreamEnd::Leave;
     }
 }
 
 impl Drop for StreamResourceLoader {
     fn drop(&mut self) {
         let mut state = lock_or_recover(&self.state);
-        state.stream.cancel();
-        state.fulfill_pending();
+        if matches!(self.on_drop, StreamEnd::Cancel) {
+            state.stream.cancel();
+            state.fulfill_pending();
+        }
         state.pending.clear();
     }
 }

@@ -539,24 +539,31 @@ impl QuillApp {
 }
 
 /// What the viewer says when a clip can't play (TGX distinguishes an
-/// unsupported format from other failures).
+/// unsupported format from other failures): the format or the damage when
+/// the decoder named it.
 pub(super) fn viewer_error_message(
     item: &MediaViewerItem,
     error: &crate::ui::video_player::PlayerError,
 ) -> String {
     use crate::ui::video_player::ErrorKind;
+    use quill::video_decode::{FailureCause, failure_cause};
     let (noun, noun_gen) = if item.loops() {
         (keys::Q_AV_NOUN_ANIMATION, keys::Q_AV_NOUN_ANIMATION_GEN)
     } else {
         (keys::Q_AV_NOUN_VIDEO, keys::Q_AV_NOUN_VIDEO_GEN)
     };
     match error.kind {
+        ErrorKind::Download => error.detail.clone(),
         ErrorKind::Unsupported => {
             tr_with(keys::Q_AV_FORMAT_NOT_SUPPORTED, &[("noun", tr(noun_gen))])
         }
-        ErrorKind::Open | ErrorKind::Decode => {
-            tr_with(keys::Q_AV_COULDNT_PLAY_THIS, &[("noun", tr(noun))])
-        }
+        ErrorKind::Open | ErrorKind::Decode => match failure_cause(&error.detail) {
+            FailureCause::Format(codec) => {
+                tr_with(keys::Q_AV_CODEC_NOT_SUPPORTED, &[("codec", &codec)])
+            }
+            FailureCause::Damaged => tr(keys::Q_AV_FILE_DAMAGED).into(),
+            FailureCause::Other => tr_with(keys::Q_AV_COULDNT_PLAY_THIS, &[("noun", tr(noun))]),
+        },
     }
 }
 

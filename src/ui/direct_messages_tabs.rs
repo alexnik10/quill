@@ -8,6 +8,7 @@
 use super::app::QuillApp;
 use super::direct_messages_state::{DirectConfirm, DirectConfirmKind};
 use super::subsection_tabs::{Tab, TabsSnapshot};
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
@@ -210,6 +211,11 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         if self.session().and_then(|s| s.open_direct_topic(chat_id)) == topic {
+            return;
+        }
+        if self.hold_move(MoveTo::Elsewhere, cx, move |this, _, cx| {
+            this.select_direct_topic_ui(chat_id, topic, cx)
+        }) {
             return;
         }
         self.flush_leaving_draft(cx);

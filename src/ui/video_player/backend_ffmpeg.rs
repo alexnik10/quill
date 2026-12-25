@@ -1,5 +1,5 @@
-//! The FFmpeg backend (Linux, Windows; macOS with
-//! `QUILL_VIDEO_BACKEND=ffmpeg`): `quill::video_decode` decodes on its own
+//! The FFmpeg backend (Linux, Windows; macOS for a video AVPlayer can't
+//! decode, and for every video with `QUILL_VIDEO_BACKEND=ffmpeg`): `quill::video_decode` decodes on its own
 //! thread, pictures come out as BGRA images, and the soundtrack plays
 //! through the app's audio output with the sound as master clock.
 //!
@@ -26,7 +26,9 @@ use super::transport::{
 };
 use super::{Backend, ErrorKind, Picture, PictureStats, PlayerError, Present, Pulled, Purpose};
 use quill::clock::Instant;
-use quill::video_decode::{BgraPool, OpenOptions, PixelOutput, Pixels, Player, VideoFrame};
+use quill::video_decode::{
+    BgraPool, OpenOptions, PixelOutput, Pixels, PlaybackError, Player, VideoFrame,
+};
 use quill::video_stream::StreamBuffer;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -35,9 +37,9 @@ use std::time::Duration;
 use super::super::audio::StreamSound;
 use gpui_kit::RenderImage;
 
-/// macOS development switch: `QUILL_VIDEO_BACKEND=ffmpeg` plays through the
-/// Linux/Windows decoder (built with `scripts/build-ffmpeg.sh`) instead of
-/// AVPlayer.
+/// macOS development switch: `QUILL_VIDEO_BACKEND=ffmpeg` plays every
+/// video through the Linux/Windows decoder (built with
+/// `scripts/build-ffmpeg.sh`), without asking AVPlayer.
 #[cfg(target_os = "macos")]
 pub(super) fn preferred_on_macos() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -506,9 +508,10 @@ impl Backend for FfmpegBackend {
     }
 
     fn error(&self) -> Option<PlayerError> {
-        self.player
-            .error()
-            .map(|err| PlayerError::new(ErrorKind::Decode, err))
+        self.player.failure().map(|failure| match failure {
+            PlaybackError::Download(reason) => PlayerError::new(ErrorKind::Download, reason),
+            PlaybackError::Decoder(err) => PlayerError::new(ErrorKind::Decode, err),
+        })
     }
 
     /// The window refused the surface on screen: images for [`NV12_RETRY`],

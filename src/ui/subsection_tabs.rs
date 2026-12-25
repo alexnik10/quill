@@ -20,6 +20,7 @@ use super::folder_tabs_fit::{RevealKey, needs_reveal};
 use super::pressable::PressableDiv;
 use super::subsection_tabs_fit::{LABEL_MAX_WIDTH, label_may_be_cut, selected_child};
 use crate::ui::chrome::bars::BarLine;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
@@ -27,6 +28,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::ids::ChatId;
+use quill::ids::TopicId;
 use quill::lang::{keys, tr, tr_with};
 use quill::state::TopicBadge;
 use quill::subsection_tabs::SubsectionTabsMode;
@@ -617,7 +619,7 @@ impl QuillApp {
         cx.notify();
     }
 
-    fn subsection_topic_action(
+    pub(super) fn subsection_topic_action(
         &mut self,
         chat_id: ChatId,
         topic_id: i32,
@@ -637,6 +639,13 @@ impl QuillApp {
             return;
         }
         if action == TopicMenuAction::Info {
+            if self.hold_move(
+                MoveTo::Topic(chat_id, TopicId::forum(topic_id)),
+                cx,
+                move |this, _, cx| this.subsection_topic_action(chat_id, topic_id, action, cx),
+            ) {
+                return;
+            }
             if self.session().and_then(|s| s.open_forum_topic()) != Some(topic_id) {
                 self.select_topic_ui(topic_id, cx);
             }
@@ -738,7 +747,7 @@ pub(super) fn with_left_column(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum TopicMenuAction {
+pub(super) enum TopicMenuAction {
     Info,
     MarkRead,
     Pin,

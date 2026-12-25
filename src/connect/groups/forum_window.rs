@@ -65,6 +65,14 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Ok(None);
         };
         self.session.cancel_jump();
+        if let Some(history) = self
+            .session
+            .threads
+            .topic_histories
+            .get_mut(&(chat_id.0, topic))
+        {
+            history.unread_anchor = None;
+        }
         let short = self
             .session
             .threads

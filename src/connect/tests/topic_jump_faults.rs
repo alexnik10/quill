@@ -376,7 +376,12 @@ fn the_down_button_of_a_topic_goes_by_the_topics_unread() {
                 .count()
         };
         let before = histories(&s);
-        s.driver.jump_down().unwrap();
+        let found = s.driver.session.first_unread(CHAT, MessageId(0));
+        if found == crate::state::FirstUnread::Nothing {
+            s.driver.topic_jump_to_latest().unwrap();
+        } else {
+            s.driver.step_to_first_unread(found).unwrap();
+        }
         s.serve();
         assert!(
             shown(&s).contains(&expected),

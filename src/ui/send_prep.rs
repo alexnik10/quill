@@ -471,10 +471,18 @@ impl QuillApp {
         self.chat_ui.hide_schedule_popup();
         self.chat_ui.set_reply(None);
         self.clear_suggest_bar_after_send(chat_id);
+        // Asked before the local copy is dropped below. A text send clears
+        // TDLib's draft itself; one with files does not.
+        let left_on_server = !origin.files.is_empty()
+            && self
+                .session()
+                .is_some_and(|session| session.draft_for(chat_id, topic).is_some());
         self.composer_sends.set_draft_clear(
             &origin.slot,
             plan.clears_draft_on_ack(left).then(|| {
-                DraftClear::of_text(chat_id, &origin.markup).asked(requests.iter().copied())
+                DraftClear::of_text(chat_id, &origin.markup)
+                    .leaving(left_on_server)
+                    .asked(requests.iter().copied())
             }),
         );
         if plan.clear_text {

@@ -18,6 +18,7 @@
 "qll_av_choose_video" = "Выбрать видео";
 "qll_av_close_media_viewer" = "Закрыть просмотр медиа";
 "qll_av_close_player" = "Закрыть плеер";
+"qll_av_codec_not_supported" = "Формат {codec} не поддерживается";
 "qll_av_connection_lost_click_to_rejoin" = "Связь потеряна. Нажмите, чтобы вернуться.";
 "qll_av_copy" = "Копировать";
 "qll_av_copy_frame" = "Копировать кадр";
@@ -84,6 +85,7 @@
 "qll_av_fetching_message_link" = "Получение ссылки на сообщение…";
 "qll_av_fetching_the_stream_key" = "Получение ключа трансляции…";
 "qll_av_file" = "Файл";
+"qll_av_file_damaged" = "Файл повреждён или неполный";
 "qll_av_flip_horizontally" = "Отразить по горизонтали";
 "qll_av_flip_vertically" = "Отразить по вертикали";
 "qll_av_format_not_supported" = "Формат {noun} не поддерживается";

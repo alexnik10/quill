@@ -156,7 +156,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: vendor/ffmpeg/prefix
-          key: ffmpeg-windows-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+          key: ffmpeg-windows-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quillvideo/*') }}
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -164,6 +164,9 @@ jobs:
           install: >-
             git make diffutils
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-nasm
             mingw-w64-ucrt-x86_64-zlib
       - name: build FFmpeg
@@ -174,7 +177,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: vendor/ffmpeg/prefix
-          key: ffmpeg-windows-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'native/quillvideo/*') }}
+          key: ffmpeg-windows-${{ runner.arch }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/dav1d.sh', 'native/quillvideo/*') }}
       # The decoder tests against this shim (the NV12 paths among them):
       # QUILL_REQUIRE_VIDEO_LIB turns a missing shim into a failure. The
       # tests find vendor/ffmpeg/prefix/bin/quillvideo.dll from the test
@@ -271,10 +274,11 @@ jobs:
           if ($embedded -ne $want) { throw "embedded credentials: got $embedded, want $want" }
           pwsh -NoProfile -File scripts/check-bundle-load.ps1 $dir
           if ($LASTEXITCODE -ne 0) { throw 'bundle load check failed' }
-          foreach ($clip in 'tests/fixtures/clip-h264-aac.mp4', 'tests/fixtures/clip-vp9.webm') {
+          foreach ($clip in 'tests/fixtures/clip-h264-aac.mp4', 'tests/fixtures/clip-vp9.webm', 'tests/fixtures/clip-av1-aac.mp4') {
             $probe = Invoke-QuillExe (Join-Path $dir 'quill.exe') @('--video-probe', (Resolve-Path $clip).Path)
             Write-Host $probe
-            if ($probe -notmatch 'frames=10') { throw "video probe failed for ${clip}: $probe" }
+            $want = if ($clip -like '*av1*') { 'frames=15' } else { 'frames=10' }
+            if ($probe -notmatch $want) { throw "video probe failed for ${clip}: $probe" }
           }
       # quill-cli.exe (src/cli_shim.rs) called the way people do at a prompt,
       # with no redirection helper: the shell must wait, get the output and

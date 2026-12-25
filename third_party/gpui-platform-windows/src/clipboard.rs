@@ -18,6 +18,8 @@ use windows::Win32::{
 };
 use windows::core::{Owned, PCWSTR};
 
+use crate::dib::{convert_dib_to_bmp, preferred_image};
+
 use gpui::{
     ClipboardEntry, ClipboardItem, ClipboardString, ExternalPaths, Image, ImageFormat, hash,
 };
@@ -112,7 +114,8 @@ pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {
 
     let mut entries = Vec::new();
     let mut have_text = false;
-    let mut have_image = false;
+    // Picked once all are known, so it does not depend on their order.
+    let mut images = Vec::new();
     let mut have_files = false;
 
     let count = unsafe { CountClipboardFormats() };
@@ -125,17 +128,22 @@ pub(crate) fn read_from_clipboard() -> Option<ClipboardItem> {
                 entries.push(entry);
                 have_text = true;
             }
-        } else if !have_image && is_image_format(format) {
-            if let Some(entry) = read_image(format) {
-                entries.push(entry);
-                have_image = true;
-            }
+        } else if is_image_format(format) {
+            images.push(format);
         } else if !have_files && format == CF_HDROP.0 as u32 {
             if let Some(entry) = read_files() {
                 entries.push(entry);
                 have_files = true;
             }
         }
+    }
+    // One that cannot be read gives way to the next.
+    while let Some(format) = preferred_image(&images, *CLIPBOARD_PNG_FORMAT, CF_DIB.0 as u32) {
+        if let Some(entry) = read_image(format) {
+            entries.push(entry);
+            break;
+        }
+        images.retain(|&other| other != format);
     }
 
     if entries.is_empty() {
@@ -396,41 +404,6 @@ fn read_files() -> Option<ClipboardEntry> {
     Some(ClipboardEntry::ExternalPaths(ExternalPaths(
         filenames.into(),
     )))
-}
-
-/// DIB is BMP without the 14-byte BITMAPFILEHEADER. Prepend one.
-fn convert_dib_to_bmp(dib: &[u8]) -> Option<Vec<u8>> {
-    if dib.len() < 40 {
-        return None;
-    }
-
-    let header_size = u32::from_le_bytes(dib[0..4].try_into().ok()?);
-    let bit_count = u16::from_le_bytes(dib[14..16].try_into().ok()?);
-    let compression = u32::from_le_bytes(dib[16..20].try_into().ok()?);
-
-    let color_table_size = if bit_count <= 8 {
-        let colors_used = u32::from_le_bytes(dib[32..36].try_into().ok()?);
-        (if colors_used == 0 {
-            1u32 << bit_count
-        } else {
-            colors_used
-        }) * 4
-    } else if compression == 3 {
-        12 // BI_BITFIELDS
-    } else {
-        0
-    };
-
-    let pixel_offset = 14 + header_size + color_table_size;
-    let file_size = 14 + dib.len() as u32;
-
-    let mut bmp = Vec::with_capacity(file_size as usize);
-    bmp.extend_from_slice(b"BM");
-    bmp.extend_from_slice(&file_size.to_le_bytes());
-    bmp.extend_from_slice(&[0u8; 4]); // reserved
-    bmp.extend_from_slice(&pixel_offset.to_le_bytes());
-    bmp.extend_from_slice(dib);
-    Some(bmp)
 }
 
 fn log_unsupported_clipboard_formats() {

@@ -65,6 +65,9 @@ pub struct MessagesState {
     /// (ban, delete all, report spam); the UI drains it into the status
     /// note.
     pub message_action_note: Notes,
+    /// Edits that failed with no bar to say it. Kept while the account is
+    /// away, unlike the notes above (`forget_screen_outcomes`).
+    pub save_failed_note: Notes,
     /// M1: parsed `messageLink` from the last `getMessageLink` response
     /// (the link and whether it is public, as one value; the UI copies it
     /// to the clipboard and takes it, so it is read once).
@@ -287,6 +290,7 @@ impl MessagesState {
             message_report: None,
             message_audience: None,
             message_action_note: Notes::default(),
+            save_failed_note: Notes::default(),
             message_link: None,
             message_link_error: Notes::default(),
             ai_answers: Vec::new(),

@@ -88,9 +88,13 @@ impl PrivacyLayer {
         }
     }
 
-    /// Whether something covers the page (what Esc peels).
+    /// Whether something covers the page (what Esc peels). The block picker
+    /// and "Unblock?" are inside the page: `settings_view` has them.
     pub(crate) fn is_open(&self) -> bool {
-        !matches!(self, Self::Page | Self::ConfirmUnblock(_))
+        !matches!(
+            self,
+            Self::Page | Self::BlockPicker | Self::ConfirmUnblock(_)
+        )
     }
 
     /// Open the editor of `target` over the page.

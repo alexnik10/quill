@@ -2,9 +2,8 @@
 //!
 //! In process through the bundled decoder (`webm_ffi`, the same FFmpeg
 //! libraries the video player loads) when it is installed: no processes, no
-//! PNG files, no system `ffmpeg`. Without it (macOS release builds, which
-//! play video through AVPlayer and ship no FFmpeg, or a plain `cargo run`)
-//! the `ffmpeg` binary decodes as before. Both paths keep the same frame
+//! PNG files, no system `ffmpeg`. Without it (a plain `cargo run`) the
+//! `ffmpeg` binary decodes as before. Both paths keep the same frame
 //! rate and frame count caps, so the playback cache sees the same sizes.
 //! docs/decisions/sweep-webm-stickers.md.
 

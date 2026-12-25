@@ -8,6 +8,7 @@
 use super::app::QuillApp;
 use super::pressable::PressableDiv;
 use super::*;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -235,6 +236,11 @@ impl QuillApp {
         // (`select_chat_request` refuses the rest): the reply stays here.
         if !self.agent_may_open(dest) {
             cx.notify();
+            return;
+        }
+        if self.hold_move(MoveTo::Chat(dest), cx, move |this, window, cx| {
+            this.choose_reply_chat(dest, window, cx)
+        }) {
             return;
         }
         self.show_reply_panel(ReplyPanel::None, window, cx);

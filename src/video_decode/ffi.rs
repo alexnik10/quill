@@ -1,7 +1,8 @@
 //! The runtime-loaded `quillvideo` shim (`native/quillvideo`): FFmpeg
 //! behind a six-function C ABI. Loaded like tdjson, from the
-//! package (next to the binary or in its `lib/`), `QUILL_VIDEO_LIB`, or a
-//! development build under `vendor/ffmpeg/prefix`.
+//! package (next to the binary, in its `lib/` or a Mac app's
+//! `Contents/Frameworks`), `QUILL_VIDEO_LIB`, or a development build under
+//! `vendor/ffmpeg/prefix` (`library_path`).
 
 use std::ffi::{c_char, c_void};
 use std::path::{Path, PathBuf};
@@ -253,29 +254,6 @@ pub(super) fn library_name() -> &'static str {
     }
 }
 
-/// Where the shim may live, most specific first.
-fn candidates() -> Vec<PathBuf> {
-    let name = library_name();
-    let mut out: Vec<PathBuf> = std::env::var_os("QUILL_VIDEO_LIB")
-        .map(PathBuf::from)
-        .into_iter()
-        .collect();
-    if let Some(dir) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-    {
-        out.push(dir.join(name));
-        out.push(dir.join("lib").join(name));
-        out.push(dir.join("../Frameworks").join(name));
-        for ancestor in dir.ancestors() {
-            let prefix = ancestor.join("vendor/ffmpeg/prefix");
-            out.push(prefix.join("lib").join(name));
-            out.push(prefix.join("bin").join(name));
-        }
-    }
-    out
-}
-
 fn load_library(path: &Path) -> Result<libloading::Library, libloading::Error> {
     #[cfg(windows)]
     {
@@ -327,7 +305,7 @@ impl LoadFailure {
 impl Api {
     fn load() -> Result<Self, String> {
         let mut failure = LoadFailure::new();
-        for path in candidates() {
+        for path in super::library_candidates() {
             if !path.is_file() {
                 continue;
             }

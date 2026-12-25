@@ -48,6 +48,17 @@ fn register_hook() {
     });
 }
 
+/// A name part no other call in this process gives, for a temporary file.
+/// The clock alone is not one: Windows' is coarse enough for two quick pastes
+/// to read the same time, and removing one file would take the other's.
+pub fn unique_stamp() -> String {
+    let nanos = crate::clock::SystemTime::now()
+        .duration_since(crate::clock::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{nanos}-{seq}", std::process::id())
+}
+
 /// A file on disk that its owner removes unless it is claimed. Work on a
 /// background thread returns it, so a result nobody takes (the task was
 /// dropped because the box or screen it was for went away) removes the
@@ -78,6 +89,51 @@ impl Drop for TempFile {
         }
     }
 }
+
+/// A file made for something not sent yet: removed when the last copy of
+/// this handle goes, unless it was sent meanwhile (TDLib reads it then, and
+/// the startup sweep takes it later).
+#[derive(Debug, Clone)]
+pub struct UnsentFile(std::sync::Arc<Unsent>);
+
+#[derive(Debug)]
+struct Unsent {
+    path: PathBuf,
+    sent: std::sync::atomic::AtomicBool,
+}
+
+impl Drop for Unsent {
+    fn drop(&mut self) {
+        if !self.sent.load(Ordering::Relaxed) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+impl UnsentFile {
+    pub fn new(path: PathBuf) -> Self {
+        Self(std::sync::Arc::new(Unsent {
+            path,
+            sent: false.into(),
+        }))
+    }
+
+    pub fn path(&self) -> &std::path::Path {
+        &self.0.path
+    }
+
+    pub fn mark_sent(&self) {
+        self.0.sent.store(true, Ordering::Relaxed);
+    }
+}
+
+impl PartialEq for UnsentFile {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.path == other.0.path
+    }
+}
+
+impl Eq for UnsentFile {}
 
 /// Records `dir` for removal at process exit.
 pub fn remove_at_exit(dir: PathBuf) {
@@ -114,7 +170,7 @@ pub fn process_dir(prefix: &str) -> PathBuf {
 
 /// Subfolders of the work root that the startup sweep empties of stale entries.
 #[cfg(not(any(test, feature = "test-support")))]
-const WORK_NAMES: [&str; 7] = [
+const WORK_NAMES: [&str; 8] = [
     "quill-send-photos",
     "quill-edits",
     "quill-video-edits",
@@ -122,6 +178,7 @@ const WORK_NAMES: [&str; 7] = [
     "quill-sticker-video",
     "quill-editor-sticker",
     "quill-story-editor",
+    "quill-send-previews",
 ];
 
 /// How old an entry must be before the sweep removes it. A send or edit
@@ -408,5 +465,16 @@ mod tests {
         assert_eq!(meta.permissions().mode() & 0o777, 0o700);
         assert!(target.is_dir(), "the symlink's target is left alone");
         super::remove_at_exit(path);
+    }
+}
+
+#[cfg(test)]
+mod stamp_tests {
+    #[test]
+    fn two_names_made_in_the_same_instant_differ() {
+        // The counter tells them apart whatever the clock reads.
+        let counter = |name: String| name.rsplit('-').next().map(str::to_owned);
+        let (first, second) = (super::unique_stamp(), super::unique_stamp());
+        assert_ne!(counter(first), counter(second));
     }
 }

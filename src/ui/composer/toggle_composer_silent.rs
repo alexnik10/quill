@@ -502,9 +502,15 @@ impl QuillApp {
     /// 8160 — "The ability to send rich messages"): non-Premium users
     /// get the button but tapping it explains the requirement instead
     /// of opening the editor.
+    ///
+    /// Not offered while a message is edited: the editor holds markup, which
+    /// has no folded quote, date format or literal marker.
     #[inline(never)]
-    fn rich_editor_entry(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.chat_ui.rich.editor_open() || self.composer.read(cx).value().lines().count() <= 3 {
+    pub(super) fn rich_editor_entry(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.chat_ui.is_editing()
+            || self.chat_ui.rich.editor_open()
+            || self.composer.read(cx).value().lines().count() <= 3
+        {
             return None;
         }
         Some(

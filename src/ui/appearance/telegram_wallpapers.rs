@@ -207,7 +207,7 @@ impl QuillApp {
                         this.dialogs.wallpaper_remove = None;
                         // Checked again now: the list may have changed since
                         // the box opened.
-                        if this.wallpaper_removable(id, cx) {
+                        if this.wallpaper_removable(id, cx.theme().is_dark()) {
                             this.remove_telegram_wallpaper(id, cx);
                         }
                         cx.notify();
@@ -218,8 +218,7 @@ impl QuillApp {
 
     /// Whether the gallery of the account on screen offers removing `id`
     /// right now (listed, not in use, not a Telegram default).
-    fn wallpaper_removable(&self, id: i64, cx: &mut Context<Self>) -> bool {
-        let dark = cx.theme().is_dark();
+    pub(in crate::ui) fn wallpaper_removable(&self, id: i64, dark: bool) -> bool {
         let session = self.session();
         let in_use = session
             .and_then(|s| s.chats_state.default_backgrounds.get(&dark))

@@ -25,6 +25,10 @@ impl QuillApp {
         self.menu_focus_upkeep(window, cx);
         // A window that lost focus lets go of its trackpad swipes.
         self.cancel_unfocused_section_swipes(window, cx);
+        // Chats answers opened while something recorded.
+        if self.windows.scope.is_none() {
+            self.sync_later_opens(window, cx);
+        }
         // A resolved comment thread moves the view into its discussion group.
         self.advance_thread(window, cx);
         // The share box's typed text goes with the box.
@@ -58,6 +62,8 @@ impl QuillApp {
         self.close_menus_of_gone_targets();
         // An edit TDLib answered leaves edit mode (or goes on, on an error).
         self.settle_edit_send(window, cx);
+        self.start_parked_saves(cx);
+        self.settle_kept_edits(cx);
         self.settle_sent_text(window, cx);
         // A paid menu command whose Pay went through clears its reply and token.
         self.settle_menu_send(window, cx);

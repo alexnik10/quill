@@ -523,7 +523,6 @@
 "qll_chat_partly_sent" = "Отправлено только {sent} из {total} сообщений. Остальные остались здесь, их можно отправить снова.";
 "qll_chat_could_not_hide_the_announcement" = "Не удалось скрыть объявление";
 "qll_chat_sticker_suggestions_close" = "Закрыть подсказки стикеров";
-"qll_chat_preparing_the_video" = "Подготовка видео…";
 
 "qll_chat_could_not_load_join_requests" = "Не удалось загрузить заявки на вступление.";
 "qll_chat_send_or_remove_the_attachments_before" = "Отправьте или уберите вложения, прежде чем редактировать сообщение.";

@@ -242,6 +242,7 @@ impl QuillApp {
                     ComposerTag::Code
                         | ComposerTag::Pre(_)
                         | ComposerTag::Link(_)
+                        | ComposerTag::Date(..)
                         | ComposerTag::Mention(_)
                 )
             )

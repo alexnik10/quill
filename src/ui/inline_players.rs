@@ -1,6 +1,6 @@
 //! The inline players of the history and the GIF panel: one muted, looping
 //! [`VideoPlayer`] (`Purpose::Inline`) per clip on screen, keyed by
-//! message, under one decoded-memory budget.
+//! message, under one decoded-memory budget ([`budget`]).
 //!
 //! - A player starts the first time its row renders a downloaded clip,
 //!   and is dropped once no window shows it: a clip leaves a window once
@@ -34,6 +34,7 @@
 //! no player call (each reaches the backend) is made while it is held.
 #![deny(clippy::indexing_slicing)]
 
+mod budget;
 mod demand;
 mod revive;
 mod sound;
@@ -42,6 +43,11 @@ mod windows;
 
 use super::inline_video::{InlineFrame, InlineTile};
 use super::video_player::{PlayState, Purpose, VideoPlayer};
+#[cfg(test)]
+#[cfg(target_os = "macos")]
+#[cfg(feature = "demo-capture")]
+pub(super) use budget::INLINE_DECODE_BUDGET;
+use budget::{Decoding, admits};
 pub(super) use demand::Demand;
 use gpui_kit::*;
 use quill::clock::Instant;
@@ -86,12 +92,6 @@ fn is_panel(chat: i64) -> bool {
     Panel::of(chat).is_some()
 }
 
-/// Decoded picture memory (queued pictures plus the one shown) all inline
-/// players together may hold. Past it a further tile keeps its still until
-/// a running clip stops; with tiles sized to the screen it takes a dozen
-/// or more large clips on screen at once to get there.
-pub(super) const INLINE_DECODE_BUDGET: usize = 64 * 1024 * 1024;
-
 /// An off-screen player is put to sleep (its decoder and budget freed)
 /// after this long, even when no history pass dropped it.
 pub(super) const RELEASE_AFTER: Duration = Duration::from_secs(2);
@@ -101,12 +101,6 @@ pub(super) const RELEASE_AFTER: Duration = Duration::from_secs(2);
 const SEEK_SHOW: f32 = 0.22;
 const SEEK_HIDE: f32 = 0.15;
 const SEEK_GRAB: f32 = 0.15;
-
-/// Whether a new player holding `more` bytes fits next to players holding
-/// `held` ([`INLINE_DECODE_BUDGET`]). The first one always does.
-pub(super) fn admits(held: usize, more: usize) -> bool {
-    held == 0 || held.saturating_add(more) <= INLINE_DECODE_BUDGET
-}
 
 /// What the off-screen sweep does with one player.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,8 +235,12 @@ fn run(commands: Vec<(VideoPlayer, Command)>) {
 struct Source {
     path: PathBuf,
     max_edge: u32,
-    /// Decoded picture memory a player of it holds (`Slot::bytes`).
-    bytes: usize,
+    /// Decoded picture memory a player of it holds (`Slot::bytes`) when
+    /// Quill decodes it.
+    decoded_bytes: usize,
+    decoding: Decoding,
+    /// The media's size as its message gives it.
+    media: Option<(u32, u32)>,
     /// The message's duration, shown until the file's own is known.
     duration: Option<f64>,
 }
@@ -250,8 +248,8 @@ struct Source {
 struct Slot {
     player: VideoPlayer,
     source: Source,
-    /// Decoded picture memory it may hold (0 for AVPlayer, whose buffers
-    /// aren't ours, and for a sleeping slot).
+    /// Decoded picture memory it may hold (0 while AVPlayer has it, whose
+    /// buffers aren't ours, and for a sleeping slot; [`budget`]).
     bytes: usize,
     presence: Presence,
     /// The windows its row renders in, each with the pass it last
@@ -468,6 +466,7 @@ impl InlineVideos {
     /// [`RELEASE_AFTER`], and give a sleeping slot painted in view a new
     /// player (behind another app, only on its window's pass).
     fn sweep(self: &Rc<Self>, sweep: Sweep, cx: &mut App) {
+        self.count_taken_over();
         let now = cx.background_executor().now();
         let players: Vec<(Key, VideoPlayer)> = self
             .with(|state| {
@@ -655,7 +654,7 @@ impl InlineVideos {
     /// now on. A player paused off screen stays paused until a sweep
     /// sees it painted in view (a paused player still paints its last
     /// picture, so scrolling back resumes it). A clip that would
-    /// take the decoded memory past [`INLINE_DECODE_BUDGET`] doesn't start
+    /// take the decoded memory past [`budget::INLINE_DECODE_BUDGET`] doesn't start
     /// (its still shows). `duration` (the message's) shows until the
     /// file's own is known.
     pub(super) fn frame(
@@ -668,7 +667,9 @@ impl InlineVideos {
         cx: &mut App,
     ) -> Option<InlineFrame> {
         let exists = self.with(|state| state.players.contains_key(&key))?;
-        if !exists {
+        if exists {
+            self.wake_panel_clip(key, cx);
+        } else {
             self.open(window, key, tile, duration, path, cx)?;
         }
         let player = self.with(|state| {
@@ -745,12 +746,10 @@ impl InlineVideos {
             )
         })?;
         let max_edge = tile.decode_edge(scale);
-        let bytes = if super::video_player::decodes_in_process() {
-            let queued = quill::video_decode::OpenOptions::inline(max_edge).video_frames;
-            tile.decode_bytes(max_edge, queued)
-        } else {
-            0
-        };
+        let queued = quill::video_decode::OpenOptions::inline(max_edge).video_frames;
+        let decoded_bytes = tile.decode_bytes(max_edge, queued);
+        let decoding = Decoding::of_new_clips();
+        let bytes = decoding.bytes(decoded_bytes);
         if !admits(held, bytes) {
             return None;
         }
@@ -764,6 +763,10 @@ impl InlineVideos {
             return None;
         };
         self.with(|state| state.unopenable.remove(&key));
+        let media = tile.media_size();
+        if let Some(size) = media {
+            player.expect_size(size);
+        }
         player.set_volume(0.0);
         player.set_looping(true);
         // A history clip starts held, as if off screen: the sweep after
@@ -791,7 +794,9 @@ impl InlineVideos {
                     source: Source {
                         path,
                         max_edge,
-                        bytes,
+                        decoded_bytes,
+                        decoding,
+                        media,
                         duration,
                     },
                     bytes,
@@ -851,8 +856,7 @@ impl InlineVideos {
 
 #[cfg(test)]
 mod tests {
-    use super::{INLINE_DECODE_BUDGET, OffScreenStep, RELEASE_AFTER, admits, off_screen_step};
-    use crate::ui::inline_video::InlineTile;
+    use super::{OffScreenStep, RELEASE_AFTER, off_screen_step};
     use quill::clock::Instant;
     use std::time::Duration;
 
@@ -892,38 +896,6 @@ mod tests {
         assert_eq!(
             off_screen_step(false, Some(just_before), now),
             OffScreenStep::Stay
-        );
-    }
-
-    #[test]
-    fn players_share_a_decoded_memory_budget() {
-        use crate::ui::message_media::MediaFrameKind::Gif;
-        // The first clip always plays, however large.
-        assert!(admits(0, INLINE_DECODE_BUDGET * 2));
-        // Players at 1x 720p-GIF size: dozens fit.
-        let each = InlineTile::media(Gif, 1280, 720, 0).decode_bytes(360, 3);
-        let fit = (1..).take_while(|n| admits(each * n, each)).count();
-        assert!(fit >= 24, "{fit}");
-        // At 2x they cost four times as much, still more than a few.
-        let each = InlineTile::media(Gif, 1280, 720, 0).decode_bytes(720, 3);
-        let fit = (1..).take_while(|n| admits(each * n, each)).count();
-        assert!((6..24).contains(&fit), "{fit}");
-        // AVPlayer players hold nothing of ours.
-        assert!(admits(INLINE_DECODE_BUDGET, 0));
-        assert!(!admits(INLINE_DECODE_BUDGET, 1));
-    }
-
-    #[test]
-    fn the_budget_counts_the_queue_the_inline_decoder_keeps() {
-        // `OpenOptions::inline` keeps three pictures ahead of the one shown,
-        // and a BGRA pool three idle buffers, which NV12 surfaces let go.
-        let queued = quill::video_decode::OpenOptions::inline(320).video_frames;
-        assert_eq!(queued, 3);
-        let gif = InlineTile::media(crate::ui::message_media::MediaFrameKind::Gif, 1280, 720, 0);
-        let idle = if cfg!(target_os = "macos") { 3 } else { 0 };
-        assert_eq!(
-            gif.decode_bytes(320, queued),
-            320 * 180 * 4 * (queued + 1 + idle)
         );
     }
 }

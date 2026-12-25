@@ -190,15 +190,12 @@ impl QuillApp {
                     // Parity slice 4: closed topics and a missing send
                     // permission hide the composer with an explanatory note.
                     let topic_closed = open.is_some_and(|id| {
-                        self.session()
-                            .and_then(|s| s.open_topic_info(id))
-                            .is_some_and(|t| t.is_closed)
+                        self.session().is_some_and(|s| {
+                            s.open_topic_info(id)
+                                .is_some_and(|t| s.topic_closed_to_viewer(id, &t))
+                        })
                     });
-                    let send_allowed = open.is_some_and(|id| {
-                        self.session()
-                            .and_then(|s| s.chats.get(&id.0))
-                            .is_some_and(|c| c.can_post() && c.can_send_basic_messages())
-                    });
+                    let send_allowed = self.open_chat_takes_messages();
                     if topic_closed {
                         Some(tr(keys::Q_CHAT_THIS_TOPIC_IS_CLOSED_NEW).to_string())
                     } else if !send_allowed {

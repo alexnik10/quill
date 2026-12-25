@@ -22,6 +22,7 @@ use gpui_base::input::{InlineToken, InputContent, TextSpan, TextSpanStyle, TextS
 use gpui_kit::component::input::{InlineTokenContext, TextareaState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::composer::FormattedText;
 use quill::composer_doc::{ComposerDoc, ComposerTag, DocEmoji, DocSpan};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -128,10 +129,10 @@ pub(super) fn span_styler() -> TextSpanStyler {
                 highlight.background_color = Some(fill_muted().into());
                 style.font_family = Some(super::message_text::MONO_FONT.into());
             }
-            ComposerTag::Quote => {
+            ComposerTag::Quote | ComposerTag::ExpandableQuote => {
                 highlight.background_color = Some(Hsla::from(accent_info()).opacity(0.12));
             }
-            ComposerTag::Link(_) | ComposerTag::Mention(_) => {
+            ComposerTag::Link(_) | ComposerTag::Mention(_) | ComposerTag::Date(..) => {
                 highlight.color = Some(accent_info().into());
             }
         }
@@ -216,6 +217,62 @@ impl QuillApp {
             return state.value().to_string();
         }
         field_doc(state).to_markup()
+    }
+
+    /// The composer's content as an edit sends it: the text as shown with
+    /// its formatting, and the markdown typed since the edit started. The
+    /// message's own markers stay text.
+    pub(super) fn composer_formatted(&self, cx: &App) -> FormattedText {
+        let state = self.composer.read(cx);
+        if self.chat_ui.rich.editor_open() {
+            return FormattedText::from(state.value().as_ref()).trimmed();
+        }
+        let field = field_doc(state).to_formatted();
+        match self.chat_ui.edit_marks() {
+            Some(marks) => {
+                let old = marks.flags(&field.text, state.selected_range().end);
+                quill::composer::apply_typed_markdown(&field, &old)
+            }
+            None => field,
+        }
+    }
+
+    /// While a message is edited, each change of the field is followed, to
+    /// keep its own markers apart from typed ones.
+    pub(super) fn follow_edit_marks(&mut self, cx: &App) {
+        if self.chat_ui.edit_marks().is_none() {
+            return;
+        }
+        let state = self.composer.read(cx);
+        let text = field_doc(state).to_formatted().text;
+        let cursor = state.selected_range().end;
+        self.chat_ui.follow_edit_field(&text, cursor);
+    }
+
+    /// The text link previews are chosen from: of an edit, what it will
+    /// send.
+    pub(super) fn composer_link_text(&self, cx: &App) -> String {
+        if self.chat_ui.is_editing() {
+            return self.composer_formatted(cx).text;
+        }
+        self.composer.read(cx).value().to_string()
+    }
+
+    /// Load a message's text and formatting into the composer.
+    pub(super) fn set_composer_formatted(
+        &mut self,
+        formatted: &FormattedText,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.chat_ui.rich.editor_open() {
+            let markup = quill::composer::entities_to_markup(&formatted.text, &formatted.entities);
+            return self.set_composer_markup(&markup, window, cx);
+        }
+        let content = doc_content(&ComposerDoc::from_formatted(formatted));
+        self.composer_ui.echo.drop_revert();
+        self.composer
+            .update(cx, |input, cx| input.set_value(content, window, cx));
     }
 
     /// Load markup into the composer (formatting shown, history cleared).
@@ -340,7 +397,7 @@ impl QuillApp {
         self.composer.update(cx, |input, cx| {
             let doc = field_doc(input);
             let range = input.selected_range();
-            if range.is_empty() && !matches!(tag, ComposerTag::Quote) {
+            if range.is_empty() && !tag.is_quote() {
                 if matches!(tag, ComposerTag::Link(_)) {
                     return;
                 }

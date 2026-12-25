@@ -28,6 +28,7 @@
 //! one of `Session::window_chats`.
 #![deny(clippy::indexing_slicing)]
 
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use crate::ui::user_error::user_error_for;
 #[cfg(test)]
@@ -575,6 +576,14 @@ impl QuillApp {
         // one that lets go of the chat.
         let outer = self.windows.scope;
         self.set_window_scope(None);
+        if self.open_chat_id() == Some(chat_id)
+            && self.hold_move(MoveTo::Elsewhere, cx, move |this, window, cx| {
+                this.try_open_chat_window_at(chat_id, bounds, window, cx);
+            })
+        {
+            self.set_window_scope(outer);
+            return false;
+        }
         // The session side first: the chat is a window chat before the main
         // window lets go of it, so TDLib keeps it open.
         if let Some(live) = self.live.as_mut() {
@@ -862,7 +871,7 @@ impl QuillApp {
     pub(super) fn leave_open_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flush_leaving_draft(cx);
         self.close_ttl_picker_of_left_chat(None);
-        self.leave_chat_ui();
+        self.leave_chat_ui(cx);
         self.cancel_recording_here(cx);
         self.leave_gifs_here(self.open_chat_id());
         self.leave_sticker_chat(

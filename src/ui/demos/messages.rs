@@ -24,6 +24,13 @@ register_demos![
         "screenshot demo — edit + delete own messages (injected)"
     )
     .setup(QuillApp::demo_ready_edit_delete),
+    // A photo caption being edited with a replacement staged
+    // (`QUILL_EDIT_REPLACE` picks the file).
+    DemoSpec::chats(
+        "ready-edit-picture",
+        "screenshot demo — replacing a photo in an edit (preview in the bar)"
+    )
+    .setup(QuillApp::demo_ready_edit_picture),
     // Forward select + dest picker + success (injected, no live Telegram).
     DemoSpec::chats(
         "ready-forward",
@@ -126,6 +133,15 @@ impl QuillApp {
                 self.chat_ui.leave_edit();
             }
         }
+    }
+
+    fn demo_ready_edit_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.demo_ready_edit_delete(window, cx);
+        if let Some(edit) = self.chat_ui.pending_edit_mut() {
+            edit.kind = quill::composer::ComposerEditKind::Caption;
+            edit.media_edit.media = Some(quill::composer::EditableMedia::Photo);
+        }
+        self.pick_edit_replacement(cx);
     }
 
     fn demo_ready_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -10,35 +10,40 @@ use std::ops::Range;
 /// list two ways: typing a `/` token at the start of the field filters it,
 /// and the bot's Menu button shows every command without touching the
 /// field (`FieldAutocomplete::showFiltered(peer, "/")`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::ui) enum CommandMenu {
     #[default]
     Closed,
     /// Follows the `/` token before the caret; rows filter by it, and a
     /// picked command replaces it.
-    Typed { selected: usize },
+    /// `filter` is what `selected` indexes into: typing on starts over.
+    Typed {
+        selected: usize,
+        filter: SharedString,
+    },
     /// Opened by the Menu button: every row, and a picked command leaves
     /// the composer as it was. Any edit of the field closes it.
     Button { selected: usize },
+    /// Esc closed the typed list: it stays closed while the field holds
+    /// `text`.
+    Dismissed { text: SharedString },
 }
 
 impl CommandMenu {
-    pub(in crate::ui) fn is_open(self) -> bool {
-        !matches!(self, Self::Closed)
+    pub(in crate::ui) fn is_open(&self) -> bool {
+        matches!(self, Self::Typed { .. } | Self::Button { .. })
     }
 
-    pub(in crate::ui) fn selected(self) -> usize {
+    pub(in crate::ui) fn selected(&self) -> usize {
         match self {
-            Self::Closed => 0,
-            Self::Typed { selected } | Self::Button { selected } => selected,
+            Self::Closed | Self::Dismissed { .. } => 0,
+            Self::Typed { selected, .. } | Self::Button { selected } => *selected,
         }
     }
 
-    fn with_selected(self, selected: usize) -> Self {
-        match self {
-            Self::Closed => Self::Closed,
-            Self::Typed { .. } => Self::Typed { selected },
-            Self::Button { .. } => Self::Button { selected },
+    fn select(&mut self, to: usize) {
+        if let Self::Typed { selected, .. } | Self::Button { selected } = self {
+            *selected = to;
         }
     }
 }
@@ -83,12 +88,25 @@ impl QuillApp {
             self.load_quick_replies_for_menu();
         }
         let has_items = self.open_chat_has_command_rows();
-        let next = match self.chat_ui.command_menu {
+        let filter = SharedString::from(
+            self.command_trigger(cx)
+                .map(|(_, query)| query)
+                .unwrap_or_default(),
+        );
+        let next = match &self.chat_ui.command_menu {
             CommandMenu::Button { .. } if !triggered && has_items && !self.chat_ui.is_editing() => {
                 return;
             }
-            CommandMenu::Typed { .. } if triggered && has_items => return,
-            _ if triggered && has_items => CommandMenu::Typed { selected: 0 },
+            CommandMenu::Typed { filter: held, .. }
+                if triggered && has_items && *held == filter =>
+            {
+                return;
+            }
+            CommandMenu::Dismissed { text: held } if *held == text => return,
+            _ if triggered && has_items => CommandMenu::Typed {
+                selected: 0,
+                filter,
+            },
             _ => CommandMenu::Closed,
         };
         if next == self.chat_ui.command_menu {
@@ -116,7 +134,7 @@ impl QuillApp {
                     .is_some_and(|i| i.quick_reply == Some(quill::quick_replies::EDIT_ROW)),
             )
         });
-        self.chat_ui.command_menu = self.chat_ui.command_menu.with_selected(first);
+        self.chat_ui.command_menu.select(first);
     }
 
     /// The bot's Menu button: show every command above the composer, or hide
@@ -153,9 +171,8 @@ impl QuillApp {
         }
     }
 
-    /// Phase 3.3: Esc / blur / selection / chat-switch dismissal. Returns
-    /// true when the menu was open (the key interceptor swallows the
-    /// keystroke only then).
+    /// Close the list (a blur, a pick, a chat switch). True when it was
+    /// open. Typing or focus brings a typed list back.
     pub(in crate::ui) fn close_command_menu(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.chat_ui.command_menu.is_open() {
             return false;
@@ -163,6 +180,19 @@ impl QuillApp {
         self.chat_ui.command_menu = CommandMenu::Closed;
         cx.notify();
         true
+    }
+
+    /// Esc: a typed list stays closed while the field holds this text. True
+    /// when a list was open (the key interceptor swallows the key then).
+    pub(in crate::ui) fn dismiss_command_menu(&mut self, cx: &mut Context<Self>) -> bool {
+        let typed = matches!(self.chat_ui.command_menu, CommandMenu::Typed { .. });
+        let open = self.close_command_menu(cx);
+        if typed {
+            self.chat_ui.command_menu = CommandMenu::Dismissed {
+                text: self.composer.read(cx).value(),
+            };
+        }
+        open
     }
 
     /// Phase 3.3: Up/Down highlight. Returns true when the menu consumed
@@ -177,7 +207,7 @@ impl QuillApp {
         }
         let selected =
             (self.chat_ui.command_menu.selected() as i32 + delta).rem_euclid(rows as i32) as usize;
-        self.chat_ui.command_menu = self.chat_ui.command_menu.with_selected(selected);
+        self.chat_ui.command_menu.select(selected);
         cx.notify();
         true
     }
@@ -191,7 +221,7 @@ impl QuillApp {
         cx: &Context<Self>,
     ) -> Option<(String, Vec<CommandMenuItem>)> {
         let prefix = match self.chat_ui.command_menu {
-            CommandMenu::Closed => return None,
+            CommandMenu::Closed | CommandMenu::Dismissed { .. } => return None,
             CommandMenu::Typed { .. } => self.command_trigger(cx)?.1,
             CommandMenu::Button { .. } => String::new(),
         };
@@ -423,7 +453,7 @@ impl QuillApp {
 
     fn command_pick_source(&self, cx: &Context<Self>) -> Option<(PickSource, String)> {
         match self.chat_ui.command_menu {
-            CommandMenu::Closed => None,
+            CommandMenu::Closed | CommandMenu::Dismissed { .. } => None,
             CommandMenu::Typed { .. } => {
                 let (range, prefix) = self.command_trigger(cx)?;
                 Some((PickSource::Token(range), prefix))

@@ -13,6 +13,8 @@
 
 use super::avplayer_open::OpenWatch;
 use super::avplayer_stream::StreamResourceLoader;
+use super::system_first::{Refusal, SystemAnswer, SystemPlayer};
+use super::system_video::undecodable_video;
 use super::transport::{
     BackendStatus, Correction, Engine, EngineHealth, RATE_TOLERANCE, Want, reconcile,
 };
@@ -474,6 +476,43 @@ impl Backend for AvPlayerBackend {
                     .unwrap_or_else(|| tr(keys::Q_AV_THIS_VIDEO_CANT_BE_PLAYED).to_string());
                 PlayerError::new(ErrorKind::Decode, detail)
             })
+        }
+    }
+}
+
+impl SystemPlayer for AvPlayerBackend {
+    /// What AVFoundation says once the item left `unknown`: a ready item
+    /// whose video it can't decode would play its sound over nothing.
+    fn answer(&mut self) -> Option<SystemAnswer> {
+        match self.engine_state().0 {
+            AVPlayerItemStatus::ReadyToPlay => {
+                // SAFETY: the asset of a live item; `item` keeps this player on
+                // the main thread.
+                let asset = unsafe { self.item.asset() };
+                Some(match undecodable_video(&asset) {
+                    Some(video) => SystemAnswer::Cannot(Refusal {
+                        error: PlayerError::new(
+                            ErrorKind::Decode,
+                            quill::video_decode::no_decoder_error(&video.codec),
+                        ),
+                        size: video.size,
+                    }),
+                    None => SystemAnswer::Plays,
+                })
+            }
+            AVPlayerItemStatus::Failed => Some(SystemAnswer::Cannot(Refusal {
+                error: self.error().unwrap_or_else(|| {
+                    PlayerError::new(ErrorKind::Decode, tr(keys::Q_AV_THIS_VIDEO_CANT_BE_PLAYED))
+                }),
+                size: None,
+            })),
+            _ => None,
+        }
+    }
+
+    fn let_go(mut self: Box<Self>) {
+        if let Some(loader) = self._resource_loader.take() {
+            loader.leave_stream();
         }
     }
 }

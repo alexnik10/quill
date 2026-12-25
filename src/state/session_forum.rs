@@ -15,6 +15,15 @@ impl Session {
             topic: forum_topic_id,
         };
         self.reclaim_topic_history(chat_id, forum_topic_id);
+        // A topic opened anew has no unread bar left from before.
+        if previous != Some(forum_topic_id)
+            && let Some(history) = self
+                .threads
+                .topic_histories
+                .get_mut(&(chat_id.0, forum_topic_id))
+        {
+            history.unread_anchor = None;
+        }
         if let Some(previous) = previous.filter(|previous| *previous != forum_topic_id) {
             self.release_topic_history(chat_id, previous);
         }
@@ -80,6 +89,14 @@ impl Session {
         {
             self.threads.thread = None;
         }
+    }
+
+    /// `topic` is closed and the viewer may not write in it: those who can
+    /// reopen it still can (tdesktop `Data::CanSendAnyOf`:
+    /// `!topic->closed() || topic->canToggleClosed()`), its creator and
+    /// whoever manages topics.
+    pub fn topic_closed_to_viewer(&self, chat_id: ChatId, topic: &ForumTopic) -> bool {
+        topic.is_closed && !topic.is_outgoing && !self.chat_can_manage_topics(chat_id)
     }
 
     /// Phase 5.1: cached info for the open topic, if any.

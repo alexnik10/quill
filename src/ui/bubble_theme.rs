@@ -62,6 +62,8 @@ pub(crate) struct OutgoingFill {
     dark: bool,
     /// Explicit text color when an app theme supplies one (e.g. `windowFg`).
     text_override: Option<u32>,
+    /// The theme's `outgoing_message_accent_color`.
+    accent: Option<u32>,
 }
 
 impl OutgoingFill {
@@ -79,7 +81,10 @@ impl OutgoingFill {
                         .unwrap_or(settings.accent_color),
                 ]
             });
-        Self::from_colors(&list, dark)
+        Self {
+            accent: settings.outgoing_accent_color,
+            ..Self::from_colors(&list, dark)
+        }
     }
 
     /// Up to four 0xRRGGBB colors, top to bottom.
@@ -94,7 +99,14 @@ impl OutgoingFill {
             count: count.max(1) as u8,
             dark,
             text_override: None,
+            accent: None,
         }
+    }
+
+    /// The hue controls take on this fill (see [`Self::tone`]).
+    pub(crate) fn with_tone(mut self, rgb: u32) -> Self {
+        self.accent = Some(rgb);
+        self
     }
 
     /// Override the bubble text color (for example, an app theme's `windowFg`).
@@ -115,6 +127,12 @@ impl OutgoingFill {
         let n = colors.len() as u32;
         let channel = |shift: u32| colors.iter().map(|c| (c >> shift) & 0xff).sum::<u32>() / n;
         (channel(16) << 16) | (channel(8) << 8) | channel(0)
+    }
+
+    /// The hue of the bubble's controls: the theme's accent for them,
+    /// else the fill's own.
+    pub(crate) fn tone(&self) -> u32 {
+        self.accent.unwrap_or_else(|| self.solid())
     }
 
     pub(crate) fn is_gradient(&self) -> bool {

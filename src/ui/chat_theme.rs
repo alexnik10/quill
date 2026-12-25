@@ -220,7 +220,12 @@ pub fn accent_strong() -> Rgba {
 }
 #[inline]
 pub fn accent_info() -> Rgba {
-    pick_key(K::WindowActiveTextFg, 0x9ecbff, 0x0969da, Some(0xffd60a))
+    super::chat_palette::on_bubble(pick_key(
+        K::WindowActiveTextFg,
+        0x9ecbff,
+        0x0969da,
+        Some(0xffd60a),
+    ))
 }
 
 // --- text ---

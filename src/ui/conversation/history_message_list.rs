@@ -96,7 +96,7 @@ impl QuillApp {
             .map(|(_, history)| (None, history.has_newer(), history.window_epoch));
         // The loaded window: the thread's own (it opens around its read
         // position and pages forward like the main history), the topic's
-        // (no unread divider) or the main history's.
+        // or the main history's.
         let (unread_anchor, has_newer, window_epoch) = match (&thread_window, saved_window) {
             (Some(thread), _) => (thread.unread_anchor, thread.has_newer, thread.window_epoch),
             (None, Some(saved)) => saved,
@@ -108,7 +108,7 @@ impl QuillApp {
                             .threads
                             .topic_histories
                             .get(&(chat.0, topic))
-                            .map(|h| (None, h.has_newer(), h.window_epoch)),
+                            .map(|h| (h.unread_anchor, h.has_newer(), h.window_epoch)),
                         None => s.histories.get(&chat.0).map(|h| {
                             (h.unread_anchor(), s.history_has_newer(chat), h.window_epoch)
                         }),
@@ -464,6 +464,7 @@ impl QuillApp {
                     // `landing_scroll_watch`).
                     .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| {
                         this.end_landing();
+                        this.cancel_unread_seek();
                     }))
                     .relative()
                     .flex()
@@ -946,6 +947,7 @@ impl QuillApp {
             return;
         };
         self.end_landing();
+        self.cancel_unread_seek();
         match goal {
             ScrollGoal::ThreadRoot { .. } => self.history.scroller.update(cx, |state, cx| {
                 state.scroll_to_item(0, cx);

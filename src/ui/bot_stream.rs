@@ -258,6 +258,7 @@ impl QuillApp {
                 text: tr(keys::Q_LEFTOVERS_THINKING).into(),
                 entities: Vec::new(),
                 link_preview: None,
+                link_preview_options: None,
                 animated: None,
             }),
         };

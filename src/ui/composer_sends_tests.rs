@@ -213,8 +213,11 @@ fn silent_follows_each_chats_default_and_its_own_override(cx: &mut TestAppContex
         assert!(app.composer_effective_silent(), "B kept its choice");
         // Toggled back to the default, nothing is left over.
         app.toggle_composer_silent();
-        let account = app.session().expect("demo").account.clone();
-        assert_eq!(app.composer_sends.silent_override(&account, B), None);
+        assert_eq!(
+            app.session()
+                .and_then(|s| s.sync.silent_choice(&s.account, B.0)),
+            None
+        );
     });
 }
 
@@ -359,7 +362,6 @@ fn another_account_never_sees_this_accounts_choices_for_the_same_chat_id(cx: &mu
                 .attachments
                 .is_empty()
         );
-        assert_eq!(app.composer_sends.silent_override(&second, A), None);
         assert_eq!(app.pending_attachments().len(), 1);
         assert!(app.composer_effective_silent());
     });

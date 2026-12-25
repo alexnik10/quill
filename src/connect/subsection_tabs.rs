@@ -156,6 +156,26 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
     }
 
+    /// Ask again for the topics that changed while their ask was out, once
+    /// its answer is in.
+    pub(crate) fn ask_owed_topics(&mut self) {
+        for (chat_id, forum_topic_id) in self.session.threads.forum_topics.owed() {
+            let purpose = RequestPurpose::Threads(ThreadsPurpose::GetForumTopic { forum_topic_id });
+            if self
+                .session
+                .requests
+                .has_purpose_for_chat(purpose, ChatId(chat_id))
+            {
+                continue;
+            }
+            self.session
+                .threads
+                .forum_topics
+                .settle_owed(chat_id, forum_topic_id);
+            self.maybe_refresh_forum_topic(Some((ChatId(chat_id), forum_topic_id)));
+        }
+    }
+
     /// `getForumTopic` for one topic of a loaded topic list, so its unread
     /// count and read position come from TDLib (deduped while in flight).
     pub(crate) fn maybe_refresh_forum_topic(&mut self, target: Option<(ChatId, i32)>) {
@@ -168,6 +188,11 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
         let purpose = RequestPurpose::Threads(ThreadsPurpose::GetForumTopic { forum_topic_id });
         if self.session.requests.has_purpose_for_chat(purpose, chat_id) {
+            // The answer on its way may predate what changed.
+            self.session
+                .threads
+                .forum_topics
+                .owe_refresh(chat_id.0, forum_topic_id);
             return;
         }
         let extra = self.session.request(purpose, Some(chat_id));

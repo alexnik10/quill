@@ -64,8 +64,8 @@ impl SlotFarewell for ComposerUi {}
 /// A closed window's chat value goes through the one writer, so the acks
 /// its bar work waits on are forgotten with it.
 impl SlotFarewell for ChatUi {
-    fn farewell(app: &mut QuillApp, _: &mut Context<QuillApp>) {
-        app.leave_chat_ui();
+    fn farewell(app: &mut QuillApp, cx: &mut Context<QuillApp>) {
+        app.leave_chat_ui(cx);
     }
 }
 impl SlotFarewell for MessageUi {}

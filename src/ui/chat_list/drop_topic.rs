@@ -7,6 +7,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::*;
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::shell::{DialogKind, QuillShell};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::dialog::Dialog;
@@ -15,6 +16,7 @@ use quill::composer::{SendKeyMode, should_send_on_enter};
 use quill::drop_modes::DragState;
 use quill::drop_topic::topics_for;
 use quill::forward_drag::ForwardDrag;
+use quill::ids::TopicId;
 use std::path::PathBuf;
 
 /// What the drop brought: files from the desktop or messages from a history.
@@ -225,7 +227,9 @@ impl QuillApp {
         };
         let refusal = match &payload {
             DropPayload::Files { .. } => self.start_files_refusal(chat_id).map(str::to_string),
-            DropPayload::Forward(_) => self.share_dest_refusal(chat_id, cx).map(|n| n.to_string()),
+            DropPayload::Forward(_) => self
+                .share_dest_refusal(chat_id, false, cx)
+                .map(|n| n.to_string()),
         };
         if let Some(note) = refusal {
             self.set_note(StatusNote::error(note));
@@ -257,6 +261,12 @@ impl QuillApp {
                     open = open.forwarding(draft);
                 }
             }
+        }
+        let to = MoveTo::Topic(chat_id, topic.map_or(TopicId::None, TopicId::forum));
+        if self.hold_move(to, cx, move |this, window, cx| {
+            this.choose_drop_topic(topic, window, cx)
+        }) {
+            return;
         }
         // A chat in a window of its own opens the topic there.
         if self.windows.has_window(chat_id) {

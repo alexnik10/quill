@@ -4,6 +4,7 @@
 use super::app::QuillApp;
 use super::demo::demo_file_json;
 use super::message_media::waveform_row;
+use super::recording_leave::Question;
 use super::recording_state::CaptureFor;
 use super::*;
 use crate::ui::status_note::StatusNote;
@@ -195,13 +196,46 @@ impl QuillApp {
         if !self.recording_active() {
             return;
         }
-        self.recording.set_discard_confirming(true);
+        self.recording.ask_discard(None);
         cx.notify();
     }
 
-    /// MED2: the confirm row's Discard button — performs the discard.
-    pub(super) fn confirm_discard_recording(&mut self, cx: &mut Context<Self>) {
+    /// MED2: Discard — performs the discard, then whatever was waiting for
+    /// it.
+    pub(super) fn confirm_discard_recording(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let question = self.recording.end_question();
         self.cancel_recording(cx);
+        if let Some(Question { asker, then, .. }) = question {
+            self.in_window_scope(asker, cx, |app, cx| then(app, window, cx));
+        }
+    }
+
+    /// "Keep": the recording goes on. One that reached its limit while the
+    /// question was up is sent now, as the limit would have sent it.
+    pub(super) fn keep_recording(&mut self, cx: &mut Context<Self>) {
+        if !self.recording.discard_confirming() {
+            return;
+        }
+        if let Some(Question {
+            asker,
+            keep: Some(keep),
+            ..
+        }) = self.recording.end_question()
+        {
+            self.in_window_scope(asker, cx, keep);
+        }
+        if self
+            .recording
+            .video()
+            .is_some_and(|video| video.time_left().is_zero())
+        {
+            self.send_recording_at_time_limit(cx);
+        }
+        cx.notify();
     }
 
     /// MED2: Lock ↔ unlock the in-progress recording (TGX `RecordLockView`,
@@ -641,7 +675,7 @@ impl QuillApp {
     /// MED2: the record bar's right-side row — either the normal
     /// Lock/Cancel/Send buttons or the discard-confirmation row.
     pub(super) fn record_bar_actions(&self, cx: &mut Context<Self>) -> AnyElement {
-        if self.recording.discard_confirming() {
+        if self.recording.discard_confirming() && self.recording.question().is_none() {
             return div()
                 .flex()
                 .items_center()
@@ -652,8 +686,8 @@ impl QuillApp {
                         .label(tr(keys::Q_MISC_DISCARD))
                         .danger()
                         .small()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.confirm_discard_recording(cx);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.confirm_discard_recording(window, cx);
                         })),
                 )
                 .child(
@@ -662,8 +696,7 @@ impl QuillApp {
                         .ghost()
                         .small()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.recording.set_discard_confirming(false);
-                            cx.notify();
+                            this.keep_recording(cx);
                         })),
                 )
                 .into_any_element();

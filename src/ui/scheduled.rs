@@ -33,7 +33,7 @@ use quill::schedule::{
     parse_picker_stamp, repeat_period_text, validate_send_date,
 };
 use quill::telegram::envelope::{
-    ChatKind, MessageSchedulingState, ParsedMessage, effective_content,
+    ChatKind, MessageSchedulingState, MessageSendState, ParsedMessage, effective_content,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -41,6 +41,11 @@ use std::rc::Rc;
 /// M1: label for a scheduled message's planned send time
 /// (`messageSchedulingState`, schema 1.8.67 lines 5902/5905).
 pub(super) fn scheduled_message_label(message: &ParsedMessage, kind: ScheduleKind) -> String {
+    // A refused one will not go out: say that, not when it would have
+    // (tdesktop marks the message failed, `history_view_bottom_info.cpp`).
+    if matches!(message.send_state, MessageSendState::Failed { .. }) {
+        return tr(keys::Q_OPS_SCHEDULED_FAILED).to_string();
+    }
     let noun = match kind {
         ScheduleKind::Reminder => "reminder",
         ScheduleKind::Schedule => "scheduled",

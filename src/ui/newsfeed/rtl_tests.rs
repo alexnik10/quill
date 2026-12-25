@@ -294,6 +294,7 @@ fn collapsed_rtl_and_ltr_cards_align_and_clear_thumbnails(cx: &mut TestAppContex
                     text: english_text.to_string(),
                     entities: Vec::new(),
                     link_preview: None,
+                    link_preview_options: None,
                     animated: None,
                 }),
                 sponsor: AdvertisementSponsor {

@@ -160,21 +160,22 @@ fn png_bytes_from_file(path: &Path) -> Result<Vec<u8>, &'static str> {
     Ok(bytes.into_inner())
 }
 
-/// The local file behind a media message, if it is on disk. A photo
-/// resolves to its largest size that has been downloaded.
-fn local_media_path(
+/// The one rule for "the message's media is on disk", for the menu's rows
+/// and for what Save and Copy read: its file id and path. A photo is its
+/// largest size; a smaller one on disk is a preview (tdesktop
+/// `media->loaded()`).
+fn local_media(
     session: &Session,
     message: &MessageContent,
     target: &MediaTarget,
-) -> Option<PathBuf> {
+) -> Option<(FileId, PathBuf)> {
     if let MessageContent::Photo(photo) = message {
-        let mut sizes: Vec<_> = photo.sizes.iter().collect();
-        sizes.sort_by_key(|size| std::cmp::Reverse(i64::from(size.width) * i64::from(size.height)));
-        return sizes
-            .into_iter()
-            .find_map(|size| session.file(size.file_id)?.usable_path().map(PathBuf::from));
+        let full = photo.open_file_id()?;
+        let path = session.file(full)?.usable_path()?;
+        return Some((full, PathBuf::from(path)));
     }
-    session.local_file_path(target.file_id).map(PathBuf::from)
+    let path = session.local_file_path(target.file_id)?;
+    Some((target.file_id, path.to_path_buf()))
 }
 
 impl QuillApp {
@@ -219,7 +220,7 @@ impl QuillApp {
         MediaFacts {
             file: if downloading {
                 MediaFileView::Downloading
-            } else if local_media_path(session, content, target).is_some() {
+            } else if local_media(session, content, target).is_some() {
                 MediaFileView::Local
             } else {
                 MediaFileView::Remote
@@ -373,17 +374,7 @@ impl QuillApp {
             &message.content,
             message.ephemeral.as_ref(),
         );
-        let target = media_target(content)?;
-        if let MessageContent::Photo(photo) = content {
-            let mut sizes: Vec<_> = photo.sizes.iter().collect();
-            sizes.sort_by_key(|s| std::cmp::Reverse(i64::from(s.width) * i64::from(s.height)));
-            return sizes.into_iter().find_map(|size| {
-                let path = session.file(size.file_id)?.usable_path()?;
-                Some((size.file_id, PathBuf::from(path)))
-            });
-        }
-        let path = session.local_file_path(target.file_id)?;
-        Some((target.file_id, path.to_path_buf()))
+        local_media(session, content, &media_target(content)?)
     }
 
     /// "Save As...": pick a place, then copy the downloaded file there.

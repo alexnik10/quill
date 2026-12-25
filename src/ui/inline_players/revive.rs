@@ -27,7 +27,8 @@ impl InlineVideos {
         else {
             return;
         };
-        if !admits(held, source.bytes) {
+        let bytes = source.decoding.bytes(source.decoded_bytes);
+        if !admits(held, bytes) {
             return;
         }
         let Ok(player) = VideoPlayer::open(
@@ -45,6 +46,9 @@ impl InlineVideos {
             });
             return;
         };
+        if let Some(size) = source.media {
+            player.expect_size(size);
+        }
         player.take_picture_from(&sleeping);
         drop(sleeping);
         player.set_volume(0.0);
@@ -57,7 +61,7 @@ impl InlineVideos {
         let replaced = self.with(|state| {
             let slot = state.players.get_mut(&key)?;
             slot.presence = Presence::InView;
-            slot.bytes = source.bytes;
+            slot.bytes = bytes;
             for seen in slot.windows.values_mut() {
                 seen.mark = mark;
             }

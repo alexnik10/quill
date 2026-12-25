@@ -8,6 +8,7 @@
 use super::advanced_state::DebugConfirm;
 use super::app::QuillApp;
 use super::shell::{DialogKind, QuillShell};
+use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
@@ -149,6 +150,12 @@ impl QuillApp {
             return;
         };
         if self.credentials.is_none() {
+            return;
+        }
+        // Asked before the environment's account is written.
+        if self.hold_move(MoveTo::Account, cx, move |this, window, cx| {
+            this.switch_test_environment(window, cx)
+        }) {
             return;
         }
         match test_environment::add_environment_account(&root, action) {

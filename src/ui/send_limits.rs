@@ -32,10 +32,29 @@ fn until_text(unix: i32) -> String {
 
 impl QuillApp {
     /// The open chat's rights, `None` without a chat.
-    fn open_send_rights(&self) -> Option<SendRights> {
+    pub(in crate::ui) fn open_send_rights(&self) -> Option<SendRights> {
         let session = self.session()?;
         let chat = session.chats.get(&session.open_chat_id()?.0)?;
         Some(SendRights::for_chat(session, chat, now_unix()))
+    }
+
+    /// The open chat takes a message from the viewer. The group's default
+    /// rights bind members, not its owner and admins (`SendRights::exempt`).
+    pub(in crate::ui) fn open_chat_takes_messages(&self) -> bool {
+        let Some(session) = self.session() else {
+            return false;
+        };
+        let Some(chat) = session
+            .open_chat_id()
+            .and_then(|id| session.chats.get(&id.0))
+        else {
+            return false;
+        };
+        chat.can_post()
+            && (chat.can_send_basic_messages()
+                || self
+                    .open_send_rights()
+                    .is_some_and(|rights| rights.exempt()))
     }
 
     /// The sentence that takes the composer's place when the viewer may

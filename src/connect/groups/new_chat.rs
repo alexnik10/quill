@@ -214,7 +214,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             let _ = self.replace_primary_chat_invite_link(chat_id);
         }
         if open {
-            let _ = self.select_chat(chat_id);
+            self.open_from_answer(chat_id);
         }
     }
 }

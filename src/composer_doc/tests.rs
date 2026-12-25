@@ -1,4 +1,5 @@
 use super::*;
+use std::ops::Range;
 
 fn doc(text: &str, spans: &[(&str, ComposerTag)]) -> ComposerDoc {
     let mut doc = ComposerDoc::plain(text);
@@ -405,5 +406,37 @@ fn quotes_on_adjacent_lines_are_one_quote_and_survive_the_markup() {
     assert_eq!(
         ComposerDoc::from_markup(&separate.to_final_markup()),
         separate
+    );
+}
+
+#[test]
+fn a_quote_over_a_folded_quote_takes_its_lines() {
+    let text = "one\ntwo\nthree";
+    let quoted = |folded: Range<usize>, selected: Range<usize>| {
+        let spans = [DocSpan::new(folded, ComposerTag::ExpandableQuote)];
+        let mut out: Vec<_> = toggle_tag(text, &spans, selected, ComposerTag::Quote)
+            .into_iter()
+            .map(|span| (span.range, span.tag))
+            .collect();
+        out.sort_by_key(|(range, _)| range.start);
+        out
+    };
+    // The selection holds the whole folded quote and more.
+    assert_eq!(quoted(4..7, 0..13), [(0..13, ComposerTag::Quote)]);
+    // It starts inside one: the folded quote keeps the lines before.
+    assert_eq!(
+        quoted(0..7, 5..10),
+        [
+            (0..3, ComposerTag::ExpandableQuote),
+            (4..13, ComposerTag::Quote),
+        ]
+    );
+    // It ends inside one.
+    assert_eq!(
+        quoted(4..13, 1..5),
+        [
+            (0..7, ComposerTag::Quote),
+            (8..13, ComposerTag::ExpandableQuote),
+        ]
     );
 }

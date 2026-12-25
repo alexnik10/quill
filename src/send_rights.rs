@@ -120,9 +120,18 @@ impl SendRights {
                     .copied(),
             ),
             // Broadcast channels: only admins post, the channel footer owns it.
+            // `updateSupergroup` carries the viewer's current status, a
+            // promotion or demotion included, before any member fetch.
             ChatKind::Supergroup {
-                is_channel: false, ..
-            } => (true, chat.member_status()),
+                supergroup_id,
+                is_channel: false,
+            } => (
+                true,
+                session
+                    .supergroup_own_status(supergroup_id)
+                    .filter(|status| *status != ChannelMemberStatus::Unknown)
+                    .or_else(|| chat.member_status()),
+            ),
             _ => (false, None),
         };
         let voice_refused_by = match chat.kind {
@@ -167,7 +176,7 @@ impl SendRights {
             .filter(|r| r.until_date == 0 || i64::from(r.until_date) > self.now)
     }
 
-    fn exempt(&self) -> bool {
+    pub fn exempt(&self) -> bool {
         !self.group
             || matches!(
                 self.status,

@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::ids::TopicId;
-use crate::telegram::requests::{route_into_direct_topic, route_into_thread};
+use crate::telegram::requests::{route_into_direct_topic, route_into_thread, silence_request};
 
 /// A chat's send destination below the chat, fixed at Send.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -32,6 +32,20 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
     }
 
+    /// A send request for a chat whose messages go without sound, marked
+    /// so. Every outgoing message passes here through [`Self::place_routed`]
+    /// or `thread_routed`, so no kind of send can forget the choice.
+    pub(crate) fn silenced(&self, chat_id: ChatId, json: String) -> String {
+        if !self
+            .session
+            .sync
+            .sends_silent(&self.session.account, chat_id.0)
+        {
+            return json;
+        }
+        silence_request(json)
+    }
+
     /// `place`'s forum topic is closed (TDLib would refuse the send).
     pub(crate) fn place_is_closed(&self, chat_id: ChatId, place: &SendPlace) -> bool {
         let Some(topic_id) = place.topic.and_then(TopicId::forum_topic_id) else {
@@ -42,13 +56,14 @@ impl<S: JsonSender> ConnectDriver<S> {
             .forum_topics
             .get(&chat_id.0)
             .and_then(|topics| topics.iter().find(|t| t.forum_topic_id == topic_id))
-            .is_some_and(|topic| topic.is_closed)
+            .is_some_and(|topic| self.session.topic_closed_to_viewer(chat_id, topic))
     }
 
     /// [`ConnectDriver::thread_routed`] for `place` instead of what is open:
     /// a reply in a channel's direct messages All view goes to its
     /// message's conversation, and a send in a thread replies to its root.
     pub(crate) fn place_routed(&self, chat_id: ChatId, place: &SendPlace, json: String) -> String {
+        let json = self.silenced(chat_id, json);
         let in_conversation = matches!(place.topic, Some(TopicId::DirectMessages { .. }));
         let json = if self.session.is_direct_messages_admin(chat_id) && !in_conversation {
             route_into_direct_topic(&json, |message_id| {

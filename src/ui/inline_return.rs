@@ -6,6 +6,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::QuillApp;
+use crate::ui::recording_leave::MoveTo;
 use gpui_kit::*;
 use quill::ids::{AccountKey, ChatId};
 use quill::inline_grid::switch_inline_query;
@@ -109,7 +110,12 @@ impl QuillApp {
 
     /// Remember the chat to return to and have the bot's start sent once
     /// its chat is open (`take_inline_start`).
-    pub(super) fn begin_inline_return(&mut self, bot_id: i64, username: &str, parameter: &str) {
+    pub(in crate::ui) fn begin_inline_return(
+        &mut self,
+        bot_id: i64,
+        username: &str,
+        parameter: &str,
+    ) {
         let Some(origin) = self.open_chat_id() else {
             return;
         };
@@ -193,7 +199,11 @@ impl QuillApp {
     /// The bot's chat just opened: send its start with the parameter
     /// (tdesktop `sendBotStartCommand` after `ShowAndStartBotMsgId`).
     /// Returns whether it did, so the caller skips its own start handling.
-    pub(super) fn take_inline_start(&mut self, chat_id: ChatId, cx: &mut Context<Self>) -> bool {
+    pub(in crate::ui) fn take_inline_start(
+        &mut self,
+        chat_id: ChatId,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.drop_foreign_inline_return();
         let Some(bot_id) = self
             .composer_ui
@@ -251,7 +261,8 @@ impl QuillApp {
             InlineStage::Started { baseline } => baseline,
             // A lookup that nobody answered gives the trip up.
             InlineStage::Opening { until, .. } => {
-                if quill::clock::Instant::now() >= until {
+                // The wait does not run while the recording is asked about.
+                if quill::clock::Instant::now() >= until && self.recording.question().is_none() {
                     self.composer_ui.inline_return = None;
                 }
                 return;
@@ -299,9 +310,23 @@ impl QuillApp {
                     message.reply_markup.as_ref().and_then(switch_inline_query)
                 })
         });
-        if let Some(query) = query {
-            self.return_to_inline_query(&query, window, cx);
+        let Some(query) = query else {
+            return;
+        };
+        // This runs every frame, so the return waits as a queued move:
+        // "Keep" ends the trip instead of being asked again.
+        if let Some(origin) = self
+            .composer_ui
+            .inline_return
+            .as_ref()
+            .map(|ret| ret.origin)
+            && self.hold_queued_move(MoveTo::Chat(origin), cx, |this, _| {
+                this.composer_ui.inline_return = None;
+            })
+        {
+            return;
         }
+        self.return_to_inline_query(&query, window, cx);
     }
 
     /// A switch-inline button pressed in the bot's chat while a return is
@@ -325,7 +350,25 @@ impl QuillApp {
         waiting
     }
 
-    fn return_to_inline_query(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn return_to_inline_query(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(origin) = self
+            .composer_ui
+            .inline_return
+            .as_ref()
+            .map(|ret| ret.origin)
+        {
+            let held = query.to_string();
+            if self.hold_move(MoveTo::Chat(origin), cx, move |this, window, cx| {
+                this.return_to_inline_query(&held, window, cx)
+            }) {
+                return;
+            }
+        }
         let Some(ret) = self.composer_ui.inline_return.take() else {
             return;
         };

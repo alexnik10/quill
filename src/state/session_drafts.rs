@@ -97,7 +97,9 @@ impl Session {
         }
         let has_topics = self.chat_has_topics(chat_id);
         match topic {
-            DraftTopic::Chat => !has_topics,
+            // A forum read as one list ("View as Messages") has one field
+            // for the chat (tdesktop keeps that history's draft).
+            DraftTopic::Chat => !has_topics || !self.chat_views_as_topics(chat_id),
             DraftTopic::DirectMessages(_) => false,
             DraftTopic::Forum(_) => has_topics,
             DraftTopic::Thread(thread_id) => !has_topics && thread_id != 0,

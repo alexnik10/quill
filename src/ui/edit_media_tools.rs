@@ -29,9 +29,7 @@ enum MenuAction {
 /// folder; shared by the attachment editor and the message editor.
 pub(super) fn write_edited_png(edited: &image::RgbaImage) -> Option<PathBuf> {
     let dir = quill::scratch::temp_work_dir("quill-edits");
-    let stamp = quill::clock::SystemTime::now()
-        .duration_since(quill::clock::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
+    let stamp = quill::scratch::unique_stamp();
     let path = dir.join(format!("edit-{stamp}.png"));
     std::fs::create_dir_all(&dir)
         .ok()

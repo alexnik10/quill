@@ -84,6 +84,10 @@ the `=` pinned crates. Updates there are deliberate and visually verified.
   the tag's commit), check `licenses/ffmpeg/` and the `windows-ffmpeg` job cache key
   (it hashes the script), rebuild `quillvideo`, run the `video_decode` tests.
   `scripts/release-lgpl-sources.sh` reads the pin for the LGPL source archive.
+- **dav1d** (AV1 decoding for video and calls; not watched: it follows Telegram
+  Desktop): change `DAV1D_TAG` and `DAV1D_COMMIT` in `scripts/dav1d.sh`, the one
+  pin `build-ffmpeg.sh` and `build-tgcalls.sh` share, update `THIRD_PARTY.md`,
+  rebuild both and run the `video_decode` tests.
 - **ThorVG** (animated stickers, compiled in by `build.rs`): run
   `scripts/vendor-thorvg.sh <tag>`, which replaces `third_party/thorvg` with that
   tag's CPU engine, Lottie loader, raw loader and C API, applies

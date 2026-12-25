@@ -628,3 +628,34 @@ fn another_accounts_message_asks_for_attention_without_a_render(cx: &mut TestApp
         "a drain with no new message asks nothing"
     );
 }
+
+/// Both ways a background account takes the screen ask first; the call
+/// keeps ringing and the click waits.
+#[gpui_kit::test]
+fn answering_another_accounts_call_during_a_recording_asks(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx);
+    crate::ui::task_rig_tests::record(&app, &mut vcx);
+    app.update_in(&mut vcx, |app, window, cx| {
+        app.background.ringing = Some(ring());
+        app.answer_background_call(window, cx);
+        assert!(app.recording.question().is_some());
+        assert!(app.background.ringing.is_some(), "still ringing");
+        assert!(app.recording_active());
+    });
+}
+
+#[gpui_kit::test]
+fn a_notification_of_another_account_during_a_recording_asks(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app(cx);
+    crate::ui::task_rig_tests::record(&app, &mut vcx);
+    app.update_in(&mut vcx, |app, window, cx| {
+        app.switch_and_open(
+            ChatClick::new(other_account(), ChatId(12), NotificationAction::Open),
+            window,
+            cx,
+        );
+        assert!(app.recording.question().is_some());
+        assert!(app.background.pending_open.is_none(), "nothing pending yet");
+        assert!(app.recording_active());
+    });
+}

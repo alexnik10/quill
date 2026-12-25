@@ -43,6 +43,7 @@ impl QuillApp {
     /// Scroll so row `ix` starts where the reader's view starts: at the
     /// list's top, or under the header pill when one floats over it.
     pub(in crate::ui) fn scroll_row_to_view_top(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.cancel_unread_seek();
         if self.history_insets().top > px(0.)
             && ix > 0
             && self.start_landing(super::landing::LandingGoal::RowTop(ix), cx)

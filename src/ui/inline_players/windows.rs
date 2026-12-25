@@ -265,6 +265,7 @@ impl InlineVideos {
     /// did not render in the last one there (results that left the panel)
     /// leave it. Called at the top of the panel's render.
     pub(in crate::ui) fn begin_panel_render(&self, window: Option<ChatId>, panel: Panel) {
+        self.count_taken_over();
         let dropped = self.with(|state| state.begin_pass(window, List::Panel(panel), false));
         drop(dropped);
     }

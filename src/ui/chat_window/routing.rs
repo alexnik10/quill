@@ -138,6 +138,18 @@ impl QuillApp {
         open: ChatOpen,
         cx: &mut Context<Self>,
     ) -> Option<ChatOpen> {
+        // Asked before anything of the open runs, its landing and what it
+        // carries included (`recording_leave`).
+        if self.leaves_recording(self.open_leads_to(&open)) {
+            self.ask_about_recording(
+                Box::new(move |this, window, cx| {
+                    this.select_chat_request(open, window, cx);
+                }),
+                None,
+                cx,
+            );
+            return None;
+        }
         let chat_id = open.chat_id;
         let here = self.windows.scope;
         if here == Some(chat_id) {

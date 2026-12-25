@@ -16,6 +16,8 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
+use super::edit_mode::SentEdit;
+pub(super) use super::edit_mode::{AskedSave, CoverPick, EditId, EditMode, EditStage, ImageDecode};
 use super::reply_options_ui::ReplyPanel;
 use gpui_kit::*;
 use quill::composer::{ComposerEdit, ComposerReplyTo};
@@ -73,76 +75,6 @@ impl InfoCard {
     pub(super) fn toggle_thread(&mut self) {
         *self = Self::of(self.topic(), !self.thread());
     }
-}
-
-/// The composer while a message is edited: the edit, the normal draft and
-/// reply stashed for it (`DraftType::Normal`), and the "Cancel editing?" box
-/// (`DialogKind::CancelEditConfirm`). One value, so the box cannot outlive
-/// the edit.
-
-#[derive(Debug)]
-pub(super) struct EditMode {
-    /// Told apart from every other edit: a picker or an answer started for
-    /// an edit applies only while this edit is still the one in place.
-    pub(super) id: EditId,
-    pub(super) stage: EditStage,
-    pub(super) edit: ComposerEdit,
-    pub(super) stashed_draft: String,
-    /// Reply that belonged to the stashed draft, restored with it on leaving.
-    pub(super) stashed_reply: Option<ComposerReplyTo>,
-    /// The "Edit Cover" file dialog, while it is up. It belongs to this edit:
-    /// ending the edit, or starting another, drops the wait with it.
-    pub(super) cover_pick: CoverPick,
-    /// The "Edit Image" decode of the photo to edit, while it runs. It
-    /// belongs to this edit like the cover dialog: ending the edit, or
-    /// starting another, drops the decode with it.
-    pub(super) image_decode: ImageDecode,
-}
-
-/// The full-size decode "Edit Image" waits for: not running, or running
-/// as the task that holds its answer.
-#[derive(Debug, Default)]
-pub(super) enum ImageDecode {
-    #[default]
-    Idle,
-    Decoding {
-        _task: Task<()>,
-    },
-}
-
-/// The file dialog of "Edit Cover" (tdesktop `VideoCoverUploader::choose`):
-/// not up, or up with the task that waits for its answer.
-#[derive(Debug, Default)]
-pub(super) enum CoverPick {
-    #[default]
-    Idle,
-    Picking {
-        _task: Task<()>,
-    },
-}
-
-/// One edit, told apart from every other (an edit cancelled and one started
-/// on the same message are two).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct EditId(u64);
-
-impl EditId {
-    pub(crate) fn next() -> Self {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        Self(NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-    }
-}
-
-/// Where an edit stands: being typed, asking "Cancel editing?", or sent and
-/// waiting for TDLib's answer. The edit leaves edit mode on the answer
-/// (`ok`); an error returns it to `Editing` with the text still in the
-/// field. A sent edit cannot be cancelled: the answer decides.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum EditStage {
-    Editing,
-    /// The "Cancel editing?" box is open over the edit.
-    ConfirmingCancel,
-    Sending(quill::ids::RequestId),
 }
 
 /// One value of [`ChatUi`], told apart from every other: each one made
@@ -227,6 +159,8 @@ pub(crate) struct ChatUi {
     /// `Factcheck::expanded`, held by the view's own message element): each
     /// window has its own, and a chat change starts them collapsed.
     pub(super) fact_check_expanded: std::collections::HashSet<i64>,
+    /// Where the last jump-down press towards unread messages got to.
+    pub(super) unread_seek: super::conversation::unread_jump::UnreadSeek,
     /// The copy menu of a phone number, card number or date.
     pub(super) link_popup: Option<super::entity_links::LinkPopup>,
     /// The address tooltip of the link under the pointer. It goes with the
@@ -240,6 +174,8 @@ pub(crate) struct ChatUi {
     /// The bot command list above the composer: closed, opened by a typed
     /// `/` token, or opened by the bot's Menu button.
     pub(super) command_menu: super::composer::CommandMenu,
+    /// Esc closed the `@` suggestions while the field held this text.
+    pub(super) mention_dismissed: Option<SharedString>,
     /// Bots slice: `@botname query` inline-mode results dropdown above the
     /// composer: closed, or open with its highlighted row and what its
     /// query waits for (the 100ms debounce timer of TGX, or the session).
@@ -480,22 +416,106 @@ impl ChatUi {
     /// The `editMessage` request the edit waits on, if it was sent.
     pub(super) fn edit_sending(&self) -> Option<quill::ids::RequestId> {
         match self.edit_mode.as_ref()?.stage {
-            EditStage::Sending(id) => Some(id),
-            EditStage::Editing | EditStage::ConfirmingCancel => None,
+            EditStage::Sending { request, .. } => Some(request),
+            EditStage::Editing | EditStage::ConfirmingCancel | EditStage::Waiting { .. } => None,
+        }
+    }
+
+    /// The edit as it went out, while it waits for TDLib's answer.
+    pub(super) fn sent_edit(&self) -> Option<&ComposerEdit> {
+        match &self.edit_mode.as_ref()?.stage {
+            EditStage::Sending { sent, .. } => Some(&sent.edit),
+            EditStage::Editing | EditStage::ConfirmingCancel | EditStage::Waiting { .. } => None,
+        }
+    }
+
+    /// The read a pressed Save waits for.
+    pub(super) fn save_waits_for(&self) -> Option<&quill::composer::RenderToken> {
+        match &self.edit_mode.as_ref()?.stage {
+            EditStage::Waiting { read, .. } => Some(read.token()),
+            EditStage::Editing | EditStage::ConfirmingCancel | EditStage::Sending { .. } => None,
+        }
+    }
+
+    pub(super) fn wait_to_save(&mut self, read: quill::composer::RenderJob, asked: AskedSave) {
+        if let Some(mode) = self.edit_mode.as_mut() {
+            mode.stage = EditStage::Waiting {
+                read,
+                asked: Box::new(asked),
+            };
+        }
+    }
+
+    /// What the waiting Save was asked with, ending the wait.
+    pub(super) fn end_save_wait(&mut self) -> Option<AskedSave> {
+        let mode = self.edit_mode.as_mut()?;
+        match std::mem::replace(&mut mode.stage, EditStage::Editing) {
+            EditStage::Waiting { asked, .. } => Some(*asked),
+            other => {
+                mode.stage = other;
+                None
+            }
+        }
+    }
+
+    /// A copy of the edit and what was asked of it, ending the wait, when a
+    /// Save still waits.
+    pub(super) fn take_waiting_save_keeping_edit(&mut self) -> Option<(ComposerEdit, AskedSave)> {
+        self.save_waits_for()?;
+        let asked = self.end_save_wait()?;
+        Some((self.pending_edit()?.clone(), asked))
+    }
+
+    /// The edit and what was asked of it, when a Save still waits: for an
+    /// edit whose bar is going away.
+    pub(super) fn take_waiting_save(&mut self) -> Option<(ComposerEdit, AskedSave)> {
+        self.save_waits_for()?;
+        let asked = self.end_save_wait()?;
+        Some((self.edit_mode.take()?.edit, asked))
+    }
+
+    pub(super) fn stop_waiting_to_save(&mut self) {
+        if let Some(mode) = self.edit_mode.as_mut()
+            && matches!(mode.stage, EditStage::Waiting { .. })
+        {
+            mode.stage = EditStage::Editing;
+        }
+    }
+
+    pub(super) fn saved_edit_has_changes(&self, markup: &str) -> bool {
+        self.edit_mode
+            .as_ref()
+            .is_some_and(|mode| mode.changed_since_sent(markup))
+    }
+
+    /// The save landed with changes left over: the edit goes on.
+    pub(super) fn keep_editing_after_save(&mut self) {
+        if let Some(mode) = self.edit_mode.as_mut() {
+            mode.go_on_after_save();
         }
     }
 
     /// The edit was sent as `request`.
-    pub(super) fn mark_edit_sending(&mut self, request: quill::ids::RequestId) {
+    pub(super) fn mark_edit_sending(&mut self, request: quill::ids::RequestId, markup: String) {
         if let Some(mode) = self.edit_mode.as_mut() {
-            mode.stage = EditStage::Sending(request);
+            mode.stage = EditStage::Sending {
+                request,
+                sent: Box::new(SentEdit {
+                    edit: mode.edit.for_display(),
+                    markup,
+                }),
+            };
         }
     }
 
-    /// The send failed: the edit goes on, its text still in the field.
+    /// The send failed, or the file it waited for can't be sent: the edit
+    /// goes on, its text still in the field.
     pub(super) fn back_to_editing(&mut self) {
         if let Some(mode) = self.edit_mode.as_mut()
-            && matches!(mode.stage, EditStage::Sending(_))
+            && matches!(
+                mode.stage,
+                EditStage::Sending { .. } | EditStage::Waiting { .. }
+            )
         {
             mode.stage = EditStage::Editing;
         }
@@ -503,6 +523,24 @@ impl ChatUi {
 
     pub(super) fn pending_edit(&self) -> Option<&ComposerEdit> {
         self.edit_mode.as_ref().map(|mode| &mode.edit)
+    }
+
+    /// The field was filled with `text`, the message's: the markers in it
+    /// are the message's own.
+    pub(super) fn start_edit_marks(&mut self, text: &str) {
+        if let Some(mode) = self.edit_mode.as_mut() {
+            mode.marks = Some(quill::composer::MessageMarks::new(text));
+        }
+    }
+
+    pub(super) fn edit_marks(&self) -> Option<&quill::composer::MessageMarks> {
+        self.edit_mode.as_ref()?.marks.as_ref()
+    }
+
+    pub(super) fn follow_edit_field(&mut self, text: &str, cursor: usize) {
+        if let Some(marks) = self.edit_mode.as_mut().and_then(|mode| mode.marks.as_mut()) {
+            marks.follow(text, cursor);
+        }
     }
 
     pub(super) fn pending_edit_mut(&mut self) -> Option<&mut ComposerEdit> {
@@ -517,9 +555,11 @@ impl ChatUi {
         stashed_reply: Option<ComposerReplyTo>,
     ) {
         self.edit_mode = Some(EditMode {
+            slot: None,
             id: EditId::next(),
             stage: EditStage::Editing,
             edit,
+            marks: None,
             stashed_draft,
             stashed_reply,
             cover_pick: CoverPick::Idle,
@@ -571,6 +611,18 @@ impl ChatUi {
     pub(super) fn edit_replace_as_file(&self) -> bool {
         self.pending_edit()
             .is_some_and(ComposerEdit::replacement_as_file)
+    }
+
+    /// The composer slot the edit in place belongs to.
+    pub(super) fn set_edit_slot(&mut self, slot: Option<super::composer_sends::SendSlot>) {
+        if let Some(mode) = self.edit_mode.as_mut() {
+            mode.slot = slot;
+        }
+    }
+
+    /// Put back an edit that was set aside, as it was.
+    pub(super) fn resume_edit(&mut self, mode: EditMode) {
+        self.edit_mode = Some(mode);
     }
 
     /// Leave edit mode (and with it the cancel box), handing back what was
@@ -626,11 +678,11 @@ impl ChatUi {
         let Some(mode) = self.edit_mode.as_mut() else {
             return;
         };
-        mode.stage = match (open, mode.stage) {
-            (true, EditStage::Editing) => EditStage::ConfirmingCancel,
-            (false, EditStage::ConfirmingCancel) => EditStage::Editing,
-            (_, stage) => stage,
-        };
+        match (open, &mode.stage) {
+            (true, EditStage::Editing) => mode.stage = EditStage::ConfirmingCancel,
+            (false, EditStage::ConfirmingCancel) => mode.stage = EditStage::Editing,
+            _ => {}
+        }
     }
 }
 
@@ -666,24 +718,10 @@ impl QuillApp {
             .pending_reply
             .take()
             .filter(|bar| bar.reply.belongs_to(chat));
-        // An edit of another chat's message does not come along; one that
-        // was already sent stops waiting for its answer.
-        let dropped = match old.edit_mode.take() {
-            Some(mode) if mode.edit.chat_id == chat => {
-                next.edit_mode = Some(mode);
-                None
-            }
-            other => other.and_then(|mode| match mode.stage {
-                EditStage::Sending(request) => Some(request),
-                _ => None,
-            }),
-        };
-        if let Some(request) = dropped
-            && let Some(live) = self.live.as_mut()
-        {
-            live.driver.session.acks.forget(request);
-        }
-        self.replace_chat_ui(next);
+        // An edit of another chat's message does not come along
+        // (`replace_chat_ui` keeps it for that chat).
+        next.edit_mode = old.edit_mode.take_if(|mode| mode.edit.chat_id == chat);
+        self.replace_chat_ui(next, cx);
     }
 
     /// What other owners hold for the chat the view leaves for `chat`, ended
@@ -695,14 +733,21 @@ impl QuillApp {
         self.close_ttl_picker_of_left_chat(Some(chat));
         self.close_group_confirm_of_left_chat(Some(chat));
         self.dismiss_forward_for_view(chat);
-        self.cancel_recording_here(cx);
+        // A basic group's recording moved to its supergroup stays.
+        if self
+            .recording
+            .home()
+            .is_none_or(|home| home.conversation.chat_id != chat)
+        {
+            self.cancel_recording_here(cx);
+        }
         self.profile_modal_leaves_chat(cx);
     }
 
     /// The one writer of the value in place: the visit it ends takes with
     /// it a round video or GIF parked to play during it, so it neither
     /// starts with sound when the chat shows again nor holds the slot.
-    fn replace_chat_ui(&mut self, next: ChatUi) {
+    fn replace_chat_ui(&mut self, next: ChatUi, cx: &mut Context<Self>) {
         let mut old = std::mem::replace(&mut *self.screen.chat_ui, next);
         // A drag begun over the old rows must not select in the new ones.
         self.message_ui.selection_drag.clear();
@@ -714,10 +759,13 @@ impl QuillApp {
         // The send menu (and its effect card) was opened over the old
         // value's composer; its popup and subscriptions go with it.
         self.composer_ui.send_menu.open = None;
-        if let Some(request) = old.edit_sending()
-            && let Some(live) = self.live.as_mut()
-        {
-            live.driver.session.acks.forget(request);
+        // A Save still waiting for its file finishes without the bar; any
+        // other edit is kept for when the chat shows again.
+        if let Some((edit, asked)) = old.take_waiting_save() {
+            self.park_save(edit, asked.text);
+        }
+        if let Some(mode) = old.leave_edit() {
+            self.keep_edit(mode, cx);
         }
         // A rich send still waiting goes on waiting off the view, so a
         // refusal after the chat changed still gives the text back.
@@ -788,8 +836,8 @@ impl QuillApp {
     }
 
     /// The view in place shows no chat any more (`leave_open_chat`).
-    pub(super) fn leave_chat_ui(&mut self) {
-        self.replace_chat_ui(ChatUi::for_chat(None));
+    pub(super) fn leave_chat_ui(&mut self, cx: &mut Context<Self>) {
+        self.replace_chat_ui(ChatUi::for_chat(None), cx);
     }
 
     /// Frame upkeep: the value follows the chat and topic the view shows,
@@ -799,7 +847,8 @@ impl QuillApp {
     /// another topic of the same chat, is replaced. On a topic change the
     /// reply comes along (the new topic's draft restore decides it, as for
     /// any slot change); an edit does not, since its message is the old
-    /// topic's, and the slot's draft goes back into the field it held.
+    /// topic's: it is kept for that topic, and the new slot's draft goes
+    /// into the field it held.
     pub(super) fn sync_chat_ui(&mut self, cx: &mut Context<Self>) {
         let Some(chat) = self.session().and_then(|session| session.open_chat_id()) else {
             // The reducer closed the chat (removed, left, kicked) with no
@@ -808,7 +857,7 @@ impl QuillApp {
             if self.session().is_some() && self.chat_ui.chat.is_some() {
                 self.close_ttl_picker_of_left_chat(None);
                 self.close_group_confirm_of_left_chat(None);
-                self.leave_chat_ui();
+                self.leave_chat_ui(cx);
             }
             return;
         };
@@ -820,7 +869,7 @@ impl QuillApp {
             }
             Some(made_for) if made_for != chat => {
                 self.end_leftovers_of_left_chat(chat, cx);
-                self.replace_chat_ui(ChatUi::for_topic(chat, topic));
+                self.replace_chat_ui(ChatUi::for_topic(chat, topic), cx);
             }
             Some(_) if self.chat_ui.topic != topic => {
                 let mut next = ChatUi::for_topic(chat, topic);
@@ -830,10 +879,17 @@ impl QuillApp {
                 // put the slot's draft back on this frame, or Enter sent
                 // the edit as a new message and the upkeep saved it as the
                 // draft. A Saved sublist or a thread inside a forum topic
-                // keeps the draft slot, so no switch path restores it.
+                // keeps the draft slot of what is around it, so no switch
+                // path asks for the restore. The restore brings back the
+                // edit kept for that slot, so there it shows again.
                 let field_is_not_the_draft =
                     self.chat_ui.is_editing() || self.chat_ui.rich.editor_open();
-                self.replace_chat_ui(next);
+                self.replace_chat_ui(next, cx);
+                // A microphone or camera still coming up was asked for in
+                // the conversation left.
+                if self.recording.opening_origin() == Some(self.windows.scope) {
+                    self.cancel_recording(cx);
+                }
                 if field_is_not_the_draft {
                     self.request_draft_restore();
                 }

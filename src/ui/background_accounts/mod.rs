@@ -316,6 +316,12 @@ impl BackgroundAccounts {
         self.clients.iter_mut().find(|client| &client.key == key)
     }
 
+    /// The running client of `key`, for work that was asked on that account.
+    pub(in crate::ui) fn live_of(&mut self, key: &AccountKey) -> Option<&mut LiveConnect> {
+        self.client_mut(key)
+            .and_then(|client| client.stage.live_mut())
+    }
+
     pub(super) fn keys(&self) -> Vec<AccountKey> {
         self.clients
             .iter()

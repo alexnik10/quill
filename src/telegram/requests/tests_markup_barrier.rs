@@ -24,7 +24,7 @@ fn no_text_request_carries_the_barrier() {
         "sendMessage",
     );
     clean(
-        &edit_message_text(id, chat, MessageId(3), MARKUP, false, &preview),
+        &edit_message_text(id, chat, MessageId(3), MARKUP, false, &preview, None),
         "editMessageText",
     );
     clean(

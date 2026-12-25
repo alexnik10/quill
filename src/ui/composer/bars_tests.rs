@@ -757,7 +757,10 @@ fn an_edit_leaves_edit_mode_only_on_its_answer(cx: &mut TestAppContext) {
     let vcx = &mut vcx;
     begin_edit(&app, vcx);
     set_field(&app, vcx, "the edited text");
-    app.update(vcx, |app, _| app.chat_ui.mark_edit_sending(RequestId(5)));
+    app.update(vcx, |app, _| {
+        app.chat_ui
+            .mark_edit_sending(RequestId(5), "the edited text".into())
+    });
     assert_eq!(
         app.read_with(vcx, |app, _| app.chat_ui.edit_sending()),
         Some(RequestId(5))
@@ -777,7 +780,10 @@ fn an_edit_leaves_edit_mode_only_on_its_answer(cx: &mut TestAppContext) {
         app.read_with(vcx, |app, _| app.chat_ui.edit_sending()),
         None
     );
-    app.update(vcx, |app, _| app.chat_ui.mark_edit_sending(RequestId(6)));
+    app.update(vcx, |app, _| {
+        app.chat_ui
+            .mark_edit_sending(RequestId(6), "the edited text".into())
+    });
     vcx.update(|window, cx| {
         app.update(cx, |app, cx| {
             app.apply_edit_answer(&Answer::Done, window, cx)
@@ -798,7 +804,10 @@ fn a_sent_edit_cannot_be_cancelled(cx: &mut TestAppContext) {
     set_field(&app, vcx, "something else entirely");
     escape(&app, vcx);
     assert!(confirm_open(&app, vcx));
-    app.update(vcx, |app, _| app.chat_ui.mark_edit_sending(RequestId(7)));
+    app.update(vcx, |app, _| {
+        app.chat_ui
+            .mark_edit_sending(RequestId(7), "something else entirely".into())
+    });
     assert!(!confirm_open(&app, vcx), "sending ends the question");
     escape(&app, vcx);
     assert!(!confirm_open(&app, vcx), "no box over a sent edit");
@@ -880,6 +889,7 @@ fn a_refused_send_during_an_edit_returns_with_the_stashed_draft(cx: &mut TestApp
             caption_above: false,
             media_edit: Default::default(),
             link_preview: Default::default(),
+            own_preview_url: String::new(),
         };
         app.chat_ui.enter_edit(edit, String::new(), None);
         app.chat_ui.sent_text = SentText::Sent {
@@ -1330,7 +1340,10 @@ fn a_released_menu_command_clears_its_reply_and_token(cx: &mut TestAppContext) {
     app.update(vcx, |app, _| app.chat_ui.set_reply(Some(reply.clone())));
     vcx.update(|window, cx| {
         app.update(cx, |app, cx| {
-            app.chat_ui.command_menu = crate::ui::composer::CommandMenu::Typed { selected: 0 };
+            app.chat_ui.command_menu = crate::ui::composer::CommandMenu::Typed {
+                selected: 0,
+                filter: Default::default(),
+            };
             app.apply_menu_release(release(reply.clone()), window, cx)
         })
     });

@@ -520,7 +520,6 @@
 "qll_chat_partly_sent" = "{total} 条消息里只发出去了 {sent} 条。剩下的都还在，你可以再发一次。";
 "qll_chat_could_not_hide_the_announcement" = "没法隐藏公告";
 "qll_chat_sticker_suggestions_close" = "关闭贴纸建议";
-"qll_chat_preparing_the_video" = "正在准备视频…";
 "qll_chat_could_not_load_join_requests" = "拿不到加入申请。";
 "qll_chat_send_or_remove_the_attachments_before" = "编辑消息前，先发送或移除附件。";
 "qll_chat_the_draft_changed_the_ai_answer" = "草稿变了，AI 的回答没有应用。";

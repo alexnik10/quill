@@ -48,6 +48,7 @@ impl QuillApp {
     pub(super) fn apply_view_hold(&mut self, hold: ViewHold, cx: &mut Context<Self>) {
         if hold.newest.is_some_and(|newest| self.sent_since(newest)) {
             self.end_landing();
+            self.cancel_unread_seek();
             self.history
                 .scroller
                 .update(cx, |state, cx| state.scroll_to_end(cx));

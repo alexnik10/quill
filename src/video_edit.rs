@@ -443,10 +443,8 @@ pub(crate) fn work_dir() -> PathBuf {
     crate::scratch::temp_work_dir("quill-video-edits")
 }
 
-pub(crate) fn stamp() -> u128 {
-    crate::clock::SystemTime::now()
-        .duration_since(crate::clock::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos())
+pub(crate) fn stamp() -> String {
+    crate::scratch::unique_stamp()
 }
 
 /// A single frame: reading far into a big file is the slow part.

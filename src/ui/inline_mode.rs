@@ -19,7 +19,7 @@ use crate::ui::status_note::StatusNote;
 use gpui_kit::gpui::{AnyElement, Context, Window};
 use quill::composer::inline_query_trigger;
 use quill::inline_grid::layout_results;
-use quill::lang::{keys, tr, tr_with};
+use quill::lang::{keys, tr};
 use quill::state::{InlineBotResolve, InlineQueryFetch, InlineQuerySlot};
 use quill::telegram::envelope::{InlineQueryResultSummary, InlineQueryResultsButton};
 use std::time::Duration;
@@ -92,14 +92,16 @@ pub(super) fn inline_view(app: &QuillApp, cx: &Context<QuillApp>) -> Option<Inli
     let (username, query) = inline_query_trigger(&text)?;
     let session = app.session()?;
     let view = match app.inline_bot_for(username) {
-        None | Some(InlineBotResolve::Resolving { .. }) => {
-            InlineView::Status(tr_with(keys::Q_MEDIA_RESOLVING, &[("username", username)]))
-        }
-        Some(InlineBotResolve::Failed { reason, .. }) => InlineView::Status(reason.clone()),
-        Some(InlineBotResolve::Resolved {
+        // Until the name turns out to be an inline bot there is no panel
+        // (tdesktop `updateInlineBotQuery`): a message may simply start
+        // with someone's name.
+        None
+        | Some(InlineBotResolve::Resolving { .. })
+        | Some(InlineBotResolve::Failed { .. })
+        | Some(InlineBotResolve::Resolved {
             is_inline: Some(false),
             ..
-        }) => InlineView::Status(format!("@{username} doesn't support inline mode")),
+        }) => return None,
         // `is_inline` is `Some(true)` (cache-verified) or `None`
         // (`searchPublicChat` answer without a user object — the query
         // attempt itself is the capability check).
@@ -141,7 +143,11 @@ impl QuillApp {
     /// `sync_command_menu`).
     pub(super) fn sync_inline_mode(&mut self, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value();
-        let Some((username, query)) = inline_query_trigger(&text) else {
+        // tdesktop `parseInlineBotQuery` is empty while a message is edited.
+        let trigger = (!self.chat_ui.is_editing())
+            .then(|| inline_query_trigger(&text))
+            .flatten();
+        let Some((username, query)) = trigger else {
             // Trigger gone: close, and clear a typed-mode alert marker
             // (an empty stash is ours; a non-empty one belongs to a
             // `SwitchInline` button press).
@@ -477,10 +483,14 @@ impl QuillApp {
             input.set_value(String::new(), window, cx);
         });
         self.chat_ui.inline.close();
+        let reply = self.send_reply_for(chat_id, cx);
         let sent = self.live.as_mut().map(|live| {
             live.driver
-                .send_inline_query_result(chat_id, query_id, &result_id)
+                .send_inline_query_result(chat_id, query_id, &result_id, reply)
         });
+        if matches!(sent, Some(Ok(_))) {
+            self.consume_sent_reply(chat_id, cx);
+        }
         match sent {
             // TDLib's answer gives the text back if it refuses the pick
             // (`settle_sent_text`).

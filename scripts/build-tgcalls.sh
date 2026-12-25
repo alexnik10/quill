@@ -48,12 +48,14 @@ DEPS="$WORK/deps"
 BUILD="$(winpath "${QUILL_CALLS_BUILD:-$WORK/quill-calls}")"
 FFMPEG_PREFIX="$(winpath "${QUILL_FFMPEG_PREFIX:-$ROOT/vendor/ffmpeg/prefix}")"
 JOBS="${JOBS:-$( (nproc || sysctl -n hw.ncpu) 2>/dev/null || echo 4)}"
+# DAV1D_TAG, DAV1D_COMMIT and dav1d_build, shared with scripts/build-ffmpeg.sh.
+# shellcheck source=scripts/dav1d.sh
+source "$ROOT/scripts/dav1d.sh"
 
 TG_OWT_COMMIT=b0f60203a4348eb4062346a18276170a499f9234
 TGCALLS_COMMIT=dfd598e4397bd152e6a7910b535607a62de3abf6
 # Tags as tdesktop names them, pinned to the commits they point at.
 OPUS_TAG=v1.6.1 OPUS_COMMIT=22244de5a79bd1d6d623c32e72bf1954b56235be
-DAV1D_TAG=1.5.5 DAV1D_COMMIT=6c7bee685677fd997a431302be4fea8ea4017606
 LIBVPX_TAG=v1.14.1 LIBVPX_COMMIT=12f3a2ac603e8f10742105519e0cd03c3b8f71dd
 OPENH264_TAG=v2.6.0 OPENH264_COMMIT=652bdb7719f30b52b08e506645a7322ff1b2cc6f
 MOZJPEG_TAG=v4.1.5 MOZJPEG_COMMIT=6c9f0897afa1c2738d7222a0a9ab49e8b536a267
@@ -240,32 +242,7 @@ build_opus() {
 
 build_dav1d() {
   built dav1d "$DAV1D_COMMIT" "$(slib dav1d)" && return
-  fetch dav1d https://code.videolan.org/videolan/dav1d.git "$DAV1D_COMMIT"
-  rm -rf "$WORK/dav1d/out"
-  local extra=()
-  if [[ "$OS" == windows ]]; then
-    extra=(-Db_vscrt=mt)
-    # Force MSVC cl.exe ahead of MSYS2 gcc when Meson probes the compiler.
-    CC=cl meson setup "$WORK/dav1d/out" "$WORK/dav1d" \
-      --buildtype=release --default-library=static \
-      --prefix="$DEPS" --libdir=lib \
-      -Denable_tools=false -Denable_tests=false \
-      -Denable_examples=false -Denable_docs=false \
-      "${extra[@]}"
-  else
-    extra=(-Db_staticpic=true)
-    meson setup "$WORK/dav1d/out" "$WORK/dav1d" \
-      --buildtype=release --default-library=static \
-      --prefix="$DEPS" --libdir=lib \
-      -Denable_tools=false -Denable_tests=false \
-      -Denable_examples=false -Denable_docs=false \
-      "${extra[@]}"
-  fi
-  meson compile -C "$WORK/dav1d/out" -j "$JOBS"
-  meson install -C "$WORK/dav1d/out"
-  if [[ "$OS" == windows && ! -f "$DEPS/lib/dav1d.lib" && -f "$DEPS/lib/libdav1d.a" ]]; then
-    cp "$DEPS/lib/libdav1d.a" "$DEPS/lib/dav1d.lib"
-  fi
+  dav1d_build "$WORK/dav1d" "$DEPS" "$([[ "$OS" == windows ]] && echo msvc)"
   license dav1d "$WORK/dav1d/COPYING"
   stamp dav1d "$DAV1D_COMMIT"
 }

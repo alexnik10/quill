@@ -472,9 +472,12 @@ impl Session {
         self.jump_in(chat_id, message_id, to, then)
     }
 
-    /// The down button is a newer wish than a jump still on its way.
-    pub(crate) fn cancel_jump(&mut self) {
+    /// The down button is a newer wish than a jump still on its way, or one
+    /// this window is still looking up ("@", a reaction, a date).
+    pub fn cancel_jump(&mut self) {
         self.search.chat_search.jump = ChatSearchJump::None;
+        let window = self.view_in_place();
+        self.search.jump_lookups.cancel(window);
     }
 
     fn switch_jump_view(&mut self, chat_id: ChatId, to: JumpView) {
@@ -687,9 +690,11 @@ impl Session {
         }
     }
 
+    /// Whether `view` holds no server message; local sends stay through a
+    /// window reset and do not fill one.
     fn view_is_empty(&self, chat_id: ChatId, view: JumpView) -> bool {
         self.jump_rows(chat_id, view)
-            .is_none_or(|rows| rows.keys().next().is_none())
+            .is_none_or(|rows| rows.values().all(super::history_trim::is_local))
     }
 
     /// A page around a jump's target failed or was lost: a topic it leaves
