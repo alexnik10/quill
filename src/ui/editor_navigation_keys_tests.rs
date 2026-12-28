@@ -701,3 +701,88 @@ fn sidebar_button_focus_leaves_navigation_keys_to_the_chat(cx: &mut TestAppConte
         "Up must move the selection focus"
     );
 }
+
+/// `#search-tabs` keeps `Home`/`End` for roving tabs instead of scrolling the
+/// chat, and `Backspace` at byte 0 of `#sidebar-search-field` never triggers
+/// multi-select message deletion.
+#[gpui_kit::test]
+fn search_tabs_home_end_and_empty_search_backspace_do_not_leak_to_chat(cx: &mut TestAppContext) {
+    use gpui_kit::accesskit::Role;
+    use gpui_kit::component::WindowExt as _;
+    let (app, mut vcx) = open_scrollable_chat(cx);
+    let vcx = &mut vcx;
+    let start = scroll_history_middle(&app, vcx);
+
+    app.update_in(vcx, |app, window, cx| app.open_search_ui(window, cx));
+    frames(vcx);
+
+    let snapshot = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| {
+            window.set_a11y_forced(true);
+            window.draw(cx).clear(cx);
+            window.a11y_tree_snapshot().expect("a11y snapshot")
+        })
+    };
+    let focused_tab = |tree: &gpui_kit::A11yTreeSnapshot| {
+        let id = tree.focus?;
+        tree.nodes
+            .iter()
+            .find(|n| n.id == id && n.role == Role::Tab)
+            .and_then(|n| n.label.clone())
+    };
+
+    let tree = snapshot(vcx);
+    let tablist = tree
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::TabList && n.label.as_deref() == Some("Search categories"))
+        .expect("Search categories TabList");
+    let chats_tab = tablist
+        .children
+        .iter()
+        .find_map(|id| {
+            tree.nodes
+                .iter()
+                .find(|n| n.id == *id && n.role == Role::Tab && n.label.as_deref() == Some("Chats"))
+        })
+        .expect("Chats tab inside Search categories")
+        .id;
+    vcx.update(|window, cx| {
+        window.simulate_a11y_action(chats_tab, AccessibleAction::Focus, None, cx);
+    });
+    frames(vcx);
+
+    vcx.simulate_keystrokes("end");
+    frames(vcx);
+    assert_eq!(
+        history_probe(&app, vcx),
+        start,
+        "End on #search-tabs must not scroll chat"
+    );
+    assert_ne!(focused_tab(&snapshot(vcx)).as_deref(), Some("Chats"));
+
+    vcx.simulate_keystrokes("home");
+    frames(vcx);
+    assert_eq!(
+        history_probe(&app, vcx),
+        start,
+        "Home on #search-tabs must not scroll chat"
+    );
+    assert_eq!(focused_tab(&snapshot(vcx)).as_deref(), Some("Chats"));
+
+    // Select a message in the open chat, focus the empty search field, and
+    // press Backspace at byte 0: must not open the message-delete dialog.
+    app.update_in(vcx, |app, window, cx| {
+        assert!(app.toggle_focused_selection_by_key(window, cx));
+        app.search_ui
+            .input
+            .update(cx, |input, cx| input.focus(window, cx));
+    });
+    frames(vcx);
+    vcx.simulate_keystrokes("backspace");
+    frames(vcx);
+    assert!(
+        !vcx.update(|window, cx| window.has_active_dialog(cx)),
+        "Backspace in empty #sidebar-search-field must not open delete-selection dialog"
+    );
+}

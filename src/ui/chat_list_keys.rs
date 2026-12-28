@@ -126,7 +126,7 @@ pub(super) enum ListRow {
     Community(i64),
 }
 
-/// A selectable search result, by identity.
+/// A selectable search result or list-continuation button, by identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum SearchRow {
     Chat(ChatId),
@@ -134,6 +134,18 @@ pub(super) enum SearchRow {
     Message(ChatId, MessageId),
     /// A person of the top-people strip.
     Top(ChatId),
+    /// "Show more" / "Show less" under "Channels you joined".
+    ChannelsToggle,
+    /// "Couldn't load more — Try again" at the end of a paged search list.
+    LoadMore,
+    /// A mini-app bot on the `Apps` search tab.
+    App(i64),
+    /// "Retry" button on the `Apps` search tab after a failed load.
+    AppsRetry,
+    /// "Search public stories for #tag" action button in `Public stories`.
+    StorySearchGo,
+    /// A found public story `(poster_chat_id, story_id)` in `Public stories`.
+    Story(ChatId, i32),
 }
 
 /// Follow-up highlight/scroll adjustment to apply on the next `sidebar_chats`
@@ -148,6 +160,32 @@ pub(in crate::ui) enum ListViewFocus {
     PreserveScrollOnFocus,
 }
 
+/// Window bounds recorded for one rendered search row: `row` is the item's
+/// own rect (row height and context-menu anchoring); `heading` holds the
+/// section heading rect on row 0 so upward scroll reveals it even after an
+/// inner viewport (`found_scroll`) shifts `row`.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::ui) struct SearchRowBounds {
+    pub(in crate::ui) row: Bounds<Pixels>,
+    pub(in crate::ui) heading: Option<Bounds<Pixels>>,
+}
+
+impl SearchRowBounds {
+    pub(in crate::ui) fn reveal(&self) -> Bounds<Pixels> {
+        self.heading
+            .map_or(self.row, |heading| heading.union(&self.row))
+    }
+}
+
+/// Follow-up highlight for the first search-results render after `Down`
+/// opened an empty closed search field before rows arrived.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::ui) enum SearchInitialFocus {
+    #[default]
+    None,
+    FirstRow,
+}
+
 /// The selection state (a `ChatListUi` field).
 #[derive(Default)]
 pub(crate) struct ChatListKeys {
@@ -155,8 +193,10 @@ pub(crate) struct ChatListKeys {
     /// the mouse moves over the list) and the row under the pointer, which
     /// the keys move from and Enter opens.
     list: Pick<ListRow>,
-    /// The same for the search results.
-    search: Pick<SearchRow>,
+    /// The same for the search results. Stored in a `Cell` so render-time
+    /// lazy `SearchInitialFocus::FirstRow` resolution needs no `&mut self` or
+    /// `RefCell`.
+    search: Cell<Pick<SearchRow>>,
     /// The item indexes the chat list's last frame laid out (start, end).
     rendered_items: Cell<(usize, usize)>,
     /// Last known selectable index of `list.keys()`, used to clamp to a
@@ -168,13 +208,17 @@ pub(crate) struct ChatListKeys {
     /// switch, `PreserveScrollOnFocus` when scroll-collapsing `#story-tray`
     /// hands focus to `#chat-rows` without changing its scroll position).
     view_focus: ListViewFocus,
+    /// Deferred row-0 selection when `Down` opened a cold empty search field.
+    search_initial_focus: Cell<SearchInitialFocus>,
+    /// Frame-scoped guard so at most one search option claims
+    /// `aria_active_descendant_for` per frame.
+    search_active_claimed: Cell<bool>,
     /// The results in the order the last frame drew them. A `Cell` that is
     /// taken and put back, so there is no borrow to clash with the render
     /// that fills it.
     search_order: Cell<Vec<SearchRow>>,
-    /// Where the last frame laid each result out (window coordinates; the
-    /// first result of a section includes its heading).
-    search_bounds: Rc<Cell<HashMap<SearchRow, Bounds<Pixels>>>>,
+    /// Where the last frame laid each result out (window coordinates).
+    search_bounds: Rc<Cell<HashMap<SearchRow, SearchRowBounds>>>,
 }
 
 impl ChatListKeys {
@@ -221,7 +265,10 @@ impl ChatListKeys {
         if list {
             self.list_index = None;
         }
-        let search = self.search.mouse_moved();
+        let mut search_pick = self.search.get();
+        let search = search_pick.mouse_moved();
+        self.search.set(search_pick);
+        self.clear_search_initial_focus();
         list || search
     }
 
@@ -283,29 +330,72 @@ impl ChatListKeys {
         self.list.keys().is_some()
     }
 
-    pub(super) fn search_highlighted(&self, row: SearchRow) -> bool {
-        self.search.keys() == Some(row)
-    }
-
     /// The selection Enter opens: the keys', else the pointer's, while it
     /// is still among the results.
-    pub(super) fn search_selection(&self) -> Option<SearchRow> {
+    pub(in crate::ui) fn search_selection(&self) -> Option<SearchRow> {
         let order = self.search_order.take();
-        let selection = self.search.current().filter(|row| order.contains(row));
+        let selection = self
+            .search
+            .get()
+            .current()
+            .filter(|row| order.contains(row));
         self.search_order.set(order);
         selection
     }
 
-    /// The result the keys (not the pointer) selected.
-    pub(in crate::ui) fn search_keyboard(&self) -> Option<SearchRow> {
-        self.search.keys()
+    pub(in crate::ui) fn search_current(&self) -> Option<SearchRow> {
+        self.search.get().current()
     }
 
-    pub(in crate::ui) fn set_search_keyboard(&mut self, row: Option<SearchRow>) {
+    pub(in crate::ui) fn search_keyboard(&self) -> Option<SearchRow> {
+        self.search.get().keys()
+    }
+
+    pub(in crate::ui) fn set_search_keyboard(&self, row: Option<SearchRow>) {
+        self.search_initial_focus.set(SearchInitialFocus::None);
+        let mut pick = self.search.get();
         match row {
-            Some(row) => self.search.select_by_keys(row),
-            None => self.search.drop_keys(),
+            Some(row) => pick.select_by_keys(row),
+            None => pick.drop_keys(),
         }
+        self.search.set(pick);
+    }
+
+    fn hover_search_row(&self, row: SearchRow, hovered: bool) {
+        let mut pick = self.search.get();
+        pick.hover(row, hovered);
+        self.search.set(pick);
+    }
+
+    /// Clear search selection, deferred initial focus, and cached frame
+    /// order/bounds so stale rows from a closed search or previous tab cannot
+    /// be activated before the next frame renders.
+    pub(in crate::ui) fn clear_search(&self) {
+        self.search.set(Pick::None);
+        self.search_initial_focus.set(SearchInitialFocus::None);
+        self.search_order.set(Vec::new());
+        self.search_bounds.set(HashMap::new());
+    }
+
+    /// Clear cached frame order/bounds when the search query changes while
+    /// keeping pointer hover state intact.
+    pub(in crate::ui) fn clear_search_layout(&self) {
+        self.search_order.set(Vec::new());
+        self.search_bounds.set(HashMap::new());
+    }
+
+    pub(in crate::ui) fn arm_search_initial_first_row(&self) {
+        self.search_initial_focus.set(SearchInitialFocus::FirstRow);
+    }
+
+    pub(in crate::ui) fn clear_search_initial_focus(&self) {
+        self.search_initial_focus.set(SearchInitialFocus::None);
+    }
+
+    /// Returns `true` for the first option in this frame to claim
+    /// `aria_active_descendant_for`, preventing duplicate claims.
+    pub(in crate::ui) fn claim_search_active_descendant(&self) -> bool {
+        !self.search_active_claimed.replace(true)
     }
 
     /// The results in the order the last frame drew them.
@@ -319,7 +409,7 @@ impl ChatListKeys {
     #[cfg(test)]
     #[cfg(feature = "demo-capture")]
     pub(super) fn search_highlight(&self) -> Option<SearchRow> {
-        self.search.keys()
+        self.search.get().keys()
     }
 
     #[cfg(test)]
@@ -333,59 +423,43 @@ impl ChatListKeys {
     pub(super) fn begin_search_rows(&self) {
         self.search_order.set(Vec::new());
         self.search_bounds.set(HashMap::new());
+        self.search_active_claimed.set(false);
     }
 
-    pub(super) fn push_search_row(&self, row: SearchRow) {
+    /// Register `row` in this frame's visual order, lazily consuming
+    /// `SearchInitialFocus::FirstRow` onto the first rendered row while
+    /// `search_input_focused` is true, and return whether `row` is highlighted.
+    pub(in crate::ui) fn register_search_row(
+        &self,
+        row: SearchRow,
+        search_input_focused: bool,
+    ) -> bool {
         let mut order = self.search_order.take();
         order.push(row);
         self.search_order.set(order);
+        if search_input_focused && self.search_initial_focus.get() == SearchInitialFocus::FirstRow {
+            self.search_initial_focus.set(SearchInitialFocus::None);
+            let mut pick = self.search.get();
+            pick.select_by_keys(row);
+            self.search.set(pick);
+        }
+        self.search.get().keys() == Some(row)
     }
 
     /// The laid-out bounds of one result, if the last frame drew it.
-    fn search_bounds_of(&self, row: &SearchRow) -> Option<Bounds<Pixels>> {
+    pub(in crate::ui) fn search_bounds_of(&self, row: &SearchRow) -> Option<SearchRowBounds> {
         let bounds = self.search_bounds.take();
         let found = bounds.get(row).copied();
         self.search_bounds.set(bounds);
         found
     }
 
-    /// A prepaint listener for a container whose children are exactly
-    /// `rows`, with no heading (the top-people tiles).
-    pub(in crate::ui) fn tiles_bounds_recorder(
+    /// Shared handle to the frame's search-row bounds map (used by search
+    /// section prepaint recorders in `search_ui::a11y`).
+    pub(in crate::ui) fn search_bounds_store(
         &self,
-        rows: Vec<SearchRow>,
-    ) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
-        let store = self.search_bounds.clone();
-        move |bounds, _, _| {
-            let mut map = store.take();
-            for (row, row_bounds) in rows.iter().zip(bounds.iter()) {
-                map.insert(*row, *row_bounds);
-            }
-            store.set(map);
-        }
-    }
-
-    /// A prepaint listener for one section of results: `rows` are its
-    /// results in order, drawn after the section heading (child 0).
-    pub(super) fn section_bounds_recorder(
-        &self,
-        rows: Vec<SearchRow>,
-    ) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
-        let store = self.search_bounds.clone();
-        move |bounds, _, _| {
-            let heading = bounds.first().copied();
-            let mut map = store.take();
-            for (index, (row, row_bounds)) in rows.iter().zip(bounds.iter().skip(1)).enumerate() {
-                // tdesktop reveals a section's heading with its first row
-                // (`scrollToFilteredSelected`, `searchedBarHeight`).
-                let reveal = match heading {
-                    Some(heading) if index == 0 => heading.union(row_bounds),
-                    _ => *row_bounds,
-                };
-                map.insert(*row, reveal);
-            }
-            store.set(map);
-        }
+    ) -> Rc<Cell<HashMap<SearchRow, SearchRowBounds>>> {
+        self.search_bounds.clone()
     }
 }
 
@@ -480,7 +554,7 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Scope> {
-        if self.shortcut_blocked(window, cx) || self.chat_list.tab != SidebarTab::Chats {
+        if self.sidebar_overlay_blocked(window, cx) || self.chat_list.tab != SidebarTab::Chats {
             return None;
         }
         if self.search_is_open() {
@@ -490,8 +564,7 @@ impl QuillApp {
                 .read(cx)
                 .focus_handle(cx)
                 .is_focused(window);
-            let sidebar_focused = self.focus_sidebar.is_focused(window);
-            return (sidebar_focused || field_focused).then_some(Scope::Search);
+            return field_focused.then_some(Scope::Search);
         }
         self.chat_list
             .focus_chat_list
@@ -513,7 +586,11 @@ impl QuillApp {
                     self.step_search_selection(key, cx);
                 }
             }
-            None => cx.propagate(),
+            None => {
+                if !self.handle_closed_search_nav(key, window, cx) {
+                    cx.propagate();
+                }
+            }
         }
     }
 
@@ -550,7 +627,11 @@ impl QuillApp {
                 }
                 self.activate_first_search_result(window, cx);
             }
-            None => cx.propagate(),
+            None => {
+                if !self.handle_closed_search_open(window, cx) {
+                    cx.propagate();
+                }
+            }
         }
     }
 
@@ -711,83 +792,6 @@ impl QuillApp {
         }
     }
 
-    fn step_search_selection(&mut self, key: NavKey, cx: &mut Context<Self>) {
-        let order: Vec<SearchRow> = self
-            .chat_list
-            .keys
-            .search_order()
-            .into_iter()
-            .filter(|row| !matches!(row, SearchRow::Top(_)))
-            .collect();
-        let keys = &self.chat_list.keys;
-        let current = keys
-            .search
-            .current()
-            .and_then(|row| order.iter().position(|candidate| *candidate == row));
-        let row_height = order
-            .first()
-            .and_then(|row| keys.search_bounds_of(row).map(|b| b.size.height))
-            .unwrap_or_else(|| {
-                chat_row_height(false, self.appearance.preview_lines, &self.shape())
-            });
-        let page = rows_per_page(
-            self.search_ui.results_scroll.bounds().size.height,
-            row_height,
-        );
-        let Some(&row) =
-            step(key, current, order.len(), page, true).and_then(|next| order.get(next))
-        else {
-            return;
-        };
-        self.chat_list.keys.search.select_by_keys(row);
-        self.reveal_search_row(row);
-        self.notify_sidebar(cx);
-    }
-
-    /// Scroll the results the least that shows `row` (tdesktop
-    /// `scrollToFilteredSelected`).
-    pub(in crate::ui) fn reveal_search_row(&self, row: SearchRow) {
-        let Some(bounds) = self.chat_list.keys.search_bounds_of(&row) else {
-            return;
-        };
-        let handle = &self.search_ui.results_scroll;
-        let viewport = handle.bounds();
-        let mut offset = handle.offset();
-        if bounds.top() < viewport.top() {
-            offset.y += viewport.top() - bounds.top();
-        } else if bounds.bottom() > viewport.bottom() {
-            offset.y -= bounds.bottom() - viewport.bottom();
-        } else {
-            return;
-        }
-        let floor = -handle.max_offset().y;
-        if offset.y > px(0.) {
-            offset.y = px(0.);
-        } else if offset.y < floor {
-            offset.y = floor;
-        }
-        handle.set_offset(offset);
-    }
-
-    /// The search result `row` was chosen by key: open it as a click would.
-    pub(super) fn open_search_row(
-        &mut self,
-        row: SearchRow,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.chat_list.keys.search.clear();
-        match row {
-            SearchRow::Chat(id) | SearchRow::PublicChat(id) | SearchRow::Top(id) => {
-                self.select_search_chat(id, window, cx)
-            }
-            SearchRow::Message(chat_id, message_id) => {
-                self.select_search_message(chat_id, message_id, window, cx);
-            }
-        }
-        self.focus_opened_chat(window, cx);
-    }
-
     /// Close the open chat and give the list the keyboard (Escape in the
     /// chat, and the one-column back button).
     pub(super) fn back_to_chat_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -863,20 +867,33 @@ impl QuillApp {
         self.attach_chat_list_row_a11y(row, key, pos_in_set, highlighted, cx)
     }
 
-    /// Paint a search result the keys selected, and track the pointer's.
+    /// Paint a search result the keys selected, attach its AccessKit option
+    /// semantics and actions, and track the pointer's row.
     pub(super) fn chat_search_nav_row(
         &self,
         row: Stateful<Div>,
         key: SearchRow,
+        pos_in_set: usize,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let highlighted = self.chat_list.keys.search_highlighted(key);
-        self.chat_list.keys.push_search_row(key);
-        row.when(highlighted, |row| row.bg(nav_fill(None, cx.theme())))
+        let search_input_focused = self
+            .search_ui
+            .input
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+        let highlighted = self
+            .chat_list
+            .keys
+            .register_search_row(key, search_input_focused);
+        let row = row
+            .when(highlighted, |row| row.bg(nav_fill(None, cx.theme())))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(move |this, hovered: &bool, _, _| {
-                this.chat_list.keys.search.hover(key, *hovered);
-            }))
+                this.chat_list.keys.hover_search_row(key, *hovered);
+            }));
+        self.attach_search_row_a11y(row, key, pos_in_set, highlighted, window, cx)
     }
 
     /// A mouse move over the list or the results hands the selection back
@@ -889,11 +906,9 @@ impl QuillApp {
 
     /// The sidebar root's chat-list and search action handlers.
     ///
-    /// `CHAT_LIST_CONTEXT` lives on `#chat-rows` (and conditionally on the
-    /// sidebar root while `search_is_open()`, so `focus_sidebar` still matches
-    /// navigation bindings in search results alongside `CHAT_SEARCH_INPUT_CONTEXT`),
-    /// while bubbling reaches this outer root across normal, Glass Bar, and
-    /// folder-rail layouts.
+    /// `CHAT_LIST_CONTEXT` lives on `#chat-rows` and `CHAT_SEARCH_INPUT_CONTEXT`
+    /// lives on `search_ui.input`, while bubbling reaches this outer root across
+    /// normal, Glass Bar, and folder-rail layouts.
     pub(super) fn chat_list_key_handlers(
         &self,
         list: Stateful<Div>,

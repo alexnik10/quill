@@ -332,19 +332,36 @@ impl A11y {
     }
 
     pub(crate) fn set_active_descendant(&mut self, node_id: NodeId) {
-        // The active descendant must be a descendant of the focused container,
-        // not the focused node itself.
+        if self.check_active_descendant_not_focused(node_id)
+            && self.nodes.has_node(node_id)
+            && self.nodes.focus_is_ancestor_of_current()
+        {
+            self.nodes.claim(FocusClaim::ActiveDescendant(node_id));
+        }
+    }
+
+    /// Report `node_id` as the active descendant for a focus owner that the
+    /// caller has already verified is focused in the window.
+    ///
+    /// Unlike [`Self::set_active_descendant`], the focused owner does not need
+    /// to be an ancestor of `node_id` in the accessibility tree.
+    pub(crate) fn set_active_descendant_for_owner(&mut self, node_id: NodeId) {
+        if self.check_active_descendant_not_focused(node_id) && self.nodes.has_node(node_id) {
+            self.nodes.claim(FocusClaim::ActiveDescendant(node_id));
+        }
+    }
+
+    fn check_active_descendant_not_focused(&self, node_id: NodeId) -> bool {
+        // The active descendant must not be the focused node itself.
         if self.nodes.node_is_focused(node_id) {
             if cfg!(debug_assertions) {
                 panic!("set_active_descendant called on the focused node");
             } else {
                 log::warn!("a11y: set_active_descendant called on the focused node ({node_id:?})");
             }
-            return;
+            return false;
         }
-        if self.nodes.has_node(node_id) && self.nodes.focus_is_ancestor_of_current() {
-            self.nodes.claim(FocusClaim::ActiveDescendant(node_id));
-        }
+        true
     }
 
     /// Clear per-frame state and push the root node to start a new frame.

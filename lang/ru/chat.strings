@@ -348,7 +348,6 @@
 "qll_chat_reminder" = "Напоминание";
 "qll_chat_remove_all_disable" = "Убрать все и отключить";
 "qll_chat_remove_from_recent_2" = "Убрать из недавних";
-"qll_chat_remove_from_recent_3" = "Убрать «{row_title}» из недавних";
 "qll_chat_remove_spoiler" = "Убрать спойлер";
 "qll_chat_removed_from_favorites" = "Удалено из избранного";
 "qll_chat_replace" = "Заменить";

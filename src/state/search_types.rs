@@ -482,8 +482,8 @@ impl SearchState {
     /// The chats section: the offline hits first, then what only the server
     /// knew (no duplicates).
     pub fn merged_chat_ids(&self) -> Vec<ChatId> {
-        let mut merged = self.chat_ids.clone();
-        for id in self.server_chats.items() {
+        let mut merged = Vec::with_capacity(self.chat_ids.len() + self.server_chats.items().len());
+        for id in self.chat_ids.iter().chain(self.server_chats.items().iter()) {
             if !merged.contains(id) {
                 merged.push(*id);
             }
@@ -491,14 +491,17 @@ impl SearchState {
         merged
     }
 
-    /// The public-chats section without anything already in the chats one.
+    /// The public-chats section without anything already in the chats one (no
+    /// duplicates).
     pub fn public_only_chat_ids(&self) -> Vec<ChatId> {
         let merged = self.merged_chat_ids();
-        self.public_chat_ids
-            .iter()
-            .copied()
-            .filter(|id| !merged.contains(id))
-            .collect()
+        let mut public = Vec::with_capacity(self.public_chat_ids.len());
+        for &id in &self.public_chat_ids {
+            if !merged.contains(&id) && !public.contains(&id) {
+                public.push(id);
+            }
+        }
+        public
     }
 
     /// `searchChatsOnServer` answer: late hits can turn "no results" into

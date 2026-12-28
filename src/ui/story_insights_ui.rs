@@ -7,6 +7,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
+use super::chat_list_keys::SearchRow;
 use super::chat_row::initials_avatar;
 use super::chat_theme::{accent, bg_canvas, border, danger, text_menu, text_muted};
 use super::scroll_load::{load_due, loading_row, scrolled_near_end, watch_scroll};
@@ -20,6 +21,7 @@ use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use quill::chat_row_a11y::format_search_story_label;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr, tr_with};
 use quill::stat_chart::ChartKind;
@@ -30,6 +32,7 @@ use quill::state::{
 use quill::story_viewer::collect_found_story_items;
 use quill::telegram::envelope::{PublicForwardKind, StoryAreaKind};
 use quill::topic_info::InfoRow;
+use std::collections::HashSet;
 
 impl QuillApp {
     /// The "Statistics" button toggles the panel and loads both answers.
@@ -460,7 +463,12 @@ impl QuillApp {
         self.search_public_stories_ui(query, cx);
     }
 
-    fn open_found_story(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn open_found_story_by_key(
+        &mut self,
+        chat_id: ChatId,
+        story_id: i32,
+        cx: &mut Context<Self>,
+    ) {
         let Some(keys) = self
             .session()
             .and_then(|s| s.stories.search.as_ref())
@@ -472,12 +480,9 @@ impl QuillApp {
             .session()
             .map(|s| collect_found_story_items(&keys, &s.stories.stories))
             .unwrap_or_default();
-        let Some(target) = keys.get(index) else {
-            return;
-        };
         let Some(position) = items
             .iter()
-            .position(|item| (item.chat_id.0, item.story_id) == *target)
+            .position(|item| item.chat_id == chat_id && item.story_id == story_id)
         else {
             return;
         };
@@ -490,6 +495,8 @@ impl QuillApp {
     pub(super) fn story_search_section(
         &self,
         typed: &str,
+        seen: &mut HashSet<SearchRow>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let tag = story_search_tag(typed);
@@ -501,43 +508,86 @@ impl QuillApp {
         if tag.is_none() && showing.is_none() {
             return None;
         }
-        let mut block = div()
-            .id("search-public-stories")
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .text_xs()
-                    .font_semibold()
-                    .child(tr(keys::Q_MEDIA_PUBLIC_STORIES)),
-            );
+        let heading = div()
+            .id("search-public-stories-heading")
+            .role(gpui_kit::Role::Heading)
+            .aria_label(tr(keys::Q_MEDIA_PUBLIC_STORIES))
+            .text_xs()
+            .font_semibold()
+            .child(tr(keys::Q_MEDIA_PUBLIC_STORIES));
         let Some(search) = showing else {
             let tag = tag?;
             let label = tr_with(
                 keys::Q_MEDIA_SEARCH_PUBLIC_STORIES_FOR,
                 &[("tag", &tag.to_string())],
             );
-            return Some(
-                block
-                    .child(
-                        Button::new("search-public-stories-go")
-                            .label(label)
-                            .small()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.search_public_stories_ui(
-                                    StorySearchQuery::Tag(tag.clone()),
-                                    cx,
-                                );
-                            })),
+            let show_go = seen.insert(SearchRow::StorySearchGo);
+            let mut block = div()
+                .when(show_go, |block| {
+                    block.on_children_prepainted(
+                        self.chat_list
+                            .keys
+                            .heading_bounds_recorder(SearchRow::StorySearchGo),
                     )
-                    .into_any_element(),
-            );
+                })
+                .id("search-public-stories")
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(heading);
+            if show_go {
+                let button = self.chat_search_nav_button(
+                    crate::ui::search_ui::SearchNavButton::new(
+                        "search-public-stories-go",
+                        label,
+                        SearchRow::StorySearchGo,
+                    ),
+                    move |this, _, _, cx| {
+                        this.search_public_stories_ui(StorySearchQuery::Tag(tag.clone()), cx);
+                    },
+                    window,
+                    cx,
+                );
+                block = block.child(
+                    div()
+                        .on_children_prepainted(
+                            self.chat_list
+                                .keys
+                                .tiles_bounds_recorder(vec![SearchRow::StorySearchGo]),
+                        )
+                        .id("search-public-stories-go-controls")
+                        .flex()
+                        .role(gpui_kit::Role::Group)
+                        .a11y_tag(quill::agent::ui_driver::redact::CONTROLS)
+                        .child(button),
+                );
+            }
+            return Some(block.into_any_element());
         };
-        block = block.child(div().text_xs().text_color(text_muted()).child(tr_with(
-            keys::Q_MEDIA_STORIES_FOR,
-            &[("label", (search.query.label()))],
-        )));
+        let stories: Vec<(ChatId, i32)> = search
+            .stories
+            .iter()
+            .map(|(chat_id, story_id)| (ChatId(*chat_id), *story_id))
+            .filter(|(chat_id, story_id)| seen.insert(SearchRow::Story(*chat_id, *story_id)))
+            .collect();
+        let keys: Vec<SearchRow> = stories
+            .iter()
+            .map(|(chat_id, story_id)| SearchRow::Story(*chat_id, *story_id))
+            .collect();
+        let first_key = keys.first().copied();
+        let mut block = div()
+            .when_some(first_key, |block, first| {
+                block.on_children_prepainted(self.chat_list.keys.heading_bounds_recorder(first))
+            })
+            .id("search-public-stories")
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(heading)
+            .child(div().text_xs().text_color(text_muted()).child(tr_with(
+                keys::Q_MEDIA_STORIES_FOR,
+                &[("label", (search.query.label()))],
+            )));
         let mut rows = div()
             .id("found-stories-rows")
             .flex()
@@ -547,16 +597,31 @@ impl QuillApp {
             .overflow_y_scroll()
             .scrollbar_for(&self.stories.found_scroll)
             .on_scroll(watch_scroll(cx, Self::found_stories_more));
-        for (index, (chat_id, story_id)) in search.stories.iter().enumerate() {
-            let name = self.chat_title_or_id(*chat_id);
-            let date = self
-                .session()
-                .and_then(|s| s.stories.stories.get(&(*chat_id, *story_id)))
-                .map(|story| story.date)
-                .unwrap_or(0);
-            rows = rows.child(
-                div()
-                    .id(("found-story", index as u64))
+        if !stories.is_empty() {
+            let mut list = div()
+                .on_children_prepainted(self.chat_list.keys.tiles_bounds_recorder(keys))
+                .id("found-stories-list")
+                .role(gpui_kit::Role::ListBox)
+                .aria_label(tr(keys::Q_MEDIA_PUBLIC_STORIES))
+                .aria_size_of_set(stories.len())
+                .flex()
+                .flex_col()
+                .gap_1();
+            for (index, (chat_id, story_id)) in stories.into_iter().enumerate() {
+                let name = self.chat_title_or_id(chat_id.0);
+                let date = self
+                    .session()
+                    .and_then(|s| s.stories.stories.get(&(chat_id.0, story_id)))
+                    .map(|story| story.date)
+                    .unwrap_or(0);
+                let date_audio = quill::local_time::list_audio_stamp(date);
+                let a11y_label = format_search_story_label(&name, date_audio.as_deref());
+                let row = div()
+                    .id(super::search_ui::search_hit_id(
+                        "found-story",
+                        chat_id,
+                        quill::ids::MessageId(i64::from(story_id)),
+                    ))
                     .flex()
                     .gap_2()
                     .items_center()
@@ -564,7 +629,14 @@ impl QuillApp {
                     .rounded_md()
                     .cursor_pointer()
                     .hover(|style| style.bg(accent().opacity(0.08)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_found_story(index, cx)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.sidebar_overlay_blocked(window, cx) {
+                            return;
+                        }
+                        this.open_found_story_by_key(chat_id, story_id, cx);
+                    }))
+                    .aria_label(a11y_label)
+                    .a11y_tag(quill::agent::ui_driver::redact::chat_tag(chat_id.0))
                     .child(initials_avatar(&name, 32.))
                     .child(
                         div()
@@ -583,8 +655,16 @@ impl QuillApp {
                                     .text_color(text_muted())
                                     .child(event_log_relative_time(date)),
                             ),
-                    ),
-            );
+                    );
+                list = list.child(self.chat_search_nav_row(
+                    row,
+                    SearchRow::Story(chat_id, story_id),
+                    index + 1,
+                    window,
+                    cx,
+                ));
+            }
+            rows = rows.child(list);
         }
         if search.page.is_loading() && !search.stories.is_empty() {
             rows = rows.child(loading_row("found-stories-loading", cx));

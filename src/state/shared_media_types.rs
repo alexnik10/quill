@@ -263,7 +263,7 @@ impl SharedMediaItem {
             ),
             MessageContent::VoiceNote(c) => caption_or(&[&c.caption], tr(keys::IN_DLG_AUDIO)),
             MessageContent::Animation(c) => {
-                caption_or(&[&c.caption, &c.file_name], tr(keys::Q_OPS_GIF))
+                caption_or(&[&c.caption, &c.file_name], tr(keys::Q_MEDIA_GIF))
             }
             MessageContent::VideoNote(_) => tr(keys::IN_DLG_VIDEO_MESSAGE).to_string(),
             MessageContent::Poll(c) => caption_or(&[&c.poll.question], tr(keys::IN_DLG_POLL)),

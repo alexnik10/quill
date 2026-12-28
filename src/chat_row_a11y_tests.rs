@@ -984,3 +984,365 @@ fn story_compact_and_tile_labels_cover_all_states() {
         "My Story, Failed"
     );
 }
+
+#[test]
+fn search_top_label_formats_saved_online_unread_marked_and_muted() {
+    assert_eq!(
+        format_search_top_label(&SearchTopA11yInput {
+            title: "Ada Lovelace",
+            self_chat: false,
+            online: true,
+            unread_count: 3,
+            marked_unread: false,
+            muted: true,
+        }),
+        "Ada Lovelace, Online, 3 new messages, Muted"
+    );
+    assert_eq!(
+        format_search_top_label(&SearchTopA11yInput {
+            title: "Bob Smith",
+            self_chat: false,
+            online: false,
+            unread_count: 1,
+            marked_unread: true,
+            muted: false,
+        }),
+        "Bob Smith, 1 new message"
+    );
+    assert_eq!(
+        format_search_top_label(&SearchTopA11yInput {
+            title: "Carol",
+            self_chat: false,
+            online: false,
+            unread_count: 0,
+            marked_unread: true,
+            muted: true,
+        }),
+        "Carol, Marked as unread, Muted"
+    );
+    assert_eq!(
+        format_search_top_label(&SearchTopA11yInput {
+            title: "Dana Lee",
+            self_chat: false,
+            online: false,
+            unread_count: 0,
+            marked_unread: false,
+            muted: true,
+        }),
+        "Dana Lee, Muted"
+    );
+    // Saved Messages omits online presence and muted state and uses localized name.
+    assert_eq!(
+        format_search_top_label(&SearchTopA11yInput {
+            title: "Alice Park",
+            self_chat: true,
+            online: true,
+            unread_count: 0,
+            marked_unread: false,
+            muted: true,
+        }),
+        "Saved Messages"
+    );
+}
+
+#[test]
+fn search_chat_label_handles_kinds_badges_drafts_secret_previews_and_uncreated_saved() {
+    let channel_kind = ChatKind::Supergroup {
+        supergroup_id: 1,
+        is_channel: true,
+    };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&channel_kind),
+            kind_prefix: SearchChatKindPrefix::Include,
+            is_forum: false,
+            title: "Quill News",
+            self_chat: false,
+            is_bot: false,
+            title_badge: Some(TitleBadge::Verified),
+            draft: None,
+            preview: "Release 1.0",
+        }),
+        "Channel, Quill News, Verified, Release 1.0"
+    );
+
+    // On the Channels search tab, the redundant `"Channel"` prefix is omitted.
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&channel_kind),
+            kind_prefix: SearchChatKindPrefix::OmitChannel,
+            is_forum: false,
+            title: "Quill News",
+            self_chat: false,
+            is_bot: false,
+            title_badge: Some(TitleBadge::Verified),
+            draft: None,
+            preview: "Release 1.0",
+        }),
+        "Quill News, Verified, Release 1.0"
+    );
+
+    let forum_kind = ChatKind::Supergroup {
+        supergroup_id: 2,
+        is_channel: false,
+    };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&forum_kind),
+            kind_prefix: SearchChatKindPrefix::Include,
+            is_forum: true,
+            title: "Rust Guild",
+            self_chat: false,
+            is_bot: false,
+            title_badge: None,
+            draft: None,
+            preview: "Welcome",
+        }),
+        "Forum, Rust Guild, Welcome"
+    );
+
+    let bot_kind = ChatKind::Private { user_id: UserId(7) };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&bot_kind),
+            kind_prefix: SearchChatKindPrefix::Include,
+            is_forum: false,
+            title: "HelperBot",
+            self_chat: false,
+            is_bot: true,
+            title_badge: Some(TitleBadge::Fake),
+            draft: None,
+            preview: "/start",
+        }),
+        "bot, HelperBot, Fake, /start"
+    );
+
+    // Secret chats include their preview line (matching visual rows and the
+    // regular chat list) and use a period separator after "Secret chat.".
+    let secret_kind = ChatKind::Secret {
+        secret_chat_id: 42,
+        user_id: UserId(8),
+    };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&secret_kind),
+            kind_prefix: SearchChatKindPrefix::Include,
+            is_forum: false,
+            title: "Eve",
+            self_chat: false,
+            is_bot: false,
+            title_badge: Some(TitleBadge::PremiumStar),
+            draft: None,
+            preview: "Top secret text",
+        }),
+        "Secret chat. Eve, Premium account, Top secret text"
+    );
+
+    // Empty secret chats omit the redundant `"Secret chat"` fallback preview.
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&secret_kind),
+            kind_prefix: SearchChatKindPrefix::Include,
+            is_forum: false,
+            title: "Eve",
+            self_chat: false,
+            is_bot: false,
+            title_badge: None,
+            draft: None,
+            preview: "Secret chat",
+        }),
+        "Secret chat. Eve"
+    );
+
+    // Drafts follow the same format_chat_row_label rules as the regular chat list.
+    let plain_draft = DraftPreview {
+        text: "meet at 6".into(),
+        reply: false,
+    };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&secret_kind),
+            kind_prefix: SearchChatKindPrefix::Include,
+            is_forum: false,
+            title: "Eve",
+            self_chat: false,
+            is_bot: false,
+            title_badge: None,
+            draft: Some(&plain_draft),
+            preview: "Draft: meet at 6",
+        }),
+        "Secret chat. Eve, Draft: meet at 6"
+    );
+
+    let reply_draft = DraftPreview {
+        text: "ok".into(),
+        reply: true,
+    };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&bot_kind),
+            kind_prefix: SearchChatKindPrefix::Include,
+            is_forum: false,
+            title: "Alice",
+            self_chat: false,
+            is_bot: false,
+            title_badge: None,
+            draft: Some(&reply_draft),
+            preview: "Draft: ok",
+        }),
+        "Alice, Draft reply: ok"
+    );
+
+    let empty_plain_draft = DraftPreview {
+        text: String::new(),
+        reply: false,
+    };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&bot_kind),
+            kind_prefix: SearchChatKindPrefix::Include,
+            is_forum: false,
+            title: "Alice",
+            self_chat: false,
+            is_bot: false,
+            title_badge: None,
+            draft: Some(&empty_plain_draft),
+            preview: "Draft:",
+        }),
+        "Alice, Draft"
+    );
+
+    let empty_reply_draft = DraftPreview {
+        text: String::new(),
+        reply: true,
+    };
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: Some(&bot_kind),
+            kind_prefix: SearchChatKindPrefix::Include,
+            is_forum: false,
+            title: "Alice",
+            self_chat: false,
+            is_bot: false,
+            title_badge: None,
+            draft: Some(&empty_reply_draft),
+            preview: "Draft:",
+        }),
+        "Alice, Draft reply"
+    );
+
+    // Uncreated Saved Messages (`kind: None`, `saved: true`) omits title badge.
+    assert_eq!(
+        format_search_chat_label(&SearchChatA11yInput {
+            kind: None,
+            kind_prefix: SearchChatKindPrefix::Include,
+            is_forum: false,
+            title: "Alice Park",
+            self_chat: true,
+            is_bot: false,
+            title_badge: Some(TitleBadge::PremiumStar),
+            draft: None,
+            preview: "",
+        }),
+        "Saved Messages"
+    );
+}
+
+#[test]
+fn search_message_and_media_labels_include_readable_dates_and_saved_name() {
+    assert_eq!(
+        format_search_message_label("Design Team", false, "Ship\nMonday", Some("today at 14:30")),
+        "Design Team, Ship Monday, today at 14:30"
+    );
+    assert_eq!(
+        format_search_message_label("Alice Park", true, "Bookmark note", None),
+        "Saved Messages, Bookmark note"
+    );
+    assert_eq!(
+        format_search_media_label(
+            SearchMediaRowKind::File,
+            "Quarterly.pdf",
+            "Work",
+            false,
+            Some("yesterday at 09:15")
+        ),
+        "File, Quarterly.pdf, Work, yesterday at 09:15"
+    );
+    assert_eq!(
+        format_search_media_label(
+            SearchMediaRowKind::Photo,
+            "At the beach",
+            "Alice",
+            false,
+            None
+        ),
+        "Photo, At the beach, Alice"
+    );
+    assert_eq!(
+        format_search_media_label(SearchMediaRowKind::Photo, "Photo", "Alice Park", true, None),
+        "Photo, Saved Messages"
+    );
+    assert_eq!(
+        format_search_media_label(SearchMediaRowKind::Video, "clip.mp4", "Bob", false, None),
+        "Video, clip.mp4, Bob"
+    );
+    assert_eq!(
+        format_search_media_label(
+            SearchMediaRowKind::Audio,
+            "Artist — Track",
+            "Music",
+            false,
+            None
+        ),
+        "Audio file, Artist — Track, Music"
+    );
+    assert_eq!(
+        format_search_media_label(
+            SearchMediaRowKind::Voice,
+            "Voice message",
+            "Bob",
+            false,
+            None
+        ),
+        "Voice message, Bob"
+    );
+    assert_eq!(
+        format_search_media_label(SearchMediaRowKind::Voice, "Quick note", "Bob", false, None),
+        "Voice message, Quick note, Bob"
+    );
+    assert_eq!(
+        format_search_media_label(SearchMediaRowKind::Gif, "funny", "Group", false, None),
+        "GIF, funny, Group"
+    );
+    assert_eq!(
+        format_search_media_label(
+            SearchMediaRowKind::Link,
+            "https://example.com",
+            "Work",
+            false,
+            Some("today at 10:00")
+        ),
+        "https://example.com, Work, today at 10:00"
+    );
+}
+
+#[test]
+fn search_app_and_story_labels_use_flat_comma_parts() {
+    assert_eq!(
+        format_search_app_label("Wallet", "Open now"),
+        "Wallet, Open now"
+    );
+    assert_eq!(
+        format_search_app_label("Weather\nBot", "  @weatherbot  "),
+        "Weather Bot, @weatherbot"
+    );
+    assert_eq!(format_search_app_label("Tool", "   "), "Tool");
+    assert_eq!(
+        format_search_story_label("Ada Lovelace", Some("today at 14:30")),
+        "Ada Lovelace, today at 14:30"
+    );
+    assert_eq!(
+        format_search_story_label("Ada Lovelace", None),
+        "Ada Lovelace"
+    );
+}

@@ -80,9 +80,6 @@ impl QuillApp {
         };
         let root = root
             .track_focus(&self.focus_sidebar)
-            .when(self.search_is_open(), |this| {
-                this.key_context(crate::ui::chat_list_keys::CHAT_LIST_CONTEXT)
-            })
             .map(|this| self.chat_list_key_handlers(this, cx));
         // Signing in, the whole column scrolls.
         if mode == PaneMode::Ready {
@@ -217,9 +214,7 @@ impl QuillApp {
         };
         list = list.child(self.sidebar_search_field(story_stack, motion, cx));
         if self.search_is_open() {
-            let search_focus_visible =
-                self.focus_sidebar.is_focused(window) && window.last_input_was_keyboard();
-            let results = self.search_results(search_focus_visible, window, cx);
+            let results = self.search_results(window, cx);
             // The results fade in as the folder strip folds away.
             let results = div()
                 .flex()
@@ -232,6 +227,7 @@ impl QuillApp {
                 .into_any_element();
             return self.chat_list_header_over(list, results, cx);
         }
+        self.search_ui.tabs_revealed.set(None);
         self.sidebar_chats(list, focus_visible, window, cx)
     }
 

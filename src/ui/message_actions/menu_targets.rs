@@ -20,11 +20,11 @@ impl QuillApp {
                 .is_none()
         });
         let chat_menu_gone = !self.windows.in_window()
-            && self
-                .message_ui
-                .menu
-                .row()
-                .is_some_and(|menu| !session.chats.contains_key(&menu.chat_id.0));
+            && self.message_ui.menu.row().is_some_and(|menu| {
+                !session.chats.contains_key(&menu.chat_id.0)
+                    && !(menu.kind == crate::ui::menu_states::ChatMenuKind::RecentSearch
+                        && session.is_saved_messages(menu.chat_id))
+            });
         let pinned_view_gone = self.chat_ui.pinned_view.as_ref().is_some_and(|view| {
             let loading = session
                 .pinned_fetch(view.chat_id)

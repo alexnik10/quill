@@ -80,11 +80,6 @@ impl<R: Copy + PartialEq> Pick<R> {
         self.drop_keys();
         had
     }
-
-    /// Nothing is selected (a row was opened, or the list was replaced).
-    pub(super) fn clear(&mut self) {
-        *self = Self::None;
-    }
 }
 
 #[cfg(test)]
@@ -130,7 +125,5 @@ mod tests {
         pick.select_by_keys(8);
         pick.drop_keys();
         assert_eq!(pick, Pick::Pointer(7));
-        pick.clear();
-        assert_eq!(pick, Pick::None);
     }
 }

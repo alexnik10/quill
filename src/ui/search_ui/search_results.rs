@@ -2,18 +2,31 @@
 
 use super::*;
 use crate::ui::chat_list_keys::SearchRow;
+use crate::ui::menu_states::ChatMenuState;
 use crate::ui::scroll_bar::ScrollBarred as _;
 use quill::lang::{keys, tr, tr_with};
+use std::collections::HashSet;
 
 impl QuillApp {
     pub(in crate::ui) fn search_results(
         &self,
-        focus_visible: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         // The keys walk the results in the order this frame draws them.
         self.chat_list.keys.begin_search_rows();
+        let search_input_focused = self
+            .search_ui
+            .input
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+        if !search_input_focused {
+            self.chat_list.keys.clear_search_initial_focus();
+            if !self.context_menu_open() {
+                self.chat_list.keys.set_search_keyboard(None);
+            }
+        }
         let session = self.session();
         let status = session
             .map(|s| s.search.search.status())
@@ -34,72 +47,44 @@ impl QuillApp {
         let apps_scope = tab == SearchTab::Apps;
         // The Channels tab lists its channels until a query is typed; the
         // media tabs list their kind of message from every chat.
-        let channels_idle = tab == SearchTab::Channels && query.trim().is_empty();
+        let super::a11y::SearchTabVisibility {
+            channels_idle,
+            show_chats,
+            show_messages,
+        } = super::a11y::search_tab_visibility(tab, &query);
         // Photos, Videos and Voice list everything whatever is typed.
         let browsing_media = tab.is_media() && (query.trim().is_empty() || !tab.takes_query());
-        let show_chats = matches!(tab, SearchTab::Chats | SearchTab::Channels) && !channels_idle;
-        let show_messages = !matches!(tab, SearchTab::Apps | SearchTab::Downloads)
-            && !channels_idle
-            && !(tab == SearchTab::Posts && query.trim().is_empty());
         let limits_exceeded = session.is_some_and(|s| s.search.search.public_limits_exceeded());
-        let messages: Vec<(ChatId, MessageId, String, String, i32, bool)> = session
-            .map(|s| {
-                s.search
-                    .search
-                    .messages
-                    .iter()
-                    .map(|hit| {
-                        let title = s.chat_title_for_id(hit.chat_id);
-                        let saved = s.is_saved_messages(hit.chat_id);
-                        (
-                            hit.chat_id,
-                            hit.message_id,
-                            title,
-                            hit.preview.clone(),
-                            hit.date,
-                            saved,
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let chats: Vec<(ChatId, String, String, bool)> = session
-            .map(|s| {
-                chat_ids
-                    .into_iter()
-                    .map(|id| {
-                        let title = s.chat_title_for_id(id);
-                        let preview = s
-                            .chats
-                            .get(&id.0)
-                            .map(|chat| chat.sidebar_preview())
-                            .unwrap_or_default();
-                        (id, title, preview, s.is_saved_messages(id))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        // Phase 7.2: `searchPublicChats` hits (public username/title lookup).
-        // TDLib excludes known chats from these results, so they are shown
-        // as their own section rather than merged into `Chats`.
-        let public_chats: Vec<(ChatId, String, String, bool)> = session
-            .map(|s| {
-                s.search
-                    .search
-                    .public_only_chat_ids()
-                    .iter()
-                    .map(|id| {
-                        let title = s.chat_title_for_id(*id);
-                        let preview = s
-                            .chats
-                            .get(&id.0)
-                            .map(|chat| chat.sidebar_preview())
-                            .unwrap_or_default();
-                        (*id, title, preview, s.is_saved_messages(*id))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut seen: HashSet<SearchRow> = HashSet::new();
+        let messages: Vec<(ChatId, MessageId, String, String, i32, bool)> = if show_messages {
+            session
+                .map(|s| {
+                    s.search
+                        .search
+                        .messages
+                        .iter()
+                        .filter(|hit| {
+                            tab.media_tab().is_some()
+                                || seen.insert(SearchRow::Message(hit.chat_id, hit.message_id))
+                        })
+                        .map(|hit| {
+                            let title = s.chat_title_for_id(hit.chat_id);
+                            let saved = s.is_saved_messages(hit.chat_id);
+                            (
+                                hit.chat_id,
+                                hit.message_id,
+                                title,
+                                hit.preview.clone(),
+                                hit.date,
+                                saved,
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let only_channels =
             |rows: Vec<(ChatId, String, String, bool)>| -> Vec<(ChatId, String, String, bool)> {
                 if tab != SearchTab::Channels {
@@ -113,8 +98,56 @@ impl QuillApp {
                     })
                     .collect()
             };
-        let chats = only_channels(chats);
-        let public_chats = only_channels(public_chats);
+        let (chats, public_chats) = if show_chats {
+            let chats: Vec<(ChatId, String, String, bool)> = session
+                .map(|s| {
+                    chat_ids
+                        .into_iter()
+                        .map(|id| {
+                            let title = s.chat_title_for_id(id);
+                            let preview = s
+                                .chats
+                                .get(&id.0)
+                                .map(|chat| chat.sidebar_preview())
+                                .unwrap_or_default();
+                            (id, title, preview, s.is_saved_messages(id))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            // Phase 7.2: `searchPublicChats` hits (public username/title lookup).
+            // TDLib excludes known chats from these results, so they are shown
+            // as their own section rather than merged into `Chats`.
+            let public_chats: Vec<(ChatId, String, String, bool)> = session
+                .map(|s| {
+                    s.search
+                        .search
+                        .public_only_chat_ids()
+                        .iter()
+                        .map(|id| {
+                            let title = s.chat_title_for_id(*id);
+                            let preview = s
+                                .chats
+                                .get(&id.0)
+                                .map(|chat| chat.sidebar_preview())
+                                .unwrap_or_default();
+                            (*id, title, preview, s.is_saved_messages(*id))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let chats: Vec<_> = only_channels(chats)
+                .into_iter()
+                .filter(|(id, ..)| seen.insert(SearchRow::Chat(*id)))
+                .collect();
+            let public_chats: Vec<_> = only_channels(public_chats)
+                .into_iter()
+                .filter(|(id, ..)| seen.insert(SearchRow::PublicChat(*id)))
+                .collect();
+            (chats, public_chats)
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let has_results = !chats.is_empty() || !public_chats.is_empty() || !messages.is_empty();
         // Only states the results don't already show: still loading with
         // nothing yet, nothing found, failure.
@@ -171,7 +204,6 @@ impl QuillApp {
         } else {
             tr(keys::Q_CHAT_MESSAGES)
         };
-        let confirm = session.and_then(|s| s.search.search.confirm.clone());
         let messages_empty = messages.is_empty();
         // A new query, tab or filter starts the list from its top.
         if let Some(search) = session.map(|s| &s.search.search) {
@@ -191,12 +223,14 @@ impl QuillApp {
             }
         }
         let m = self.shape();
+        let search_gap = m.search_result_gap;
+        let sidebar_gap = m.sidebar_gap;
         let bar = self.search_filter_bar(cx);
         let body = div()
             .id("search-results-body")
             .flex()
             .flex_col()
-            .gap(px(m.sidebar_gap))
+            .gap(px(sidebar_gap))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -217,20 +251,17 @@ impl QuillApp {
                 this.child(self.search_downloads_block(&query, window.can_preview_files(), cx))
             })
             .when(channels_idle, |this| {
-                this.children(self.channels_tab_block(cx))
+                this.children(self.channels_tab_block(&mut seen, window, cx))
             })
             .when(apps_scope, |this| {
-                this.child(self.apps_tab_block(&query, cx))
+                this.child(self.apps_tab_block(&query, &mut seen, window, cx))
             })
             .when_some(
                 (recents && tab == SearchTab::Chats)
-                    .then(|| self.frequent_contacts(cx))
+                    .then(|| self.frequent_contacts(&mut seen, window, cx))
                     .flatten(),
                 |this, strip| this.child(strip),
             )
-            .when_some(confirm, |this, confirm| {
-                this.child(self.search_confirm_row(confirm, cx))
-            })
             .when_some(self.search_community_filter_chips(cx), |this, chips| {
                 this.child(chips)
             })
@@ -245,39 +276,20 @@ impl QuillApp {
             .when(!chats.is_empty() && show_chats, |this| {
                 let keys: Vec<SearchRow> =
                     chats.iter().map(|(id, ..)| SearchRow::Chat(*id)).collect();
-                let mut block = div()
-                    .on_children_prepainted(self.chat_list.keys.section_bounds_recorder(keys))
-                    .id("search-chats")
+                let first_key = keys.first().copied();
+                let count = chats.len();
+                let mut list = div()
+                    .on_children_prepainted(self.chat_list.keys.tiles_bounds_recorder(keys))
+                    .id("search-chats-list")
+                    .role(gpui_kit::Role::ListBox)
+                    .aria_label(chat_heading)
+                    .aria_size_of_set(count)
                     .flex()
                     .flex_col()
-                    .gap(px(m.search_result_gap))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(div().text_xs().font_semibold().child(chat_heading))
-                            // Slice CL2: "Clear" on the Recent heading —
-                            // `clearRecentlyFoundChats` (TGX
-                            // `SearchManager.clearRecentlyFoundChats`).
-                            .when(recents, |this| {
-                                this.child(
-                                    Button::new("clear-search-recents")
-                                        .label(tr(keys::Q_CHAT_CLEAR))
-                                        .ghost()
-                                        .with_size(self.control_size())
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.set_search_prompt(
-                                                Some(SearchConfirm::ClearRecents),
-                                                cx,
-                                            );
-                                        })),
-                                )
-                            }),
-                    );
-                for (id, title, preview, saved) in chats {
+                    .gap(px(search_gap));
+                for (index, (id, title, preview, saved)) in chats.into_iter().enumerate() {
                     let photo = self.chat_photo_for_row(id);
-                    let row_title = title.clone();
+                    let a11y_label = self.search_chat_a11y_label(id, &title, &preview, saved);
                     let row = search_result_row(
                         ("search-chat", id.0 as u64),
                         title,
@@ -294,10 +306,28 @@ impl QuillApp {
                             this.focus_clicked_chat(id, window, cx);
                         },
                     )
-                    .a11y_tag(quill::agent::ui_driver::redact::chat_tag(id.0));
-                    let row = self.chat_search_nav_row(row, SearchRow::Chat(id), cx);
-                    block = block.child(if recents {
-                        // tdesktop: "Remove from Recent" on each entry.
+                    .aria_label(a11y_label)
+                    .a11y_tag(quill::agent::ui_driver::redact::chat_tag(id.0))
+                    .when(recents, |row| {
+                        row.on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                if this.sidebar_overlay_blocked(window, cx) {
+                                    return;
+                                }
+                                this.message_ui
+                                    .menu
+                                    .open_row(ChatMenuState::recent_search(id, event.position));
+                                cx.notify();
+                            }),
+                        )
+                    });
+                    let row =
+                        self.chat_search_nav_row(row, SearchRow::Chat(id), index + 1, window, cx);
+                    list = list.child(if recents {
+                        // tdesktop: mouse-only "Remove from Recent" on each
+                        // entry (excluded from AccessKit and Tab; keyboard
+                        // users use Shift+F10 on the row).
                         div()
                             .flex()
                             .items_center()
@@ -308,12 +338,18 @@ impl QuillApp {
                                     .icon(gpui_kit::assets::IconName::X)
                                     .ghost()
                                     .xsmall()
+                                    .role(None)
+                                    .tab_stop(false)
                                     .tooltip(tr(keys::Q_CHAT_REMOVE_FROM_RECENT_2))
-                                    .accessibility_label(tr_with(
-                                        keys::Q_CHAT_REMOVE_FROM_RECENT_3,
-                                        &[("row_title", &row_title.to_string())],
-                                    ))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if this.sidebar_overlay_blocked(window, cx) {
+                                            return;
+                                        }
+                                        if this.chat_list.keys.search_keyboard()
+                                            == Some(SearchRow::Chat(id))
+                                        {
+                                            this.chat_list.keys.set_search_keyboard(None);
+                                        }
                                         this.remove_recent_search(id, cx);
                                     })),
                             )
@@ -322,30 +358,78 @@ impl QuillApp {
                         row.into_any_element()
                     });
                 }
+                let block = div()
+                    .when_some(first_key, |block, first| {
+                        block.on_children_prepainted(
+                            self.chat_list.keys.heading_bounds_recorder(first),
+                        )
+                    })
+                    .id("search-chats")
+                    .flex()
+                    .flex_col()
+                    .gap(px(search_gap))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .id("search-chats-heading")
+                                    .role(gpui_kit::Role::Heading)
+                                    .aria_label(chat_heading)
+                                    .text_xs()
+                                    .font_semibold()
+                                    .child(chat_heading),
+                            )
+                            // Slice CL2: "Clear" on the Recent heading —
+                            // `clearRecentlyFoundChats` (TGX
+                            // `SearchManager.clearRecentlyFoundChats`).
+                            .when(recents, |this| {
+                                this.child(
+                                    Button::new("clear-search-recents")
+                                        .label(tr(keys::Q_CHAT_CLEAR))
+                                        .accessibility_label(tr(keys::Q_SEARCH_A11Y_CLEAR_RECENT))
+                                        .ghost()
+                                        .with_size(self.control_size())
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            if this.sidebar_overlay_blocked(window, cx) {
+                                                return;
+                                            }
+                                            this.set_search_prompt(
+                                                Some(SearchConfirm::ClearRecents),
+                                                cx,
+                                            );
+                                        })),
+                                )
+                            }),
+                    )
+                    .child(list);
                 this.child(block)
             })
-            .when_some(self.story_search_section(&query, cx), |this, section| {
-                this.child(section)
-            })
+            .when_some(
+                self.story_search_section(&query, &mut seen, window, cx),
+                |this, section| this.child(section),
+            )
             .when(!public_chats.is_empty() && show_chats, |this| {
                 let keys: Vec<SearchRow> = public_chats
                     .iter()
                     .map(|(id, ..)| SearchRow::PublicChat(*id))
                     .collect();
-                let mut block = div()
-                    .on_children_prepainted(self.chat_list.keys.section_bounds_recorder(keys))
-                    .id("search-public-chats")
+                let first_key = keys.first().copied();
+                let count = public_chats.len();
+                let mut list = div()
+                    .on_children_prepainted(self.chat_list.keys.tiles_bounds_recorder(keys))
+                    .id("search-public-chats-list")
+                    .role(gpui_kit::Role::ListBox)
+                    .aria_label(tr(keys::Q_CHAT_PUBLIC_CHATS))
+                    .aria_size_of_set(count)
                     .flex()
                     .flex_col()
-                    .gap(px(m.search_result_gap))
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_semibold()
-                            .child(tr(keys::Q_CHAT_PUBLIC_CHATS)),
-                    );
-                for (id, title, preview, saved) in public_chats {
+                    .gap(px(search_gap));
+                for (index, (id, title, preview, saved)) in public_chats.into_iter().enumerate() {
                     let photo = self.chat_photo_for_row(id);
+                    let a11y_label = self.search_chat_a11y_label(id, &title, &preview, saved);
                     let row = search_result_row(
                         ("search-public-chat", id.0 as u64),
                         title,
@@ -362,29 +446,68 @@ impl QuillApp {
                             this.focus_clicked_chat(id, window, cx);
                         },
                     )
+                    .aria_label(a11y_label)
                     .a11y_tag(quill::agent::ui_driver::redact::chat_tag(id.0));
-                    block =
-                        block.child(self.chat_search_nav_row(row, SearchRow::PublicChat(id), cx));
+                    list = list.child(self.chat_search_nav_row(
+                        row,
+                        SearchRow::PublicChat(id),
+                        index + 1,
+                        window,
+                        cx,
+                    ));
                 }
+                let block = div()
+                    .when_some(first_key, |block, first| {
+                        block.on_children_prepainted(
+                            self.chat_list.keys.heading_bounds_recorder(first),
+                        )
+                    })
+                    .id("search-public-chats")
+                    .flex()
+                    .flex_col()
+                    .gap(px(search_gap))
+                    .child(
+                        div()
+                            .id("search-public-chats-heading")
+                            .role(gpui_kit::Role::Heading)
+                            .aria_label(tr(keys::Q_CHAT_PUBLIC_CHATS))
+                            .text_xs()
+                            .font_semibold()
+                            .child(tr(keys::Q_CHAT_PUBLIC_CHATS)),
+                    )
+                    .child(list);
                 this.child(block)
             })
             .when(!messages.is_empty() && show_messages, |this| {
                 if let Some(media) = tab.media_tab() {
-                    return this.children(self.search_media_block(media, cx));
+                    return this.children(self.search_media_block(
+                        media,
+                        tab.label(),
+                        &mut seen,
+                        window,
+                        cx,
+                    ));
                 }
                 let keys: Vec<SearchRow> = messages
                     .iter()
                     .map(|(chat_id, message_id, ..)| SearchRow::Message(*chat_id, *message_id))
                     .collect();
-                let mut block = div()
-                    .on_children_prepainted(self.chat_list.keys.section_bounds_recorder(keys))
-                    .id("search-messages")
+                let first_key = keys.first().copied();
+                let count = messages.len();
+                let mut list = div()
+                    .on_children_prepainted(self.chat_list.keys.tiles_bounds_recorder(keys))
+                    .id("search-messages-list")
+                    .role(gpui_kit::Role::ListBox)
+                    .aria_label(message_heading)
+                    .aria_size_of_set(count)
                     .flex()
                     .flex_col()
-                    .gap(px(m.search_result_gap))
-                    .child(div().text_xs().font_semibold().child(message_heading));
-                for (chat_id, message_id, title, preview, date, saved) in messages {
+                    .gap(px(search_gap));
+                for (index, (chat_id, message_id, title, preview, date, saved)) in
+                    messages.into_iter().enumerate()
+                {
                     let photo = self.chat_photo_for_row(chat_id);
+                    let a11y_label = self.search_message_a11y_label(&title, &preview, date, saved);
                     let row = search_result_row(
                         super::search_hit_id("search-msg", chat_id, message_id),
                         title,
@@ -401,17 +524,40 @@ impl QuillApp {
                             this.focus_clicked_chat(chat_id, window, cx);
                         },
                     )
+                    .aria_label(a11y_label)
                     .a11y_tag(quill::agent::ui_driver::redact::chat_tag(chat_id.0));
-                    block = block.child(self.chat_search_nav_row(
+                    list = list.child(self.chat_search_nav_row(
                         row,
                         SearchRow::Message(chat_id, message_id),
+                        index + 1,
+                        window,
                         cx,
                     ));
                 }
+                let block = div()
+                    .when_some(first_key, |block, first| {
+                        block.on_children_prepainted(
+                            self.chat_list.keys.heading_bounds_recorder(first),
+                        )
+                    })
+                    .id("search-messages")
+                    .flex()
+                    .flex_col()
+                    .gap(px(search_gap))
+                    .child(
+                        div()
+                            .id("search-messages-heading")
+                            .role(gpui_kit::Role::Heading)
+                            .aria_label(message_heading)
+                            .text_xs()
+                            .font_semibold()
+                            .child(message_heading),
+                    )
+                    .child(list);
                 this.child(block)
             })
             .when(!messages_empty && show_messages, |this| {
-                this.children(self.search_load_more_row(cx))
+                this.children(self.search_load_more_row(window, cx))
             });
         div()
             .id("search-results")
@@ -420,11 +566,15 @@ impl QuillApp {
             .relative()
             .flex()
             .flex_col()
-            .gap(px(m.sidebar_gap))
+            .gap(px(sidebar_gap))
             .flex_1()
             .min_h_0()
             .rounded_md()
-            .when(focus_visible, |this| this.focus_ring_style(window, cx))
+            // Bubble-phase prevent_default keeps non-focusable clicks,
+            // right-clicks, drags, and blank-area presses from falling through
+            // to `root.track_focus(&self.focus_sidebar)` while preserving
+            // descendant `.active(...)` press states and focusable controls.
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
             .on_mouse_move(cx.listener(|this, _, _, cx| this.chat_list_mouse_moved(cx)))
             .children(bar)
             .child(body)

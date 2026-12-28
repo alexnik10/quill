@@ -687,11 +687,32 @@ impl QuillApp {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    fn title_bar_search_tab_stop(&self, search_open: bool) -> bool {
+        if search_open {
+            return false;
+        }
+        if self.list_is_pictures() {
+            return true;
+        }
+        let layout = self.shell_layout();
+        let empty_drawer =
+            layout.drawer() && self.session().is_none_or(|s| s.open_chat_id().is_none());
+        layout.list.is_none()
+            || (layout.list_column_hidden()
+                && !empty_drawer
+                && self.frame.sidebar.pointer() == super::sidebar_reveal::Peek::Off)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn main_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let search_open = self.search_is_open();
         main_title_bar(
             self.pane_mode(),
             self.control_size(),
-            self.search_is_open(),
+            super::main_title_bar::TitleBarSearch {
+                open: search_open,
+                tab_stop: self.title_bar_search_tab_stop(search_open),
+            },
             self.title_bar_update_button(cx),
             // kit Phase 7: the in-window menu bar on Linux/Windows leads
             // the title row (macOS uses the native menu bar installed by

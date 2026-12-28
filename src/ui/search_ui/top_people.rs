@@ -10,8 +10,10 @@ use crate::ui::chat_list_keys::{NavKey, SearchRow};
 use crate::ui::menu_states::ChatMenuState;
 use crate::ui::search_state::TopDrag;
 use gpui_kit::component::badge::Badge;
+use quill::chat_row_a11y::{SearchTopA11yInput, format_search_top_label};
 use quill::lang::{keys, tr};
 use quill::top_people::{self as model, StripKey, StripMove, StripView, TopPerson};
+use std::collections::HashSet;
 
 /// The sidebar's right border, which the list's width includes.
 const LIST_BORDER: f32 = 1.;
@@ -127,6 +129,8 @@ impl QuillApp {
         title: &str,
         width: f32,
         menu_target: Option<ChatId>,
+        pos_in_set: usize,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let id = person.chat_id;
@@ -141,6 +145,19 @@ impl QuillApp {
         let avatar = super::super::chat_row::with_presence_dot(avatar, person.online(), DOT, cx)
             .into_any_element();
         let avatar = Self::top_tile_badge(avatar, person, cx);
+        let full_name = if title.trim().is_empty() {
+            person.name.as_str()
+        } else {
+            title
+        };
+        let a11y_label = format_search_top_label(&SearchTopA11yInput {
+            title: full_name,
+            self_chat: person.is_saved_messages(),
+            online: person.online(),
+            unread_count: person.unread_count,
+            marked_unread: person.marked_unread,
+            muted: person.muted(),
+        });
         let tile = div()
             .id(("search-frequent", id.0 as u64))
             .a11y_tag(quill::agent::ui_driver::redact::chat_tag(id.0))
@@ -154,15 +171,16 @@ impl QuillApp {
             .items_center()
             .gap_1()
             .rounded_md()
-            .role(gpui_kit::Role::Button)
-            .aria_label(person.name.clone())
-            .tab_index(0)
+            .aria_label(a11y_label)
             .cursor_pointer()
             .pressable(cx.theme())
             .when(menu_target == Some(id), |this| {
                 this.bg(cx.theme().selection)
             })
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                if this.sidebar_overlay_blocked(window, cx) {
+                    return;
+                }
                 // A drag that scrolled the row is not a click.
                 if this
                     .search_ui
@@ -188,7 +206,10 @@ impl QuillApp {
             }))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if this.sidebar_overlay_blocked(window, cx) {
+                        return;
+                    }
                     this.message_ui
                         .menu
                         .open_row(ChatMenuState::top_person(id, event.position));
@@ -222,13 +243,21 @@ impl QuillApp {
                     .truncate()
                     .child(super::super::bidi_line::one_line_plain(person.name.clone())),
             );
-        self.chat_search_nav_row(tile, SearchRow::Top(id), cx)
+        self.chat_search_nav_row(tile, SearchRow::Top(id), pos_in_set, window, cx)
     }
 
     /// tdesktop's "Frequent contacts" strip on an empty search.
-    pub(super) fn frequent_contacts(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn frequent_contacts(
+        &self,
+        seen: &mut HashSet<SearchRow>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let session = self.session()?;
-        let people = model::top_people(session);
+        let people: Vec<TopPerson> = model::top_people(session)
+            .into_iter()
+            .filter(|person| seen.insert(SearchRow::Top(person.chat_id)))
+            .collect();
         if people.is_empty() {
             return None;
         }
@@ -252,12 +281,13 @@ impl QuillApp {
             .map(|menu| menu.chat_id);
         let tiles: Vec<Stateful<Div>> = people
             .iter()
-            .map(|person| {
+            .enumerate()
+            .map(|(index, person)| {
                 let title = session
                     .chats
                     .get(&person.chat_id.0)
                     .map_or("", |chat| chat.title.as_str());
-                self.top_tile(person, title, single, menu_target, cx)
+                self.top_tile(person, title, single, menu_target, index + 1, window, cx)
             })
             .collect();
         let tile_rows: Vec<SearchRow> = people
@@ -268,7 +298,9 @@ impl QuillApp {
         let body = if as_grid {
             let scrolled = f32::from(self.search_ui.top_scroll.offset().x).min(0.);
             div()
-                .on_children_prepainted(self.chat_list.keys.tiles_bounds_recorder(tile_rows))
+                .on_children_prepainted(
+                    self.chat_list.keys.tiles_bounds_recorder(tile_rows.clone()),
+                )
                 .id("search-frequent-grid")
                 .flex()
                 .flex_wrap()
@@ -279,7 +311,6 @@ impl QuillApp {
                 .into_any_element()
         } else {
             div()
-                .on_children_prepainted(self.chat_list.keys.tiles_bounds_recorder(tile_rows))
                 .id("search-frequent-row")
                 .flex()
                 .items_start()
@@ -341,11 +372,21 @@ impl QuillApp {
                     .ghost()
                     .with_size(self.control_size())
                     .aria_expanded(view.expanded())
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_top_people(cx))),
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.sidebar_overlay_blocked(window, cx) {
+                            return;
+                        }
+                        this.toggle_top_people(cx);
+                    })),
             )
         });
         Some(
             div()
+                .on_children_prepainted(
+                    self.chat_list
+                        .keys
+                        .frequent_heading_bounds_recorder(tile_rows),
+                )
                 .id("search-frequent")
                 .flex()
                 .flex_col()
@@ -356,6 +397,9 @@ impl QuillApp {
                         .justify_between()
                         .child(
                             div()
+                                .id("search-frequent-heading")
+                                .role(gpui_kit::Role::Heading)
+                                .aria_label(tr(keys::Q_CHAT_FREQUENT_CONTACTS))
                                 .text_xs()
                                 .font_semibold()
                                 .child(tr(keys::Q_CHAT_FREQUENT_CONTACTS)),
@@ -366,6 +410,10 @@ impl QuillApp {
                     div()
                         .id("search-frequent-strip")
                         .debug_selector(|| "top-strip".to_string())
+                        .role(gpui_kit::Role::ListBox)
+                        .aria_orientation(gpui_kit::Orientation::Horizontal)
+                        .aria_label(tr(keys::Q_CHAT_FREQUENT_CONTACTS))
+                        .aria_size_of_set(count)
                         .relative()
                         .w_full()
                         .h(px(height))
@@ -374,6 +422,47 @@ impl QuillApp {
                 )
                 .into_any_element(),
         )
+    }
+
+    /// Horizontally scroll `top_scroll` so collapsed tile `index` is visible.
+    fn scroll_top_tile_into_view(&self, index: usize) {
+        let scroll = &self.search_ui.top_scroll;
+        let current = -f32::from(scroll.offset().x);
+        let next = model::reveal_scroll(
+            current,
+            f32::from(scroll.bounds().size.width),
+            index,
+            f32::from(scroll.max_offset().x),
+            &self.shape(),
+        );
+        scroll.set_offset(point(px(-next), scroll.offset().y));
+    }
+
+    /// Horizontally reveal `id` when the strip is collapsed (used by AccessKit
+    /// `Focus` / `ScrollIntoView` and keyboard context-menu anchoring).
+    pub(super) fn reveal_top_person_horizontal(&self, id: ChatId) {
+        let Some((ids, _, expanded)) = self.top_people_layout() else {
+            return;
+        };
+        if expanded {
+            return;
+        }
+        if let Some(index) = ids.iter().position(|candidate| *candidate == id) {
+            self.scroll_top_tile_into_view(index);
+        }
+    }
+
+    /// Window-coordinate bounds for a collapsed horizontal top-people tile
+    /// (where `track_scroll` skips `on_children_prepainted`).
+    pub(super) fn collapsed_top_tile_bounds(&self, id: ChatId) -> Option<Bounds<Pixels>> {
+        let (ids, _, expanded) = self.top_people_layout()?;
+        if expanded {
+            return None;
+        }
+        let index = ids.iter().position(|candidate| *candidate == id)?;
+        let mut bounds = self.search_ui.top_scroll.bounds_for_item(index)?;
+        bounds.origin += self.search_ui.top_scroll.offset();
+        Some(bounds)
     }
 
     /// Put the keyboard selection on one tile and bring it into view.
@@ -391,16 +480,7 @@ impl QuillApp {
         // (`scrollToRequests`), so a tall grid keeps its place.
         self.reveal_search_row(SearchRow::Top(id));
         if !expanded {
-            let scroll = &self.search_ui.top_scroll;
-            let current = -f32::from(scroll.offset().x);
-            let next = model::reveal_scroll(
-                current,
-                f32::from(scroll.bounds().size.width),
-                index,
-                f32::from(scroll.max_offset().x),
-                &self.shape(),
-            );
-            scroll.set_offset(point(px(-next), scroll.offset().y));
+            self.scroll_top_tile_into_view(index);
         }
         self.notify_sidebar(cx);
     }
@@ -448,7 +528,7 @@ impl QuillApp {
                         && let Some(first) = others.first()
                     {
                         self.chat_list.keys.set_search_keyboard(Some(*first));
-                        self.reveal_search_row(*first);
+                        self.reveal_search_row_full(*first);
                         self.notify_sidebar(cx);
                     }
                     true

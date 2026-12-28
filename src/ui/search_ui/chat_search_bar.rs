@@ -314,15 +314,21 @@ impl QuillApp {
         if self.pane_mode() != PaneMode::Ready {
             return;
         }
-        if !self.search_is_open() && query.trim().is_empty() {
+        if !self.search_is_open() && query.is_empty() {
             return;
+        }
+        self.chat_list.keys.set_search_keyboard(None);
+        if !self.search_is_open() {
+            self.chat_list.leave_rows();
         }
         if let Some(live) = self.live.as_mut() {
             match live.driver.set_search_query(query) {
                 Ok(SearchQueryOutcome::Sent(_)) => {
-                    self.set_note(StatusNote::silent(tr(keys::Q_CHAT_SEARCHING_2)))
+                    self.chat_list.keys.clear_search_layout();
+                    self.set_note(StatusNote::silent(tr(keys::Q_CHAT_SEARCHING_2)));
                 }
                 Ok(SearchQueryOutcome::Debounced { token }) => {
+                    self.chat_list.keys.clear_search_layout();
                     self.schedule_search_commit(token, cx);
                 }
                 Ok(SearchQueryOutcome::Unchanged) if query.trim().is_empty() => {
@@ -342,7 +348,12 @@ impl QuillApp {
                 cx.notify();
                 return;
             }
-            session.apply_local_search_filter(query);
+            if !session.search.search.is_open() && trimmed.is_empty() {
+                session.open_search();
+            } else {
+                session.apply_local_search_filter(query);
+            }
+            self.chat_list.keys.clear_search_layout();
         }
         cx.notify();
     }
@@ -381,33 +392,72 @@ impl QuillApp {
         });
     }
 
+    /// Clear the typed global search query if non-empty, or close global search
+    /// directly without touching unrelated right-column panels.
+    pub(in crate::ui) fn clear_or_close_search_ui(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let query = self.search_ui.input.read(cx).value().to_string();
+        if query.trim().is_empty() {
+            self.close_search_ui(window, cx);
+        } else {
+            self.search_ui
+                .input
+                .update(cx, |input, cx| input.set_value("", window, cx));
+            self.sync_search_query("", cx);
+        }
+    }
+
     fn activate_first_search_result_in_main(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.search_is_open() {
+        if self.sidebar_overlay_blocked(window, cx) {
             return;
         }
-        if let Some(row) = self.chat_list.keys.search_selection() {
+        if !self.search_is_open() {
+            self.open_search_ui(window, cx);
+            return;
+        }
+        if let Some(row) = self
+            .chat_list
+            .keys
+            .search_selection()
+            .or_else(|| self.chat_list.keys.search_order().into_iter().next())
+        {
             self.open_search_row(row, window, cx);
             return;
         }
-        let chat = self
-            .session()
-            .and_then(|session| session.search.search.merged_chat_ids().first().copied());
-        let message = self.session().and_then(|session| {
-            session
-                .search
-                .search
-                .messages
-                .first()
-                .map(|hit| (hit.chat_id, hit.message_id))
+        let fallback = self.session().and_then(|session| {
+            let search = &session.search.search;
+            let tab = SearchTab::of(&search.filters);
+            let vis = super::a11y::search_tab_visibility(tab, &search.query);
+            if vis.show_chats
+                && let Some(chat_id) = search.merged_chat_ids().into_iter().find(|id| {
+                    tab != SearchTab::Channels
+                        || session
+                            .chats
+                            .get(&id.0)
+                            .is_some_and(|chat| chat.is_channel())
+                })
+            {
+                return Some(crate::ui::chat_list_keys::SearchRow::Chat(chat_id));
+            }
+            if vis.show_messages
+                && let Some(hit) = search.messages.first()
+            {
+                return Some(crate::ui::chat_list_keys::SearchRow::Message(
+                    hit.chat_id,
+                    hit.message_id,
+                ));
+            }
+            None
         });
-        if let Some(chat_id) = chat {
-            self.select_search_chat(chat_id, window, cx);
-        } else if let Some((chat_id, message_id)) = message {
-            self.select_search_message(chat_id, message_id, window, cx);
+        if let Some(row) = fallback {
+            self.open_search_row(row, window, cx);
         }
     }
 
@@ -424,6 +474,7 @@ impl QuillApp {
             .session()
             .is_some_and(|s| s.is_saved_messages(chat_id) && !s.chats.contains_key(&chat_id.0))
         {
+            self.chat_list.keys.clear_search();
             if let Some(live) = self.live.as_mut() {
                 live.driver.close_search();
             } else if let Some(session) = self.demo_session.as_mut() {
@@ -482,6 +533,7 @@ impl QuillApp {
             session.open_chat(chat_id);
             self.set_note(StatusNote::silent(tr(keys::Q_CHAT_CHAT_SELECTED)));
         }
+        self.chat_list.keys.clear_search();
         self.enter_chat_ui(chat_id, cx);
         self.restore_open_draft(window, cx);
         self.search_ui
@@ -543,6 +595,7 @@ impl QuillApp {
             session.open_chat(chat_id);
             self.set_note(StatusNote::silent(tr(keys::Q_CHAT_OPENED_CHAT)));
         }
+        self.chat_list.keys.clear_search();
         self.enter_chat_ui(chat_id, cx);
         self.restore_open_draft(window, cx);
         self.search_ui
@@ -633,26 +686,25 @@ impl QuillApp {
             .flex()
             .items_center()
             .child(
-                div()
-                    .id("sidebar-search-field")
-                    .test_support()
-                    .key_context(crate::ui::chat_list_keys::CHAT_SEARCH_CONTEXT)
-                    .flex_1()
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if !this.search_is_open() {
-                            this.open_search_ui(window, cx);
-                        }
-                    }))
-                    .child(crate::ui::chrome::list_parts::search_field(
-                        Textarea::new(&self.search_ui.input)
-                            .aria_label(tr(keys::Q_CHAT_SEARCH))
-                            .with_size(self.control_size())
-                            .h(px(self.shape().search_height))
-                            .center_line(true)
-                            .focus_shown(motion.focus),
-                        &self.shape(),
-                        cx.theme(),
-                    )),
+                self.wire_search_field_interactions(
+                    div()
+                        .id("sidebar-search-field")
+                        .key_context(crate::ui::chat_list_keys::CHAT_SEARCH_CONTEXT)
+                        .flex_1(),
+                    cx,
+                )
+                .test_support()
+                .child(crate::ui::chrome::list_parts::search_field(
+                    Textarea::new(&self.search_ui.input)
+                        .role(gpui_kit::Role::SearchInput)
+                        .aria_label(tr(keys::Q_MISC_SEARCH))
+                        .with_size(self.control_size())
+                        .h(px(self.shape().search_height))
+                        .center_line(true)
+                        .focus_shown(motion.focus),
+                    &self.shape(),
+                    cx.theme(),
+                )),
             )
             .children(story_stack.map(|stack| div().ml_2().child(stack)))
             .when(motion.open > 0., |this| {
@@ -674,8 +726,10 @@ impl QuillApp {
                                 .tooltip(tr(keys::Q_CHAT_CLOSE_SEARCH))
                                 .accessibility_label(tr(keys::Q_CHAT_CLOSE_SEARCH))
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    if this.search_is_open() {
-                                        this.cancel_search(window, cx);
+                                    if !this.sidebar_overlay_blocked(window, cx)
+                                        && this.search_is_open()
+                                    {
+                                        this.clear_or_close_search_ui(window, cx);
                                     }
                                 })),
                         ),
@@ -723,9 +777,14 @@ impl QuillApp {
         chips = chips.child(
             Button::new("search-community-filter-all")
                 .label(all_label)
+                .accessibility_label(tr(keys::SEARCH_FILTER_ALL))
+                .toggled(selected.is_none())
                 .ghost()
                 .with_size(size)
-                .on_click(cx.listener(|this, _, _, cx| {
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if this.sidebar_overlay_blocked(window, cx) {
+                        return;
+                    }
                     this.set_search_community_filter(None, cx);
                 })),
         );
@@ -733,14 +792,19 @@ impl QuillApp {
             let label = if selected == Some(id) {
                 format!("✓ {name}")
             } else {
-                name
+                name.clone()
             };
             chips = chips.child(
                 Button::new(("search-community-filter", id as u64))
                     .label(label)
+                    .accessibility_label(name)
+                    .toggled(selected == Some(id))
                     .ghost()
                     .with_size(size)
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.sidebar_overlay_blocked(window, cx) {
+                            return;
+                        }
                         this.set_search_community_filter(Some(id), cx);
                     })),
             );
@@ -773,14 +837,18 @@ impl QuillApp {
         if has_chat {
             let query = query.clone();
             scopes.push(
-                self.filter_chip(
-                    "search-scope-this-chat",
-                    tr(keys::SEARCH_TAB_THIS_CHAT),
-                    false,
-                    move |this, window, cx| this.search_query_in_this_chat(&query, window, cx),
-                    cx,
-                )
-                .into_any_element(),
+                Button::new("search-scope-this-chat")
+                    .label(tr(keys::SEARCH_TAB_THIS_CHAT))
+                    .ghost()
+                    .xsmall()
+                    .rounded(crate::ui::chrome::bars::action_rounding(&self.shape()))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if this.sidebar_overlay_blocked(window, cx) {
+                            return;
+                        }
+                        this.search_query_in_this_chat(&query, window, cx);
+                    }))
+                    .into_any_element(),
             );
         }
         // Apps and Posts have no chat-type, archive or date narrowing.
@@ -807,72 +875,6 @@ impl QuillApp {
                 })
                 .into_any_element(),
         )
-    }
-
-    /// The inline "are you sure" of the search panel (tdesktop
-    /// `lng_recent_clear_sure` / `lng_recent_hide_sure`).
-    pub(super) fn search_confirm_row(
-        &self,
-        confirm: SearchConfirm,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (text, action): (String, String) = match confirm {
-            SearchConfirm::PaidPostSearch {
-                price: paid_price, ..
-            } => (
-                tr_with(
-                    keys::Q_CHAT_SEARCH_PUBLIC_POSTS_FOR_THE,
-                    &[("paid_price", &paid_price.to_string())],
-                ),
-                tr_with(
-                    keys::Q_CHAT_SEARCH_FOR,
-                    &[("paid_price", &paid_price.to_string())],
-                ),
-            ),
-            SearchConfirm::ClearRecents => (
-                tr(keys::RECENT_CLEAR_SURE).into(),
-                tr(keys::Q_CHAT_CLEAR_ALL).into(),
-            ),
-            SearchConfirm::DisableTopChats => (
-                tr(keys::Q_CHAT_CLEAR_AND_DISABLE_THE_FREQUENT).into(),
-                tr(keys::Q_CHAT_HIDE).into(),
-            ),
-        };
-        div()
-            .id("search-confirm")
-            .flex()
-            .flex_col()
-            .gap_1()
-            .p_2()
-            .rounded_md()
-            .border_1()
-            .border_color(cx.theme().border)
-            .child(div().text_sm().child(text))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        Button::new("search-confirm-accept")
-                            .label(action)
-                            .small()
-                            .custom(super::super::security::quiet_danger(cx))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.accept_search_confirm(cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("search-confirm-cancel")
-                            .label(tr(keys::CANCEL))
-                            .small()
-                            .ghost()
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_search_prompt(None, cx);
-                            })),
-                    ),
-            )
-            .into_any_element()
     }
 }
 
@@ -967,5 +969,24 @@ impl QuillApp {
                     .child(tr(keys::Q_CHAT_SEARCH_MESSAGES_FROM_2)),
             )
             .child(list.max_h(px(240.)).overflow_y_scroll().with_scrollbar())
+    }
+
+    /// Small quiet toggle used by the search filter rows.
+    fn filter_chip(
+        &self,
+        id: impl Into<ElementId>,
+        label: &str,
+        selected: bool,
+        on_click: impl Fn(&mut QuillApp, &mut Window, &mut Context<QuillApp>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        Button::new(id)
+            .label(label.to_string())
+            .ghost()
+            .xsmall()
+            .rounded(crate::ui::chrome::bars::action_rounding(&self.shape()))
+            .selected(selected)
+            .toggled(selected)
+            .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
     }
 }

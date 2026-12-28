@@ -18,6 +18,9 @@ pub(crate) struct SearchUi {
     pub(super) channels_expanded: bool,
     /// Sideways scroll of the tab strip.
     pub(super) tabs_scroll: ScrollHandle,
+    /// Last `(active_tab, tab_count, rtl, strip_width)` revealed in `tabs_scroll`.
+    pub(super) tabs_revealed:
+        std::cell::Cell<Option<(quill::search_tabs::SearchTab, usize, bool, i32)>>,
     /// Vertical scroll of the results under the strip (infinite paging).
     pub(super) results_scroll: ScrollHandle,
     /// The search epoch (`search.epoch`) the results scroll was last reset for.
@@ -64,6 +67,7 @@ impl SearchUi {
             member_input: member_search_input,
             channels_expanded: false,
             tabs_scroll: ScrollHandle::new(),
+            tabs_revealed: std::cell::Cell::new(None),
             results_scroll: ScrollHandle::new(),
             seen_epoch: std::cell::Cell::new(0),
             top_scroll: ScrollHandle::new(),
@@ -85,7 +89,7 @@ impl super::on_screen::Farewell for SearchUi {
     fn farewell(
         app: &mut super::app::QuillApp,
         _window: &mut Window,
-        _cx: &mut Context<super::app::QuillApp>,
+        cx: &mut Context<super::app::QuillApp>,
     ) {
         // The in-chat bar closes with the screen, and its typed query
         // waiting out the quiet window goes with it: back on this account
@@ -94,6 +98,7 @@ impl super::on_screen::Farewell for SearchUi {
             session.clear_date_jump_ui(None);
             session.close_chat_search();
         }
+        app.dismiss_search_confirm(cx);
     }
 }
 
