@@ -2630,7 +2630,7 @@ fn clicking_sidebar_padding_beside_search_results_keeps_focus_and_keys_working(
     );
 
     // Even if focus was outside search (e.g. blurred), clicking sidebar padding
-    // returns focus to search_ui.input so Down and Enter immediately work.
+    // returns focus to search_ui.input.
     vcx.update(|window, cx| window.blur(cx));
     frames(vcx);
     vcx.simulate_click(pad_pt, Modifiers::default());
@@ -2640,17 +2640,55 @@ fn clicking_sidebar_padding_beside_search_results_keeps_focus_and_keys_working(
         "clicking sidebar padding while search is open must focus search_ui.input"
     );
 
+    // Moving focus elsewhere (e.g. the message composer) and clicking an empty
+    // spot inside #search-results must also return focus to search_ui.input so
+    // Down and Enter immediately work.
+    app.update_in(vcx, |app, window, cx| {
+        app.composer.update(cx, |input, cx| input.focus(window, cx));
+    });
+    frames(vcx);
+    assert!(
+        !search_input_focused(&app, vcx)
+            && app.update_in(vcx, |app, window, cx| {
+                app.composer.read(cx).focus_handle(cx).is_focused(window)
+            }),
+        "composer must hold focus before clicking empty space inside #search-results"
+    );
+    let last_row_bottom = app.read_with(vcx, |app, _| {
+        app.chat_list
+            .keys
+            .search_bounds_of(&SearchRow::Chat(ChatId(12)))
+            .expect("row 12 bounds")
+            .row
+            .bottom()
+    });
+    let empty_results_pt = gpui_kit::point(
+        results_bounds.center().x,
+        (last_row_bottom + results_bounds.bottom()) * 0.5,
+    );
+    assert!(
+        results_bounds.contains(&empty_results_pt) && empty_results_pt.y > last_row_bottom + px(4.),
+        "test point {empty_results_pt:?} must lie in empty space inside #search-results below rows ({results_bounds:?}, last_row_bottom={last_row_bottom:?})"
+    );
+    vcx.simulate_click(empty_results_pt, Modifiers::default());
+    frames(vcx);
+    assert!(
+        search_input_focused(&app, vcx)
+            && !app.update_in(vcx, |app, window, _| app.focus_sidebar.is_focused(window)),
+        "clicking empty space inside #search-results must return focus to search_ui.input"
+    );
+
     press_key(vcx, "down");
     assert_eq!(
         highlight(&app, vcx),
         Some(SearchRow::Chat(ChatId(11))),
-        "Down must work immediately after clicking sidebar padding"
+        "Down must work immediately after clicking empty space inside #search-results"
     );
     press_key(vcx, "enter");
     frames(vcx);
     assert!(
         !app.read_with(vcx, |app, _| app.search_is_open()),
-        "Enter must open the selected search result after clicking sidebar padding"
+        "Enter must open the selected search result after clicking inside #search-results"
     );
     assert_eq!(
         app.read_with(vcx, |app, _| app.session().and_then(|s| s.open_chat_id())),
@@ -2822,6 +2860,11 @@ fn search_tabs_and_nav_buttons_follow_compact_and_standard_density(cx: &mut Test
         app.open_search_ui(window, cx);
         if let Some(session) = app.demo_session.as_mut() {
             seed_joined_channels(session, 960, 6, "Density Channel", false);
+            session.bots.web_apps.attachment_menu_bots.clear();
+            session.bots.web_apps.grossing = Fetch::Failed {
+                error: "timeout".into(),
+                stale: None,
+            };
         }
         app.pick_search_tab(SearchTab::Channels, cx);
     });
@@ -2833,11 +2876,18 @@ fn search_tabs_and_nav_buttons_follow_compact_and_standard_density(cx: &mut Test
             .size
             .height
     });
-    let standard_btn_h = vcx.update(|w, _| w.find("search-channels-more").bounds().size.height);
+    let standard_show_more_h =
+        vcx.update(|w, _| w.find("search-channels-more").bounds().size.height);
+
+    app.update(vcx, |app, cx| {
+        app.pick_search_tab(SearchTab::Apps, cx);
+    });
+    frames(vcx);
+    let standard_retry_h = vcx.update(|w, _| w.find("search-apps-retry").bounds().size.height);
 
     app.update(vcx, |app, cx| {
         app.appearance.density = quill::density::Density::Compact;
-        cx.notify();
+        app.pick_search_tab(SearchTab::Channels, cx);
     });
     frames(vcx);
 
@@ -2847,22 +2897,39 @@ fn search_tabs_and_nav_buttons_follow_compact_and_standard_density(cx: &mut Test
             .size
             .height
     });
-    let compact_btn_h = vcx.update(|w, _| w.find("search-channels-more").bounds().size.height);
+    let compact_show_more_h =
+        vcx.update(|w, _| w.find("search-channels-more").bounds().size.height);
 
-    assert!(
-        compact_tab_h < standard_tab_h,
-        "#search-tabs must shrink in Compact density (standard={standard_tab_h:?}, compact={compact_tab_h:?})"
-    );
-    assert!(
-        compact_btn_h < standard_btn_h,
-        "chat_search_nav_button must shrink in Compact density (standard={standard_btn_h:?}, compact={compact_btn_h:?})"
+    app.update(vcx, |app, cx| {
+        app.pick_search_tab(SearchTab::Apps, cx);
+    });
+    frames(vcx);
+    let compact_retry_h = vcx.update(|w, _| w.find("search-apps-retry").bounds().size.height);
+
+    assert_eq!(
+        standard_tab_h,
+        px(24.),
+        "#search-tabs must use control_size().smaller() (Small = 24px) in Standard density"
     );
     assert_eq!(
-        standard_tab_h, standard_btn_h,
-        "search tabs and nav buttons must share Standard control height"
+        compact_tab_h,
+        px(20.),
+        "#search-tabs must use control_size().smaller() (XSmall = 20px) in Compact density"
     );
     assert_eq!(
-        compact_tab_h, compact_btn_h,
-        "search tabs and nav buttons must share Compact control height"
+        standard_show_more_h, standard_tab_h,
+        "Show more must stay compact at control_size().smaller() in Standard density"
+    );
+    assert_eq!(
+        compact_show_more_h, compact_tab_h,
+        "Show more must stay compact at control_size().smaller() in Compact density"
+    );
+    assert!(
+        compact_retry_h < standard_retry_h,
+        "Retry must shrink in Compact density (standard={standard_retry_h:?}, compact={compact_retry_h:?})"
+    );
+    assert!(
+        standard_tab_h < standard_retry_h && compact_tab_h < compact_retry_h,
+        "tabs and Show more must stay smaller than Retry (standard tab={standard_tab_h:?} retry={standard_retry_h:?}, compact tab={compact_tab_h:?} retry={compact_retry_h:?})"
     );
 }

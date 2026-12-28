@@ -95,13 +95,13 @@ impl QuillApp {
         let tab_list = SearchTab::strip(self.has_downloads());
         let tab_count = tab_list.len();
         let rtl = LayoutDirection::global(cx).is_rtl();
-        let control_size = self.control_size();
+        let tab_size = self.control_size().smaller();
         let reveal_key = (
             active,
             tab_count,
             rtl,
             f32::from(self.list_width()) as i32,
-            control_size,
+            tab_size,
         );
         if self.search_ui.tabs_revealed.get() != Some(reveal_key) {
             self.search_ui.tabs_revealed.set(Some(reveal_key));
@@ -124,7 +124,7 @@ impl QuillApp {
                 let scroll_handle = handle.clone();
                 apply_search_button_size(
                     BaseTab::new(("search-tab", tab as u64)).flex_none(),
-                    control_size,
+                    tab_size,
                     theme,
                 )
                 .rounded(pill.rounding)

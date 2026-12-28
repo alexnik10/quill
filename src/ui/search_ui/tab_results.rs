@@ -173,7 +173,8 @@ impl QuillApp {
                     tr(keys::Q_CHAT_SHOW_MORE)
                 };
                 let toggle = self.chat_search_nav_button(
-                    SearchNavButton::new("search-channels-more", label, SearchRow::ChannelsToggle),
+                    SearchNavButton::new("search-channels-more", label, SearchRow::ChannelsToggle)
+                        .with_size(self.control_size().smaller()),
                     |this, _, _, cx| {
                         this.search_ui.channels_expanded = !this.search_ui.channels_expanded;
                         this.notify_sidebar(cx);

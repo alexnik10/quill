@@ -558,11 +558,6 @@ impl QuillApp {
             .flex_1()
             .min_h_0()
             .rounded_md()
-            // Bubble-phase prevent_default keeps non-focusable clicks,
-            // right-clicks, drags, and blank-area presses from falling through
-            // to `root.track_focus(&self.focus_sidebar)` while preserving
-            // descendant `.active(...)` press states and focusable controls.
-            .on_any_mouse_down(|_, window, _| window.prevent_default())
             .on_mouse_move(cx.listener(|this, _, _, cx| this.chat_list_mouse_moved(cx)))
             .children(bar)
             .child(body)

@@ -53,6 +53,7 @@ pub(in crate::ui) struct SearchNavButton {
     pub(in crate::ui) label: SharedString,
     pub(in crate::ui) a11y_label: Option<&'static str>,
     pub(in crate::ui) key: SearchRow,
+    pub(in crate::ui) size: Option<gpui_kit::component::Size>,
 }
 
 impl SearchNavButton {
@@ -66,11 +67,17 @@ impl SearchNavButton {
             label: label.into(),
             a11y_label: None,
             key,
+            size: None,
         }
     }
 
     pub(in crate::ui) fn a11y_label(mut self, label: &'static str) -> Self {
         self.a11y_label = Some(label);
+        self
+    }
+
+    pub(in crate::ui) fn with_size(mut self, size: gpui_kit::component::Size) -> Self {
+        self.size = Some(size);
         self
     }
 }
@@ -639,6 +646,7 @@ impl QuillApp {
             label,
             a11y_label,
             key,
+            size,
         } = spec;
         let a11y_label: SharedString = a11y_label
             .map(SharedString::from)
@@ -651,7 +659,7 @@ impl QuillApp {
             && search_input_focused
             && self.chat_list.keys.claim_search_active_descendant();
         let pill = self.search_pill_colors(cx);
-        let control_size = self.control_size();
+        let control_size = size.unwrap_or_else(|| self.control_size());
         let theme = cx.theme();
         let transparent = theme.transparent;
         let button = super::tab_strip::apply_search_button_size(
