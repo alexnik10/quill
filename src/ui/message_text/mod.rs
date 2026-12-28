@@ -19,7 +19,7 @@ use quill::ids::{ChatId, FileId, MessageId};
 use quill::lang::{keys, tr};
 use quill::local_path::sandboxed_display_path;
 use quill::rich::RichBlock;
-use quill::state::{OutboxReceiptView, Session, message_time_hhmm};
+use quill::state::{OutboxReceiptView, Session};
 use quill::telegram::client::copy_and_parse;
 use quill::telegram::envelope::{MessageContent, ParsedFile};
 use quill::text::{
@@ -235,177 +235,6 @@ pub(super) fn caption_above_media(content: &MessageContent) -> bool {
     }
 }
 
-/// kit Phase 4: in-bubble footer — `HH:MM` plus the outgoing delivery
-/// state as Telegram Desktop draws it: a clock while sending, one check
-/// when sent, the joined double check when read. Incoming rows show just
-/// the time. `None` when the message carries no date (nothing to stamp) —
-/// the footer hides instead of inventing a time.
-pub(super) fn message_footer(
-    date: i32,
-    delivery: DeliveryView,
-    drag: Option<quill::forward_drag::ForwardDrag>,
-) -> Option<AnyElement> {
-    use gpui_kit::assets::IconName;
-    let time = message_time_hhmm(date)?;
-    let mark = match delivery {
-        DeliveryView::Sending => Some(IconName::Clock),
-        DeliveryView::Read => Some(IconName::CheckCheck),
-        DeliveryView::Sent => Some(IconName::Check),
-        DeliveryView::Incoming => None,
-    };
-    let status = match delivery {
-        DeliveryView::Sending => "sending",
-        DeliveryView::Read => "read",
-        DeliveryView::Sent => "sent",
-        DeliveryView::Incoming => "",
-    };
-    let outgoing = delivery.is_outgoing();
-    let accessible = format!("{time} {status}");
-    let footer = div()
-        .id("message-time")
-        .debug_selector(|| "message-footer-time".into())
-        .role(Role::Label)
-        .aria_label(accessible)
-        .flex()
-        .items_center()
-        .gap(px(3.))
-        .text_xs()
-        .opacity(footer_alpha(outgoing))
-        .child(time)
-        .when_some(mark, |this, icon| {
-            this.child(Icon::new(icon).size(px(14.)).flex_none())
-        });
-    // Pressing the time and moving picks the message up for a chat row.
-    Some(crate::ui::forward_drag_source::draggable(footer, drag).into_any_element())
-}
-
-/// Where an outgoing message stands as the footer draws it (a view derived
-/// from the message each time, never stored): one value for
-/// what was a `pending` flag beside the server's receipt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum DeliveryView {
-    /// Incoming, or an outgoing message with no receipt yet.
-    Incoming,
-    /// Not yet accepted by the server.
-    Sending,
-    /// Reached the server.
-    Sent,
-    /// The peer has read it.
-    Read,
-}
-
-impl DeliveryView {
-    /// A message still pending is sending whatever its receipt says.
-    pub(super) fn of(pending: bool, receipt: OutboxReceiptView) -> Self {
-        if pending {
-            return Self::Sending;
-        }
-        match receipt {
-            OutboxReceiptView::Read => Self::Read,
-            OutboxReceiptView::Sent => Self::Sent,
-            OutboxReceiptView::None => Self::Incoming,
-        }
-    }
-
-    pub(super) fn is_outgoing(self) -> bool {
-        self != Self::Incoming
-    }
-}
-
-/// What the in-bubble footer shows besides the time and the receipt.
-#[derive(Clone)]
-pub(super) struct FooterMeta {
-    pub(super) date: i32,
-    pub(super) delivery: DeliveryView,
-    pub(super) views: Option<i32>,
-    pub(super) signature: Option<String>,
-    /// "edited" before the time (`lng_edited`).
-    pub(super) edited: bool,
-    /// The pin glyph of a pinned message.
-    pub(super) pinned: bool,
-    /// "imported" before the time (`lng_imported`).
-    pub(super) imported: bool,
-    /// Hover text with the full sent / edited / original dates.
-    pub(super) tooltip: Option<String>,
-    /// The badge of a message sent with an effect, at the left end.
-    pub(super) effect: Option<super::message_effect_badge::FooterEffect>,
-    /// What pressing the time and moving carries to a chat row.
-    pub(super) forward_drag: Option<quill::forward_drag::ForwardDrag>,
-}
-
-/// The time footer of a message: author signature, pin, view count (eye
-/// icon), "edited" / "imported" and the time/receipt, on one row.
-pub(super) fn message_footer_meta(meta: &FooterMeta) -> Option<AnyElement> {
-    let time = message_footer(meta.date, meta.delivery, meta.forward_drag.clone());
-    if meta.plain() {
-        return time;
-    }
-    let tooltip = meta.tooltip.clone();
-    let alpha = footer_alpha(meta.delivery.is_outgoing());
-    let label = if meta.imported {
-        Some(tr(keys::IMPORTED))
-    } else if meta.edited {
-        Some(tr(keys::Q_MEDIA_EDITED))
-    } else {
-        None
-    };
-    Some(
-        div()
-            .id("message-footer")
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_xs()
-            .when_some(tooltip, |this, text| {
-                this.tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
-                })
-            })
-            .children(meta.effect.as_ref().map(super::message_effect_badge::badge))
-            .when_some(meta.signature.clone(), |this, signature| {
-                this.child(
-                    div()
-                        .opacity(alpha)
-                        .max_w(px(200.))
-                        .truncate()
-                        .child(signature),
-                )
-            })
-            .when(meta.pinned, |this| {
-                this.child(
-                    div()
-                        .id("message-pinned")
-                        .role(Role::Label)
-                        .aria_label(tr(keys::PINNED_MESSAGE))
-                        .opacity(alpha)
-                        .child(Icon::new(gpui_kit::assets::IconName::Pin).size(px(12.))),
-                )
-            })
-            .when_some(meta.views, |this, views| {
-                this.child(
-                    div()
-                        .id("message-views")
-                        .role(Role::Label)
-                        .aria_label(format!(
-                            "{} views",
-                            super::statistics::format_view_count(views)
-                        ))
-                        .flex()
-                        .items_center()
-                        .gap_0p5()
-                        .opacity(alpha)
-                        .child(Icon::new(gpui_kit::assets::IconName::Eye).size(px(12.)))
-                        .child(super::statistics::format_view_count(views)),
-                )
-            })
-            .when_some(label, |this, label| {
-                this.child(div().opacity(alpha).child(label))
-            })
-            .children(time)
-            .into_any_element(),
-    )
-}
-
 /// kit Phase 4: kit `Avatar` — photo when available, otherwise the kit's
 /// initials + theme fallback colors. Shared by the message avatar slot
 /// and the `initials_avatar` / `chat_avatar` helpers below.
@@ -414,14 +243,27 @@ pub(super) fn kit_avatar_element(
     photo: Option<&std::path::Path>,
     size: Pixels,
 ) -> AnyElement {
+    kit_avatar_moving(name, photo, size, size)
+}
+
+/// [`kit_avatar_element`] whose size moves (with a voice, with a pull) and
+/// comes to rest at `rest`. The picture is the one for `rest` all the way:
+/// one for every size on the way would each be decoded and kept.
+pub(super) fn kit_avatar_moving(
+    name: &str,
+    photo: Option<&std::path::Path>,
+    size: Pixels,
+    rest: Pixels,
+) -> AnyElement {
     if let Some(path) = photo {
         return Avatar::new()
             .name(name)
             .with_size(size)
             // Decoded at the drawn size, not the file's (`image_budget`).
-            .src(super::image_budget::sized_image(
-                super::image_budget::SizedSource::Path(std::sync::Arc::from(path)),
-                size,
+            .src(super::image_budget::profile_picture(
+                path,
+                rest,
+                super::image_budget::PictureEdge::Avatar,
             ))
             .into_any_element();
     }
@@ -510,7 +352,13 @@ pub(super) fn message_chrome(
                 )
             }
         }),
-        footer: message_footer(date, DeliveryView::of(pending, receipt), None),
+        footer: message_footer(
+            date,
+            DeliveryView::of(pending, receipt),
+            quill::style::BubbleSizes::built_in().time,
+            None,
+            Default::default(),
+        ),
         footer_inline: false,
         footer_overlay: false,
         footer_rebuild: None,
@@ -712,7 +560,9 @@ fn paint_text_run(
     if style.pre {
         return pre_block(order, breaks, run, msg_key, is_caption, index, font, cx);
     } else if style.code {
-        el = el.bg(fill_muted()).rounded_sm().px_1();
+        // On the bubble itself where the style says so; its space stays.
+        let fill = bubble_ink::under_code().is_none();
+        el = el.when(fill, |el| el.bg(fill_muted())).rounded_sm().px_1();
     }
     if let Some(link) = run.link.clone() {
         el = el
@@ -756,7 +606,8 @@ fn pre_block(
         .clone()
         .filter(|language| !language.trim().is_empty());
     // Highlighted by language off the main thread; plain until ready.
-    let background = bg_code();
+    let on_bubble = bubble_ink::under_code();
+    let background = on_bubble.map_or_else(bg_code, |bubble| bubble.fill);
     let styled = match super::code_highlight::lookup(
         run.style.language.as_deref().unwrap_or_default(),
         &code,
@@ -790,7 +641,7 @@ fn pre_block(
         })
         .relative()
         .w_full()
-        .bg(background)
+        .when(on_bubble.is_none(), |this| this.bg(background))
         .rounded_md()
         .px_2()
         .py_1()
@@ -803,7 +654,10 @@ fn pre_block(
                 div()
                     .id(format!("{id}-language"))
                     .text_size(font * 0.8)
-                    .text_color(text_muted())
+                    .text_color(match on_bubble {
+                        Some(bubble) => bubble.readable(text_muted()),
+                        None => text_muted().into(),
+                    })
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.copy_entity_text(text.clone(), cx);
@@ -969,6 +823,9 @@ enum InlineAction {
     RevealSpoiler((i64, u64, u64, bool)),
 }
 
+pub(in crate::ui) mod bubble_ink;
+mod footer;
+pub(in crate::ui) use footer::{DeliveryView, FooterMeta, message_footer, message_footer_meta};
 mod link_preview_tile;
 mod measure;
 pub(in crate::ui) mod revealed;
@@ -976,32 +833,13 @@ pub(in crate::ui) use measure::{RichTextSource, measure_rich_text};
 mod of;
 mod paragraph;
 use paragraph::{ClickTarget, ParagraphText, paragraph_text};
+mod card_text;
 mod rich_text_reserving;
 #[allow(unused_imports)]
 pub use rich_text_reserving::*;
 mod rich_block_element;
 #[allow(unused_imports)]
 pub use rich_block_element::*;
-
-/// Opacity of the in-bubble time row (time, receipt ticks, views, edited).
-/// Incoming bubbles keep it quiet (0.7); on an outgoing bubble the text is
-/// light on the accent fill and anything below full opacity falls under
-/// WCAG AA (3.3:1 light, 3.1:1 dark at 0.7; the dark accent only reaches
-/// 4.6:1 with full white).
-fn footer_alpha(outgoing: bool) -> f32 {
-    if outgoing { 1.0 } else { 0.7 }
-}
-
-#[cfg(test)]
-mod footer_alpha_tests {
-    /// Outgoing meta is full opacity (AA on the accent fill); incoming
-    /// stays quiet.
-    #[test]
-    fn outgoing_meta_is_opaque() {
-        assert_eq!(super::footer_alpha(true), 1.0);
-        assert!(super::footer_alpha(false) < 1.0);
-    }
-}
 
 #[cfg(test)]
 mod avatar_flag_tests {

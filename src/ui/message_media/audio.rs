@@ -1,6 +1,7 @@
 //! Voice notes, music files, waveforms, seek bars and speech
 //! transcription.
 
+use super::document::disc_colors;
 use super::scrubber::waveform_canvas;
 use super::*;
 use crate::ui::playback_state::SeekSite;
@@ -451,6 +452,7 @@ pub(in crate::ui) fn voice_note_row(
     // row's width) and the time footer's width, 0 when hidden.
     room: crate::ui::history::bubble_width::BubbleRoom,
     info_width: i32,
+    upload: Option<UploadUi>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let file_id = note.file_id;
@@ -464,7 +466,9 @@ pub(in crate::ui) fn voice_note_row(
     let total = format_voice_duration(note.duration);
     // The widest the status line gets ("played / total").
     let widest_status = format!("{total} / {total}");
-    let meta = if downloading_now && !seek.is_playing {
+    let meta = if let Some(upload) = upload {
+        upload_status(upload.view)
+    } else if downloading_now && !seek.is_playing {
         tr(keys::Q_AV_DOWNLOADING_4).to_string()
     } else if active {
         // Hovering the waveform shows the time under the pointer (tdesktop).
@@ -529,9 +533,13 @@ pub(in crate::ui) fn voice_note_row(
                 .flex()
                 .items_center()
                 .gap_3()
-                .child(
-                    action_disc(("voice-play", row_key), outgoing, icon, ring, label, cx).on_click(
-                        cx.listener(move |this, _, _, cx| {
+                .child(match upload {
+                    Some(upload) => {
+                        let (bg, fg) = disc_colors(outgoing, cx);
+                        row_disc(row_key, upload, bg, fg, cx)
+                    }
+                    None => action_disc(("voice-play", row_key), outgoing, icon, ring, label, cx)
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             this.press_media(file_id, cx, |this, cx| {
                                 this.toggle_voice_playback(
                                     chat_id,
@@ -542,9 +550,9 @@ pub(in crate::ui) fn voice_note_row(
                                     cx,
                                 );
                             });
-                        }),
-                    ),
-                )
+                        }))
+                        .into_any_element(),
+                })
                 .child(
                     div()
                         .flex_1()
@@ -621,6 +629,7 @@ pub(in crate::ui) fn audio_row(
     seek: &SeekBarView,
     // The bubble's room: no bubble padding to leave out in the plain look.
     room: crate::ui::history::bubble_width::BubbleRoom,
+    upload: Option<UploadUi>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let (chat_id, message_id, outgoing) = (message.chat_id, message.id, message.is_outgoing);
@@ -646,7 +655,9 @@ pub(in crate::ui) fn audio_row(
     } else {
         total
     };
-    let meta = if downloading_now && !seek.is_playing {
+    let meta = if let Some(upload) = upload {
+        upload_status(upload.view)
+    } else if downloading_now && !seek.is_playing {
         tr(keys::Q_AV_DOWNLOADING_4).to_string()
     } else if audio.performer.is_empty() {
         duration_label
@@ -681,7 +692,7 @@ pub(in crate::ui) fn audio_row(
     });
     // Album art, when there is one, carries the play glyph on a scrim;
     // otherwise the plain accent disc.
-    let disc = match cover {
+    let play_disc = match cover {
         Some(path) => div()
             .id(("audio-play", row_key))
             .relative()
@@ -718,6 +729,13 @@ pub(in crate::ui) fn audio_row(
         None => {
             action_disc(("audio-play", row_key), outgoing, icon, ring, label, cx).on_click(play)
         }
+    };
+    let disc = match upload {
+        Some(upload) => {
+            let (bg, fg) = disc_colors(outgoing, cx);
+            row_disc(row_key, upload, bg, fg, cx)
+        }
+        None => play_disc.into_any_element(),
     };
     // `msgFileMinWidth` to `msgMaxWidth`; the title widens the row between.
     let (min_width, max_width) = crate::ui::history::bubble_width::file_row_bounds(room);

@@ -191,7 +191,7 @@ impl Session {
                         .and_then(|chat| chat.last_message().copied())
                         .is_some_and(|known| known.id.0 > message.id.0);
                     if !newer_known {
-                        self.remember_files(&message.files);
+                        self.remember_message_files(&message.files);
                         self.set_chat_last_message(chat_id, Some(&message));
                     }
                 }

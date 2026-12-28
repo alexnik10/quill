@@ -538,6 +538,15 @@ impl QuillApp {
         let Some(item) = self.viewer.state.current().cloned() else {
             return;
         };
+        // The original of a file you sent may be gone since TDLib reported it.
+        for id in item
+            .display_file_ids
+            .iter()
+            .chain(item.play_file_id.iter())
+            .chain(std::iter::once(&item.download_file_id))
+        {
+            self.drop_missing_original(*id);
+        }
         // A file downloads only when opened as a picture Quill shows (a
         // thumbnail being local is not enough), and only under tdesktop's
         // `kReadBytesLimit`; other files wait for the card's Download.
@@ -596,32 +605,16 @@ impl QuillApp {
     ///
     /// Sandbox-checked local path of the current item's full video clip.
     pub(in crate::ui) fn viewer_clip_path(&self, item: &MediaViewerItem) -> Option<PathBuf> {
-        self.playable_clip_path(item.chat_id, item.message_id, item.play_file_id?)
+        self.playable_clip_path(item.play_file_id?)
     }
 
     /// A message's clip as a local path the player may open: inside the
-    /// account's media folders, or for a video you sent, the original file
-    /// you picked (TDLib's local copy of an upload, which it won't download
-    /// again). Like Telegram Desktop, that original plays while it exists.
-    pub(in crate::ui) fn playable_clip_path(
-        &self,
-        chat_id: ChatId,
-        message_id: MessageId,
-        play_id: FileId,
-    ) -> Option<PathBuf> {
+    /// account's media folders, or the original of a file you sent
+    /// (`state::own_originals`), as Telegram Desktop plays it while it exists.
+    pub(in crate::ui) fn playable_clip_path(&self, play_id: FileId) -> Option<PathBuf> {
         let roots = self.media_display_roots();
-        let session = self.session()?;
-        let path = session.media.files.get(&play_id.0)?.usable_path()?;
-        if let Some(path) = sandboxed_display_path(path, &roots) {
-            return Some(path.to_path_buf());
-        }
-        let outgoing = session
-            .loaded_message(chat_id, message_id)
-            .is_some_and(|message| message.is_outgoing);
-        outgoing
-            .then(|| std::fs::canonicalize(path).ok())
-            .flatten()
-            .filter(|path| path.is_file())
+        let path = self.session()?.media.files.get(&play_id.0)?.usable_path()?;
+        sandboxed_display_path(path, &roots)
     }
 }
 
@@ -672,3 +665,8 @@ mod topic_action_tests;
 #[cfg(feature = "demo-capture")]
 #[path = "full_photo_tests.rs"]
 mod full_photo_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "own_original_tests.rs"]
+mod own_original_tests;

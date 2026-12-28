@@ -6,6 +6,7 @@
 use super::gradient_editor::GradientEditor;
 use super::{ChosenPhoto, PhotoPreview, PhotoSources, QuillApp, render_rgba, replace_image};
 use crate::ui::pressable::PressableDiv;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -405,6 +406,7 @@ impl QuillApp {
             .gap_1()
             .max_h(px(180.))
             .overflow_y_scroll()
+            .with_scrollbar()
             .role(Role::List)
             .aria_label(match builder.tab {
                 Tab::Emoji => tr(keys::SWITCH_EMOJI),

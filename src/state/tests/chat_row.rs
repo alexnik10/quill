@@ -40,6 +40,40 @@ fn draft_replaces_the_preview_when_nothing_is_unread() {
 }
 
 #[test]
+fn sidebar_preview_localizes_draft_prefix() {
+    struct ResetLocale;
+    impl Drop for ResetLocale {
+        fn drop(&mut self) {
+            crate::lang::install(None);
+        }
+    }
+    crate::lang::isolate_thread();
+    let _reset = ResetLocale;
+    let choice = crate::lang::prefs::LanguageChoice {
+        pack_id: "ru".into(),
+        plural_code: "ru".into(),
+        ..Default::default()
+    };
+    crate::lang::install(Some(crate::lang::prefs::build_snapshot(&choice, &[], &[])));
+
+    let (mut session, _, _) = open_chat(0);
+    let chat = session.chats.get_mut(&11).unwrap();
+    assert_eq!(chat.sidebar_preview(), "Черновик: meet at 6");
+
+    chat.draft = Some(crate::telegram::envelope::ChatDraft {
+        body: crate::telegram::envelope::DraftBody::Text(String::new()),
+        reply: Some(crate::telegram::envelope::DraftReply {
+            message_id: MessageId(5),
+            quote: None,
+            item: crate::composer::ReplyItem::Message,
+        }),
+        suggested_post: None,
+        date: 1,
+    });
+    assert_eq!(chat.sidebar_preview(), "Черновик:");
+}
+
+#[test]
 fn unread_messages_beat_the_draft() {
     // Telegram Desktop: "Draw item, if there are unread messages."
     let (mut session, sink, seq) = open_chat(2);

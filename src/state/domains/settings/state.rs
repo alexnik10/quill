@@ -185,6 +185,36 @@ pub enum StorageClear {
     Failed(String),
 }
 
+impl SettingsState {
+    /// A `storageStatistics` answer to the automatic cleanup. A usage page
+    /// that holds or waits for numbers gets the ones read from the folders;
+    /// `optimizeStorage`'s own count may claim a file it failed to delete.
+    pub(crate) fn cleanup_statistics(&mut self, asked: RequestId, stats: StorageStats) {
+        let removal = matches!(
+            self.storage_cleanup.stage(),
+            crate::storage_cleanup::Stage::Removing { .. }
+        );
+        self.storage_cleanup
+            .statistics(asked, stats.total_size, &stats.by_file_type);
+        if removal {
+            return;
+        }
+        if self.storage_stats.waits_for(asked) {
+            self.storage_stats.answered(Some(asked), stats);
+        } else if let Some(shown) = self.storage_stats.data_mut() {
+            *shown = stats;
+        }
+    }
+
+    /// A request of the automatic cleanup failed.
+    pub(crate) fn cleanup_failed(&mut self, asked: RequestId) {
+        self.storage_cleanup.failed(asked);
+        if self.storage_stats.waits_for(asked) {
+            self.storage_stats.fail("Couldn't load storage usage.");
+        }
+    }
+}
+
 impl StorageClear {
     pub fn is_clearing(&self) -> bool {
         matches!(self, StorageClear::Clearing { .. })
@@ -330,6 +360,8 @@ pub struct SettingsState {
     pub storage_clear: StorageClear,
     /// Batch 6: the local storage limits TDLib reports (`updateOption`).
     pub storage_limits: crate::storage_limits::StorageLimits,
+    /// The automatic cleanup to those limits.
+    pub storage_cleanup: crate::storage_cleanup::Cleaner,
     /// B13: new-chat privacy, inactive-session TTL, 18+ option, network
     /// usage and the remember-password check.
     pub privacy_data: PrivacyData,
@@ -696,6 +728,7 @@ impl SettingsState {
             data_storage_save: StorageSaveFailures::default(),
             storage_clear: StorageClear::Idle,
             storage_limits: Default::default(),
+            storage_cleanup: Default::default(),
             privacy_data: Default::default(),
             notices: AccountNotices::default(),
             sessions: Fetch::Idle,

@@ -6,6 +6,7 @@
 
 use super::app::QuillApp;
 use super::status_note::StatusNote;
+use super::storage_holds::hold_until_quit;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::{App, Context, SharedString, WeakEntity, Window};
@@ -84,6 +85,7 @@ impl QuillApp {
             self.wait_for_unlock(move |this, cx| this.open_file(&path, failure, cx));
             return;
         }
+        hold_until_quit(path);
         let open = quill::platform::open_local_file(path);
         self.report_failed_open(open, failure, cx);
     }
@@ -101,6 +103,7 @@ impl QuillApp {
             self.wait_for_unlock(move |this, cx| this.open_file_then(&path, cx, answered));
             return;
         }
+        hold_until_quit(path);
         let open = quill::platform::open_local_file(path);
         self.when_os_answers(open, cx, answered);
     }
@@ -149,6 +152,7 @@ impl QuillApp {
             self.wait_for_unlock(move |this, cx| this.reveal_in_folder_or(&path, failure, cx));
             return;
         }
+        hold_until_quit(path);
         let open = quill::platform::reveal_in_file_manager(path);
         self.report_failed_open(open, failure, cx);
     }
@@ -183,6 +187,7 @@ impl QuillApp {
             self.report_failed_open(OsOpen::Answered(false), failure, cx);
             return;
         };
+        hold_until_quit(&target);
         window.preview_file(&target, &super::actions::ViewerQuickLook);
     }
 
@@ -233,6 +238,7 @@ pub(in crate::ui) fn reveal_from<T: 'static>(
     if super::passcode::lock_layer::app_locked(cx) {
         return;
     }
+    hold_until_quit(path);
     let open = quill::platform::reveal_in_file_manager(path);
     cx.spawn_in(window, async move |_, cx| {
         if open.opened().await {

@@ -7,6 +7,10 @@ centred 696 px conversation column. Modelled on Telegram Web K by the
 owner's decision. Classic stays the default and keeps every pixel and
 every timing it had.
 
+The numbers named below (`ChromeMetrics`, `chrome_metrics()`,
+`STANDARD_WEBK`, `row_density()`) are values of the shared style object
+since [style-files.md](style-files.md); render sites read `shape()`.
+
 This record grows with the work; each section names the step that
 landed it.
 
@@ -453,8 +457,8 @@ docked slide was measured.
   (`check-window-scope.py`). The list's items are built on every render,
   so a window that crosses 600 px gets the other heights on its next
   frame; its scroll offset stays in pixels.
-- **The open row** (`chat_row/row_ink.rs`). `RowInk::of(open,
-  SelectedRow, ..)` holds every colour a row draws: fill, the open row's
+- **The open row** (`chat_row/row_ink.rs`). `RowInk::of(open, OpenFill,
+  ..)` (`chat_row.open.fill` of the style, `SelectedRow` before style files) holds every colour a row draws: fill, the open row's
   hover and pressed fills, title, secondary text, the sender's name, the
   typing line, the online dot's ring and the counters' ink. `Tint`
   returns the expressions the row used before (a test compares them).
@@ -466,9 +470,9 @@ docked slide was measured.
   theme and accent.
 - **Search field and folder tabs** (`chrome/list_parts.rs`): the field is
   a pill and the folder tabs take the kit's Pill variant in Floating.
-- Topic rows inside a forum keep the tint, and the select-mode check
-  circle on the open row keeps its accent ring (it shows on the solid
-  fill, but faintly): both are left as they are.
+- Topic rows inside a forum keep the tint. The select-mode check circle
+  on the open row takes the row's text colour, as its other marks do
+  (docs/decisions/style-files.md).
 - Compact mode was not captured (no demo switch for it); the table test
   proves it is unchanged.
 

@@ -53,6 +53,9 @@ pub enum ThreadStatus {
     /// makes the thread `Ready` again.
     ReloadNeeded,
     Failed(String),
+    /// The post the thread starts from was deleted, every part of it:
+    /// nothing is left to load, and the view is left.
+    RootGone,
 }
 
 impl ThreadStatus {
@@ -131,6 +134,8 @@ pub struct ThreadView {
     /// that topic (`messageTopicForum`) and reply to the thread root;
     /// `None` outside forums, where a thread is its own `messageTopicThread`.
     pub forum_topic_id: Option<i32>,
+    /// The comment a link named, until the view has landed on it.
+    pub linked_message: Option<MessageId>,
     /// `messageThreadInfo.draft_message`: the thread's text draft
     /// (`DraftTopic::Thread`), restored into the composer when the thread
     /// view opens and shown nowhere else (threads have no list row).
@@ -158,8 +163,19 @@ impl ThreadView {
             history: TopicHistory::default(),
             unread_anchor: None,
             forum_topic_id: None,
+            linked_message: None,
             draft: None,
         }
+    }
+
+    /// The chat and message `getMessageThreadHistory` is asked for: the
+    /// root where the replies live (tdesktop asks `messages.getReplies` of
+    /// the discussion group). Asked for the channel post instead, TDLib
+    /// learns the group only from the page's messages, so an empty page (the
+    /// start of the thread, or a post with no comments) fails with "Receive
+    /// messages in an unexpected chat".
+    pub fn history_target(&self) -> (ChatId, MessageId) {
+        (self.chat_id, MessageId(self.thread_id))
     }
 
     /// The replies live in another chat than the one the thread was opened

@@ -28,10 +28,11 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::group_info_edit::{
-    DESCRIPTION_MAX, GroupInfoFields, GroupInfoInvalid, TITLE_MAX, plan_group_info_save,
+    DESCRIPTION_MAX, GroupInfoEdit, GroupInfoFields, GroupInfoInvalid, TITLE_MAX,
+    plan_group_info_save,
 };
 use quill::group_manage::Signatures;
-use quill::group_type::{GroupTypeData, plan_group_type_save};
+use quill::group_type::{GroupTypeData, GroupTypeEdit, plan_group_type_save};
 use quill::ids::{ChatId, RequestId};
 use quill::lang::{keys, tr, tr_with};
 use quill::state::{GroupInfoField, Session};
@@ -225,6 +226,10 @@ impl GroupEditBox {
     }
 }
 
+/// What Save sends, or why it cannot.
+type EditPlan =
+    Result<(Vec<GroupInfoEdit>, Vec<GroupTypeEdit>, toggles::ToggleEdits), GroupInfoInvalid>;
+
 impl QuillApp {
     /// The open Edit box; one whose save went through counts as closed.
     pub(crate) fn group_edit_box(&self) -> Option<&GroupEditBox> {
@@ -262,6 +267,7 @@ impl QuillApp {
         let kind = chat.kind.clone();
         let is_channel = chat.is_channel();
         let description = session.chat_description(chat_id).map(str::to_string);
+        self.admin.boxes_under_profile = None;
         if let Some(live) = self.live.as_mut() {
             let _ = match kind {
                 ChatKind::Supergroup { supergroup_id, .. } => {
@@ -419,16 +425,18 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// Save (tdesktop `Controller::save`): validate the name, then send
-    /// what changed. Nothing changed closes the box.
-    pub(in crate::ui) fn save_group_edit_box(&mut self, cx: &mut Context<Self>) {
-        self.close_group_title_emoji(cx);
-        let Some(edit) = self.group_edit_box() else {
-            return;
-        };
-        if edit.state(self.session()) == EditBoxView::Saving {
-            return;
-        }
+    /// Whether "Edit group" holds a change Save has not sent.
+    pub(in crate::ui) fn group_edit_box_unsaved(&self, cx: &App) -> bool {
+        self.group_edit_box().is_some_and(|edit| {
+            self.group_edit_plan(edit, cx)
+                .map_or(true, |(edits, type_edits, toggles)| {
+                    !(edits.is_empty() && type_edits.is_empty() && toggles.is_empty())
+                })
+        })
+    }
+
+    /// What Save would send for `edit`.
+    fn group_edit_plan(&self, edit: &GroupEditBox, cx: &App) -> EditPlan {
         let chat_id = edit.chat_id;
         let now = edit.fields(cx);
         let session = self.session();
@@ -447,18 +455,7 @@ impl QuillApp {
         };
         let current = GroupInfoFields::new(&title, &description);
         let photo = edit.photo.as_ref().map(|photo| &photo.input);
-        let edits = match plan_group_info_save(&current, &now, photo) {
-            Ok(edits) => edits,
-            Err(GroupInfoInvalid::EmptyTitle | GroupInfoInvalid::TitleTooLong) => {
-                if let Some(edit) = self.admin.group_edit_box.as_mut() {
-                    edit.saving = SaveStage::TitleInvalid;
-                }
-                cx.notify();
-                return;
-            }
-            // The field's counter is already red; Save waits.
-            Err(GroupInfoInvalid::DescriptionTooLong) => return,
-        };
+        let edits = plan_group_info_save(&current, &now, photo)?;
         let basic = matches!(
             session
                 .and_then(|s| s.chats.get(&chat_id.0))
@@ -472,6 +469,32 @@ impl QuillApp {
             _ => Vec::new(),
         };
         let toggles = session.map(|s| edit.toggle_edits(s)).unwrap_or_default();
+        Ok((edits, type_edits, toggles))
+    }
+
+    /// Save (tdesktop `Controller::save`): validate the name, then send
+    /// what changed. Nothing changed closes the box.
+    pub(in crate::ui) fn save_group_edit_box(&mut self, cx: &mut Context<Self>) {
+        self.close_group_title_emoji(cx);
+        let Some(edit) = self.group_edit_box() else {
+            return;
+        };
+        if edit.state(self.session()) == EditBoxView::Saving {
+            return;
+        }
+        let chat_id = edit.chat_id;
+        let (edits, type_edits, toggles) = match self.group_edit_plan(edit, cx) {
+            Ok(plan) => plan,
+            Err(GroupInfoInvalid::EmptyTitle | GroupInfoInvalid::TitleTooLong) => {
+                if let Some(edit) = self.admin.group_edit_box.as_mut() {
+                    edit.saving = SaveStage::TitleInvalid;
+                }
+                cx.notify();
+                return;
+            }
+            // The field's counter is already red; Save waits.
+            Err(GroupInfoInvalid::DescriptionTooLong) => return,
+        };
         if edits.is_empty() && type_edits.is_empty() && toggles.is_empty() {
             self.close_group_edit_box(cx);
             return;
@@ -692,7 +715,7 @@ crate::ui::shell::register_dialogs! {
     // which show over it and hand it back when they close.
     GroupEditBox => DialogSpec::new(
         7700,
-        |app| app.group_edit_box().is_some(),
+        |app| app.group_edit_box().is_some() && app.admin.boxes_under_profile.is_none(),
         QuillApp::build_group_edit_box_dialog,
     )
     .close(|app, _, cx| app.close_group_edit_box(cx)),
@@ -706,3 +729,23 @@ mod ui_tests;
 
 #[cfg(test)]
 mod topics_limit_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod admin_ui_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod admin_review_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod admin_row_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod admin_owner_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod admin_click_tests;

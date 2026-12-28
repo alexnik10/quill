@@ -102,6 +102,8 @@ gpui_kit::assets::icon_assets!(
         Flag,
         ListChecks,
         MessageSquareDot,
+        // The live story's comments, while they are hidden.
+        MessageSquareOff,
         Crop,
         Undo2,
         MicOff,
@@ -168,6 +170,9 @@ gpui_kit::assets::icon_assets!(
         TimerOff,
         // Send Location's Show my location (`ui::location_picker`).
         LocateFixed,
+        // The options of a reply (`ui::reply_options_ui`).
+        Locate,
+        TextQuote,
         Sparkles,
         SpellCheck,
         HatGlasses,
@@ -326,6 +331,9 @@ impl gpui_kit::gpui::AssetSource for QuillAssets {
         // scoped icons instead of propagating.
         if let Some(png) = quill::app_icon::asset(path) {
             return Ok(Some(std::borrow::Cow::Borrowed(png)));
+        }
+        if let Some(filled) = quill::filled_icons::load(path) {
+            return Ok(Some(std::borrow::Cow::Owned(filled)));
         }
         #[cfg(not(target_arch = "wasm32"))]
         {

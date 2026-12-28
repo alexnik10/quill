@@ -18,7 +18,7 @@ use super::shell::{DialogKind, QuillShell};
 use super::*;
 use crate::ui::dismiss_layer::DismissLayer;
 use crate::ui::menu_surface::MenuSurface;
-use crate::ui::menu_surface::{RowHighlight as _, menu_row_radius};
+use crate::ui::menu_surface::{MenuRowShape as _, RowHighlight as _};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
@@ -522,7 +522,7 @@ impl QuillApp {
                 .max_w(px(420.))
                 .px_2()
                 .py_1()
-                .menu_surface(self.look(), cx)
+                .menu_surface(self.menu_look(), cx)
                 .text_xs()
                 .text_color(text_menu())
                 .child(tooltip.text.clone())
@@ -579,6 +579,7 @@ impl QuillApp {
         };
         let explorer_row = ton_address.clone().map(|address| {
             super::ton_wallet_ui::explorer_menu_row(
+                self.menu_look(),
                 "link-popup-explorer",
                 address,
                 |this| this.chat_ui.link_popup = None,
@@ -589,6 +590,7 @@ impl QuillApp {
         let wallet_on = self.session().is_some_and(|s| s.ton_wallet.can_use);
         let send_row = (ton_address.is_some() && wallet_on).then(|| {
             super::ton_wallet_ui::send_money_menu_row(
+                self.menu_look(),
                 "link-popup-send-money",
                 |this| this.chat_ui.link_popup = None,
                 None,
@@ -609,16 +611,13 @@ impl QuillApp {
                     .id("link-popup-panel")
                     .occlude()
                     .min_w(px(180.))
-                    .px_1()
-                    .py_1()
-                    .menu_surface(self.look(), cx)
+                    .menu_panel(self.menu_look(), cx)
                     .when(!card_title.is_empty(), |panel| {
                         panel.child(
                             div()
                                 .id("link-popup-card-title")
-                                .px_3()
-                                .py_1p5()
-                                .text_sm()
+                                .menu_row_paddings(self.menu_look())
+                                .text_size(px(self.menu_look().sizes.text))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(text_menu())
                                 .child(card_title.clone()),
@@ -627,14 +626,8 @@ impl QuillApp {
                     .child(
                         div()
                             .id("link-popup-copy")
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .px_3()
-                            .py_1p5()
-                            .rounded(menu_row_radius(self.look(), cx))
+                            .menu_row_shape(self.menu_look(), cx)
                             .cursor_pointer()
-                            .text_sm()
                             .text_color(text_menu())
                             .hover_highlight(row_hover, cx)
                             .role(gpui_kit::Role::MenuItem)
@@ -657,14 +650,8 @@ impl QuillApp {
                         let label: SharedString = action.text.into();
                         div()
                             .id(("link-popup-card-action", index))
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .px_3()
-                            .py_1p5()
-                            .rounded(menu_row_radius(self.look(), cx))
+                            .menu_row_shape(self.menu_look(), cx)
                             .cursor_pointer()
-                            .text_sm()
                             .text_color(text_menu())
                             .hover_highlight(row_hover, cx)
                             .role(gpui_kit::Role::MenuItem)

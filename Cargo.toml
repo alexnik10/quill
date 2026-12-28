@@ -422,3 +422,9 @@ opus-decoder = { path = "third_party/opus-decoder" }
 # Linux idle wakeups (sweep bundle B13, N49): blocking 1.7.0, whose idle pool
 # threads woke every 500 ms forever instead of exiting.
 blocking = { path = "third_party/blocking" }
+# RUSTSEC-2026-0724: zbus 5.19.0, reading messages whose header has fields or
+# flags that it does not know instead of closing the connection. No 5.x release
+# has the fix. This goes away when ksni, accesskit_unix, atspi, ashpd 0.13 and
+# Quill itself are on zbus 6, or when a fixed 5.x exists
+# (third_party/zbus/QUILL-CHANGES.md).
+zbus = { path = "third_party/zbus" }

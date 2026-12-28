@@ -12,7 +12,7 @@ impl Session {
         self.settle_own_reaction(extra, false);
         if let Some(id) = extra {
             self.settle_draft_save(id);
-            self.groups.new_chats.type_save_done(id);
+            self.settle_group_save(id);
         }
         self.settle_direct_messages_ok(pending);
         if let Some(pending) = pending
@@ -442,8 +442,8 @@ impl Session {
                     tracked.share_links = Default::default();
                 }
             }
-            // Slice G2: forum-topic mutations confirmed — drop
-            // the cached topic list so the UI refetches it.
+            // Slice G2: forum-topic mutations confirmed — the
+            // topic list is fetched again, and stays on screen meanwhile.
             Some(
                 RequestPurpose::Threads(ThreadsPurpose::EditForumTopic { .. })
                 | RequestPurpose::Threads(ThreadsPurpose::ToggleForumTopicClosed { .. })
@@ -452,7 +452,7 @@ impl Session {
                 | RequestPurpose::ToggleGeneralForumTopicHidden,
             ) => {
                 if let Some(chat_id) = pending.and_then(|p| p.chat_id) {
-                    self.threads.forum_topics.remove(&chat_id.0);
+                    self.forum_topics_changed(chat_id, pending.map(|p| p.purpose));
                 }
             }
             // Slice G2: welcome-message mutations confirmed —

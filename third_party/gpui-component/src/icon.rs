@@ -100,6 +100,14 @@ pub fn set_icon_resolver(
     cx.set_global(IconResolver(Rc::new(resolver)));
 }
 
+/// QUILL: take the hook of [`set_icon_resolver`] away: every icon draws its own
+/// path again, and asks nothing.
+pub fn clear_icon_resolver(cx: &mut App) {
+    if cx.has_global::<IconResolver>() {
+        cx.remove_global::<IconResolver>();
+    }
+}
+
 /// Return the path to draw for the icon at `path`: the answer of the resolver set with
 /// [`set_icon_resolver`], or `path` itself.
 pub fn resolve_icon_path(path: SharedString, cx: &App) -> SharedString {
@@ -419,6 +427,11 @@ mod tests {
                 *asked.borrow(),
                 [search.to_string(), IconName::Check.path().to_string()]
             );
+
+            // QUILL: without the hook an icon draws its own path and asks nothing.
+            clear_icon_resolver(cx);
+            assert_eq!(drawn_path(Icon::new(IconName::Search), cx), search);
+            assert_eq!(asked.borrow().len(), 2);
         });
     }
 }

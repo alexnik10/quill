@@ -12,15 +12,12 @@ use quill::bubble_layout::HistoryWidth;
 use quill::chat_wide::{ChatLayout, WIDE_CHAT_WIDTH, is_chat_wide};
 use quill::lang::{keys, tr};
 
-/// The scroller's row inset (`MessageScroller` wraps each row in `px_3`):
-/// rows start this far from the history's left edge, so a column that is
-/// [`WIDE_CHAT_WIDTH`] wide from that edge is this much narrower on each
-/// side inside a row.
-pub(super) const ROW_INSET: f32 = 12.;
-
 /// The wide column inside a history row: centred content in it lands
 /// where tdesktop centres it in `WideChatWidth()` from the history's edge.
-pub(super) fn wide_column(wide: bool, content: impl IntoElement) -> AnyElement {
+/// `margin` is the row's own (`message.side_margin`): rows start that far
+/// from the history's left edge, so the column is that much narrower on each
+/// side inside a row.
+pub(super) fn wide_column(wide: bool, margin: f32, content: impl IntoElement) -> AnyElement {
     if !wide {
         return content.into_any_element();
     }
@@ -28,7 +25,7 @@ pub(super) fn wide_column(wide: bool, content: impl IntoElement) -> AnyElement {
         .w_full()
         .child(
             div()
-                .w(px(WIDE_CHAT_WIDTH - 2. * ROW_INSET))
+                .w(px(WIDE_CHAT_WIDTH - 2. * margin))
                 .max_w_full()
                 .child(content),
         )

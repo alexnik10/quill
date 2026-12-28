@@ -424,6 +424,10 @@ pub struct ConnectDriver<S: JsonSender> {
     pub(crate) asked: super::asked::Asked,
     /// R5: when the stale-request sweep last scanned the registry.
     pub(crate) last_request_sweep: Option<crate::clock::Instant>,
+    /// See `ConnectDriver::set_files_in_use`.
+    pub(crate) files_in_use: Vec<std::path::PathBuf>,
+    /// Held while a cleanup removes files.
+    pub(crate) partial_shield: Option<super::settings::PartialShield>,
     /// Whether this client follows the OS proxy (`system_proxy`).
     pub(crate) system_proxy: crate::system_proxy::Follow,
     pub(crate) network_seen: Option<super::ticks::Reach>,

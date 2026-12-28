@@ -5,7 +5,7 @@ use crate::ui::chat_theme::accent;
 use gpui_kit::component::theme::ThemeColor;
 use gpui_kit::{Hsla, Rgba, hsla};
 use quill::app_theme::BuiltinTheme;
-use quill::layout_style::SelectedRow;
+use quill::style::OpenFill;
 
 fn lum(c: Hsla) -> f32 {
     let c = Rgba::from(c);
@@ -55,7 +55,7 @@ fn the_tint_is_the_colours_rows_drew_before() {
     let colors = ThemeColor::light();
     let rest = hsla(0.1, 0.2, 0.3, 1.);
     let muted = hsla(0.4, 0.5, 0.6, 1.);
-    let open = RowInk::of(true, SelectedRow::Tint, rest, muted, &colors);
+    let open = RowInk::of(true, OpenFill::Tint, rest, muted, &colors);
     assert_eq!(open.fill, colors.primary.opacity(0.25));
     assert_eq!(
         open.open_hover,
@@ -67,7 +67,7 @@ fn the_tint_is_the_colours_rows_drew_before() {
     assert_eq!(open.activity, colors.primary);
     assert_eq!(open.ring, colors.sidebar);
     assert_eq!(open.badges, BadgeInk::Own);
-    for style in [SelectedRow::Tint, SelectedRow::Solid] {
+    for style in [OpenFill::Tint, OpenFill::Solid] {
         let other = RowInk::of(false, style, rest, muted, &colors);
         assert_eq!(other.fill, rest);
         assert_eq!(other.open_hover, None);
@@ -79,7 +79,7 @@ fn the_tint_is_the_colours_rows_drew_before() {
         assert_eq!(other.badges, BadgeInk::Own);
     }
     assert_eq!(
-        open_row_hover_fill(SelectedRow::Tint, &colors),
+        open_row_hover_fill(OpenFill::Tint, &colors),
         colors.primary.opacity(0.3)
     );
 }
@@ -89,7 +89,7 @@ fn the_solid_row_is_readable_in_every_theme_and_accent() {
     for (name, colors) in themes() {
         let ink = RowInk::of(
             true,
-            SelectedRow::Solid,
+            OpenFill::Solid,
             colors.sidebar,
             colors.muted_foreground,
             &colors,

@@ -94,6 +94,22 @@ impl QuillApp {
         self.forward_thumbs("forward-bar-thumb", BAR_THUMB, 3, cx)
     }
 
+    /// The first of them alone, where the bar has one line like a reply's.
+    pub(super) fn forward_line_thumb(&self, cx: &App) -> Option<AnyElement> {
+        let draft = self.forward_draft()?;
+        draft.message_ids.iter().find_map(|id| {
+            let key = "forward-line-thumb";
+            let thumb = self.message_thumb(draft.from_chat_id, *id, key, BAR_THUMB, cx)?;
+            Some(
+                div()
+                    .debug_selector(|| key.to_string())
+                    .flex_none()
+                    .child(thumb)
+                    .into_any_element(),
+            )
+        })
+    }
+
     /// The card above the forward box's search: the forwarded messages'
     /// pictures and the bar's two lines, in the reply-quote look the bar
     /// has (accent edge, subtle fill).

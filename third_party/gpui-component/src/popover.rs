@@ -124,8 +124,19 @@ pub(crate) fn dropdown_popup(
     // snapshot. Without snapshots (`App::snapshot_switch`, which Quill sets
     // from `QUILL_SNAPSHOTS`) and for glass
     // popovers, whose lens would not scale, the fade and slide stay.
-    let pop = crate::popover_shape::popover_shape(window, cx)
-        .filter(|shape| shape.enter == crate::popover_shape::MenuEnter::Pop)
+    use crate::popover_shape::MenuEnter;
+    let shape = crate::popover_shape::popover_shape(window, cx);
+    let enter = cx.theme().shape.menu.enter.unwrap_or_else(|| {
+        shape.as_ref().map_or(MenuEnter::FadeSlide, |shape| shape.enter)
+    });
+    if enter == MenuEnter::AtOnce {
+        return dropdown_positioner(bounds)
+            .child(surface.shadow(popover_shadow(ring, 1.)).into_any_element());
+    }
+    // How long it takes, against the usual.
+    let length = cx.theme().shape.motion_length();
+    let pop = Some(shape.map_or_else(|| popover_shadow(ring, 1.), |shape| shape.shadow))
+        .filter(|_| enter == MenuEnter::Pop)
         .filter(|_| {
             cx.snapshot_switch() == gpui::SnapshotSwitch::On
                 && crate::popover_glass::popover_glass(
@@ -134,12 +145,12 @@ pub(crate) fn dropdown_popup(
                 )
                 .is_none()
         });
-    if let Some(shape) = pop {
+    if let Some(shadow) = pop {
         return dropdown_positioner(bounds).child(
             surface
                 .with_snapshot_animation(
                     id,
-                    Animation::new(DROPDOWN_POP_DURATION).with_easing(standard_curve),
+                    Animation::new(DROPDOWN_POP_DURATION.mul_f32(length)).with_easing(standard_curve),
                     |t, bounds| {
                         gpui::SnapshotDraw::scaled_about(
                             bounds.origin,
@@ -150,13 +161,13 @@ pub(crate) fn dropdown_popup(
                 )
                 // Room for the whole shadow: a clipped one would jump when
                 // the run ends and the live surface takes over.
-                .margin(crate::popover_shape::shadow_reach(&shape.shadow)),
+                .margin(crate::popover_shape::shadow_reach(&shadow)),
         );
     }
 
     dropdown_positioner(bounds).child(surface.with_animation(
         id,
-        Animation::new(DROPDOWN_ENTER_DURATION).with_easing(ease_out_cubic),
+        Animation::new(DROPDOWN_ENTER_DURATION.mul_f32(length)).with_easing(ease_out_cubic),
         move |surface, delta| {
             surface
                 .top(px(travel * (1. - delta)))

@@ -71,7 +71,7 @@ impl Session {
             ) => {
                 for item in &results.items {
                     for message in item.messages() {
-                        self.remember_files(&message.files);
+                        self.remember_message_files(&message.files);
                     }
                 }
                 if let RecommendedSearch::Loading { query, request } = &mut self.newsfeed.search
@@ -176,7 +176,7 @@ impl Session {
             return;
         }
         for message in &messages {
-            self.remember_files(&message.files);
+            self.remember_message_files(&message.files);
         }
         let Some(feed) = self.newsfeed.feeds.get_mut(&chat_folder_id) else {
             return;
@@ -214,7 +214,7 @@ impl Session {
         }
         for item in &list.items {
             for message in item.messages() {
-                self.remember_files(&message.files);
+                self.remember_message_files(&message.files);
             }
         }
         let mut lists = if append {

@@ -17,6 +17,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use crate::locks::LockExt;
+use crate::style::start::CLASSIC_OPTION;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -156,7 +157,7 @@ fn percent_decode(input: &str) -> Option<String> {
 }
 
 /// What a second launch sends the running instance: its links and flags
-/// (`--start-minimized`, `--quit`) as the instance already understands them,
+/// (`--start-minimized`, `--start-classic`, `--quit`) as the instance already understands them,
 /// plus one `--send-file=<absolute path>` per file and any Wayland activation
 /// token from the launcher's environment.
 pub fn forwarded_args(args: &[String], cwd: &Path) -> Vec<String> {
@@ -191,6 +192,7 @@ pub fn forwarded_args_with_activation(
         )
         .chain(token.map(|token| format!("{ACTIVATION_TOKEN_PREFIX}{token}")))
         .chain(start_minimized.then(|| "--start-minimized".to_string()))
+        .chain(crate::style::start::option_given(args).then(|| CLASSIC_OPTION.to_string()))
         .collect()
 }
 
@@ -212,7 +214,7 @@ fn launch_activation_token() -> Option<String> {
 
 /// What a launch that installs a staged update passes on to the new version
 /// (tdesktop's updater relaunches with `-autostart` and `-startintray`):
-/// `--start-minimized`, then after `--` the links and the files, absolute, so
+/// `--start-minimized` and `--start-classic`, then after `--` the links and the files, absolute, so
 /// [`parse_start_args`] and the deep-link check read them as this launch
 /// would have. Files whose path is not valid UTF-8 are dropped.
 pub fn relaunch_args(args: &[String], cwd: &Path) -> Vec<String> {
@@ -231,6 +233,7 @@ pub fn relaunch_args(args: &[String], cwd: &Path) -> Vec<String> {
     start_minimized
         .then(|| "--start-minimized".to_string())
         .into_iter()
+        .chain(crate::style::start::option_given(args).then(|| CLASSIC_OPTION.to_string()))
         .chain((!positional.is_empty()).then(|| "--".to_string()))
         .chain(positional)
         .collect()

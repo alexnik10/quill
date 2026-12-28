@@ -6,9 +6,14 @@ native/quill-calls/patches/** -text
 *.py text eol=lf
 # Compiled in with include_str! and parsed (SKILL.md frontmatter): keep LF on Windows.
 src/agent/**/*.md text eol=lf
+# Compiled into window tests, which cut the example files out of it at line
+# ends: keep LF on Windows.
+docs/style-files.md text eol=lf
 # Vendored ThorVG: kept byte for byte as scripts/vendor-thorvg.sh copied it.
 third_party/thorvg/** -text
 # Vendored widget runtime: the JS bundles are hashed against their .qbc and
 # carry a version stamp on their first line, so CRLF on a Windows checkout
 # made every widget refuse to start (#1425).
 third_party/widgets/** -text
+# Google's icon files, byte for byte as published.
+assets/icons/material-symbols/** -text

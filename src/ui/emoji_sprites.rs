@@ -17,6 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::*;
+use gpui_kit::{TextPictureList, TextPictures};
 use quill::emoji_sets_style::catalog::EmojiSetId;
 use quill::emoji_sets_style::pack::{Cell, SpritePack, sheet_path, valid_sheet_bytes};
 use smallvec::SmallVec;
@@ -65,7 +66,15 @@ pub(super) fn active_set() -> EmojiSetId {
 
 /// Draw emoji from `pack` (unpacked in `dir`), or with the system font for
 /// `None`. Pictures of the previous set leave the GPU atlas.
-pub(super) fn install(set: Option<(EmojiSetId, PathBuf, Arc<SpritePack>)>, cx: &App) {
+pub(super) fn install(set: Option<(EmojiSetId, PathBuf, Arc<SpritePack>)>, cx: &mut App) {
+    // All other text in the app, the fields included, swaps the set's
+    // pictures in as it is painted (`gpui::TextPictures`). With the system
+    // set there is nothing to ask.
+    if set.is_some() {
+        cx.set_global(TextPictures(Rc::new(text_pictures)));
+    } else if cx.has_global::<TextPictures>() {
+        cx.remove_global::<TextPictures>();
+    }
     let next = set.map(|(id, dir, pack)| {
         let sheets = (0..pack.sheets).map(|_| Sheet::Missing).collect();
         Rc::new(Atlas {
@@ -290,6 +299,75 @@ pub(super) fn pieces(text: &str) -> Option<Vec<SpritePiece>> {
     out.iter().any(|p| p.image.is_some()).then_some(out)
 }
 
+/// The stretches of a painted line the active set draws as pictures.
+fn text_pictures(text: &str) -> TextPictureList {
+    // Asked for every line on every paint: ordinary text stops here.
+    if !quill::emoji_sets_style::split::may_hold_emoji(text) {
+        return Vec::new();
+    }
+    pieces(text)
+        .into_iter()
+        .flatten()
+        .filter_map(|piece| Some((piece.range, piece.image?)))
+        .collect()
+}
+
+/// `child` with its emoji as the system font draws them, whatever set is in
+/// use (the system set's own preview in the set picker).
+pub(super) fn system_emoji(child: impl IntoElement) -> SystemEmoji {
+    SystemEmoji(child.into_any_element())
+}
+
+pub(super) struct SystemEmoji(AnyElement);
+
+impl Element for SystemEmoji {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _global_id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.0.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _global_id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        _global_id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        window.without_text_pictures(|window| self.0.paint(window, cx));
+    }
+}
+
 /// The edge of an emoji picture next to text of `font` size (a glyph's
 /// box is a little larger than the font size).
 pub(super) fn edge_for(font: Pixels) -> Pixels {
@@ -311,7 +389,8 @@ pub(super) fn glyph(emoji: &str, size: Pixels) -> Option<AnyElement> {
 /// A one-line label whose emoji are the active set's pictures: the text
 /// stretches flow in a row and the last one ends in an ellipsis. `None`
 /// when there is nothing to draw (the caller keeps its own text), or for
-/// right-to-left text, which keeps the bidirectional line.
+/// right-to-left text, which keeps the bidirectional line (its emoji are
+/// swapped as it is painted).
 pub(super) fn one_line(text: &str, font: Pixels) -> Option<AnyElement> {
     let shown = quill::display_text::filtered(text);
     let text = shown.as_ref();
@@ -348,3 +427,8 @@ pub(super) fn one_line(text: &str, font: Pixels) -> Option<AnyElement> {
     }
     Some(line.into_any_element())
 }
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "emoji_everywhere_tests.rs"]
+mod everywhere_tests;

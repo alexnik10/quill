@@ -3,6 +3,7 @@
 
 use super::app::QuillApp;
 use super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use crate::ui::stories_state::{ManageCall, ManageKind, PanelKind, ViewerPanel};
 use crate::ui::story_page::{AlbumDelete, AlbumView, PageWait};
@@ -765,7 +766,8 @@ impl QuillApp {
                 .flex_col()
                 .gap_1()
                 .max_h(px(140.))
-                .overflow_y_scroll();
+                .overflow_y_scroll()
+                .with_scrollbar();
             if rows.is_empty() {
                 list = list.child(
                     div()

@@ -31,3 +31,7 @@
 "lng_search_filter_private" = "Private chats";
 "lng_search_filter_group" = "Group chats";
 "lng_search_filter_channel" = "Channels";
+"qll_search_a11y_tabs" = "Search categories";
+"qll_search_a11y_clear_recent" = "Clear recent searches";
+"qll_search_a11y_posts_paid#one" = "Search public posts for {count} Star";
+"qll_search_a11y_posts_paid#other" = "Search public posts for {count} Stars";

@@ -528,6 +528,10 @@ impl QuillApp {
             .session()
             .and_then(|s| s.open_chat_id().and_then(|id| s.chats.get(&id.0)))
             .is_some_and(|chat| chat.is_channel());
+        // A schedule step left by the box before must not open with this one.
+        if self.poll_schedule_open() {
+            self.chat_ui.schedule_picker = None;
+        }
         self.chat_ui.poll_dialog = Some(PollDialog::new(
             window,
             cx,
@@ -685,101 +689,6 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// Phase 4.2: freeze the dialog, validate, and send `inputMessagePoll`
-    /// through the driver (same `sendMessage` path as the composer). The
-    /// pending reply (if any) is attached like a normal send.
-    pub(super) fn submit_poll_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // Create again while this box's own poll is out is that one.
-        if self
-            .chat_ui
-            .poll_dialog
-            .as_ref()
-            .is_some_and(|dialog| dialog.send.request().is_some())
-        {
-            return;
-        }
-        let close_max = self.poll_close_max_secs();
-        let draft = match self.chat_ui.poll_dialog.as_ref() {
-            Some(dialog) => PollDraft {
-                close_max,
-                ..dialog.draft(cx)
-            },
-            None => return,
-        };
-        // A custom deadline that passed while the box was open.
-        if matches!(draft.deadline, Some(PollClose::Date(date)) if date > 0 && date <= quill::local_time::now_unix())
-        {
-            self.set_note(StatusNote::error(tr(keys::POLLS_CREATE_DEADLINE_EXPIRED)));
-            cx.notify();
-            return;
-        }
-        if self
-            .chat_ui
-            .poll_dialog
-            .as_ref()
-            .is_some_and(|dialog| dialog.limit_by_country() && dialog.country_codes().is_empty())
-        {
-            self.set_note(StatusNote::error(tr(keys::POLLS_CREATE_CHOOSE_COUNTRY)));
-            cx.notify();
-            return;
-        }
-        if let Some(reason) = draft.validate() {
-            self.set_note(StatusNote::error(reason.to_string()));
-            cx.notify();
-            return;
-        }
-        if self
-            .chat_ui
-            .poll_dialog
-            .as_ref()
-            .is_some_and(|dialog| dialog.media_preparing())
-        {
-            self.set_note(StatusNote::info(tr(keys::Q_MEDIA_WAIT_FOR_THE_VIDEO_TO)));
-            cx.notify();
-            return;
-        }
-        let plan = self.session().and_then(|session| {
-            let chat_id = session.open_chat_id()?;
-            let chat = session.chats.get(&chat_id.0)?;
-            chat.can_post().then_some(chat_id)
-        });
-        let Some(chat_id) = plan else {
-            self.set_note(StatusNote::silent(tr(keys::Q_MEDIA_SELECT_A_CHAT_TO_SEND)));
-            cx.notify();
-            return;
-        };
-        // Phase A1: slow-mode gate applies to polls too.
-        if self.slow_mode_blocked(chat_id, cx) {
-            return;
-        }
-        // Slice G1: the poll carries the composer's quote, if any.
-        let reply_to = self.send_reply_for(chat_id, cx);
-        if let Some(live) = self.live.as_mut() {
-            let result = live.driver.send_poll_draft(chat_id, &draft, reply_to);
-            match result {
-                Ok(request) => {
-                    live.driver.session.acks.expect(request);
-                    if let Some(dialog) = self.chat_ui.poll_dialog.as_mut() {
-                        dialog.send = super::dialogs::checklist::DialogSend::Sending { request };
-                    }
-                    self.set_note(StatusNote::silent(tr(keys::Q_MEDIA_SENDING_POLL)));
-                }
-                Err(_) => {
-                    self.set_note(StatusNote::error(tr(keys::Q_MEDIA_COULD_NOT_SEND_POLL)));
-                }
-            }
-            cx.notify();
-            return;
-        }
-        // Screenshot demos have no live driver; close the dialog honestly.
-        let _ = window;
-        self.chat_ui.poll_dialog = None;
-        self.set_note(StatusNote::info(tr(
-            keys::Q_MEDIA_POLLS_NEED_A_LIVE_CONNECTION,
-        )));
-        cx.notify();
-    }
-
     /// Phase 4.2: the body of the poll creation box (`poll_box.rs`).
     /// Question field, description field, dynamic option rows (2–10),
     /// quiz mode (correct-option radios + explanation), duration / country
@@ -797,6 +706,9 @@ impl QuillApp {
     #[inline(never)]
     fn poll_dialog_panel_body(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let dialog = self.chat_ui.poll_dialog.as_ref()?;
+        if self.poll_schedule_open() {
+            return Some(self.schedule_popup(cx));
+        }
         if dialog.country_box().is_some() {
             return self.poll_country_panel(cx);
         }
@@ -914,38 +826,6 @@ impl QuillApp {
                 .into_any_element(),
         )
     }
-
-    /// Cancel and Create, pinned under the scrolling box. The country and
-    /// deadline pickers bring their own buttons, so they get none.
-    pub(super) fn poll_box_footer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let dialog = self.chat_ui.poll_dialog.as_ref()?;
-        if dialog.picker_open() {
-            return None;
-        }
-        let sending = dialog.send.request().is_some();
-        let footer = div()
-            .flex()
-            .justify_end()
-            .gap_2()
-            .child(
-                Button::new("poll-cancel")
-                    .label(tr(keys::CANCEL))
-                    .ghost()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.request_close_poll_dialog(cx);
-                    })),
-            )
-            .child(
-                Button::new("poll-create")
-                    .label(tr(keys::POLLS_CREATE))
-                    .primary()
-                    .loading(sending)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.submit_poll_dialog(window, cx);
-                    })),
-            );
-        Some(footer.into_any_element())
-    }
 }
 
 crate::ui::shell::register_dialogs! {
@@ -961,7 +841,11 @@ crate::ui::shell::register_dialogs! {
 mod demo;
 mod poll_box;
 mod poll_deadline;
+mod poll_send;
 mod poll_settings;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod send_options_tests;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod settings_tests;

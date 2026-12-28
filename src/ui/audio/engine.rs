@@ -375,6 +375,11 @@ impl AudioEngine {
         }
     }
 
+    /// The file of the track, from its start until it is stopped.
+    pub(in crate::ui) fn held_path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
     /// What the track is doing, read from the sound itself.
     pub(in crate::ui) fn state(&self) -> EngineView {
         let sound = match &self.playback {

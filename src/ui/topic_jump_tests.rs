@@ -62,7 +62,7 @@ fn content(id: i64) -> Value {
     }
 }
 
-fn message(id: i64) -> Value {
+pub(crate) fn message(id: i64) -> Value {
     json!({"@type": "message", "id": id, "chat_id": FORUM.0, "is_outgoing": false,
         "date": 1_790_000_000 + id,
         "sender_id": {"@type": "messageSenderUser", "user_id": 81},
@@ -124,6 +124,11 @@ impl Forum {
     /// Messages").
     pub(crate) fn viewed(cx: &mut TestAppContext, as_topics: bool) -> Self {
         Self::served_by(cx, as_topics, None)
+    }
+
+    /// Answer `custom` asks a test's own way from here on.
+    pub(crate) fn answer_with(&mut self, custom: impl Fn(&Value) -> Option<Value> + 'static) {
+        self.custom = Some(Box::new(custom));
     }
 
     pub(crate) fn served_by(
@@ -900,3 +905,4 @@ mod media_profile;
 mod notified;
 mod seen;
 mod selection;
+mod topic_pages;

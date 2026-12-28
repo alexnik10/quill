@@ -9,6 +9,7 @@ use super::agent_state::visible_connected;
 use super::app::QuillApp;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::*;
 use gpui_kit::*;
@@ -45,6 +46,53 @@ fn tooltip_text(agents: &[Connected]) -> String {
 }
 
 impl QuillApp {
+    /// The strip in the narrow chat list: a press opens who is connected
+    /// and the way to revoke them.
+    pub(in crate::ui) fn agent_connected_mark(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let agents = visible_connected();
+        if agents.is_empty() {
+            return None;
+        }
+        let tip = tooltip_text(&agents);
+        let names: Vec<SharedString> = agents
+            .iter()
+            .map(|agent| agent_label(&agent.agent).into())
+            .collect();
+        let owner = cx.entity().downgrade();
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .justify_center()
+                .debug_selector(|| "agent-connected".to_string())
+                .child(
+                    Button::new("agent-revoke")
+                        .icon(IconName::Bot)
+                        .ghost()
+                        .tooltip(tip.clone())
+                        .accessibility_label(tip)
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for name in &names {
+                                menu = menu.label(name.clone());
+                            }
+                            let owner = owner.clone();
+                            menu.separator().item(
+                                PopupMenuItem::new(tr(keys::Q_AGENT_REVOKE)).on_click(
+                                    move |_, _, cx| {
+                                        let _ = owner.update(cx, |this, cx| {
+                                            this.turn_agent_access_off(cx);
+                                            cx.notify();
+                                        });
+                                    },
+                                ),
+                            )
+                        })
+                        .anchor(Anchor::TopLeft),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// The strip above the update button, or nothing when no agent is
     /// connected.
     pub(in crate::ui) fn agent_connected_strip(

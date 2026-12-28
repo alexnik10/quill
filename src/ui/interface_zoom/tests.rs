@@ -288,3 +288,20 @@ fn trait_methods(source: &str, header: &str) -> Vec<String> {
 /// (`third_party/gpui`, patched in through `[patch.crates-io]`), so
 /// the cargo registry has no copy of it.
 const GPUI_PLATFORM_SOURCE: &str = include_str!("../../../third_party/gpui/src/platform.rs");
+
+/// The point the platform reports for a window control is in the window's
+/// own units; GPUI hit-tests it in zoomed ones.
+#[gpui_kit::test]
+fn the_window_control_hit_point_is_divided_by_the_zoom(cx: &mut gpui_kit::TestAppContext) {
+    let handle = cx.add_window(|_, _| gpui_kit::Empty);
+    let mut platform_window = cx.test_window(handle.into());
+    platform_window.set_window_control_hit_point(Some(point(px(300.), px(30.))));
+    let window = ZoomWindow {
+        inner: Box::new(platform_window),
+        state: WindowZoom::register(1.5, Size::new(px(900.), px(600.)), 1., None),
+    };
+    assert_eq!(
+        window.window_control_hit_point(),
+        Some(point(px(200.), px(20.)))
+    );
+}

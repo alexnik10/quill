@@ -1,7 +1,7 @@
 //! Methods moved out of `groups.rs` to keep files under 1000 lines.
 
 use super::*;
-use crate::ui::chrome::bars::BarLine;
+use crate::ui::chrome::bars::{BarLine, in_field_place};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::checkbox::Checkbox;
 use quill::clear_history::{DeleteChatTarget, Revoke};
@@ -339,6 +339,12 @@ impl QuillApp {
                         None,
                     )
                 }
+                GroupConfirmAction::DiscardGroupEdit(_) => (
+                    tr(keys::STORY_DISCARD_TITLE).to_string(),
+                    tr(keys::STORY_DISCARD_TEXT).to_string(),
+                    tr(keys::STORY_DISCARD_BUTTON).to_string(),
+                    None,
+                ),
                 GroupConfirmAction::ClearPaymentInfo => (
                     tr(keys::Q_PEOPLE_CLEAR_SAVED_PAYMENT_INFO).to_string(),
                     tr(keys::Q_PEOPLE_DELETE_THE_SHIPPING_INFO_AND).to_string(),
@@ -379,6 +385,7 @@ impl QuillApp {
                     | GroupConfirmAction::RemoveEmojiSet { .. }
                     | GroupConfirmAction::DeleteCommunity { .. }
                     | GroupConfirmAction::RemoveMember { .. }
+                    | GroupConfirmAction::DiscardGroupEdit(_)
             );
             let body = div()
                 .flex()
@@ -414,7 +421,7 @@ impl QuillApp {
                         .label(confirm_label)
                         .when(destructive, |button| button.danger())
                         .on_click(cx.listener(|this, _, window, cx| {
-                            this.submit_group_confirm(cx);
+                            this.submit_group_confirm(window, cx);
                             this.close_kit_dialog_if_done(DialogKind::GroupConfirm, window, cx);
                         })),
                 );
@@ -454,10 +461,10 @@ impl QuillApp {
         }
         let status = chat.member_status();
         let muted = session.effective_muted(chat);
-        let m = self.density();
+        let m = self.shape();
         let footer = div()
             .px_3()
-            .py(px(m.composer_inset_y))
+            .map(|this| in_field_place(this, &m))
             .map(|this| self.bar_frame(this, BarLine::Over, cx))
             .flex()
             .items_center()
@@ -480,7 +487,9 @@ impl QuillApp {
         let bar = |action: AnyElement, right: Option<Button>| {
             let side = || div().w(px(CHANNEL_BAR_SIDE)).h_full().flex().items_center();
             div()
-                .h(px(m.channel_bar))
+                .id("channel-bar")
+                .test_support()
+                .h(px(m.channel_bar_height))
                 .map(|this| self.bar_frame(this, BarLine::Over, cx))
                 .flex()
                 .items_center()
@@ -519,18 +528,15 @@ impl QuillApp {
                 });
                 Some(
                     bar(
-                        Button::new("channel-join")
-                            .label(tr(keys::PROFILE_JOIN_CHANNEL))
-                            .primary()
-                            .rounded(crate::ui::chrome::bars::action_rounding(
-                                self.chrome_metrics(),
-                            ))
-                            .w_full()
-                            .max_w(px(360.))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.join_channel(open, cx);
-                            }))
-                            .into_any_element(),
+                        crate::ui::chrome::bars::bottom_action(
+                            Button::new("channel-join").label(tr(keys::PROFILE_JOIN_CHANNEL)),
+                            &m,
+                            cx.theme(),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.join_channel(open, cx);
+                        }))
+                        .into_any_element(),
                         add_to_news,
                     )
                     .into_any_element(),
@@ -552,17 +558,15 @@ impl QuillApp {
                         }))
                 });
                 if hidden_from_chats {
-                    let add_to_chats = Button::new("channel-add-to-chats")
-                        .label(tr(keys::Q_NEWSFEED_ADD_TO_CHATS))
-                        .primary()
-                        .rounded(crate::ui::chrome::bars::action_rounding(
-                            self.chrome_metrics(),
-                        ))
-                        .w_full()
-                        .max_w(px(360.))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_channel_hidden_from_chats(open, false, cx);
-                        }));
+                    let add_to_chats = crate::ui::chrome::bars::bottom_action(
+                        Button::new("channel-add-to-chats")
+                            .label(tr(keys::Q_NEWSFEED_ADD_TO_CHATS)),
+                        &m,
+                        cx.theme(),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_channel_hidden_from_chats(open, false, cx);
+                    }));
                     return Some(bar(add_to_chats.into_any_element(), discuss).into_any_element());
                 }
                 let mute = Button::new("channel-mute-toggle")

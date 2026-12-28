@@ -7,6 +7,21 @@
 use crate::lang::{Key, keys};
 use crate::telegram::envelope::{ChatAvailableReactions, ParsedBoostFeatures, ReactionType};
 
+/// Whether a person matches what was typed into a member search, as
+/// tdesktop's peer lists do with the rows they hold: every typed word
+/// starts a word of the name, or the whole text starts the username.
+pub fn person_matches(name: &str, username: &str, query: &str) -> bool {
+    let query = query.trim().to_lowercase();
+    let handle = query.strip_prefix('@').unwrap_or(&query);
+    if !handle.is_empty() && username.to_lowercase().starts_with(handle) {
+        return true;
+    }
+    let name = name.to_lowercase();
+    query
+        .split_whitespace()
+        .all(|typed| name.split_whitespace().any(|word| word.starts_with(typed)))
+}
+
 /// The Reactions row's value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReactionsValue {

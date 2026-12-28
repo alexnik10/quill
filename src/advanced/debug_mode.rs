@@ -72,6 +72,10 @@ pub fn platform_log_path(root: &Path) -> PathBuf {
     log_dir(root).join("platform.log")
 }
 
+pub fn style_log_path(root: &Path) -> PathBuf {
+    log_dir(root).join("style.log")
+}
+
 pub fn tdlib_log_path(root: &Path) -> PathBuf {
     log_dir(root).join("tdlib.log")
 }
@@ -190,6 +194,16 @@ pub fn call_log(message: &str) {
         return;
     };
     append_line(&call_log_path(&root), message, ALWAYS_ON_LOG_MAX_BYTES);
+}
+
+/// Notes about a style file (`crate::style`), for the person who wrote it.
+/// Always on: without a style file nothing is written.
+pub fn style_log(message: &str) {
+    debug_log(message);
+    let Some(root) = crate::settings::safe_app_root() else {
+        return;
+    };
+    append_line(&style_log_path(&root), message, ALWAYS_ON_LOG_MAX_BYTES);
 }
 
 pub fn platform_log(message: &str) {

@@ -1,5 +1,7 @@
 //! The place of a text in its message, and the line breaks a copy of it takes.
 
+use gpui_kit::base::TextSelectionHandle;
+use gpui_kit::{App, Bounds, Pixels, SharedString};
 use std::ops::Range;
 
 /// The low bits of a text's document order, under its message id: the piece
@@ -26,6 +28,56 @@ pub(in crate::ui) const FACT_CHECK_PIECE: u64 = 1_800;
 /// Whether the text at `order` belongs to a fact check.
 pub(in crate::ui) fn is_fact_check(order: u64) -> bool {
     order % (1 << ORDER_BITS) >= FACT_CHECK_PIECE * 2
+}
+
+/// A text drawn cut to fit: its first `kept` bytes of `source`, and an
+/// ellipsis when `elided`.
+#[derive(Clone)]
+pub(in crate::ui) struct Clipped {
+    pub(in crate::ui) source: SharedString,
+    pub(in crate::ui) kept: usize,
+    pub(in crate::ui) elided: bool,
+}
+
+impl Clipped {
+    /// Makes a copy of `ranges` of this text, drawn in `bounds`, read the
+    /// source. The selection goes past the text when select all made it or
+    /// its lower end is under the text's rows.
+    pub(super) fn install(
+        self,
+        handle: &TextSelectionHandle,
+        ranges: Vec<Option<Range<usize>>>,
+        bounds: Bounds<Pixels>,
+        cx: &mut App,
+    ) {
+        let past = handle.snapshot(cx).is_some_and(|selection| {
+            selection.is_select_all()
+                || selection.window_points().is_some_and(|points| {
+                    points.anchor().y.max(points.cursor().y) >= bounds.bottom()
+                })
+        });
+        handle.copy_with(move |_| self.copied(&ranges, past), cx);
+    }
+
+    /// The copy of `ranges` of the drawn text. A selection that goes `past`
+    /// the text runs to the source's end, one that only reaches the
+    /// ellipsis copies what is shown (Telegram Desktop,
+    /// `WebPage::textState`: the hidden length is added below the text).
+    pub(super) fn copied(&self, ranges: &[Option<Range<usize>>], past: bool) -> String {
+        ranges
+            .iter()
+            .flatten()
+            .filter(|range| !range.is_empty())
+            .filter_map(|range| {
+                let end = if self.elided && past && range.end > self.kept {
+                    self.source.len()
+                } else {
+                    range.end.min(self.kept)
+                };
+                self.source.get(range.start.min(self.kept)..end)
+            })
+            .collect()
+    }
 }
 
 /// The line breaks a copy of one piece of a message takes. The parts of a

@@ -456,6 +456,7 @@ impl QuillApp {
                     .gap_2()
                     .child(
                         div()
+                            .min_w_0()
                             .text_sm()
                             .child(tr(keys::Q_PREFS_SHOW_MESSAGE_PREVIEW_IN_NOTIFICATIONS)),
                     )
@@ -564,6 +565,7 @@ impl QuillApp {
                 .gap_2()
                 .child(
                     div()
+                        .min_w_0()
                         .text_sm()
                         .child(tr(keys::Q_PREFS_MUTE_STORY_NOTIFICATIONS)),
                 )
@@ -584,7 +586,12 @@ impl QuillApp {
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(div().text_sm().child(tr(keys::Q_PREFS_SHOW_STORY_POSTER)))
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_sm()
+                        .child(tr(keys::Q_PREFS_SHOW_STORY_POSTER)),
+                )
                 .child(
                     Switch::new("notif-story-poster-toggle")
                         .checked(story_poster_on)

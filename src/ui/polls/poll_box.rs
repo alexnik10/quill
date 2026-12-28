@@ -34,7 +34,9 @@ impl QuillApp {
     /// Escape inside the box: a country or deadline step goes back to the
     /// poll, the poll itself asks before it drops what was typed.
     fn poll_box_escape(&mut self, cx: &mut Context<Self>) {
-        if self.country_box_open() {
+        if self.poll_schedule_open() {
+            self.close_schedule_picker(cx);
+        } else if self.country_box_open() {
             self.close_open_country_boxes(cx);
         } else if self.poll_deadline_box_open() {
             self.close_poll_deadline_box(cx);

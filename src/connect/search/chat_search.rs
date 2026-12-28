@@ -456,7 +456,7 @@ impl<S: JsonSender> ConnectDriver<S> {
                 let json = search_chat_messages_from(
                     extra,
                     chat_id,
-                    &TopicId::None,
+                    &self.session.search.chat_search.topic(),
                     &query,
                     sender,
                     *from,
@@ -530,7 +530,12 @@ impl<S: JsonSender> ConnectDriver<S> {
         // The gallery's calendar counts the gallery's own list.
         let topic = match calendar.shared_tab {
             Some(_) => self.session.media.shared_media.topic,
-            None => TopicId::None,
+            // TDLib counts days for a Saved sublist or a direct messages
+            // topic, not for a forum topic or a thread.
+            None => match self.session.open_topic_id(chat_id) {
+                topic @ (TopicId::SavedMessages { .. } | TopicId::DirectMessages { .. }) => topic,
+                _ => TopicId::None,
+            },
         };
         let extra = self.session.request(
             RequestPurpose::Search(SearchPurpose::GetChatMessageCalendar),
@@ -662,6 +667,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         } else {
             RequestPurpose::SearchChatMessages
         };
+        let topic = self.session.search.chat_search.topic();
         let extra = self.session.request_chat_search(purpose, chat_id);
         let json = if secret_non_empty {
             search_secret_messages(extra, chat_id, trimmed, "", CHAT_SEARCH_LIMIT, filter)
@@ -669,7 +675,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             search_chat_messages_from(
                 extra,
                 chat_id,
-                &TopicId::None,
+                &topic,
                 trimmed,
                 sender,
                 MessageId(0),
@@ -774,7 +780,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         // rows; the page around the target goes below.
         let _ = self.maybe_download_open_thumbs();
         let _ = self.maybe_download_open_chat_media();
-        // The topic list holds its first page only.
+        // The topic list may not have reached the open topic.
         self.ask_unlisted_open_topics();
         self.send_jump(need, message_id)
     }
@@ -850,6 +856,35 @@ impl<S: JsonSender> ConnectDriver<S> {
         message_id: MessageId,
     ) -> Result<Option<RequestId>, ConnectSendError> {
         self.jump_to_chat_search_message(message_id)
+    }
+
+    /// The first results of a query arrived: scroll to the newest one when
+    /// that stays in the view on screen.
+    pub(crate) fn show_first_chat_search_hit(&mut self) -> Result<(), ConnectSendError> {
+        let on_screen = self
+            .session
+            .search
+            .chat_search
+            .selected_hit()
+            .is_some_and(|hit| self.session.chat_search_hit_on_screen(hit.message_id));
+        if on_screen {
+            self.jump_selected_chat_search_hit()?;
+        }
+        Ok(())
+    }
+
+    /// A topic was picked by hand: a search of the whole chat narrows to it
+    /// and runs again there.
+    pub(crate) fn narrow_chat_search(&mut self) {
+        if !self.session.narrow_chat_search() {
+            return;
+        }
+        let state = &self.session.search.chat_search;
+        let query = state.query().to_owned();
+        if !query.is_empty() || state.has_criteria() {
+            // A request that cannot go out leaves the bar saying so.
+            let _ = self.restart_chat_search(&query);
+        }
     }
 
     pub fn jump_selected_chat_search_hit(&mut self) -> Result<Option<RequestId>, ConnectSendError> {

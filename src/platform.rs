@@ -838,7 +838,29 @@ pub fn script_next_os_open(answer: OsOpen) {
 /// `open`). Reuses the same OS-open mechanism as URLs, without the
 /// http-scheme gate (a local path is the point here). No shell involved.
 pub fn open_local_file(path: &std::path::Path) -> OsOpen {
-    os_open(path.as_os_str(), "open a file with its app")
+    os_open(shell_path(path).as_os_str(), "open a file with its app")
+}
+
+/// `path` as the Windows shell reads it: without the `\\?\` prefix that
+/// canonical paths carry, which `explorer /select,` does not accept. A file
+/// you sent is reported under such a path.
+fn shell_path(path: &std::path::Path) -> std::path::PathBuf {
+    match path.to_str() {
+        Some(text) if cfg!(windows) => without_verbatim_prefix(text).into(),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// `\\?\C:\x` is `C:\x` and `\\?\UNC\host\x` is `\\host\x`. Another
+/// verbatim form (a volume id) has no plain spelling and stays.
+pub(crate) fn without_verbatim_prefix(path: &str) -> String {
+    if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{share}");
+    }
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+        _ => path.to_owned(),
+    }
 }
 
 /// MED3: reveal a file in the file manager — macOS `open -R` (selects the
@@ -869,7 +891,7 @@ fn reveal_now(path: &std::path::Path) -> OsOpen {
         // Windows paths can't contain `"`, so quoting the path is enough.
         use std::os::windows::process::CommandExt;
         let mut select = std::ffi::OsString::from("/select,\"");
-        select.push(path.as_os_str());
+        select.push(shell_path(path).as_os_str());
         select.push("\"");
         let mut command = std::process::Command::new("explorer");
         command.raw_arg(select);
@@ -892,6 +914,16 @@ fn reveal_now(path: &std::path::Path) -> OsOpen {
 mod tests {
     use super::*;
     use futures_lite::future::block_on;
+
+    #[test]
+    fn a_verbatim_windows_path_loses_its_prefix_for_the_shell() {
+        let plain = without_verbatim_prefix;
+        assert_eq!(plain(r"\\?\C:\Temp\a.png"), r"C:\Temp\a.png");
+        assert_eq!(plain(r"\\?\UNC\nas\share\a.png"), r"\\nas\share\a.png");
+        assert_eq!(plain(r"\\?\Volume{1}\a.png"), r"\\?\Volume{1}\a.png");
+        assert_eq!(plain(r"C:\Temp\a.png"), r"C:\Temp\a.png");
+        assert_eq!(plain("/tmp/a.png"), "/tmp/a.png");
+    }
 
     fn pending(open: OsOpen) -> futures_channel::oneshot::Receiver<bool> {
         match open {

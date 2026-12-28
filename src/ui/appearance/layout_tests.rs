@@ -11,7 +11,7 @@ use crate::ui::shell::QuillShell;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Entity, TestAppContext, VisualTestContext, px, size};
-use quill::layout_style::{CLASSIC, Chrome, FLOATING, LayoutStyle};
+use quill::layout_style::{Chrome, LayoutStyle, Look};
 use quill::settings_catalog::Page;
 
 /// A tile is a radio's content, found by its debug selector.
@@ -57,19 +57,19 @@ fn the_picker_saves_the_layout_and_the_window_follows_it(cx: &mut TestAppContext
     let _prefs = own_appearance_prefs("quill-layout-picker");
     let (app, mut vcx) = new_app(cx, 1200.);
     let vcx = &mut vcx;
-    assert_eq!(chrome(&app, vcx), Chrome::CLASSIC);
+    assert_eq!(chrome(&app, vcx), Chrome::default());
 
     app.update(vcx, |app, cx| app.open_settings(Some(Page::Appearance), cx));
     frames(vcx);
     click_tile(vcx, LayoutStyle::Floating);
     frames(vcx);
     assert_eq!(QuillApp::load_appearance().layout, LayoutStyle::Floating);
-    assert_eq!(chrome(&app, vcx).metrics, &FLOATING);
+    assert_eq!(chrome(&app, vcx).shape.at.look, Look::Cards);
 
     click_tile(vcx, LayoutStyle::Classic);
     frames(vcx);
     assert_eq!(QuillApp::load_appearance().layout, LayoutStyle::Classic);
-    assert_eq!(chrome(&app, vcx), Chrome::CLASSIC);
+    assert_eq!(chrome(&app, vcx), Chrome::default());
 }
 
 #[gpui_kit::test]
@@ -81,25 +81,25 @@ fn a_window_of_600_or_under_draws_classic_with_floating_chosen(cx: &mut TestAppC
         app.set_appearance(cx, |appearance| appearance.layout = LayoutStyle::Floating);
     });
     frames(vcx);
-    assert_eq!(chrome(&app, vcx), Chrome::CLASSIC);
+    assert_eq!(chrome(&app, vcx), Chrome::default());
 
     // Each window answers from its own width: the cell the render wrote.
-    let metrics = |app: &Entity<QuillApp>, vcx: &mut VisualTestContext| {
-        app.update(vcx, |app, _| app.chrome_metrics())
+    let look = |app: &Entity<QuillApp>, vcx: &mut VisualTestContext| {
+        app.update(vcx, |app, _| app.shape().at.look)
     };
     app.update(vcx, |app, _| app.slices.window.width.set(px(1200.)));
-    assert_eq!(metrics(&app, vcx), &FLOATING);
+    assert_eq!(look(&app, vcx), Look::Cards);
     app.update(vcx, |app, _| app.slices.window.width.set(px(601.)));
-    assert_eq!(metrics(&app, vcx), &FLOATING);
+    assert_eq!(look(&app, vcx), Look::Cards);
     app.update(vcx, |app, _| app.slices.window.width.set(px(600.)));
-    assert_eq!(metrics(&app, vcx), &CLASSIC);
+    assert_eq!(look(&app, vcx), Look::Lines);
     // Rows follow the window too: Quill's at 600, Web K's from 601.
     let rows = |app: &Entity<QuillApp>, vcx: &mut VisualTestContext| {
-        app.update(vcx, |app, _| app.row_density().row_base)
+        app.update(vcx, |app, _| app.shape().chat_row_height)
     };
-    assert_eq!(rows(&app, vcx), quill::density::STANDARD.row_base);
+    assert_eq!(rows(&app, vcx), 64.);
     app.update(vcx, |app, _| app.slices.window.width.set(px(601.)));
-    assert_eq!(rows(&app, vcx), quill::density::STANDARD_WEBK.row_base);
+    assert_eq!(rows(&app, vcx), 72.);
 }
 
 /// A layout change goes through the step that lays the open lists out
@@ -177,7 +177,7 @@ fn battery_saving_flattens_floating(cx: &mut TestAppContext) {
     });
     frames(vcx);
     let roomy = chrome(&app, vcx);
-    assert_eq!(roomy.metrics, &FLOATING);
+    assert_eq!(roomy.shape.at.look, Look::Cards);
     assert!(roomy.elevation != Elevation::Flat, "shadowed at rest");
 
     // The watcher refreshes the windows on a change; the next frame
@@ -186,7 +186,7 @@ fn battery_saving_flattens_floating(cx: &mut TestAppContext) {
     vcx.update(|_, cx| cx.refresh_windows());
     frames(vcx);
     let saving = chrome(&app, vcx);
-    assert_eq!(saving.metrics, &FLOATING);
+    assert_eq!(saving.shape.at.look, Look::Cards);
     assert_eq!(saving.elevation, Elevation::Flat);
 
     quill::battery_saving::set_state(Some(false));

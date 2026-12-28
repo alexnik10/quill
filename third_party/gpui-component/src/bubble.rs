@@ -49,6 +49,7 @@ pub struct Bubble {
     variant: BubbleVariant,
     content: BubbleContent,
     reactions: Option<BubbleReactions>,
+    outside: Option<AnyElement>,
 }
 
 impl Bubble {
@@ -60,6 +61,7 @@ impl Bubble {
             variant: BubbleVariant::Filled,
             content: BubbleContent::new(),
             reactions: None,
+            outside: None,
         }
     }
 
@@ -89,6 +91,13 @@ impl Bubble {
         children.append(&mut content.children);
         content.children = children;
         self.content = content;
+        self
+    }
+
+    /// QUILL: an absolutely placed part drawn beside the surface, which clips
+    /// what is in it: a tail.
+    pub fn outside(mut self, part: impl IntoElement) -> Self {
+        self.outside = Some(part.into_any_element());
         self
     }
 
@@ -144,6 +153,7 @@ impl RenderOnce for Bubble {
             })
             .refine_style(&self.style)
             .child(content)
+            .children(self.outside)
             .when_some(self.reactions, |this, reactions| this.child(reactions))
     }
 }

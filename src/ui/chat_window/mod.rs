@@ -426,6 +426,13 @@ impl ChatWindows {
             .collect()
     }
 
+    /// Whether a slot's viewer covers `view` (`WindowSlices::under_viewer`).
+    pub(super) fn under_viewer(&self, view: EntityId, now: quill::clock::Instant) -> bool {
+        self.iter_open()
+            .filter_map(|open| open.slot.try_borrow().ok())
+            .any(|slot| slot.slices.under_viewer(view, now))
+    }
+
     /// Whether every window the slots hold showed its conversation at its
     /// last render.
     pub(super) fn all_conversations_shown(&self) -> bool {

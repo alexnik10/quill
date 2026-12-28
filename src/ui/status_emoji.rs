@@ -84,12 +84,16 @@ impl QuillApp {
         // Each place counts its loops from its own first showing (the
         // view's head starts with its first frame on screen).
         let head = status_head(surface, owner, id);
+        let size = match surface {
+            StatusSurface::ListRow => self.shape().chat_row_name_emoji,
+            _ => STATUS_SIZE,
+        };
         let ask = ViewAsk::emoji(
             item.file_id,
             item.format,
             head,
             PlayMode::Loops(PLAY_LOOPS),
-            STATUS_SIZE,
+            size,
         );
         if may_animate && let Some(view) = self.sticker_view(ask, cx) {
             return Some(StatusGlyph::Layered(view));
@@ -138,7 +142,7 @@ impl QuillApp {
 }
 
 /// Side of the status after a sender's name.
-const STATUS_SIZE: f32 = 14.;
+pub(super) const STATUS_SIZE: f32 = 14.;
 /// tdesktop paints the name's star with alpha 115 of 255.
 const STAR_ALPHA: f32 = 115. / 255.;
 

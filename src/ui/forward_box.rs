@@ -14,6 +14,7 @@ use super::chat_row::{chat_avatar, saved_messages_avatar};
 use super::pressable::PressableDiv;
 use super::scheduled::ScheduleTarget;
 use super::shell::{DialogKind, QuillShell};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
@@ -175,6 +176,7 @@ pub(super) fn chooser_row(
             },
             id.0 as u64,
         ))
+        .debug_selector(move || format!("chooser-row-{}", id.0))
         .flex()
         .flex_none()
         .items_center()
@@ -236,7 +238,8 @@ impl QuillApp {
                     .pl(px(30.))
                     .h(px(36.))
                     .center_line(true),
-                self.chrome_metrics(),
+                &self.shape(),
+                cx.theme(),
             ))
             .child(
                 div()
@@ -315,7 +318,7 @@ impl QuillApp {
         let bar = TabBar::new("forward-folder-tabs")
             .children(tabs)
             .selected_index(selected);
-        let bar = super::chrome::list_parts::folder_tabs(bar, self.chrome_metrics())
+        let bar = super::chrome::list_parts::folder_tabs(bar, &self.shape())
             .with_size(self.control_size())
             .max_width(px(140.))
             .track_scroll(&self.share.folder_scroll)
@@ -360,10 +363,12 @@ impl QuillApp {
         let search = self.chooser_search(tr(keys::Q_OPS_SEARCH_FORWARDING_DESTINATIONS), cx);
         let mut list = div()
             .id("forward-dest-list")
+            .debug_selector(|| "forward-dest-list".into())
             .flex()
             .flex_col()
             .h(list_height(viewport))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         if rows.is_empty() {
             list = list.child(
                 div()

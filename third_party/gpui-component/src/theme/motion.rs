@@ -33,14 +33,35 @@ impl Default for MotionTokens {
                 .expect("static exit curve is valid"),
             easing_move: Easing::cubic_bezier(0.2, 0.0, 0.0, 1.0)
                 .expect("static move curve is valid"),
-            spring_control: Spring::new(Duration::from_millis(180)),
-            spring_move: Spring::new(Duration::from_millis(280))
-                .with_damping(0.85)
-                .with_epsilon(0.1),
+            spring_control: Spring::new(CONTROL),
+            spring_move: move_spring(MOVE),
             distance_short: rems(0.25),
             distance_medium: rems(0.5),
         }
     }
+}
+
+impl MotionTokens {
+    /// QUILL: the same movements, `length` times as long.
+    pub fn scaled(self, length: f32) -> Self {
+        let long = |duration: Duration| duration.mul_f32(length);
+        Self {
+            duration_fast: long(self.duration_fast),
+            duration_normal: long(self.duration_normal),
+            duration_slow: long(self.duration_slow),
+            spring_control: Spring::new(long(CONTROL)),
+            spring_move: move_spring(long(MOVE)),
+            ..self
+        }
+    }
+}
+
+/// What the springs take.
+const CONTROL: Duration = Duration::from_millis(180);
+const MOVE: Duration = Duration::from_millis(280);
+
+fn move_spring(takes: Duration) -> Spring {
+    Spring::new(takes).with_damping(0.85).with_epsilon(0.1)
 }
 
 #[cfg(test)]

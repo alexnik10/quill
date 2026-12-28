@@ -3,7 +3,114 @@
 //! of walking every topic.
 use crate::state::fetch::Fetch;
 use crate::state::*;
+use crate::telegram::envelope::TopicCursor;
 use std::collections::HashSet;
+
+/// What follows the topics held.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum MoreTopics {
+    /// Every topic is held.
+    #[default]
+    End,
+    /// The page from `cursor` has not been asked for.
+    Ready { cursor: TopicCursor },
+    /// It is in flight: only `request`'s answer or error acts.
+    Loading {
+        cursor: TopicCursor,
+        request: RequestId,
+    },
+    /// It failed: the reader asks again.
+    Failed { cursor: TopicCursor },
+}
+
+impl MoreTopics {
+    /// Where the page after the held topics starts: it moves when a page
+    /// lands.
+    pub fn cursor(&self) -> Option<TopicCursor> {
+        match self {
+            Self::End => None,
+            Self::Ready { cursor } | Self::Loading { cursor, .. } | Self::Failed { cursor } => {
+                Some(*cursor)
+            }
+        }
+    }
+
+    fn from_next(next: Option<TopicCursor>) -> Self {
+        next.map_or(Self::End, |cursor| Self::Ready { cursor })
+    }
+
+    /// The page in flight is dropped: its answer predates a change.
+    fn abandon(&mut self) {
+        if let Self::Loading { cursor, .. } = *self {
+            *self = Self::Ready { cursor };
+        }
+    }
+}
+
+/// One `getForumTopics` answer.
+#[derive(Debug, Clone, Default)]
+pub struct ForumTopicsPage {
+    pub topics: Vec<ForumTopic>,
+    /// `forumTopics.total_count`: how many the forum has, approximately.
+    pub total: i32,
+    pub next: Option<TopicCursor>,
+}
+
+/// The pages held of one forum's topics.
+#[derive(Debug, Default)]
+struct TopicList {
+    topics: Vec<ForumTopic>,
+    total: i32,
+    more: MoreTopics,
+}
+
+impl TopicList {
+    /// A first page replaces what it covers. Topics older than all of it
+    /// were loaded by later pages and stay, with their cursor, so a refetch
+    /// does not shorten a list the reader scrolled down.
+    fn refetched(held: Option<Self>, page: ForumTopicsPage) -> Self {
+        let mut list = Self {
+            more: MoreTopics::from_next(page.next.filter(|_| !page.topics.is_empty())),
+            total: page.total,
+            topics: page.topics,
+        };
+        let Some(mut held) = held else { return list };
+        // A first page with the whole forum drops what else was held, so a
+        // topic deleted elsewhere leaves.
+        if usize::try_from(list.total).is_ok_and(|total| list.topics.len() >= total) {
+            return list;
+        }
+        let Some(oldest) = list.topics.iter().map(|topic| topic.order).min() else {
+            return list;
+        };
+        let shown: HashSet<i32> = list.topics.iter().map(|t| t.forum_topic_id).collect();
+        held.topics
+            .retain(|t| t.order < oldest && !shown.contains(&t.forum_topic_id));
+        if !held.topics.is_empty() {
+            held.more.abandon();
+            list.more = held.more;
+            list.topics.append(&mut held.topics);
+        }
+        list
+    }
+
+    /// A later page. A topic already held was kept current by its updates
+    /// and is not replaced.
+    fn append(&mut self, asked: TopicCursor, page: ForumTopicsPage) {
+        let held: HashSet<i32> = self.topics.iter().map(|t| t.forum_topic_id).collect();
+        // An empty page, or a cursor that did not move, is the end.
+        let next = page
+            .next
+            .filter(|next| *next != asked && !page.topics.is_empty());
+        self.more = MoreTopics::from_next(next);
+        self.total = page.total;
+        self.topics.extend(
+            page.topics
+                .into_iter()
+                .filter(|t| !held.contains(&t.forum_topic_id)),
+        );
+    }
+}
 
 /// Each forum's topic list as one value: not asked, in flight, answered or
 /// failed (the previous answer stays while a refetch runs or fails). The
@@ -11,7 +118,7 @@ use std::collections::HashSet;
 /// asked again.
 #[derive(Debug, Default)]
 pub struct ForumTopicsMap {
-    lists: HashMap<i64, Fetch<Vec<ForumTopic>>>,
+    lists: HashMap<i64, Fetch<TopicList>>,
     unread: HashMap<i64, i32>,
     /// Topics that changed while their `getForumTopic` was out: the answer
     /// may predate the change, so they are asked once more.
@@ -22,12 +129,66 @@ impl ForumTopicsMap {
     /// The topics held for `chat_id` (the last answer, also while a
     /// refetch runs or after one failed).
     pub fn get(&self, chat_id: &i64) -> Option<&Vec<ForumTopic>> {
+        self.list(chat_id).map(|list| &list.topics)
+    }
+
+    fn list(&self, chat_id: &i64) -> Option<&TopicList> {
         self.lists.get(chat_id).and_then(Fetch::data)
+    }
+
+    /// How many topics the forum has: those held once every one is, else the
+    /// last answer's approximate `total_count`, never fewer than are held.
+    pub fn total(&self, chat_id: i64) -> usize {
+        self.list(&chat_id).map_or(0, |list| {
+            if list.more == MoreTopics::End {
+                return list.topics.len();
+            }
+            usize::try_from(list.total)
+                .unwrap_or(0)
+                .max(list.topics.len())
+        })
+    }
+
+    /// The pages after the ones held.
+    pub fn more(&self, chat_id: i64) -> MoreTopics {
+        self.list(&chat_id)
+            .map_or(MoreTopics::End, |list| list.more.clone())
+    }
+
+    /// The cursor the next page would be asked from: not while one is in
+    /// flight, nor while the first page is being fetched again.
+    pub fn next_page(&self, chat_id: i64) -> Option<TopicCursor> {
+        let fetch = self.lists.get(&chat_id)?;
+        if fetch.is_loading() || fetch.is_outdated() {
+            return None;
+        }
+        match fetch.data()?.more {
+            MoreTopics::Ready { cursor } | MoreTopics::Failed { cursor } => Some(cursor),
+            MoreTopics::End | MoreTopics::Loading { .. } => None,
+        }
+    }
+
+    /// The page from [`Self::next_page`] goes out as `request`.
+    pub fn begin_page(&mut self, chat_id: i64, request: RequestId) {
+        if let Some(cursor) = self.next_page(chat_id)
+            && let Some(list) = self.lists.get_mut(&chat_id).and_then(Fetch::data_mut)
+        {
+            list.more = MoreTopics::Loading { cursor, request };
+        }
+    }
+
+    /// The page from [`Self::next_page`] never left.
+    pub fn fail_page(&mut self, chat_id: i64) {
+        if let Some(cursor) = self.next_page(chat_id)
+            && let Some(list) = self.lists.get_mut(&chat_id).and_then(Fetch::data_mut)
+        {
+            list.more = MoreTopics::Failed { cursor };
+        }
     }
 
     /// Topics are held for `chat_id`.
     pub fn contains_key(&self, chat_id: &i64) -> bool {
-        self.get(chat_id).is_some()
+        self.list(chat_id).is_some()
     }
 
     /// The forums whose topics are held.
@@ -40,12 +201,16 @@ impl ForumTopicsMap {
 
     /// The topic lists held, one per forum.
     pub fn values(&self) -> impl Iterator<Item = &Vec<ForumTopic>> {
-        self.lists.values().filter_map(Fetch::data)
+        self.lists
+            .values()
+            .filter_map(Fetch::data)
+            .map(|list| &list.topics)
     }
 
-    /// The first page was asked for (answered, in flight or failed).
+    /// The first page was asked for (answered, in flight or failed) and
+    /// no change has outdated it since.
     pub fn asked(&self, chat_id: i64) -> bool {
-        self.lists.get(&chat_id).is_some_and(|list| !list.is_idle())
+        !self.wants_fetch(chat_id)
     }
 
     /// The request for `chat_id`'s topics failed.
@@ -67,6 +232,9 @@ impl ForumTopicsMap {
     pub fn outdate(&mut self, chat_id: i64) {
         if let Some(list) = self.lists.get_mut(&chat_id) {
             list.outdate();
+            if let Some(held) = list.data_mut() {
+                held.more.abandon();
+            }
         }
     }
 
@@ -75,25 +243,39 @@ impl ForumTopicsMap {
         self.lists.get(&chat_id).is_none_or(Fetch::wants_fetch)
     }
 
-    /// `request` answered with `chat_id`'s first page: only the ask that
-    /// waits for it takes it.
+    /// `request` answered with a page of `chat_id`'s topics: the first page
+    /// or the next one, whichever waits for it.
     pub fn answered(
         &mut self,
         chat_id: i64,
         request: Option<RequestId>,
-        topics: Vec<ForumTopic>,
+        page: ForumTopicsPage,
     ) -> bool {
-        let unread = counted_unread(&topics);
         // An ask other than the one waited for, or one a change outdated or
         // a reset forgot, is stale and lands nowhere.
-        let Some(list) = self.lists.get_mut(&chat_id) else {
+        let Some(fetch) = self.lists.get_mut(&chat_id) else {
             return false;
         };
-        let taken = list.answered(request, topics);
-        if taken {
+        if request.is_some_and(|request| fetch.waits_for(request)) {
+            let held = fetch.take_data();
+            fetch.pushed(TopicList::refetched(held, page));
+        } else {
+            let Some(list) = fetch.data_mut() else {
+                return false;
+            };
+            match list.more {
+                MoreTopics::Loading {
+                    cursor,
+                    request: asked,
+                } if Some(asked) == request => list.append(cursor, page),
+                _ => return false,
+            }
+        }
+        if let Some(topics) = self.get(&chat_id) {
+            let unread = counted_unread(topics);
             self.unread.insert(chat_id, unread);
         }
-        taken
+        true
     }
 
     /// `request` was refused: only the ask that waits for it fails.
@@ -106,9 +288,40 @@ impl ForumTopicsMap {
         // Only the ask in flight fails: another ask's refusal, an outdated
         // one's, or one against a list that is loaded or never asked is
         // stale and changes nothing.
-        self.lists
-            .get_mut(&chat_id)
-            .is_some_and(|list| list.failed(request, error, false))
+        let Some(fetch) = self.lists.get_mut(&chat_id) else {
+            return false;
+        };
+        if fetch.failed(request, error, false) {
+            return true;
+        }
+        let Some(list) = fetch.data_mut() else {
+            return false;
+        };
+        match list.more {
+            MoreTopics::Loading {
+                cursor,
+                request: asked,
+            } if Some(asked) == request => {
+                list.more = MoreTopics::Failed { cursor };
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// `forum_topic_id` was deleted: it goes now, so a later page's topics
+    /// held past a refetch never keep it.
+    pub fn forget_topic(&mut self, chat_id: i64, forum_topic_id: i32) {
+        let Some(list) = self.lists.get_mut(&chat_id).and_then(Fetch::data_mut) else {
+            return;
+        };
+        let held = list.topics.len();
+        list.topics.retain(|t| t.forum_topic_id != forum_topic_id);
+        if list.topics.len() < held {
+            list.total = list.total.saturating_sub(1);
+            let unread = counted_unread(&list.topics);
+            self.unread.insert(chat_id, unread);
+        }
     }
 
     /// A failed ask for `chat_id` is forgotten (the held list, if any,
@@ -128,7 +341,11 @@ impl ForumTopicsMap {
     #[cfg(any(test, feature = "demo-capture"))]
     pub fn insert(&mut self, chat_id: i64, topics: Vec<ForumTopic>) {
         self.unread.insert(chat_id, counted_unread(&topics));
-        self.lists.entry(chat_id).or_default().pushed(topics);
+        self.lists.entry(chat_id).or_default().pushed(TopicList {
+            total: i32::try_from(topics.len()).unwrap_or(i32::MAX),
+            topics,
+            more: MoreTopics::End,
+        });
     }
 
     /// Forget `chat_id`'s list, asked or not: the chat list asks again.
@@ -150,7 +367,7 @@ impl ForumTopicsMap {
         chat_id: i64,
         change: impl FnOnce(&mut Vec<ForumTopic>) -> R,
     ) -> Option<R> {
-        let topics = self.lists.get_mut(&chat_id)?.data_mut()?;
+        let topics = &mut self.lists.get_mut(&chat_id)?.data_mut()?.topics;
         let result = change(topics);
         self.unread.insert(chat_id, counted_unread(topics));
         Some(result)
@@ -235,7 +452,7 @@ mod tests {
         assert!(!map.asked(5) && !map.failed(5) && !map.contains_key(&5));
         map.begin_with(5, RequestId(1));
         assert!(map.asked(5) && !map.failed(5) && !map.contains_key(&5));
-        assert!(map.answered(5, Some(RequestId(1)), Vec::new()));
+        assert!(map.answered(5, Some(RequestId(1)), ForumTopicsPage::default()));
         assert!(map.asked(5) && map.contains_key(&5));
         // A failed refetch keeps the answer and does not ask again.
         map.begin_with(5, RequestId(2));

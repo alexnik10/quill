@@ -2,12 +2,15 @@ mod button;
 mod button_group;
 mod button_icon;
 mod dropdown_button;
+mod foot;
 mod toggle;
 
 pub use button::*;
 pub use button_group::*;
 pub(crate) use button_icon::*;
 pub use dropdown_button::*;
+pub(crate) use foot::dialog_foot;
+use foot::{in_foot, word_at_foot};
 pub use toggle::*;
 
 /// Reads the start/end corners and edges a group assigns to its children as

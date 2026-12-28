@@ -19,7 +19,7 @@ use std::sync::atomic::AtomicU64;
 
 const OPEN: ChatId = ChatId(11);
 
-const RICH: &str = r#"{"@type":"draftMessage","reply_to":null,"date":1700000000,"content":{"@type":"draftMessageContentRichMessage","message":{"@type":"richMessage","is_rtl":false,"is_full":true,"blocks":[{"@type":"pageBlockSectionHeading","size":1,"text":{"@type":"richTextPlain","text":"Plan"}},{"@type":"pageBlockParagraph","text":{"@type":"richTextBold","text":{"@type":"richTextPlain","text":"ship it"}}}]}},"effect_id":"0","suggested_post_info":null}"#;
+pub(in crate::ui) const RICH: &str = r#"{"@type":"draftMessage","reply_to":null,"date":1700000000,"content":{"@type":"draftMessageContentRichMessage","message":{"@type":"richMessage","is_rtl":false,"is_full":true,"blocks":[{"@type":"pageBlockSectionHeading","size":1,"text":{"@type":"richTextPlain","text":"Plan"}},{"@type":"pageBlockParagraph","text":{"@type":"richTextBold","text":{"@type":"richTextPlain","text":"ship it"}}}]}},"effect_id":"0","suggested_post_info":null}"#;
 
 fn new_app(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
     cx.update(gpui_kit::init);

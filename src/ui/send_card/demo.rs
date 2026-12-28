@@ -110,7 +110,7 @@ impl QuillApp {
                     app.update_pending_send(|send| send.caption_above = true);
                 }
                 "hd" => {
-                    app.update_pending_send(|send| send.hd_photos = true);
+                    app.update_pending_send(|send| send.hd_photos = Some(true));
                 }
                 "timer" => {
                     app.update_pending_send(|send| {

@@ -55,6 +55,9 @@ pub(super) enum StickerSource {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum PanelCell {
     Emoji(SharedString),
+    /// A standard reaction in a reaction selector, by TDLib's name for it:
+    /// it draws Telegram's picture.
+    Reaction(SharedString),
     /// A custom emoji from a pack (or recent custom emoji).
     Custom {
         source: StickerSource,
@@ -110,6 +113,8 @@ pub(super) struct PanelKey {
     premium: bool,
     category: Option<quill::telegram::EmojiCategorySource>,
     unicode_only: bool,
+    /// The cells in a row of emoji, which the panel's width decides.
+    emoji_cells: usize,
 }
 
 /// The message the panel is choosing a reaction for (Telegram Desktop's
@@ -234,6 +239,8 @@ fn push_grid(
 /// One section per installed custom emoji pack. With `matches` (a search),
 /// only emoji whose associated emoji matched, and only loaded packs.
 fn push_custom_packs(
+    // Cells in a row.
+    in_row: usize,
     rows: &mut Vec<PanelRow>,
     sections: &mut Vec<PanelSection>,
     session: &quill::state::Session,
@@ -275,7 +282,7 @@ fn push_custom_packs(
             label: title,
             set_id: Some(set.id),
         });
-        push_grid(rows, cells, EMOJI_COLS, false);
+        push_grid(rows, cells, in_row, false);
     }
 }
 
@@ -429,6 +436,7 @@ impl QuillApp {
             premium: self.session().is_some_and(|s| s.my_is_premium()),
             category: self.pickers.media_panel.category.clone(),
             unicode_only: self.group_title_emoji_active(),
+            emoji_cells: self.emoji_cells(),
         };
         self.sync_media_panel_search(&query);
         if self.pickers.media_panel.key.as_ref() == Some(&key) {
@@ -535,7 +543,7 @@ impl QuillApp {
                     }
                 }
             }
-            push_grid(&mut rows, cells, EMOJI_COLS, false);
+            push_grid(&mut rows, cells, self.emoji_cells(), false);
             return (rows, sections);
         }
         // A chat title takes standard emoji only (tdesktop `PeerTitle`).
@@ -566,7 +574,11 @@ impl QuillApp {
                     .iter()
                     .take(quill::emoji_catalog::RECENT_LIMIT)
                     .map(|emoji| PanelCell::Emoji(SharedString::from(emoji.clone())))
-                    .chain(custom.take(if unicode_only { 0 } else { EMOJI_COLS * 2 }))
+                    .chain(custom.take(if unicode_only {
+                        0
+                    } else {
+                        self.emoji_cells() * 2
+                    }))
                     .collect()
             })
             .unwrap_or_default();
@@ -580,7 +592,7 @@ impl QuillApp {
                 label: tr(keys::Q_MISC_RECENTLY_USED).into(),
                 set_id: None,
             });
-            push_grid(&mut rows, recent, EMOJI_COLS, false);
+            push_grid(&mut rows, recent, self.emoji_cells(), false);
         }
         for category in CATEGORIES {
             sections.push(PanelSection {
@@ -597,13 +609,13 @@ impl QuillApp {
                 catalog()
                     .filter(|entry| entry.category == *category && !has_skin_tone(entry.emoji))
                     .map(|entry| PanelCell::Emoji(SharedString::new_static(entry.emoji))),
-                EMOJI_COLS,
+                self.emoji_cells(),
                 false,
             );
         }
         // Custom emoji packs after the standard emoji.
         if let Some(session) = session.filter(|_| !unicode_only) {
-            push_custom_packs(&mut rows, &mut sections, session, None);
+            push_custom_packs(self.emoji_cells(), &mut rows, &mut sections, session, None);
         }
         (rows, sections)
     }
@@ -637,7 +649,7 @@ impl QuillApp {
                         source: StickerSource::Found,
                         ix,
                     }),
-                STICKER_COLS,
+                self.sticker_cells(),
                 true,
             );
             return (rows, sections);
@@ -672,9 +684,9 @@ impl QuillApp {
                 &mut rows,
                 (0..len)
                     .filter(|ix| self.sticker_listed(source, *ix))
-                    .take(STICKER_COLS * 4)
+                    .take(self.sticker_cells() * 4)
                     .map(|ix| PanelCell::Sticker { source, ix }),
-                STICKER_COLS,
+                self.sticker_cells(),
                 true,
             );
         }
@@ -702,14 +714,14 @@ impl QuillApp {
                             source: StickerSource::Set(set.id),
                             ix,
                         }),
-                    STICKER_COLS,
+                    self.sticker_cells(),
                     true,
                 ),
                 None => push_grid(
                     &mut rows,
                     (0..set.size.max(1) as usize)
                         .map(|_| PanelCell::Placeholder { set_id: set.id }),
-                    STICKER_COLS,
+                    self.sticker_cells(),
                     true,
                 ),
             }
@@ -747,6 +759,13 @@ impl QuillApp {
                     let id = (ix * 16 + col) as u64;
                     line = line.child(match cell {
                         PanelCell::Emoji(emoji) => self.emoji_cell(id, emoji, cx),
+                        PanelCell::Reaction(name) => {
+                            // Before a layout only the rows that fit count,
+                            // so that no other asks for its file.
+                            let fits = (PANEL_HEIGHT / EMOJI_CELL) as usize;
+                            let on_screen = self.pickers.media_panel.on_screen.shows(ix, fits);
+                            self.reaction_emoji_cell(id, &name, on_screen, cx)
+                        }
                         PanelCell::Custom {
                             source,
                             ix: item_ix,
@@ -888,6 +907,9 @@ pub(super) enum OnScreenRows {
     /// still animates.
     #[default]
     Unknown,
+    /// As `Unknown`, after the list was scrolled to a row, `first`, that it
+    /// has not laid out yet.
+    Unlaid { first: usize },
     /// Rows from `first` up to (not including) `end`; `None` when the
     /// list stopped laying out before reaching the viewport's bottom.
     Range { first: usize, end: Option<usize> },
@@ -897,8 +919,18 @@ impl OnScreenRows {
     /// Overdraw rows the list built beyond the viewport do not count.
     pub(super) fn contains(&self, ix: usize) -> bool {
         match *self {
-            OnScreenRows::Unknown => true,
+            OnScreenRows::Unknown | OnScreenRows::Unlaid { .. } => true,
             OnScreenRows::Range { first, end } => ix >= first && end.is_none_or(|end| ix < end),
+        }
+    }
+
+    /// [`Self::contains`], counting only the `fits` rows from the list's top
+    /// while nothing is laid out.
+    pub(super) fn shows(&self, ix: usize, fits: usize) -> bool {
+        match *self {
+            OnScreenRows::Unknown => ix < fits,
+            OnScreenRows::Unlaid { first } => ix >= first && ix - first < fits,
+            OnScreenRows::Range { .. } => self.contains(ix),
         }
     }
 }
@@ -918,7 +950,8 @@ pub(super) fn on_screen_rows(list: &ListState, rows: usize) -> OnScreenRows {
             }
             Some(false) => ix += 1,
             // Not laid out: unknown from here on, so visible.
-            None if ix == first => return OnScreenRows::Unknown,
+            None if ix == first && first == 0 => return OnScreenRows::Unknown,
+            None if ix == first => return OnScreenRows::Unlaid { first },
             None => break,
         }
     }
@@ -957,6 +990,7 @@ mod status_menu;
 mod status_tests;
 pub(in crate::ui) use status_menu::with_status_item;
 mod status_time_box;
+mod width;
 pub(in crate::ui) use custom_emoji_cell::section_chip;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]

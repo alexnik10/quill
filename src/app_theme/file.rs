@@ -13,6 +13,7 @@
 
 use super::keys::PaletteKey;
 use super::palette::{Palette, ThemeBackground, hex_string, parse_hex};
+use crate::name_value::{PairError, Rules, Uncommented};
 use std::io::Read;
 
 /// tdesktop `kThemeFileSizeLimit`.
@@ -220,34 +221,6 @@ impl ThemeFile {
     }
 }
 
-/// tdesktop `base::parse::stripComments`: `//` to the end of the line and
-/// `/* … */` removed (a comment start inside a value cannot happen: values
-/// are names and hex).
-fn strip_comments(text: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(text.len());
-    let mut i = 0;
-    while let Some(rest) = text.get(i..)
-        && let Some(&byte) = rest.first()
-    {
-        if rest.starts_with(b"//") {
-            while text.get(i).is_some_and(|b| *b != b'\n') {
-                i += 1;
-            }
-        } else if rest.starts_with(b"/*") {
-            i += 2;
-            while i < text.len() && !text.get(i..).unwrap_or_default().starts_with(b"*/") {
-                i += 1;
-            }
-            i = (i + 2).min(text.len());
-            out.push(b' ');
-        } else {
-            out.push(byte);
-            i += 1;
-        }
-    }
-    out
-}
-
 fn is_name_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
@@ -258,60 +231,33 @@ pub fn parse_palette(text: &[u8]) -> Result<Vec<(String, String)>, ThemeFileErro
     if text.len() > SCHEME_LIMIT {
         return Err(ThemeFileError::TooLarge);
     }
-    let data = strip_comments(text);
-    let mut at = 0;
-    let skip = |at: &mut usize| {
-        while data.get(*at).is_some_and(u8::is_ascii_whitespace) {
-            *at += 1;
-        }
-        *at < data.len()
+    let rules = Rules {
+        name_byte: is_name_byte,
+        quotes: false,
     };
-    let read_name = |at: &mut usize| {
-        let start = *at;
-        while data.get(*at).copied().is_some_and(is_name_byte) {
-            *at += 1;
-        }
-        String::from_utf8_lossy(data.get(start..*at).unwrap_or_default()).into_owned()
-    };
-    let mut out = Vec::new();
-    loop {
-        if !skip(&mut at) {
-            return Ok(out);
-        }
-        let name = read_name(&mut at);
-        if name.is_empty() {
-            return Err(ThemeFileError::BadPalette(
-                "expected a key name".to_string(),
-            ));
-        }
-        if !skip(&mut at) || data.get(at) != Some(&b':') {
-            return Err(ThemeFileError::BadPalette(format!(
-                "expected ':' after {name}"
-            )));
-        }
-        at += 1;
-        if !skip(&mut at) {
-            return Err(ThemeFileError::BadPalette(format!("no value for {name}")));
-        }
-        let hash = data.get(at) == Some(&b'#');
-        if hash {
-            at += 1;
-        }
-        let value = read_name(&mut at);
-        if value.is_empty() {
-            return Err(ThemeFileError::BadPalette(format!(
-                "expected a color for {name}"
-            )));
-        }
-        if !skip(&mut at) || data.get(at) != Some(&b';') {
-            return Err(ThemeFileError::BadPalette(format!(
-                "expected ';' after {name}"
-            )));
-        }
-        at += 1;
-        let value = if hash { format!("#{value}") } else { value };
-        out.push((name, value));
-    }
+    let broken = |why: String| ThemeFileError::BadPalette(why);
+    Uncommented::new(text, rules)
+        .pairs(rules)
+        .map(|pair| {
+            let pair = pair.map_err(|error| {
+                broken(match error {
+                    PairError::NoName { .. } => "expected a key name".to_string(),
+                    PairError::NoColon { name, .. } => format!("expected ':' after {name}"),
+                    PairError::NoValue { name, .. } => format!("no value for {name}"),
+                    PairError::NoEnd { name, .. } => format!("expected ';' after {name}"),
+                })
+            })?;
+            let name = String::from_utf8_lossy(pair.name).into_owned();
+            let word = pair.value.strip_prefix(b"#").unwrap_or(pair.value);
+            if !word.first().copied().is_some_and(is_name_byte) {
+                return Err(broken(format!("expected a color for {name}")));
+            }
+            if !word.iter().copied().all(is_name_byte) {
+                return Err(broken(format!("expected ';' after {name}")));
+            }
+            Ok((name, String::from_utf8_lossy(pair.value).into_owned()))
+        })
+        .collect()
 }
 
 fn u16_at(data: &[u8], at: usize) -> Option<usize> {

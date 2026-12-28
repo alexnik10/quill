@@ -22,10 +22,10 @@ use quill::ids::ChatId;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const TILE: (i64, i64) = (11, 204);
+pub(super) const TILE: (i64, i64) = (11, 204);
 const ROUND: (i64, i64) = (11, 611);
 
-fn new_app(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
+pub(super) fn new_app(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestContext) {
     new_app_sized(cx, 900.)
 }
 
@@ -52,14 +52,14 @@ fn new_app_sized(cx: &mut TestAppContext, height: f32) -> (Entity<QuillApp>, Vis
     (app, vcx)
 }
 
-fn settle(vcx: &mut VisualTestContext) {
+pub(super) fn settle(vcx: &mut VisualTestContext) {
     for _ in 0..4 {
         vcx.update(|window, _| window.refresh());
         vcx.run_until_parked();
     }
 }
 
-fn ready_script() -> Rc<RefCell<Script>> {
+pub(super) fn ready_script() -> Rc<RefCell<Script>> {
     Rc::new(RefCell::new(Script {
         ready: true,
         picture: true,

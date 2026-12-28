@@ -18,6 +18,16 @@ pub(crate) struct SearchUi {
     pub(super) channels_expanded: bool,
     /// Sideways scroll of the tab strip.
     pub(super) tabs_scroll: ScrollHandle,
+    /// Last `(active_tab, tab_count, rtl, strip_width, control_size)` revealed in `tabs_scroll`.
+    pub(super) tabs_revealed: std::cell::Cell<
+        Option<(
+            quill::search_tabs::SearchTab,
+            usize,
+            bool,
+            i32,
+            gpui_kit::component::Size,
+        )>,
+    >,
     /// Vertical scroll of the results under the strip (infinite paging).
     pub(super) results_scroll: ScrollHandle,
     /// The search epoch (`search.epoch`) the results scroll was last reset for.
@@ -35,6 +45,9 @@ pub(crate) struct SearchUi {
     pub(super) debounce: Debounce,
     /// The chat-list field's focus fade and close-button slide.
     pub(super) field_motion: FieldMotion,
+    /// Last shown confirmation prompt, kept so the dialog's closing animation
+    /// keeps the same question after `session.search.search.confirm` clears.
+    pub(super) last_confirm: Option<quill::state::SearchConfirm>,
 }
 
 /// The pending commit of a typed query. The driver's token still decides
@@ -64,6 +77,7 @@ impl SearchUi {
             member_input: member_search_input,
             channels_expanded: false,
             tabs_scroll: ScrollHandle::new(),
+            tabs_revealed: std::cell::Cell::new(None),
             results_scroll: ScrollHandle::new(),
             seen_epoch: std::cell::Cell::new(0),
             top_scroll: ScrollHandle::new(),
@@ -74,6 +88,7 @@ impl SearchUi {
                 chat: Task::ready(()),
             },
             field_motion: Default::default(),
+            last_confirm: None,
         }
     }
 }
@@ -85,7 +100,7 @@ impl super::on_screen::Farewell for SearchUi {
     fn farewell(
         app: &mut super::app::QuillApp,
         _window: &mut Window,
-        _cx: &mut Context<super::app::QuillApp>,
+        cx: &mut Context<super::app::QuillApp>,
     ) {
         // The in-chat bar closes with the screen, and its typed query
         // waiting out the quiet window goes with it: back on this account
@@ -94,5 +109,33 @@ impl super::on_screen::Farewell for SearchUi {
             session.clear_date_jump_ui(None);
             session.close_chat_search();
         }
+        app.search_ui.last_confirm = None;
+        app.dismiss_search_confirm(cx);
+    }
+}
+
+impl super::app::QuillApp {
+    /// Frame upkeep: another topic was picked, and the search of the one
+    /// left closes with it.
+    pub(super) fn close_search_of_left_topic(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self
+            .session()
+            .is_some_and(|session| session.chat_search_left_its_topic())
+        {
+            return;
+        }
+        if let Some(live) = self.live.as_mut() {
+            live.driver.close_chat_search();
+        } else if let Some(session) = self.demo_session.as_mut() {
+            session.close_chat_search();
+        }
+        self.search_ui
+            .chat_input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
     }
 }

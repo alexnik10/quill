@@ -96,6 +96,17 @@ pub enum GroupConfirmAction {
         chat_id: ChatId,
         user_id: i64,
     },
+    /// "Edit group" holds unsaved changes and the step taken would close it.
+    DiscardGroupEdit(LeaveGroupEdit),
+}
+
+/// Where a step that closes "Edit group" goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeaveGroupEdit {
+    Mention { user_id: i64 },
+    SearchMessages { user_id: i64 },
+    Affiliate { chat_id: ChatId },
+    Community { community_id: i64 },
 }
 
 /// The open confirm box. Each action carries its own target.

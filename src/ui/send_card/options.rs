@@ -20,7 +20,7 @@ use quill::telegram::requests::SelfDestructSend;
 
 /// How the photos and videos of the tray go out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Quality {
+pub(in crate::ui) enum Quality {
     /// Photos and videos, compressed by Telegram.
     Compressed,
     /// tdesktop "High Quality": big photos keep more of their size.
@@ -96,7 +96,7 @@ impl QuillApp {
 
     /// The quality in effect and the ones on offer; `None` for a tray with
     /// no photo or video file to choose it for.
-    pub(super) fn send_card_quality(&self) -> Option<(Quality, &'static [Quality])> {
+    pub(in crate::ui) fn send_card_quality(&self) -> Option<(Quality, &'static [Quality])> {
         let tray = self.pending_attachments();
         if !ComposerAttachment::can_send_as_files(tray) {
             return None;
@@ -107,7 +107,7 @@ impl QuillApp {
             .all(|attachment| attachment.kind == AttachmentKind::Document);
         let current = if as_files {
             Quality::File
-        } else if self.pending_send().hd_photos && offered.contains(&Quality::Hd) {
+        } else if self.tray_hd_photos() && offered.contains(&Quality::Hd) {
             Quality::Hd
         } else {
             Quality::Compressed
@@ -123,7 +123,11 @@ impl QuillApp {
         }
     }
 
-    pub(super) fn set_send_card_quality(&mut self, quality: Quality, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn set_send_card_quality(
+        &mut self,
+        quality: Quality,
+        cx: &mut Context<Self>,
+    ) {
         let was_files = self
             .pending_attachments()
             .iter()
@@ -138,7 +142,7 @@ impl QuillApp {
             self.check_tray_videos(cx);
         }
         if !files {
-            self.update_pending_send(|send| send.hd_photos = quality == Quality::Hd);
+            self.update_pending_send(|send| send.hd_photos = Some(quality == Quality::Hd));
         }
         cx.notify();
     }

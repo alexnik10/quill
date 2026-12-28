@@ -3,6 +3,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::*;
@@ -263,6 +264,7 @@ impl QuillApp {
             .items_center()
             .justify_center()
             .overflow_y_scroll()
+            .with_scrollbar()
             .p_6()
             .bg(cx.theme().background)
             .child(card)

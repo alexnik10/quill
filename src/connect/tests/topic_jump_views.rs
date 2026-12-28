@@ -4,6 +4,7 @@
 //! missing message and a late answer.
 use super::super::*;
 use super::*;
+use crate::connect::ChatSearchQueryOutcome;
 use crate::diagnostics::{DiagnosticSink, MemorySink};
 use crate::ids::{ChatId, MessageId};
 use crate::platform::MemorySecretStore;
@@ -800,4 +801,239 @@ fn a_topic_without_marks_has_no_corner_count() {
     );
     s.open(Some(7));
     assert_eq!(s.driver.session.corner_counts(CHAT), (0, 0, 0));
+}
+
+/// Issue 1689: the in-chat search names the conversation on screen, a comment
+/// thread and a Saved Messages sublist as much as a forum topic.
+#[test]
+fn a_search_names_the_thread_or_sublist_it_was_opened_in() {
+    let search_topic = |s: &mut Server| {
+        assert!(s.driver.open_chat_search().unwrap());
+        let ChatSearchQueryOutcome::Debounced { token } =
+            s.driver.set_chat_search_query("m").unwrap()
+        else {
+            panic!("a typed query waits");
+        };
+        s.driver.commit_debounced_chat_search(token).unwrap();
+        s.recorder
+            .snapshot()
+            .iter()
+            .rev()
+            .filter_map(|raw| serde_json::from_str::<Value>(raw).ok())
+            .find(|ask| ask["@type"] == "searchChatMessages" && ask["query"] == "m")
+            .map(|ask| ask["topic_id"].clone())
+    };
+    let rows = (500..510)
+        .map(|id| {
+            (
+                id,
+                json!({"@type": "messageTopicThread", "message_thread_id": 500}),
+            )
+        })
+        .collect();
+    let mut s = Server::supergroup(false, false, false, rows);
+    s.open(None);
+    s.driver.open_thread(CHAT, MessageId(500)).unwrap();
+    let ask = s.recorder.snapshot().last().unwrap().clone();
+    let ask: Value = serde_json::from_str(&ask).unwrap();
+    let root = s.message(500).unwrap();
+    s.ingest(
+        &json!({"@type": "messageThreadInfo", "@extra": ask["@extra"], "chat_id": CHAT.0,
+        "message_thread_id": 500, "messages": [root],
+        "reply_info": {"@type": "messageReplyInfo", "reply_count": 9,
+            "last_read_inbox_message_id": 509, "last_message_id": 509}}),
+    );
+    s.driver.start_thread_in_open_chat().unwrap();
+    s.serve();
+    let asked = search_topic(&mut s).expect("a search went out");
+    assert_eq!(asked["@type"], "messageTopicThread", "{asked}");
+
+    let rows = (1..5)
+        .map(|id| {
+            let topic =
+                json!({"@type": "messageTopicSavedMessages", "saved_messages_topic_id": 77});
+            (id, topic)
+        })
+        .collect();
+    let mut s = Server::new(ME, rows);
+    s.ingest(&json!({"@type": "updateOption", "name": "my_id",
+        "value": {"@type": "optionValueInteger", "value": ME.to_string()}}));
+    s.ingest(
+        &json!({"@type": "updateNewChat", "chat": {"id": ME, "title": "Me",
+        "type": {"@type": "chatTypePrivate", "user_id": ME}, "unread_count": 0}}),
+    );
+    s.open(None);
+    s.driver.open_saved_sublist(77).unwrap();
+    s.serve();
+    let asked = search_topic(&mut s).expect("a search went out");
+    assert_eq!(asked["saved_messages_topic_id"], 77, "{asked}");
+}
+
+/// Issue 1689: a day picked from a comment thread's search stays in the
+/// thread, though `getChatMessageByDate` answers from the whole chat.
+#[test]
+fn a_date_picked_in_a_thread_stays_in_the_thread() {
+    let thread = json!({"@type": "messageTopicThread", "message_thread_id": 500});
+    let rows: Vec<Row> = std::iter::once((500, thread.clone()))
+        .chain((1_000..1_100).map(|id| (id, thread.clone())))
+        .chain((3_000..3_100).map(|id| (id, Value::Null)))
+        .collect();
+    let mut s = Server::supergroup(false, false, false, rows);
+    s.open(None);
+    s.driver.open_thread(CHAT, MessageId(500)).unwrap();
+    let ask = s.recorder.snapshot().last().unwrap().clone();
+    let ask: Value = serde_json::from_str(&ask).unwrap();
+    let root = s.message(500).unwrap();
+    s.ingest(
+        &json!({"@type": "messageThreadInfo", "@extra": ask["@extra"], "chat_id": CHAT.0,
+        "message_thread_id": 500, "messages": [root],
+        "reply_info": {"@type": "messageReplyInfo", "reply_count": 100,
+            "last_read_inbox_message_id": 1_099, "last_message_id": 1_099}}),
+    );
+    s.driver.start_thread_in_open_chat().unwrap();
+    s.serve();
+    s.driver
+        .jump_to_message_with(MessageId(3_001), crate::state::DateJumpMode::Next)
+        .unwrap();
+    s.serve();
+    assert!(s.driver.session.thread_for_chat(CHAT).is_some(), "stays");
+}
+
+/// Issue 1689: the calendar of a Saved Messages sublist counts its days,
+/// and a day picked there stays in it.
+#[test]
+fn a_sublists_calendar_and_date_are_its_own() {
+    let topic = json!({"@type": "messageTopicSavedMessages", "saved_messages_topic_id": 77});
+    let rows: Vec<Row> = (1_000..1_100)
+        .chain(4_000..4_100)
+        .map(|id| (id, topic.clone()))
+        .chain((3_000..3_100).map(|id| (id, Value::Null)))
+        .collect();
+    let mut s = Server::new(ME, rows);
+    s.ingest(&json!({"@type": "updateOption", "name": "my_id",
+        "value": {"@type": "optionValueInteger", "value": ME.to_string()}}));
+    s.ingest(
+        &json!({"@type": "updateNewChat", "chat": {"id": ME, "title": "Me",
+        "type": {"@type": "chatTypePrivate", "user_id": ME}, "unread_count": 0}}),
+    );
+    s.open(None);
+    s.driver.open_saved_sublist(77).unwrap();
+    s.serve();
+    // Days are only counted for a media tab of the search.
+    assert!(s.driver.open_chat_search().unwrap());
+    s.driver
+        .set_chat_search_media(crate::search_filters::SearchMediaKind::Photos)
+        .unwrap();
+    s.driver.open_history_calendar().unwrap();
+    let asked = s
+        .recorder
+        .snapshot()
+        .iter()
+        .filter_map(|raw| serde_json::from_str::<Value>(raw).ok())
+        .find(|ask| ask["@type"] == "getChatMessageCalendar")
+        .expect("the calendar is asked for");
+    assert_eq!(asked["topic_id"]["saved_messages_topic_id"], 77, "{asked}");
+    s.driver.close_history_calendar();
+    s.served = s.recorder.snapshot().len();
+    s.driver
+        .jump_to_message_with(MessageId(3_050), crate::state::DateJumpMode::Next)
+        .unwrap();
+    s.serve();
+    assert!(s.driver.session.threads.saved.sublist.is_some(), "stays");
+    // The message found is of another topic: the sublist's next one.
+    let jump = s.driver.session.search.chat_search.jump;
+    assert!(jump.is_ready_at(MessageId(4_000)), "{jump:?}");
+}
+
+/// Types `query` in the open search and lets its quiet window end.
+fn search_for(s: &mut Server, query: &str) {
+    let ChatSearchQueryOutcome::Debounced { token } =
+        s.driver.set_chat_search_query(query).unwrap()
+    else {
+        panic!("a typed query waits");
+    };
+    s.driver.commit_debounced_chat_search(token).unwrap();
+}
+
+/// Issue 1689: on a forum's "All" tab the messages are on screen, so the
+/// newest hit is scrolled to there.
+#[test]
+fn results_on_the_all_tab_scroll_without_leaving_it() {
+    let mut s = Server::supergroup(true, true, true, forum_rows());
+    s.open(None);
+    assert!(s.driver.open_chat_search().unwrap());
+    search_for(&mut s, "m");
+    s.serve();
+    assert_eq!(s.driver.session.open_forum_topic(), None, "stays on All");
+    let jump = s.driver.session.search.chat_search.jump;
+    assert!(jump.is_ready_at(MessageId(2_099)), "{jump:?}");
+}
+
+/// Issue 1689: an answer for the topic left moves nothing.
+#[test]
+fn a_late_answer_of_the_topic_left_moves_nothing() {
+    let mut s = Server::forum();
+    s.open(Some(3));
+    assert!(s.driver.open_chat_search().unwrap());
+    search_for(&mut s, "m");
+    s.driver.select_topic(7).unwrap();
+    s.serve();
+    assert_eq!(s.driver.session.open_forum_topic(), Some(7));
+}
+
+/// Issue 1689: a sublist picked while all of Saved Messages is searched
+/// narrows the search to it.
+#[test]
+fn picking_a_sublist_narrows_the_search() {
+    let topic = json!({"@type": "messageTopicSavedMessages", "saved_messages_topic_id": 77});
+    let rows: Vec<Row> = (1..5).map(|id| (id, topic.clone())).collect();
+    let mut s = Server::new(ME, rows);
+    s.ingest(&json!({"@type": "updateOption", "name": "my_id",
+        "value": {"@type": "optionValueInteger", "value": ME.to_string()}}));
+    s.ingest(
+        &json!({"@type": "updateNewChat", "chat": {"id": ME, "title": "Me",
+        "type": {"@type": "chatTypePrivate", "user_id": ME}, "unread_count": 0}}),
+    );
+    s.open(None);
+    assert!(s.driver.open_chat_search().unwrap());
+    search_for(&mut s, "m");
+    s.serve();
+    s.driver.open_saved_sublist(77).unwrap();
+    let asked = s
+        .recorder
+        .snapshot()
+        .iter()
+        .rev()
+        .filter_map(|raw| serde_json::from_str::<Value>(raw).ok())
+        .find(|ask| ask["@type"] == "searchChatMessages" && ask["query"] == "m")
+        .expect("the search");
+    assert_eq!(asked["topic_id"]["saved_messages_topic_id"], 77, "{asked}");
+}
+
+/// Results from a forum's topic list are not on screen: the first press of
+/// either button goes to the selected one, and from then on they step.
+#[test]
+fn the_first_press_shows_the_result_not_yet_shown() {
+    for older_first in [true, false] {
+        let mut s = Server::forum();
+        s.open(None);
+        assert!(s.driver.open_chat_search().unwrap());
+        search_for(&mut s, "m");
+        s.serve();
+        assert_eq!(s.driver.session.open_forum_topic(), None);
+        let press = |s: &mut Server, older: bool| {
+            if older {
+                s.driver.chat_search_older().unwrap();
+            } else {
+                s.driver.chat_search_newer().unwrap();
+            }
+            s.serve();
+            s.driver.session.search.chat_search.selected()
+        };
+        assert_eq!(press(&mut s, older_first), Some(0), "older: {older_first}");
+        let jump = s.driver.session.search.chat_search.jump;
+        assert!(jump.is_ready_at(MessageId(2_099)), "{jump:?}");
+        assert_eq!(press(&mut s, true), Some(1));
+        assert_eq!(press(&mut s, false), Some(0));
+    }
 }

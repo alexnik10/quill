@@ -13,6 +13,7 @@ use super::super::newsfeed_state::{
 use super::media::collect_uncached_media_files;
 use super::sponsored::{InterleavedSlot, MIN_POSTS_PER_TWO_SCREENS, interleave_sponsored};
 use super::transition::{TransitionSample, lerp, newsfeed_animations_enabled};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::Input;
@@ -111,9 +112,9 @@ impl QuillApp {
             .newsfeed
             .view_transition
             .sample(view_mode, animate, now);
-        let m = self.density();
+        let m = self.shape();
         let collapsed_gap = (m.message_gap + 2.).max(4.);
-        let expanded_gap = (m.sender_gap + 4.).max(8.);
+        let expanded_gap = (m.message_run_gap + 4.).max(8.);
         let list_gap = lerp(collapsed_gap, expanded_gap, sample.expansion);
         self.reconcile_newsfeed_scroll(&sample, list_gap, finished_anchor, cx);
         self.newsfeed
@@ -159,9 +160,9 @@ impl QuillApp {
         let compact_bar =
             sidebar_hidden.then(|| self.render_compact_narrow_controls(active_tab, cx));
         let compact_interests_panel = self.compact_interests_panel_slot(sidebar_hidden, cx);
-        let m = self.density();
-        let pad_x = px((m.header_inset_x + 4.).max(12.));
-        let pad_y = px((m.header_inset_y + 4.).max(8.));
+        let m = self.shape();
+        let pad_x = px((m.header_side_padding + 4.).max(12.));
+        let pad_y = px((m.header_vertical_padding + 4.).max(8.));
         let scroll_handle = self.newsfeed.scroll.clone();
         let last_top_inset = self.newsfeed.last_top_inset.clone();
         let on_scroll = cx.listener(|this, _, _, _| {
@@ -190,7 +191,7 @@ impl QuillApp {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .track_scroll(&scroll_handle)
+                    .scrollbar_for(&scroll_handle)
                     .on_scroll(on_scroll)
                     .px(pad_x)
                     .pt(top_inset + pad_y)
@@ -269,16 +270,15 @@ impl QuillApp {
                 .child(super::super::bidi_line::name_line(feed_title)),
         );
 
-        let m = self.density();
-        let header = div()
+        let m = self.shape();
+        let header = crate::ui::chrome::bars::header_height(div(), &m.header_sizes())
             .id("newsfeed-header")
             .flex()
             .items_center()
             .justify_between()
             .flex_none()
-            .gap(px(m.row_gap))
-            .px(px(m.header_inset_x))
-            .py(px(m.header_inset_y))
+            .gap(px(m.chat_row_gap))
+            .px(px(m.header_side_padding))
             .bg(theme.sidebar)
             .child(left)
             .child(
@@ -462,7 +462,7 @@ impl QuillApp {
                     })),
             );
 
-        let m = self.density();
+        let m = self.shape();
         let bar = div()
             .id("newsfeed-compact-controls")
             .debug_selector(|| "newsfeed-compact-controls".into())
@@ -471,8 +471,8 @@ impl QuillApp {
             .flex_col()
             .flex_none()
             .gap(px(m.sidebar_gap))
-            .px(px(m.header_inset_x))
-            .py(px(m.header_inset_y))
+            .px(px(m.header_side_padding))
+            .py(px(m.header_vertical_padding))
             .bg(theme.sidebar)
             .child(pills_row)
             .child(search_row);

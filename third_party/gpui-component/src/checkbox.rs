@@ -7,6 +7,7 @@ use crate::{
 use crate::{StyleSized as _, StyledExt as _, ThemeStyled as _};
 use gpui::{
     AnyElement, App, ElementId, Hsla, InteractiveElement, IntoElement, MouseButton, ParentElement,
+    Pixels,
     RenderOnce, SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
     prelude::FluentBuilder as _, px, relative, rems, svg,
 };
@@ -206,6 +207,8 @@ impl Sizable for Checkbox {
 pub(crate) fn checkbox_check_icon(
     id: ElementId,
     size: Size,
+    // QUILL: the size of an indicator with a size of its own.
+    own: Option<Pixels>,
     mark: Option<IconName>,
     disabled: bool,
     window: &mut Window,
@@ -250,6 +253,8 @@ pub(crate) fn checkbox_check_icon(
             Size::Large => this.size_3p5(),
             _ => this.size_3(),
         })
+        // As far from the edge as in the kit's 16 px indicator.
+        .when_some(own, |this, own| this.size((own - px(4.)).max(px(1.))))
         .text_color(color)
         .when(opacity > 0., |this| {
             this.path(crate::resolve_icon_path(path, cx))
@@ -284,8 +289,13 @@ impl RenderOnce for Checkbox {
             // A custom size sets no text size, so keep its previous gap.
             Size::Size(_) => (1., 1.),
         };
+        // QUILL: the app's own size (`PartShape`), and the label moved down
+        // beside a mark higher than its line.
+        let own = cx.theme().shape.check.size.filter(|_| self.size == Size::Medium);
+        let indicator_rem = own.map_or(indicator_rem, |size| size / px(16.));
         let indicator_size = rems(indicator_rem);
         let indicator_offset = rems(((label_rem * 1.25 - indicator_rem) * 0.5).max(0.));
+        let label_offset = own.map(|_| rems(((indicator_rem - label_rem * 1.25) * 0.5).max(0.)));
 
         let base = self.base;
         let children = self.children;
@@ -306,7 +316,12 @@ impl RenderOnce for Checkbox {
         } else {
             unchecked_border.opacity(0.5)
         };
-        let radius = cx.theme().radius.min(px(4.));
+        let radius = cx
+            .theme()
+            .shape
+            .check
+            .corner
+            .unwrap_or(cx.theme().radius.min(px(4.)));
         let disabled_text_color = cx.theme().muted_foreground;
         let instance_style = self.style.clone();
         base.role(self.role)
@@ -383,6 +398,7 @@ impl RenderOnce for Checkbox {
                     .child(checkbox_check_icon(
                         self.id,
                         self.size,
+                        own,
                         match state {
                             CheckboxState::Checked => Some(IconName::Check),
                             CheckboxState::Indeterminate => Some(IconName::Minus),
@@ -398,6 +414,7 @@ impl RenderOnce for Checkbox {
                     v_flex()
                         .flex_1()
                         .overflow_hidden()
+                        .when_some(label_offset, |this, down| this.mt(down))
                         .line_height(relative(1.25))
                         .gap_1()
                         .map(|this| {

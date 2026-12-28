@@ -201,3 +201,76 @@ fn a_double_click_with_a_reaction_not_allowed_does_nothing(cx: &mut TestAppConte
     frames(&mut vcx);
     assert_eq!(chips(&app, &mut vcx).1, before);
 }
+
+#[gpui_kit::test]
+fn the_settings_picker_and_its_selector_draw_the_reaction_pictures(cx: &mut TestAppContext) {
+    use quill::sticker_playback::player::DecodedFrames;
+    use quill::telegram::envelope::{StickerFormat, StickerItem};
+    let (app, mut vcx) = settings(cx, true);
+    assert!(
+        vcx.debug_bounds("reaction-picture-glyph-\u{1f44d}")
+            .is_some(),
+        "the emoji until Telegram's picture is known"
+    );
+    app.update(&mut vcx, |app, cx| {
+        app.players.stickers.set_fixture(
+            41,
+            std::sync::Arc::new(|edge| DecodedFrames {
+                frames: vec![vec![0; (edge as usize).pow(2) * 4]],
+                fps: 30.0,
+            }),
+        );
+        app.players.stickers.freeze();
+        let session = app.demo_session.as_mut().expect("demo session");
+        let request = quill::ids::RequestId(9_999);
+        let art = &mut session.stickers.reaction_art;
+        art.asked("\u{1f44d}", request);
+        art.answered(
+            Some(request),
+            quill::reaction_art::ReactionStickers {
+                select: Some(StickerItem {
+                    custom_emoji_id: None,
+                    id: 41,
+                    set_id: 0,
+                    emoji: "\u{1f44d}".into(),
+                    width: 512,
+                    height: 512,
+                    format: StickerFormat::Tgs,
+                    file_id: quill::ids::FileId(41),
+                    thumb_file_id: None,
+                    thumb_width: 0,
+                    thumb_height: 0,
+                    premium: None,
+                }),
+                ..Default::default()
+            },
+        );
+        cx.notify();
+    });
+    let settle = |vcx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            frames(vcx);
+            app.read_with(vcx, |app, _| app.players.stickers.settle());
+            app.update(vcx, |_, cx| cx.notify());
+        }
+        frames(vcx);
+    };
+    settle(&mut vcx);
+    assert!(
+        vcx.debug_bounds("reaction-picture-still-\u{1f44d}")
+            .is_some(),
+        "the settings picker rests"
+    );
+    let more = vcx
+        .debug_bounds("quick-reaction-more")
+        .expect("Show all reactions");
+    vcx.simulate_click(more.center(), Modifiers::default());
+    settle(&mut vcx);
+    let cell = vcx
+        .debug_bounds("panel-emoji-\u{1f44d}")
+        .expect("in the selector");
+    let picture = vcx
+        .debug_bounds("reaction-picture-moving-\u{1f44d}")
+        .expect("its picture");
+    assert!(cell.contains(&picture.center()));
+}

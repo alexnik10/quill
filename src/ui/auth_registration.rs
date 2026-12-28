@@ -1,5 +1,6 @@
 #![deny(clippy::indexing_slicing)]
 use super::app::QuillApp;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
@@ -44,6 +45,7 @@ impl QuillApp {
                         .id("registration-terms")
                         .max_h(px(180.))
                         .overflow_y_scroll()
+                        .with_scrollbar()
                         .text_sm()
                         .child(terms.text.clone()),
                 )

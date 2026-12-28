@@ -203,6 +203,7 @@ pub(in crate::ui) fn paid_media_card(
 /// each opening the viewer on its own item.
 pub(in crate::ui) fn paid_album_card(
     message: &HistoryMessage,
+    session: Option<&Session>,
     unlocked: &[MessageContent],
     caption: &str,
     files: &quill::state::FileMap,
@@ -222,6 +223,8 @@ pub(in crate::ui) fn paid_album_card(
     for (index, (content, part)) in unlocked.iter().zip(&layout).enumerate() {
         let mut item = message.clone();
         item.content = content.clone();
+        // Our own items going up: each shows its own file's progress.
+        let upload = upload_ui(&item, session);
         mosaic = mosaic.child(crate::ui::history::album_tile(
             &item,
             part,
@@ -235,6 +238,7 @@ pub(in crate::ui) fn paid_album_card(
             // Bought items carry no spoiler.
             None,
             None,
+            upload,
             cx,
         ));
     }

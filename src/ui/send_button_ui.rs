@@ -24,8 +24,6 @@ use quill::send_button::{
 use quill::send_rights::SendKind;
 use std::sync::OnceLock;
 
-/// Diameter of the round button.
-const BUTTON_SIZE: f32 = 32.;
 /// Glyph size at full scale.
 const GLYPH_SIZE: f32 = 16.;
 /// A record button whose recording the chat refuses is drawn at this
@@ -82,7 +80,7 @@ impl QuillApp {
         if !text.trim().is_empty()
             || !self.pending_attachments().is_empty()
             || self.forward_bar_here()
-            || self.editing_caption()
+            || self.chat_ui.is_editing()
         {
             let markup = self.composer_markup(cx);
             self.submit_composer(markup, once, window, cx);
@@ -126,23 +124,24 @@ impl QuillApp {
             self.request_animation_tick(60, cx);
         }
 
+        let shape = self.shape();
+        let sizes = shape.composer_button();
+        // Without its circle the button is a picture in the accent.
+        let circle = shape.send_filled();
+        let filled = kind.filled() && circle;
         let theme = cx.theme();
         let primary = theme.primary;
-        let fill = |k: SendButtonKind| if k.filled() { 1.0_f32 } else { 0.0 };
+        let fill = |k: SendButtonKind| if k.filled() && circle { 1.0_f32 } else { 0.0 };
         let fill_alpha =
             fill(morph.source()) + (fill(morph.target()) - fill(morph.source())) * progress;
-        let (hover, active) = if kind.filled() {
+        let (hover, active) = if filled {
             (theme.primary_hover, theme.primary_active)
         } else {
             (theme.accent, theme.accent)
         };
         let variant = ButtonCustomVariant::new(cx)
             .color(primary.opacity(fill_alpha))
-            .foreground(if kind.filled() {
-                theme.primary_foreground
-            } else {
-                theme.secondary_foreground
-            })
+            .foreground(glyph_color(kind, circle, cx))
             .hover(hover)
             .active(active);
 
@@ -153,19 +152,21 @@ impl QuillApp {
             .size_full()
             .when(forbidden, |glyphs| glyphs.opacity(FORBIDDEN_OPACITY))
             .when(animating, |glyphs| {
-                glyphs.child(glyph_layer(morph.source(), wait, outgoing, cx))
+                glyphs.child(glyph_layer(morph.source(), circle, wait, outgoing, cx))
             })
-            .child(glyph_layer(morph.target(), wait, incoming, cx));
+            .child(glyph_layer(morph.target(), circle, wait, incoming, cx));
 
         let button = Button::new("composer-send")
             // `custom` washes its fill out 20%, so only the fade itself uses
             // it; settled states use the kit's own solid variants.
             .when(animating, |b| b.custom(variant))
-            .when(!animating && kind.filled(), |b| b.primary())
-            .when(!animating && !kind.filled(), |b| b.ghost())
+            .when(!animating && filled, |b| b.primary())
+            .when(!animating && !filled, |b| b.ghost())
             .rounded_full()
-            .w(px(BUTTON_SIZE))
-            .h(px(BUTTON_SIZE))
+            .w(px(sizes.press))
+            .h(px(sizes.press))
+            .mx(px(sizes.beside()))
+            .my(px(super::chrome::bars::beside_line(sizes)))
             .p_0()
             .tooltip(kind.tooltip(wait))
             .accessibility_label(match kind {
@@ -229,9 +230,19 @@ impl QuillApp {
     }
 }
 
+/// A glyph's color: the accent's text on the circle, the accent without it.
+fn glyph_color(kind: SendButtonKind, circle: bool, cx: &App) -> Hsla {
+    match (kind.filled(), circle) {
+        (true, true) => cx.theme().primary_foreground,
+        (true, false) => super::chat_theme::accent().into(),
+        (false, _) => cx.theme().secondary_foreground,
+    }
+}
+
 /// One glyph centered in the button, at `(opacity, scale)`.
 fn glyph_layer(
     kind: SendButtonKind,
+    circle: bool,
     wait: Option<u64>,
     (opacity, scale): (f32, f32),
     cx: &App,
@@ -246,11 +257,7 @@ fn glyph_layer(
             .opacity(opacity)
     };
     let size = px(GLYPH_SIZE * scale);
-    let color = if kind.filled() {
-        cx.theme().primary_foreground
-    } else {
-        cx.theme().secondary_foreground
-    };
+    let color = glyph_color(kind, circle, cx);
     let icon = |name| layer().child(Icon::new(name).size(size).text_color(color));
     match kind {
         SendButtonKind::Send => icon(gpui_kit::assets::IconName::Send),

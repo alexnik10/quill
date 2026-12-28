@@ -581,7 +581,6 @@
 "qll_misc_voice_message" = "голосовое сообщение";
 "qll_misc_voice_note_mode" = "Режим голосового сообщения";
 "qll_misc_voice_recording_cancelled" = "Запись голоса отменена";
-"qll_misc_waiting_for_network" = "Ожидание сети…";
 "qll_misc_waiting_for_telegram_to_link" = "Ожидание привязки устройства в Telegram…";
 "qll_misc_wallpaper" = "Обои";
 "qll_misc_wallpaper_will_be_removed" = "Обои будут удалены";

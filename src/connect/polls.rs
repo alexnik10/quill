@@ -1,13 +1,14 @@
 //! Connect driver: polls.
 use super::*;
+use crate::composer::SendOptions;
 use crate::ids::{ChatId, MessageId, RequestId};
 use crate::poll::{PollDraft, can_stop_poll, poll_answer_for_tap};
 use crate::state::MessagesPurpose;
 use crate::state::{PollVotersFetch, RequestPurpose, RequestRollback, VotersMore};
 use crate::telegram::envelope::MessageContent;
 use crate::telegram::requests::{
-    PollSend, PollTypeSend, SendReply, get_poll_voters, send_poll, set_poll_answer,
-    stop_poll as stop_poll_request,
+    PollSend, PollTypeSend, SendReply, get_poll_voters, message_send_options, send_poll,
+    set_poll_answer, stop_poll as stop_poll_request,
 };
 
 impl<S: JsonSender> ConnectDriver<S> {
@@ -420,6 +421,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         chat_id: ChatId,
         draft: &PollDraft,
         reply_to: Option<SendReply>,
+        send_options: Option<&SendOptions>,
     ) -> Result<RequestId, ConnectSendError> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
@@ -497,6 +499,11 @@ impl<S: JsonSender> ConnectDriver<S> {
                 topic_id,
             },
         );
+        // The poll box's "Send silently" and "Schedule message".
+        let json = match send_options {
+            Some(send_options) => with_send_options(json, send_options),
+            None => json,
+        };
         let json = self.thread_routed(chat_id, json);
         match self.sender.send_json(&json) {
             Ok(()) => {
@@ -509,4 +516,13 @@ impl<S: JsonSender> ConnectDriver<S> {
             }
         }
     }
+}
+
+/// `json` (a `sendMessage`) with `options` as its `messageSendOptions`.
+fn with_send_options(json: String, options: &SendOptions) -> String {
+    let Ok(mut request) = serde_json::from_str::<serde_json::Value>(&json) else {
+        return json;
+    };
+    crate::json_access::set(&mut request, "options", message_send_options(options));
+    request.to_string()
 }

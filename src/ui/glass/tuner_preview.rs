@@ -176,7 +176,7 @@ impl QuillApp {
                             .w_full()
                             .segmented()
                             .glass_selection(),
-                        self.chrome_metrics(),
+                        &self.shape(),
                         theme,
                     )
                     .small()
@@ -224,7 +224,7 @@ impl QuillApp {
                     .flex()
                     .flex_col()
                     .p_1()
-                    .menu_surface(self.look(), cx)
+                    .menu_surface(self.menu_look(), cx)
                     .child(row(IconName::Reply, keys::Q_CHAT_REPLY, false))
                     .child(row(IconName::Copy, keys::Q_AV_COPY, false))
                     .child(row(IconName::Forward, keys::CONTEXT_FORWARD_MSG, false))

@@ -251,6 +251,7 @@ impl QuillApp {
                 return;
             }
         };
+        self.drop_missing_original(file_id);
         // Finished while the dialog was open (another surface asked for
         // it): copy it now.
         let cached = self
@@ -299,6 +300,7 @@ impl QuillApp {
             }
             self.forget_saved_document(file_id, &remote, cx);
         }
+        self.drop_missing_original(file_id);
         self.session()?
             .file(file_id)
             .and_then(|file| file.usable_path())

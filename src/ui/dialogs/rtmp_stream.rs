@@ -247,6 +247,8 @@ impl QuillApp {
             .when(call == ChatCall::Live, |button| button.selected(true))
             .tooltip(label)
             .accessibility_label(label);
+        let button =
+            crate::ui::chrome::bars::bar_button(button, self.shape().header_sizes().button);
         if entries.is_empty() {
             return button
                 .on_click(cx.listener(move |this, _, window, cx| {

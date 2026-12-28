@@ -48,7 +48,7 @@ impl QuillApp {
                                     }
                                 })),
                         )
-                        .child(div().text_sm().child(ACCEPT_CALLS_TITLE)),
+                        .child(div().min_w_0().text_sm().child(ACCEPT_CALLS_TITLE)),
                     cx,
                 ),
             );

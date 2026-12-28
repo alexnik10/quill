@@ -37,6 +37,7 @@ pub struct BasicGroupOwn {
     pub can_restrict_members: bool,
     pub can_promote_members: bool,
     pub can_manage_tags: bool,
+    pub can_invite_users: bool,
 }
 
 /// Where the viewer's `transferChatOwnership` stands. Each stage leaves

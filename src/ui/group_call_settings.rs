@@ -144,7 +144,7 @@ impl QuillApp {
                         this.set_call_noise_suppression(on, cx);
                     })),
             )
-            .child(div().text_sm().child(label))
+            .child(div().min_w_0().text_sm().child(label))
             .into_any_element()
     }
 

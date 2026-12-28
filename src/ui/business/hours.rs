@@ -3,6 +3,7 @@
 
 use super::{DayRow, HoursDraft, Leave, View};
 use crate::ui::app::QuillApp;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::Input;
@@ -204,7 +205,7 @@ impl QuillApp {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_sm().child(tr(keys::HOURS_SHOW)))
+                    .child(div().min_w_0().text_sm().child(tr(keys::HOURS_SHOW)))
                     .child(
                         Switch::new("business-hours-enable")
                             .checked(enabled)
@@ -404,6 +405,7 @@ impl QuillApp {
             .flex()
             .flex_col()
             .overflow_y_scroll()
+            .with_scrollbar()
             .max_h(px(360.));
         if zones.is_empty() {
             let failed = self

@@ -203,13 +203,14 @@ impl InlineTile {
 }
 
 impl QuillApp {
-    /// The caption's width for a video or GIF tile: it widens the frame
-    /// (`media_frame_for`); its skip block is counted as if the caption
-    /// ended the bubble, so the decoded pictures are never smaller than
-    /// the frame they fill. 0 for other content.
+    /// The caption's width for a video or GIF tile, as its row takes it
+    /// (`history::picture_row`): it widens the frame (`media_frame_for`), and
+    /// so does a long time on a small one. `chrome` is the row's; a clip
+    /// outside the history has none. 0 for other content.
     pub(super) fn inline_caption_width(
         &self,
         message: &HistoryMessage,
+        chrome: Option<&super::history_row::RowChrome>,
         cx: &mut Context<Self>,
     ) -> i32 {
         if !matches!(
@@ -218,24 +219,29 @@ impl QuillApp {
         ) {
             return 0;
         }
-        super::history::bubble_width::caption_width(
-            cx,
-            &message.content,
-            self.bubble_look(cx).font,
-            Some(
-                super::message_text::FooterMeta::of(
-                    message,
-                    quill::state::OutboxReceiptView::None,
-                    message
-                        .interaction_info
-                        .as_ref()
-                        .map(|info| info.view_count)
-                        .filter(|&count| count > 0),
-                    None,
-                )
-                .reserve(super::synthetic::footer_reserve(message.is_outgoing)),
-            ),
-        )
+        let Some(session) = self.session() else {
+            return 0;
+        };
+        let look = self.bubble_look(cx);
+        let parts = chrome.map_or_else(Default::default, |chrome| {
+            super::history::picture_row::RowParts::of(message, chrome, Some(session))
+        });
+        let meta = super::history::row_footer_meta(
+            message,
+            quill::state::OutboxReceiptView::None,
+            Some(session),
+            &session.media.files,
+            &self.history.shared.media_roots,
+            &look.sizes,
+        );
+        let time =
+            super::history::bubble_width::time_width(cx, &meta, message.is_outgoing, &look.sizes);
+        let photo = chrome.is_some_and(|chrome| chrome.sender_avatar.is_some());
+        let room = super::history::bubble_width::BubbleRoom::of(&look, photo);
+        let now_ms = quill::state::unix_ms_now();
+        parts
+            .placed(cx, message, &look, room, time, now_ms)
+            .caption_width(cx, message, &look, time, now_ms)
     }
 
     /// At the start of each frame of the window in scope, before anything
@@ -279,6 +285,7 @@ impl QuillApp {
     pub(super) fn inline_frame(
         &self,
         message: &HistoryMessage,
+        chrome: Option<&super::history_row::RowChrome>,
         cx: &mut Context<Self>,
     ) -> Option<InlineFrame> {
         if !super::video_player::supported()
@@ -288,6 +295,11 @@ impl QuillApp {
             return None;
         }
         let session = self.session()?;
+        // While it goes up the row shows its picture and the upload ring,
+        // which a playing clip (drawn over the row) would hide.
+        if crate::ui::message_media::upload_ui(message, Some(session)).is_some() {
+            return None;
+        }
         let prefs = &session.settings.media_prefs;
         let key = (message.chat_id.0, message.id.0);
         let demand = self.players.inline_videos.demand(key);
@@ -296,7 +308,7 @@ impl QuillApp {
         let autoplay_videos = prefs.autoplay_videos;
         let autoplay_gifs = prefs.autoplay_gifs;
         let autoplay_notes = prefs.autoplay_video_messages();
-        let caption_width = self.inline_caption_width(message, cx);
+        let caption_width = self.inline_caption_width(message, chrome, cx);
         let spoiler_covered = self.media_spoiler_covered(message);
         // `viewed`: a round video, whether it was watched.
         let (file_id, tile, duration, autoplay, viewed, kind) = match &message.content {
@@ -385,7 +397,7 @@ impl QuillApp {
             key,
             tile,
             duration,
-            || self.playable_clip_path(chat_id, message_id, file_id),
+            || self.playable_clip_path(file_id),
             cx,
         );
         if demand == Some(Demand::Sound) && frame.is_some() {

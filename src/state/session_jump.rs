@@ -249,6 +249,22 @@ impl Session {
         }
     }
 
+    /// Whether a jump to the search hit `id` would stay in what is on
+    /// screen. Results arriving may scroll there; only a click on a result
+    /// or the up and down buttons may change the topic, thread or list.
+    pub(crate) fn chat_search_hit_on_screen(&self, id: MessageId) -> bool {
+        let Some(chat_id) = self.search.chat_search.chat_id() else {
+            return false;
+        };
+        if self.open_chat_id() != Some(chat_id) || self.chat_search_left_its_topic() {
+            return false;
+        }
+        let current = self.current_jump_view(chat_id);
+        let topic = self.known_message_topic(chat_id, id);
+        self.jump_route(chat_id, id, JumpOrigin::View, topic) == Some(current)
+            && (current != JumpView::History || self.history_drawn(chat_id))
+    }
+
     /// Start a jump to `message_id` of the open chat.
     pub fn begin_jump_from(
         &mut self,
@@ -271,9 +287,12 @@ impl Session {
         };
         self.search.chat_search.select_message(message_id);
         let from = self.current_jump_view(chat_id);
-        // A date picked in a topic is a date of that topic.
+        // A date picked in a topic, a thread or a sublist is a date of it.
         let route = match (from, then) {
-            (JumpView::Topic(_), JumpLanding::Date { .. }) => Some(from),
+            (
+                JumpView::Topic(_) | JumpView::Thread(_) | JumpView::Sublist(_),
+                JumpLanding::Date { .. },
+            ) => Some(from),
             _ => self.jump_route(
                 chat_id,
                 message_id,
@@ -333,6 +352,9 @@ impl Session {
         if gone {
             return self.jump_missing(message_id);
         }
+        if let Some(landed) = self.sublist_date_landing(view, message_id, then) {
+            return self.land_on(landed);
+        }
         if self.view_holds(chat_id, view, message_id) {
             self.search.chat_search.jump = ChatSearchJump::Ready { message_id };
             return ChatSearchJumpNeed::AlreadyReady;
@@ -367,6 +389,7 @@ impl Session {
                 };
                 let (origin_chat_id, origin_message_id) =
                     (thread.origin_chat_id, thread.origin_message_id);
+                let (chat, root) = thread.history_target();
                 let request = self.request(
                     RequestPurpose::Threads(ThreadsPurpose::GetThreadAround {
                         message_id: origin_message_id.0,
@@ -377,8 +400,8 @@ impl Session {
                     request,
                     ChatSearchJumpNeed::LoadThread {
                         request,
-                        chat_id: origin_chat_id,
-                        message_id: origin_message_id,
+                        chat_id: chat,
+                        message_id: root,
                     },
                 )
             }
@@ -429,6 +452,48 @@ impl Session {
             then,
         };
         need
+    }
+
+    /// Where a date picked in a sublist lands. `getChatMessageByDate`
+    /// knows no topic, so `found` is often another's: once the loaded rows
+    /// reach back past it, that is the sublist's next message, else its
+    /// newest.
+    fn sublist_date_landing(
+        &self,
+        view: JumpView,
+        found: MessageId,
+        then: JumpLanding,
+    ) -> Option<MessageId> {
+        let (JumpView::Sublist(topic), JumpLanding::Date { .. }) = (view, then) else {
+            return None;
+        };
+        let sublist = self.threads.saved.sublist.as_ref()?;
+        if sublist.topic_id != topic {
+            return None;
+        }
+        let history = &sublist.history;
+        let reached = history
+            .messages
+            .keys()
+            .next()
+            .is_some_and(|oldest| *oldest <= found.0)
+            || history.older == OlderEnd::Complete;
+        if !reached {
+            return None;
+        }
+        history
+            .messages
+            .range(found.0.saturating_add(1)..)
+            .next()
+            .map(|(id, _)| *id)
+            .or_else(|| history.messages.keys().next_back().copied())
+            .map(MessageId)
+    }
+
+    fn land_on(&mut self, message_id: MessageId) -> ChatSearchJumpNeed {
+        self.search.chat_search.jump = ChatSearchJump::Ready { message_id };
+        self.search.chat_search.jump_serial += 1;
+        ChatSearchJumpNeed::AlreadyReady
     }
 
     fn jump_missing(&mut self, message_id: MessageId) -> ChatSearchJumpNeed {
@@ -595,7 +660,7 @@ impl Session {
             return;
         }
         for message in &messages {
-            self.remember_files(&message.files);
+            self.remember_message_files(&message.files);
             self.index_poll_parsed(message);
         }
         let mut ids: Vec<i64> = messages.iter().map(|m| m.id.0).collect();
@@ -739,18 +804,20 @@ impl Session {
         if asked != request {
             return;
         }
-        let Some(sublist) = self
-            .threads
-            .saved
-            .sublist
-            .as_ref()
-            .filter(|sublist| sublist.topic_id == topic_id)
-        else {
+        let open = self.threads.saved.sublist.as_ref();
+        if open.is_none_or(|sublist| sublist.topic_id != topic_id) {
             // The sublist was left: the jump into it is over.
             self.search.chat_search.jump = ChatSearchJump::None;
             return;
-        };
+        }
         let view = JumpView::Sublist(topic_id);
+        if let Some(landed) = self.sublist_date_landing(view, message_id, then) {
+            self.land_on(landed);
+            return;
+        }
+        let Some(sublist) = self.threads.saved.sublist.as_ref() else {
+            return;
+        };
         self.search.chat_search.jump = if sublist.history.messages.get(&message_id.0).is_some() {
             ChatSearchJump::Ready { message_id }
         } else {

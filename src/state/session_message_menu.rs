@@ -309,11 +309,21 @@ impl Session {
     /// (tdesktop `CollectEmojiPacks`), in order of appearance. Emoji whose
     /// sticker is not loaded yet have no pack to name.
     pub fn message_emoji_pack_ids(&self, content: &MessageContent) -> Vec<i64> {
-        let MessageContent::Text(text) = content else {
-            return Vec::new();
+        // tdesktop `CollectEmojiPacks` reads the message's text, which for
+        // media is its caption.
+        let entities = match content {
+            MessageContent::Text(text) => &text.entities,
+            MessageContent::Photo(media) => &media.caption_entities,
+            MessageContent::Video(media) => &media.caption_entities,
+            MessageContent::Animation(media) => &media.caption_entities,
+            MessageContent::Document(media) => &media.caption_entities,
+            MessageContent::Audio(media) => &media.caption_entities,
+            MessageContent::VoiceNote(media) => &media.caption_entities,
+            MessageContent::Widget(widget) => &widget.caption_entities,
+            _ => return Vec::new(),
         };
         let mut sets: Vec<i64> = Vec::new();
-        for entity in &text.entities {
+        for entity in entities {
             let TextEntityKind::CustomEmoji { custom_emoji_id } = entity.kind else {
                 continue;
             };

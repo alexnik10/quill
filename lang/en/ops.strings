@@ -653,6 +653,8 @@
 "qll_ops_incoming_voice_call" = "Incoming voice call";
 "qll_ops_india" = "India";
 "qll_ops_info_2" = "ℹ Info";
+"qll_ops_post_deleted" = "The post was deleted.";
+"qll_ops_post_deleted_comment_copied" = "The post was deleted. The comment you typed was copied to the clipboard.";
 "qll_ops_screen_sharing_call_not_ready" = "Screen sharing could not start: the call is not ready for it.";
 "qll_ops_self_update_not_packaged" = "This copy of Quill cannot update itself. Download new versions from GitHub.";
 "qll_ops_self_update_translocated" = "macOS opened Quill from a temporary copy. Move Quill.app to your Applications folder and open it from there.";

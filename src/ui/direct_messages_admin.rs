@@ -115,70 +115,71 @@ impl QuillApp {
         };
         let owner = cx.entity().downgrade();
         Some(
-            Button::new("direct-topic-menu")
-                .icon(IconName::EllipsisVertical)
-                .ghost()
-                .accessibility_label(tr(keys::Q_CHAT_CHAT_ACTIONS))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some((channel, user)) = ban
-                        && let Some(live) = this.live.as_mut()
-                    {
-                        let _ = live.driver.fetch_direct_member(channel, user);
-                        cx.notify();
-                    }
-                }))
-                .dropdown_menu(move |mut menu, _, _| {
-                    if let Some((channel, user)) = ban {
-                        let owner = owner.clone();
-                        menu = menu.item(
-                            PopupMenuItem::new(match ban_status {
-                                None if check_failed => {
-                                    tr(keys::Q_DIRECT_COULDNT_CHECK_THE_MEMBER_TRY_AGAIN)
-                                }
-                                None => tr(keys::Q_OPS_CHECKING),
-                                Some(true) => tr(keys::CONTEXT_MONOFORUM_UNBAN),
-                                Some(false) => tr(keys::CONTEXT_MONOFORUM_BAN),
-                            })
-                            .disabled(ban_status.is_none() && !check_failed)
-                            .icon(if banned {
-                                IconName::UserCheck
-                            } else {
-                                IconName::UserX
-                            })
-                            .on_click(move |_, _, cx| {
-                                let _ = owner.update(cx, |this, cx| {
-                                    if check_failed {
-                                        if let Some(live) = this.live.as_mut() {
-                                            let _ = live.driver.fetch_direct_member(channel, user);
-                                        }
-                                    } else {
-                                        this.direct_ban_ui(
-                                            chat_id, topic_id, channel, user, !banned,
-                                        );
-                                    }
-                                    cx.notify();
-                                });
-                            }),
-                        );
-                    }
+            crate::ui::chrome::bars::bar_button(
+                Button::new("direct-topic-menu")
+                    .icon(IconName::EllipsisVertical)
+                    .ghost()
+                    .accessibility_label(tr(keys::Q_CHAT_CHAT_ACTIONS)),
+                self.shape().header_sizes().button,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some((channel, user)) = ban
+                    && let Some(live) = this.live.as_mut()
+                {
+                    let _ = live.driver.fetch_direct_member(channel, user);
+                    cx.notify();
+                }
+            }))
+            .dropdown_menu(move |mut menu, _, _| {
+                if let Some((channel, user)) = ban {
                     let owner = owner.clone();
-                    menu.item(
-                        PopupMenuItem::new(if free {
-                            tr(keys::CONTEXT_CHARGE_FEE)
-                        } else {
-                            tr(keys::CONTEXT_REMOVE_FEE)
+                    menu = menu.item(
+                        PopupMenuItem::new(match ban_status {
+                            None if check_failed => {
+                                tr(keys::Q_DIRECT_COULDNT_CHECK_THE_MEMBER_TRY_AGAIN)
+                            }
+                            None => tr(keys::Q_OPS_CHECKING),
+                            Some(true) => tr(keys::CONTEXT_MONOFORUM_UNBAN),
+                            Some(false) => tr(keys::CONTEXT_MONOFORUM_BAN),
                         })
-                        .icon(IconName::CircleDollarSign)
+                        .disabled(ban_status.is_none() && !check_failed)
+                        .icon(if banned {
+                            IconName::UserCheck
+                        } else {
+                            IconName::UserX
+                        })
                         .on_click(move |_, _, cx| {
                             let _ = owner.update(cx, |this, cx| {
-                                this.toggle_direct_fee_ui(chat_id, topic_id, user_id, !free, cx);
+                                if check_failed {
+                                    if let Some(live) = this.live.as_mut() {
+                                        let _ = live.driver.fetch_direct_member(channel, user);
+                                    }
+                                } else {
+                                    this.direct_ban_ui(chat_id, topic_id, channel, user, !banned);
+                                }
+                                cx.notify();
                             });
                         }),
-                    )
-                    .separator()
-                    .item(PopupMenuItem::label(info.clone()))
-                })
-                .into_any_element(),
+                    );
+                }
+                let owner = owner.clone();
+                menu.item(
+                    PopupMenuItem::new(if free {
+                        tr(keys::CONTEXT_CHARGE_FEE)
+                    } else {
+                        tr(keys::CONTEXT_REMOVE_FEE)
+                    })
+                    .icon(IconName::CircleDollarSign)
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |this, cx| {
+                            this.toggle_direct_fee_ui(chat_id, topic_id, user_id, !free, cx);
+                        });
+                    }),
+                )
+                .separator()
+                .item(PopupMenuItem::label(info.clone()))
+            })
+            .into_any_element(),
         )
     }
 

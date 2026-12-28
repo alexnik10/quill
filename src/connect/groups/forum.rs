@@ -118,6 +118,43 @@ impl<S: JsonSender> ConnectDriver<S> {
         Ok(())
     }
 
+    /// The page of `chat_id`'s topics after the ones held. `Ok(None)` when
+    /// there is none to ask for: every topic is held, a page is in flight,
+    /// or the first page is being fetched again. A failed page is asked for
+    /// again, so only the reader's Retry may call this for one.
+    pub fn load_more_forum_topics(
+        &mut self,
+        chat_id: ChatId,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if !self.chats_path_active() || !self.session.chat_has_topics(chat_id) {
+            return Ok(None);
+        }
+        let Some(cursor) = self.session.threads.forum_topics.next_page(chat_id.0) else {
+            return Ok(None);
+        };
+        let extra = self
+            .session
+            .request(RequestPurpose::GetForumTopics, Some(chat_id));
+        if let Err(err) = self.sender.send_json(&get_forum_topics(
+            extra,
+            chat_id,
+            "",
+            cursor.date,
+            cursor.message_id,
+            cursor.topic_id,
+            FORUM_TOPICS_LIMIT,
+        )) {
+            self.session.requests.take(extra);
+            self.session.threads.forum_topics.fail_page(chat_id.0);
+            return Err(err);
+        }
+        self.session
+            .threads
+            .forum_topics
+            .begin_page(chat_id.0, extra);
+        Ok(Some(extra))
+    }
+
     /// Phase 5.1: select a forum topic. The topic's history is fetched with
     /// `searchChatMessages` (`topic_id = messageTopicForum`, empty query)
     /// and rendered by the same history component as chat history.
@@ -143,6 +180,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(ConnectSendError::InvalidRequest);
         }
         self.session.select_topic(chat_id, forum_topic_id);
+        self.narrow_chat_search();
         // Rows still loaded from an earlier visit send no page to answer, so
         // what they miss is asked for here.
         // A download TDLib would not take waits for the next pass; the

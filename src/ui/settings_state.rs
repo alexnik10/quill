@@ -18,6 +18,8 @@ pub(crate) struct SettingsUi {
     pub(super) boxes: SettingsBox,
     /// The search field and its results.
     pub(super) search: super::settings_window::SettingsSearch,
+    /// The quick reaction picker on the Chats page.
+    pub(super) quick_reactions: super::quick_reaction_cells::QuickReactionCells,
     /// The setting search just landed on.
     pub(super) arrival: Option<super::settings_window::Arrival>,
     /// Scrolls every page without a handle of its own.
@@ -134,6 +136,7 @@ impl SettingsUi {
             nav: Default::default(),
             boxes: SettingsBox::None,
             search: Default::default(),
+            quick_reactions: Default::default(),
             arrival: None,
             page_scroll: ScrollHandle::new(),
             view_scroll: Default::default(),
@@ -222,6 +225,9 @@ pub(crate) struct PreferencesUi {
     pub(super) appearance_applied: Option<(ThemeMode, u64, bool, u16, String)>,
     /// The wake for scheduled auto-night (`appearance/night_clock.rs`).
     pub(super) night_clock: super::appearance::NightClock,
+    /// Styles from files: the one in use, the folder of them, and what is
+    /// being done with it (`appearance/style_store.rs`).
+    pub(super) styles: super::appearance::StylesUi,
     /// App themes: custom theme list, the applied palette, the editor.
     pub(super) app_theme: super::app_theme::AppThemeUi,
     /// The operating system's accent color, once read
@@ -276,6 +282,7 @@ impl PreferencesUi {
             keybinding_focus: cx.focus_handle(),
             appearance_applied: None,
             night_clock: Default::default(),
+            styles: super::appearance::StylesUi::new(),
             app_theme: Default::default(),
             system_accent: SystemAccent::Unread,
             link_handler_watch: None,

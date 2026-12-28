@@ -13,6 +13,7 @@ use super::app::QuillApp;
 use super::chat_theme::bg_canvas;
 use super::motion::{Glide, ease_out_circ};
 use crate::ui::dismiss_layer::DismissLayer;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
@@ -332,13 +333,16 @@ impl QuillApp {
                     .flex_col()
                     .overflow_hidden()
                     .child(content)
+                    .into_any_element()
             } else {
                 div()
                     .id("profile-modal-body")
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .with_scrollbar()
                     .child(content)
+                    .into_any_element()
             });
         Some(
             DismissLayer::new(

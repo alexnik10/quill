@@ -354,6 +354,7 @@ impl QuillApp {
                 )
                 .child(
                     div()
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .child(div().text_sm().child(title))
@@ -450,6 +451,7 @@ impl QuillApp {
                     )
                     .child(
                         div()
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .child(
@@ -751,6 +753,7 @@ impl QuillApp {
                         .py_1()
                         .child(
                             div()
+                                .min_w_0()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(tr(*title)),
@@ -766,6 +769,7 @@ impl QuillApp {
                         )
                         .child(
                             div()
+                                .min_w_0()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(tr(*desc)),

@@ -17,8 +17,6 @@ use quill::state::{HistoryMessage, Session};
 
 /// tdesktop `kFactcheckCollapsedLines`.
 const COLLAPSED_LINES: f32 = 3.;
-/// Line height factor the collapsed box assumes for the message font.
-const LINE_HEIGHT: f32 = 1.4;
 
 /// tdesktop `lng_factcheck_about` / `lng_factcheck_bottom`.
 pub(crate) fn about_text(country: &str) -> String {
@@ -45,11 +43,12 @@ pub(in crate::ui) fn fact_check_block(
     message: &HistoryMessage,
     expanded: bool,
     revealed: &crate::ui::message_text::revealed::Revealed,
-    font: Pixels,
+    look: &crate::ui::synthetic::BubbleLook,
     session: Option<&Session>,
     cx: &mut Context<QuillApp>,
 ) -> Option<AnyElement> {
     let check = message.extras.fact_check.as_ref()?;
+    let font = look.font;
     let (chat_id, message_id) = (message.chat_id, message.id);
     let row_id = message.id.0 as u64;
     let country = country_name(session, &check.country_code);
@@ -95,7 +94,7 @@ pub(in crate::ui) fn fact_check_block(
         .id(("fact-check-text", row_id))
         .debug_selector(move || format!("fact-check-text-{row_id}"))
         .when(!expanded, |this| {
-            this.max_h(px(f32::from(font) * LINE_HEIGHT * COLLAPSED_LINES))
+            this.max_h(px(f32::from(font) * look.sizes.line * COLLAPSED_LINES))
                 .overflow_hidden()
         })
         .child(text);

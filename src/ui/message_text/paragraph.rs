@@ -90,8 +90,10 @@ pub(super) fn paragraph_text(
             continue;
         }
         // The active emoji set draws plain emoji as pictures, placed like
-        // custom emoji (`emoji_sprites`); hidden spoilers and code keep
-        // their characters.
+        // custom emoji (`emoji_sprites`). Hidden spoilers and code keep
+        // their characters here: in code the set's picture is painted over
+        // the glyph (`gpui::TextPictures`), and a hidden spoiler's clear
+        // text paints no emoji.
         let sprites = (!hidden && !style.code && !style.pre)
             .then(|| super::super::emoji_sprites::pieces(&run.text))
             .flatten();
@@ -152,7 +154,9 @@ pub(super) fn paragraph_text(
                 });
             }
             if style.code {
-                highlight.background_color = Some(fill_muted().into());
+                highlight.background_color = super::bubble_ink::under_code()
+                    .is_none()
+                    .then(|| fill_muted().into());
                 mono.push((range.clone(), MONO_FONT.into()));
             }
             // tdesktop hides spoiler text under drifting specks of its color;

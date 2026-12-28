@@ -117,6 +117,17 @@ class Cargo(unittest.TestCase):
                 {"gpui_platform_macos": "0.3.0", "blocking": "1.7.0"},
             )
 
+    def test_a_held_vendored_crate_is_compared_within_its_major(self):
+        versions = [
+            {"num": "6.9.0", "yanked": False},
+            {"num": "5.21.0", "yanked": True},
+            {"num": "5.20.1", "yanked": False},
+            {"num": "5.20.2-rc.1", "yanked": False},
+            {"num": "5.19.0", "yanked": False},
+        ]
+        self.assertEqual(dw.newest_beside(versions, "6"), "5.20.1")
+        self.assertEqual(dw.newest_beside(versions[:1], "6"), "0")
+
     def test_held_majors_split_out(self):
         held = {"zbus": ("6", "waits"), "x11rb": ("0.14", "waits")}
         majors = [("rand", "0.8.5", "0.10.3"), ("x11rb", "0.13.2", "0.15.0"), ("zbus", "5.19.0", "6.2.1")]

@@ -68,6 +68,8 @@ actions!(
         /// "Code Language…" in the composer's Formatting menu: set the
         /// language of the fenced code block under the caret.
         ComposerEditCodeLanguage,
+        /// The selection becomes a code block, also within one line.
+        ComposerCodeBlock,
         /// Parity slice 5: step the fullscreen media viewer to the
         /// previous / next item (left/right arrows, viewer-open only).
         ViewerPrev,

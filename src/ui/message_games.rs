@@ -61,6 +61,7 @@ pub(super) fn game_card(
             MediaCorners::small(),
             0,
             width_max,
+            None,
             cx,
         )));
     }

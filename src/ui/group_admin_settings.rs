@@ -20,6 +20,7 @@ use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::dialog::DialogContent;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::*;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use quill::group_manage::{custom_reactions_allowed, custom_reactions_over_level};
 use quill::ids::ChatId;
@@ -53,6 +54,8 @@ impl QuillApp {
         if let Some(live) = self.live.as_mut() {
             let _ = live.driver.refresh_group_admin(chat_id);
         }
+        // Each open of the Administrators page starts with an empty search.
+        self.admin.admin_search = None;
         let same_chat = self
             .admin
             .group_settings_dialog
@@ -67,6 +70,7 @@ impl QuillApp {
 
     pub(super) fn close_group_settings_dialog(&mut self, cx: &mut Context<Self>) {
         self.set_group_settings_dialog(None);
+        self.admin.admin_search = None;
         cx.notify();
     }
 
@@ -133,10 +137,14 @@ impl QuillApp {
                     driver.ask_join_requests(chat_id, "", true);
                     Ok(())
                 }
+                // Asked at every open: TDLib tells only bots when another
+                // administrator changes the list.
                 GroupSettingsView::Administrators => {
-                    driver.fetch_chat_administrators(chat_id).map(|_| ())
+                    driver.refresh_chat_administrators(chat_id).map(|_| ())
                 }
+                // The filter box offers these administrators.
                 GroupSettingsView::RecentActions => {
+                    let _ = driver.fetch_chat_administrators(chat_id);
                     driver.fetch_chat_event_log(chat_id).map(|_| ())
                 }
                 _ => Ok(()),
@@ -242,12 +250,15 @@ impl QuillApp {
                 )
             }
             GroupSettingsAction::LinkGroup(group) => driver.link_discussion_group(chat_id, group),
+            GroupSettingsAction::UpgradeAndLink(group) => {
+                driver.upgrade_and_link_discussion_group(chat_id, group)
+            }
             GroupSettingsAction::Unlink => driver.unlink_discussion_group(chat_id),
         };
         match result {
             Ok(Some(_)) => {}
             Ok(None) => {
-                self.set_note(StatusNote::silent(tr(
+                self.set_note(StatusNote::info(tr(
                     keys::Q_PEOPLE_THAT_SETTING_ISNT_AVAILABLE_FOR,
                 )));
             }
@@ -344,6 +355,7 @@ impl QuillApp {
     }
 
     /// A row with a trailing switch and a one-line explanation under it.
+    /// Every state answers a click.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn settings_switch(
         &self,
@@ -352,7 +364,8 @@ impl QuillApp {
         icon: IconName,
         label: &'static str,
         on: bool,
-        enabled: bool,
+        saving: bool,
+        locked: bool,
         about: String,
         action: GroupSettingsAction,
         cx: &mut Context<Self>,
@@ -361,19 +374,37 @@ impl QuillApp {
         let mut row = action_row(id, Some(icon), label, false, cx)
             .aria_selected(on)
             .child(div().flex_1())
+            .when(saving && !locked, |row| {
+                row.child(
+                    div()
+                        .id(SharedString::from(format!("{id}-busy")))
+                        .child(gpui_kit::component::spinner::Spinner::new().small())
+                        .test_support(),
+                )
+            })
             .child(
                 Switch::new((id, 1u64))
                     .checked(on)
                     .accessibility_label(label)
                     .small(),
             );
-        if enabled {
-            row = row.on_click(cx.listener(move |this, _, _, cx| {
-                this.group_chat_action(chat_id, action.clone(), cx);
-            }));
-        } else {
+        if saving || locked {
             row = row.opacity(0.5).cursor_default();
         }
+        let reason = about.clone();
+        row = row.on_click(cx.listener(move |this, _, _, cx| {
+            // The line under a locked row is the reason it cannot change.
+            if locked {
+                this.set_note(StatusNote::info(reason.clone()));
+            } else if saving {
+                this.set_note(StatusNote::info(tr(
+                    keys::Q_PEOPLE_REQUEST_ALREADY_IN_FLIGHT,
+                )));
+            } else {
+                this.group_chat_action(chat_id, action.clone(), cx);
+            }
+            cx.notify();
+        }));
         div()
             .flex()
             .flex_col()
@@ -541,7 +572,8 @@ impl QuillApp {
                 IconName::Star,
                 tr(keys::Q_PEOPLE_ENABLE_PAID_REACTIONS),
                 paid_on,
-                !busy,
+                busy,
+                false,
                 tr(keys::Q_PEOPLE_SWITCH_THIS_ON_TO_LET).into(),
                 GroupSettingsAction::PaidReaction(!paid_on),
                 cx,
@@ -657,13 +689,10 @@ impl QuillApp {
                                     row = row.opacity(0.5).cursor_default();
                                 } else {
                                     row = row.on_click(cx.listener(move |this, _, _, cx| {
-                                        this.group_settings_action(
-                                            GroupSettingsAction::LinkGroup(ChatId(id)),
-                                            cx,
-                                        );
+                                        this.pick_discussion_group(ChatId(id), cx);
                                     }));
                                 }
-                                body = body.child(row);
+                                body = body.child(row.test_support());
                             }
                         }
                     }
@@ -728,8 +757,18 @@ impl QuillApp {
             .gap_2()
             .child(close("b7-close", tr(keys::BOX_DONE), cx))
             .into_any_element();
-        let section =
-            |section: Option<AnyElement>| section.unwrap_or_else(|| div().into_any_element());
+        // A page whose rights went away says so: never an empty box.
+        let muted = cx.theme().muted_foreground;
+        let section = |section: Option<AnyElement>| {
+            section.unwrap_or_else(|| {
+                div()
+                    .id("group-settings-unavailable")
+                    .text_sm()
+                    .text_color(muted)
+                    .child(tr(keys::Q_PEOPLE_THAT_SETTING_ISNT_AVAILABLE_FOR))
+                    .into_any_element()
+            })
+        };
         let title = self.chat_title_for_settings(chat_id);
         Some(match view {
             GroupSettingsView::Reactions => (
@@ -809,6 +848,9 @@ impl QuillApp {
                         .child(close("b7-back", tr(keys::CANCEL), cx))
                         .into_any_element(),
                 )
+            }
+            GroupSettingsView::ConfirmLinkUpgrade(group) => {
+                self.link_upgrade_parts(chat_id, group, cx)
             }
             GroupSettingsView::ConfirmUnlink => {
                 let text = match controls.discussion {
@@ -929,7 +971,7 @@ crate::ui::shell::register_dialogs! {
     /// B7: group and channel settings (topics, history, reactions, ...).
     GroupSettings => DialogSpec::new(
         4900,
-        |app| app.admin.group_settings_dialog.is_some(),
+        |app| app.admin.group_settings_dialog.is_some() && app.admin.boxes_under_profile.is_none(),
         QuillApp::build_group_settings_dialog,
     )
     .close(|app, _, cx| app.close_group_settings_dialog(cx)),

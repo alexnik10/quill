@@ -357,3 +357,10 @@ fn a_jump_started_behind_the_lock_opens_nothing_and_ends(cx: &mut TestAppContext
         assert_eq!(app.open_chat_id(), Some(ChatId(13)), "nothing opened");
     });
 }
+
+/// The next chat's picture with this part of its size pulled out.
+pub(in crate::ui) fn pulled_to(part: f32) -> gpui_kit::AnyElement {
+    let path = crate::ui::demo::demo_thumb_png_path();
+    let size = quill::pull_next::AVATAR * part;
+    super::next_picture("Ada", Some(std::path::Path::new(&path)), size)
+}

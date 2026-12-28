@@ -7,6 +7,7 @@
 
 use super::app::QuillApp;
 use crate::ui::dialogs::{PaymentPage, PollPage};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -72,7 +73,7 @@ impl CountryBox {
 
 impl QuillApp {
     /// The `getCountries` rows: the live list, or the demo fixtures.
-    fn country_box_countries(&self) -> Vec<Country> {
+    pub(in crate::ui) fn country_box_countries(&self) -> Vec<Country> {
         match self.live.as_ref() {
             Some(live) => live
                 .driver
@@ -423,9 +424,11 @@ impl QuillApp {
 
         let mut list = div()
             .id(SharedString::from(format!("country-list-{id}")))
+            .debug_selector(|| "country-list".into())
             .w_full()
             .max_h(px(280.))
             .overflow_y_scroll()
+            .with_scrollbar()
             .flex()
             .flex_col();
         if hits.is_empty() {
@@ -464,6 +467,10 @@ impl QuillApp {
                 list = list.child(
                     div()
                         .id(row_id)
+                        .debug_selector({
+                            let iso = iso.clone();
+                            move || format!("country-row-{iso}")
+                        })
                         .w_full()
                         .px_3()
                         .py_2()

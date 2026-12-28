@@ -4,6 +4,7 @@ use super::super::shell::{DialogKind, QuillShell};
 use super::super::status_note::StatusNote;
 use super::super::user_error::user_error_for;
 use super::super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::Dialog;
@@ -145,7 +146,8 @@ pub fn build_create_community_dialog(
             .flex_col()
             .gap_1()
             .max_h(px(220.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         if rows.is_empty() {
             list = list.child(
                 div()

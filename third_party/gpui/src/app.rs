@@ -2710,7 +2710,11 @@ impl App {
 
         for window_handle in windows {
             window_handle
-                .update(self, |_, window, cx| window.blur(cx))
+                .update(self, |_, window, cx| {
+                    window.blur(cx);
+                    // Quill: see `Window::focus_was_released`.
+                    window.focus_released = window.focus.is_none();
+                })
                 .ok();
         }
     }

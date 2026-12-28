@@ -325,8 +325,12 @@
 "qll_prefs_glass_effects_about" = "Menus, tabs and floating buttons show a frosted view of what is behind them. In the Floating layout, the cards turn to glass too, which takes more graphics work while you scroll.";
 "qll_prefs_glass_experimental" = "Experimental";
 "qll_prefs_glass_paused_transparency" = "Paused while Reduce Transparency is on.";
-"qll_prefs_glass_paused_transparency_windows" = "Paused while transparency effects are off.";
+"qll_prefs_glass_paused_transparency_windows" = "Paused because Transparency effects are off in Windows Settings.";
+"qll_prefs_glass_paused_transparency_macos" = "Paused because Reduce Transparency is on in macOS System Settings.";
 "qll_prefs_glass_paused_contrast" = "Paused in high contrast.";
+"qll_prefs_glass_paused_contrast_windows" = "Paused because a contrast theme is on in Windows Settings.";
+"qll_prefs_glass_paused_contrast_macos" = "Paused because Increase Contrast is on in macOS System Settings.";
+"qll_prefs_glass_paused_contrast_system" = "Paused because High Contrast is on in your system settings.";
 "qll_prefs_glass_paused_power" = "Paused to save power.";
 "qll_prefs_glass_unavailable" = "Not available on this graphics driver.";
 "qll_prefs_glassiness" = "Glassiness";
@@ -716,7 +720,7 @@
 "qll_prefs_run" = "Run";
 "qll_prefs_s" = "{title} ({max}s)";
 "qll_prefs_save_media" = "Save media";
-"qll_prefs_scales_the_whole_interface_applied" = "Scales the whole interface, applied right away.";
+"qll_prefs_scales_the_whole_interface_applied" = "Scales the whole interface, applied right away. 100% already follows the display scale of your system.";
 "qll_prefs_schedule" = "Schedule";
 "qll_prefs_scheduled_messages" = "Scheduled messages";
 "qll_prefs_screenshot_demo_qr_sign_in" = "screenshot demo — QR sign-in with the passkey link (injected auth, no live Telegram)";

@@ -166,7 +166,7 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if !moving(cx) {
-            return None;
+            return self.story_picker_still(kind, cx);
         }
         let session = self.session()?;
         let mut selecting = false;
@@ -233,6 +233,32 @@ impl QuillApp {
                             .debug_selector(move || format!("story-reaction-selecting-{index}")),
                     )
                 })
+                .into_any_element(),
+        )
+    }
+
+    /// The picker with motion off: a standard reaction rests on its
+    /// picture, as Telegram Desktop's strip does.
+    fn story_picker_still(
+        &self,
+        kind: &StoryAvailableReactionKind,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let StoryAvailableReactionKind::Emoji(emoji) = kind else {
+            return None;
+        };
+        let art = self.cell_art(&ReactionChoice::Emoji(emoji.clone()))?;
+        let item = art.select;
+        let head = HeadId::of(Part::Chrome, ("story-reaction-still", item.file_id.0));
+        let at = PlayMode::At(Duration::ZERO);
+        let ask = ViewAsk::sticker(item.file_id, item.format, head, at, PICKER_SIDE);
+        let picture = self.sticker_still(ask, cx)?;
+        let name = emoji.clone();
+        Some(
+            div()
+                .debug_selector(move || format!("story-reaction-still-{name}"))
+                .size(px(PICKER_SIDE))
+                .child(img(ImageSource::Render(picture)).size_full())
                 .into_any_element(),
         )
     }

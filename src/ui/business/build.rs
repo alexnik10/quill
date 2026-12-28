@@ -84,7 +84,12 @@ impl QuillApp {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_sm().child(tr(keys::BUSINESS_BUTTON_SPONSORED)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_sm()
+                            .child(tr(keys::BUSINESS_BUTTON_SPONSORED)),
+                    )
                     .child(
                         Switch::new("business-ads")
                             .checked(on)

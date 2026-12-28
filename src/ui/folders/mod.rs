@@ -4,6 +4,7 @@
 use super::app::QuillApp;
 use super::shell::{DialogKind, QuillShell};
 use super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::settings_window::rows::{group, switch_row};
 use crate::ui::status_note::StatusNote;
 use crate::ui::user_error::user_error_for;
@@ -195,7 +196,8 @@ impl QuillApp {
                     .flex_col()
                     .gap_1()
                     .max_h(px(220.))
-                    .overflow_y_scroll();
+                    .overflow_y_scroll()
+                    .with_scrollbar();
                 for chat_id in suggested.iter().copied() {
                     let ticked = !confirm.keep.contains(&chat_id);
                     list = list.child(

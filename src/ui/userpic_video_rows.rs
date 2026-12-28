@@ -121,7 +121,7 @@ impl QuillApp {
         let theme = cx.theme();
         let ink = super::chat_row::RowInk::of(
             selected,
-            self.selected_row(),
+            self.shape().chat_row_open_fill,
             transparent_black(),
             theme.muted_foreground,
             theme,

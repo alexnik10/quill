@@ -6,7 +6,18 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 /// The keyboard focus ring's width (the kit's buttons draw a 2 px ring).
-const RING_WIDTH: f32 = 2.;
+pub(super) const RING_WIDTH: f32 = 2.;
+
+/// How much of the text's color the pressed fill has.
+pub(super) const PRESSED: f32 = 0.11;
+
+/// `this` with a wave in `color` where the style has presses show one.
+pub(super) fn ripple<E: StatefulInteractiveElement>(this: E, theme: &Theme, color: Hsla) -> E {
+    match theme.shape.press.ripple(color) {
+        Some(ripple) => this.press_ripple(ripple),
+        None => this,
+    }
+}
 
 /// kit Phase 9: hover/pressed feedback for hand-rolled clickable surfaces.
 /// Kit buttons carry state styles by default; this gives the remaining
@@ -34,12 +45,12 @@ impl<E: StatefulInteractiveElement> PressableDiv for E {
     fn pressable_lit(self, theme: &Theme, glass: Option<LensStyle>) -> Self {
         let fg = theme.foreground;
         let over = hover_fill(theme);
-        match glass {
+        let this = match glass {
             Some(lens) => self.hover(move |s| s.backdrop_glass(Some(lens))),
             None => self.hover(move |s| s.bg(over)),
         }
-        .active(move |s| s.bg(fg.opacity(0.11)))
-        .focus_ring_visible(theme)
+        .active(move |s| s.bg(fg.opacity(PRESSED)));
+        ripple(this, theme, fg.opacity(PRESSED)).focus_ring_visible(theme)
     }
 
     fn focus_ring_visible(self, theme: &Theme) -> Self {
@@ -100,6 +111,7 @@ pub(super) fn action_row(
         .tab_index(0)
         .hover(|s| s.bg(cx.theme().secondary))
         .active(|s| s.bg(cx.theme().secondary_active))
+        .map(|this| ripple(this, cx.theme(), cx.theme().foreground.opacity(PRESSED)))
         .focus_ring_visible(cx.theme())
         .when_some(icon, |this, icon| {
             this.child(Icon::new(icon).size(px(16.)).text_color(color))

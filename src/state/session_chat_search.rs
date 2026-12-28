@@ -12,7 +12,8 @@ impl Session {
             return;
         };
         if !self.search.chat_search.is_open() {
-            self.search.chat_search.open_for(chat_id);
+            let topic = self.open_topic_id(chat_id);
+            self.search.chat_search.open_for(chat_id, topic);
         }
         let trimmed = query.trim();
         if trimmed.is_empty() {

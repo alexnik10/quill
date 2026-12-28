@@ -7,11 +7,12 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::*;
+use crate::ui::context_menu_keys::MenuItemShape as _;
 use crate::ui::context_menu_keys::{MenuKeyTarget, context_menu_item, row_key, submenu_key};
 use crate::ui::dismiss_layer::DismissLayer;
 use crate::ui::menu_aim::{MenuAimPanel as _, MenuAimRow as _};
 use crate::ui::menu_states::ChatMenuSubmenu;
-use crate::ui::menu_surface::MenuRowCorners as _;
+
 use crate::ui::menu_surface::{MENU_WIDTH, MenuSurface};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
@@ -187,14 +188,8 @@ impl QuillApp {
         let sub_item = |index: usize, id: &'static str, icon: IconName, label: String| {
             div()
                 .id(id)
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .py_1p5()
-                .menu_row_corners(items, cx)
+                .menu_item(items, cx)
                 .cursor_pointer()
-                .text_sm()
                 .text_color(text_menu())
                 .menu_hover(hover, items, cx)
                 .menu_key_target(submenu_key(MUTE_ROW_ORDER, index), items, cx)
@@ -368,9 +363,7 @@ impl QuillApp {
             .flex()
             .flex_col()
             .w(px(MENU_WIDTH))
-            .px_1()
-            .py_1()
-            .menu_surface(self.look(), cx)
+            .menu_panel(self.menu_look(), cx)
             .children(rows)
             .menu_aim_panel(&self.frame.menu.items);
         DismissLayer::menu(

@@ -1114,6 +1114,10 @@ pub(crate) struct Frame {
     pub(crate) cursor_styles: Vec<CursorStyleRequest>,
     pub(crate) painted_images: Vec<RenderImageParams>,
     #[cfg(any(test, feature = "test-support"))]
+    pub(crate) image_places: Vec<(crate::ImageId, Bounds<Pixels>)>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) emoji_places: Vec<Point<Pixels>>,
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) debug_bounds: FxHashMap<String, Bounds<Pixels>>,
     #[cfg(any(test, feature = "test-support"))]
     debug_bounds_records: Vec<(String, Bounds<Pixels>)>,
@@ -1177,6 +1181,10 @@ impl Frame {
             tooltip_requests: Vec::new(),
             cursor_styles: Vec::new(),
             painted_images: Vec::new(),
+            #[cfg(any(test, feature = "test-support"))]
+            image_places: Vec::new(),
+            #[cfg(any(test, feature = "test-support"))]
+            emoji_places: Vec::new(),
 
             #[cfg(any(test, feature = "test-support"))]
             debug_bounds: FxHashMap::default(),
@@ -1195,6 +1203,10 @@ impl Frame {
     pub(crate) fn clear(&mut self) {
         self.scene.clear();
         self.painted_images.clear();
+        #[cfg(any(test, feature = "test-support"))]
+        self.image_places.clear();
+        #[cfg(any(test, feature = "test-support"))]
+        self.emoji_places.clear();
         self.clear_all_but_scene();
     }
 
@@ -1616,6 +1628,8 @@ pub struct Window {
     pub(crate) removed: bool,
     /// Quill: see [`Window::keep_when_closed`].
     pub(crate) keep_when_closed: bool,
+    /// Quill: see [`Window::without_text_pictures`].
+    pub(crate) plain_text_depth: u32,
     pub(crate) platform_window: Box<dyn PlatformWindow>,
     pub(crate) display_id: Option<DisplayId>,
     pub(crate) display_observers: SingleSubscriberSet<AnyObserver>,
@@ -1724,6 +1738,8 @@ pub struct Window {
     pub(crate) refreshing: bool,
     pub(crate) activation_observers: SingleSubscriberSet<AnyObserver>,
     pub(crate) focus: Option<FocusId>,
+    /// Quill: see [`Window::focus_was_released`].
+    pub(crate) focus_released: bool,
     focus_enabled: bool,
     /// Incremented every time focus moves. Used to invalidate a
     /// pending keyboard activation state when focus changes.
@@ -2775,12 +2791,9 @@ impl Window {
             Box::new(move || {
                 handle
                     .update(&mut cx, |_, window, _cx| {
-                        for (area, hitbox) in &window.rendered_frame.window_control_hitboxes {
-                            if window.mouse_hit_test.ids.contains(&hitbox.id) {
-                                return Some(*area);
-                            }
-                        }
-                        None
+                        window.window_control_area_at(
+                            window.platform_window.window_control_hit_point(),
+                        )
                     })
                     .with_context(|| {
                         format!(
@@ -2921,6 +2934,7 @@ impl Window {
             glass: Default::default(),
             rem_size: px(16.),
             rem_size_override_stack: SmallVec::new(),
+            plain_text_depth: 0,
             viewport_size: content_size,
             layout_engine: Some(TaffyLayoutEngine::new()),
             root: None,
@@ -2986,6 +3000,7 @@ impl Window {
             refreshing: false,
             activation_observers: SingleSubscriberSet::new(),
             focus: None,
+            focus_released: false,
             focus_enabled: true,
             focus_generation: 0,
             pending_input: None,
@@ -3363,6 +3378,7 @@ impl Window {
 
         self.end_composition_before_focusing_native_view(handle.id, cx);
         self.focus = Some(handle.id);
+        self.focus_released = false;
         self.sync_native_view_focus();
         self.focus_generation = self.focus_generation.wrapping_add(1);
         self.clear_pending_keystrokes(cx);
@@ -3370,9 +3386,21 @@ impl Window {
         self.refresh();
     }
 
+    /// Quill: nothing has the focus because the focused handle was
+    /// released, not because anyone blurred the window or moved the focus.
+    /// A focus-lost listener tells the two apart with this. Both orders
+    /// count: already blurred for it, or still naming the released handle
+    /// (a frame drawn before the release is flushed).
+    pub fn focus_was_released(&self, cx: &App) -> bool {
+        self.focus.map_or(self.focus_released, |id| {
+            FocusHandle::for_id(id, &cx.focus_handles).is_none()
+        })
+    }
+
     /// Remove focus from all elements within this context's window.
     pub fn blur(&mut self, cx: &mut App) {
         self.clear_pending_keystrokes(cx);
+        self.focus_released = false;
 
         if !self.focus_enabled {
             return;
@@ -4182,6 +4210,28 @@ impl Window {
         result
     }
 
+    /// Quill: paint the text drawn by `f` as the fonts have it, without
+    /// [`crate::TextPictures`].
+    pub fn without_text_pictures<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.plain_text_depth = self.plain_text_depth.saturating_add(1);
+        let result = f(self);
+        self.plain_text_depth = self.plain_text_depth.saturating_sub(1);
+        result
+    }
+
+    /// Quill: where the last drawn frame painted each image, for tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_images_at(&self) -> Vec<(crate::ImageId, Bounds<Pixels>)> {
+        self.rendered_frame.image_places.clone()
+    }
+
+    /// Quill: the baseline origins of the colour emoji glyphs the last drawn
+    /// frame painted, for tests.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn painted_emoji_at(&self) -> Vec<Point<Pixels>> {
+        self.rendered_frame.emoji_places.clone()
+    }
+
     /// Executes the provided function with the specified rem size.
     ///
     /// This method must only be called as part of element drawing.
@@ -4439,6 +4489,22 @@ impl Window {
             || cx
                 .global_action_listeners
                 .contains_key(&action.as_any().type_id())
+    }
+
+    /// QUILL: the window control area at `position`, or under the last
+    /// known mouse position without one. What is drawn over an area (a box
+    /// over a drag area) hides it, as for the mouse.
+    pub fn window_control_area_at(
+        &self,
+        position: Option<Point<Pixels>>,
+    ) -> Option<WindowControlArea> {
+        let asked = position.map(|position| self.rendered_frame.hit_test(position));
+        let hit = asked.as_ref().unwrap_or(&self.mouse_hit_test);
+        self.rendered_frame
+            .window_control_hitboxes
+            .iter()
+            .find(|(_, hitbox)| hit.ids.contains(&hitbox.id))
+            .map(|(area, _)| *area)
     }
 
     /// The position of the mouse relative to the window.
@@ -6273,6 +6339,8 @@ impl Window {
         font_size: Pixels,
     ) -> Result<()> {
         self.invalidator.debug_assert_paint();
+        #[cfg(any(test, feature = "test-support"))]
+        self.next_frame.emoji_places.push(origin);
 
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
@@ -6485,6 +6553,8 @@ impl Window {
         };
 
         self.next_frame.painted_images.push(params);
+        #[cfg(any(test, feature = "test-support"))]
+        self.next_frame.image_places.push((data.id, image_bounds));
         self.image_atlas_cache
             .record_painted(&data, frame_index, tile.texture_id, frame_bytes);
 

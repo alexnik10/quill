@@ -5,6 +5,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::shell::{DialogKind, QuillShell};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -219,7 +220,8 @@ impl QuillApp {
                 .flex()
                 .flex_col()
                 .max_h(px(340.))
-                .overflow_y_scroll();
+                .overflow_y_scroll()
+                .with_scrollbar();
             for candidate in candidates.iter() {
                 let chat_id = candidate.chat_id;
                 list = list.child(

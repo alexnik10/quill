@@ -85,6 +85,10 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // A UI test that set no agent state up leaves the shared queue alone.
+        if !super::agent_state::sees_prompts() {
+            return false;
+        }
         window.set_a11y_forced(bridge::wants_forced());
         for pending in bridge::take() {
             self.agent_driver_start(pending, window, cx);

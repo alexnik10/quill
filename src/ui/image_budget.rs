@@ -36,11 +36,13 @@
 //! of them.
 #![deny(clippy::indexing_slicing)]
 
+mod see_through;
 use super::image_decode::{self, DecodeSize};
 use gpui_kit::*;
 use quill::clock::Instant;
 use quill::ids::ChatId;
 use quill::telegram::envelope::MiniThumbnail;
+pub(super) use see_through::{is_see_through, note_see_through, to_bgra};
 use smallvec::SmallVec;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -53,9 +55,11 @@ use std::time::Duration;
 mod cache_scope;
 mod cells;
 mod entry_stage;
+mod profile_picture;
 pub(in crate::ui) use cache_scope::CacheScope;
 use cells::{read_cell, with_cell};
 use entry_stage::EntryStage;
+pub(in crate::ui) use profile_picture::{PictureEdge, profile_picture};
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod gif_still_tests;
@@ -414,24 +418,29 @@ pub(super) struct SizedKey {
 /// Inside a `CacheScope` (the main window's or a chat window's) it goes
 /// through that bounded cache; elsewhere through GPUI's asset cache.
 pub(super) fn sized_image(source: SizedSource, size: Pixels) -> ImageSource {
-    sized_image_with(source, move |scale_factor| display_edge(size, scale_factor))
+    sized_image_with(source, Sharpness::Close, move |scale_factor, _| {
+        display_edge(size, scale_factor)
+    })
 }
 
 fn sized_image_with(
     source: SizedSource,
-    edge: impl Fn(f32) -> u32 + Send + Sync + 'static,
+    sharpness: Sharpness,
+    edge: impl Fn(f32, &App) -> u32 + Send + Sync + 'static,
 ) -> ImageSource {
     ImageSource::Custom(Arc::new(move |window: &mut Window, cx: &mut App| {
         let key = SizedKey {
             source: source.clone(),
-            edge: edge(window.scale_factor()),
+            edge: edge(window.scale_factor(), cx),
         };
         match read_cell(&SCOPED, |scoped| {
             scoped.last().map(|(cache, _)| cache.clone())
         })
         .flatten()
         {
-            Some(cache) => cache.update(cx, |cache, cx| cache.load_sized(&key, window, cx)),
+            Some(cache) => cache.update(cx, |cache, cx| {
+                cache.load_sized(&key, sharpness, window, cx)
+            }),
             None => window.use_asset::<SizedAsset>(&key, cx),
         }
     }))
@@ -463,18 +472,22 @@ pub(super) fn sized_media(
     fit: Fit,
 ) -> ImageSource {
     let logical = shorter_side_in_frame((frame.0 / px(1.), frame.1 / px(1.)), dims, fit);
-    sized_image_with(SizedSource::Path(Arc::from(path)), move |scale_factor| {
-        bucket_edge(display_edge(px(logical), scale_factor))
-    })
+    sized_image_with(
+        SizedSource::Path(Arc::from(path)),
+        Sharpness::Close,
+        move |scale_factor, _| bucket_edge(display_edge(px(logical), scale_factor)),
+    )
 }
 
 /// A picture file at its own size (within `MAX_TEXTURE_EDGE`), for the
 /// media viewer: zooming in needs every pixel. Decoded through
 /// `image_decode`, so HEIC, AVIF, JPEG XL and colour profiles work.
 pub(super) fn full_picture(path: &Path) -> ImageSource {
-    sized_image_with(SizedSource::Path(Arc::from(path)), |_| {
-        DecodeSize::FULL.short_edge
-    })
+    sized_image_with(
+        SizedSource::Path(Arc::from(path)),
+        Sharpness::Close,
+        |_, _| DecodeSize::FULL.short_edge,
+    )
 }
 
 /// Logical size the picture's shorter side is drawn at in the frame.
@@ -506,6 +519,16 @@ fn bucket_edge(edge: u32) -> u32 {
     (edge.div_ceil(step) * step).clamp(step, 4096)
 }
 
+/// Whether another size of the same picture will do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sharpness {
+    /// One up to [`REUSE_UP_TO`] larger: photos, whose frames change with
+    /// the window.
+    Close,
+    /// Only the size asked for: profile pictures.
+    Exact,
+}
+
 /// What to do for a wanted edge when other sizes of the same picture are
 /// loaded.
 #[derive(Debug, PartialEq, Eq)]
@@ -520,15 +543,18 @@ enum VariantPick {
 /// Loaded variants up to this factor (3/2) above the wanted edge are reused.
 const REUSE_UP_TO: (u32, u32) = (3, 2);
 
-fn pick_variant(wanted: u32, loaded: &[u32]) -> VariantPick {
+fn pick_variant(wanted: u32, loaded: &[u32], sharpness: Sharpness) -> VariantPick {
     let reuse = loaded
         .iter()
         .copied()
         // u64: the full-size key (`u32::MAX`) must not overflow.
-        .filter(|&edge| {
-            edge >= wanted
-                && u64::from(edge) * u64::from(REUSE_UP_TO.1)
-                    <= u64::from(wanted) * u64::from(REUSE_UP_TO.0)
+        .filter(|&edge| match sharpness {
+            Sharpness::Exact => edge == wanted,
+            Sharpness::Close => {
+                edge >= wanted
+                    && u64::from(edge) * u64::from(REUSE_UP_TO.1)
+                        <= u64::from(wanted) * u64::from(REUSE_UP_TO.0)
+            }
         })
         .min();
     if let Some(edge) = reuse {
@@ -552,12 +578,15 @@ fn decode_sized(key: &SizedKey) -> Result<Arc<RenderImage>, ImageCacheError> {
     }
     .map_err(|err| ImageCacheError::Asset(err.to_string().into()))?;
     // GPUI's sprites are BGRA.
-    for pixel in image.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
+    let see_through = to_bgra(&mut image);
+    let image = Arc::new(RenderImage::new(SmallVec::from_buf([image::Frame::new(
+        image,
+    )])));
+    // Only the media viewer asks, and it decodes at full size.
+    if see_through && key.edge == DecodeSize::FULL.short_edge {
+        note_see_through(image.id);
     }
-    Ok(Arc::new(RenderImage::new(SmallVec::from_buf([
-        image::Frame::new(image),
-    ]))))
+    Ok(image)
 }
 
 /// GPUI asset loader for display-size images outside the bounded cache.
@@ -854,6 +883,7 @@ impl BoundedImageCache {
     fn load_sized(
         &mut self,
         key: &SizedKey,
+        sharpness: Sharpness,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<LoadResult> {
@@ -871,7 +901,7 @@ impl BoundedImageCache {
             })
             .collect();
         let edges: SmallVec<[u32; 2]> = loaded.iter().map(|(edge, _)| *edge).collect();
-        let pick = pick_variant(key.edge, &edges);
+        let pick = pick_variant(key.edge, &edges, sharpness);
         let sized_key = |edge: u32| SizedKey {
             source: key.source.clone(),
             edge,
@@ -965,7 +995,9 @@ mod tests {
         begin_patch_frame, forget_window, idle_trim_due, may_be_visible, may_still_show,
         newly_shown, note_activity, plan_eviction, shows_now, slice_rendered, slice_shown,
     };
-    use super::{Fit, VariantPick, atlas_cost, bucket_edge, pick_variant, shorter_side_in_frame};
+    use super::{
+        Fit, Sharpness, VariantPick, atlas_cost, bucket_edge, pick_variant, shorter_side_in_frame,
+    };
     use gpui_kit::{EntityId, RenderImage};
     use quill::ids::ChatId;
     use smallvec::SmallVec;
@@ -1533,21 +1565,39 @@ mod tests {
 
     #[test]
     fn nearby_larger_decodes_are_reused() {
-        assert_eq!(pick_variant(768, &[]), VariantPick::Decode(None));
+        assert_eq!(
+            pick_variant(768, &[], Sharpness::Close),
+            VariantPick::Decode(None)
+        );
         // Same size, or up to 1.5x bigger: reuse the smallest such.
-        assert_eq!(pick_variant(768, &[768]), VariantPick::Reuse(768));
-        assert_eq!(pick_variant(768, &[1152, 896]), VariantPick::Reuse(896));
-        assert_eq!(pick_variant(768, &[1152]), VariantPick::Reuse(1152));
+        assert_eq!(
+            pick_variant(768, &[768], Sharpness::Close),
+            VariantPick::Reuse(768)
+        );
+        assert_eq!(
+            pick_variant(768, &[1152, 896], Sharpness::Close),
+            VariantPick::Reuse(896)
+        );
+        assert_eq!(
+            pick_variant(768, &[1152], Sharpness::Close),
+            VariantPick::Reuse(1152)
+        );
         // Too big, or too small: decode, and show the closest meanwhile.
         assert_eq!(
-            pick_variant(256, &[768, 128]),
+            pick_variant(256, &[768, 128], Sharpness::Close),
             VariantPick::Decode(Some(128))
         );
-        assert_eq!(pick_variant(256, &[768]), VariantPick::Decode(Some(768)));
-        assert_eq!(pick_variant(768, &[320]), VariantPick::Decode(Some(320)));
+        assert_eq!(
+            pick_variant(256, &[768], Sharpness::Close),
+            VariantPick::Decode(Some(768))
+        );
+        assert_eq!(
+            pick_variant(768, &[320], Sharpness::Close),
+            VariantPick::Decode(Some(320))
+        );
         // The full-size key does not overflow.
         assert_eq!(
-            pick_variant(u32::MAX, &[u32::MAX]),
+            pick_variant(u32::MAX, &[u32::MAX], Sharpness::Close),
             VariantPick::Reuse(u32::MAX)
         );
     }

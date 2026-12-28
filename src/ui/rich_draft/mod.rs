@@ -16,11 +16,12 @@ mod demo;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 #[path = "rich_draft_tests.rs"]
-mod tests;
+pub(in crate::ui) mod tests;
 
 use super::app::QuillApp;
 use crate::ui::composer_sends::SendOnce;
 use crate::ui::message_text::rich_block_element;
+use crate::ui::scroll_bar::scroll_bar;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -47,11 +48,19 @@ pub(in crate::ui) enum RichComposer {
     /// "Discard this message?" over the field's preview (the preview shows
     /// only while the editor is closed).
     Discard,
-    /// "Remove Formatting" over the field, with the draft flattened to
-    /// message markup for "Send Without Formatting".
-    Choice(String),
+    /// "Remove Formatting" over the field, for "Send Without Formatting".
+    Choice(PlainSend),
     /// The same box over the open editor; closing it leaves the editor.
-    EditorChoice(String),
+    EditorChoice(PlainSend),
+}
+
+/// The Send that "Remove Formatting" holds until the box is answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::ui) struct PlainSend {
+    /// The draft flattened to message markup.
+    pub(in crate::ui) markup: String,
+    /// The Send that asked was "Send when online".
+    pub(in crate::ui) when_online: bool,
 }
 
 impl RichComposer {
@@ -67,7 +76,7 @@ impl RichComposer {
     /// The flattened text the "Remove Formatting" box holds.
     pub(in crate::ui) fn choice(&self) -> Option<&str> {
         match self {
-            Self::Choice(plain) | Self::EditorChoice(plain) => Some(plain),
+            Self::Choice(send) | Self::EditorChoice(send) => Some(&send.markup),
             _ => None,
         }
     }
@@ -93,11 +102,11 @@ impl RichComposer {
     }
 
     /// Ask "Remove Formatting" for `plain`, over the editor when it is open.
-    pub(in crate::ui) fn ask_choice(&mut self, plain: String) {
+    pub(in crate::ui) fn ask_choice(&mut self, send: PlainSend) {
         *self = if self.editor_open() {
-            Self::EditorChoice(plain)
+            Self::EditorChoice(send)
         } else {
-            Self::Choice(plain)
+            Self::Choice(send)
         };
     }
 
@@ -110,12 +119,15 @@ impl RichComposer {
         };
     }
 
-    /// Take the "Remove Formatting" text with its box; any other state
+    /// Take the "Remove Formatting" Send with its box; any other state
     /// stays as it was.
-    pub(in crate::ui) fn take_choice(&mut self) -> Option<String> {
-        let plain = self.choice()?.to_string();
+    pub(in crate::ui) fn take_choice(&mut self) -> Option<PlainSend> {
+        let send = match self {
+            Self::Choice(send) | Self::EditorChoice(send) => send.clone(),
+            _ => return None,
+        };
         self.dismiss();
-        Some(plain)
+        Some(send)
     }
 }
 
@@ -213,6 +225,8 @@ impl QuillApp {
                 .on_click(cx.listener(|this, _, window, cx| this.open_rich_draft(window, cx)))
                 .child(body)
                 .children(fade)
+                // Over the fade, not under it.
+                .child(scroll_bar(&self.composer_ui.rich_draft.preview_scroll))
                 .into_any_element(),
         )
     }
@@ -339,7 +353,7 @@ impl QuillApp {
         if premium {
             self.submit_rich_composer(rich.blocks(), once, window, cx);
         } else if rich.uses_premium_formatting() {
-            self.refuse_rich_send(&rich, window, cx);
+            self.refuse_rich_send(&rich, once, window, cx);
         } else if let Some(plain) = rich.plain_markup() {
             self.send_rich_draft_plain(plain, once, window, cx);
         }
@@ -352,6 +366,7 @@ impl QuillApp {
     pub(in crate::ui) fn refuse_rich_send(
         &mut self,
         rich: &RichDraft,
+        once: SendOnce,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -365,7 +380,10 @@ impl QuillApp {
         });
         match plain {
             Some(plain) => {
-                self.chat_ui.rich.ask_choice(plain);
+                self.chat_ui.rich.ask_choice(PlainSend {
+                    markup: plain,
+                    when_online: once.when_online,
+                });
                 cx.notify();
             }
             None => self.show_rich_premium_toast(window, cx),

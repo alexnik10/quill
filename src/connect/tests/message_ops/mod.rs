@@ -373,6 +373,7 @@ fn driver_edit_snapshot_with_replacement_sends_edit_message_media() {
             in_album: false,
             replacement: Some(EditMediaReplacement {
                 probe: crate::composer::ReplacementProbe::NotNeeded,
+                thumbnail: None,
                 preview: None,
                 converted: None,
                 read_by: None,

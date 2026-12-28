@@ -34,6 +34,7 @@ Notes on specific crates:
 | gpui_platform_web 0.3.0 | Apache-2.0 | Patched copy in `third_party/gpui-platform-web` (browser platform, never built for Quill's targets); the change is listed in `third_party/gpui-platform-web/QUILL-CHANGES.md`. |
 | opus-decoder 0.1.1 | MIT OR Apache-2.0 | Patched copy in `third_party/opus-decoder`; the changes are listed in `third_party/opus-decoder/QUILL-CHANGES.md` and marked in each changed file. The crates.io package has no license file; `LICENSE-MIT` and `LICENSE-APACHE` there are the upstream repository's, at the 0.1.1 release commit. |
 | blocking 1.7.0 | Apache-2.0 OR MIT | Patched copy in `third_party/blocking`; the change is listed in `third_party/blocking/QUILL-CHANGES.md` and marked `QUILL`. |
+| zbus 5.19.0 | MIT | Patched copy in `third_party/zbus`; the change is listed in `third_party/zbus/QUILL-CHANGES.md` and marked `QUILL`. |
 | gpui-kit-assets 1.0.0 | Apache-2.0; bundled Lucide icons ISC, some derived from Feather (MIT) | The icon license is in `licenses/lucide-ISC.txt` (copied from the crate's `LICENSE-LUCIDE`). |
 | spellbook, symphonia (via rodio), dwrote, option-ext | MPL-2.0 | Unmodified crates.io releases. MPL-2.0 is file-level copyleft; the source of these files is on crates.io and in each project's repository (links in `THIRD_PARTY_LICENSES.md`). |
 | webpki-roots | CDLA-Permissive-2.0 | Mozilla CA certificate data. |
@@ -85,7 +86,9 @@ the exact commits and a written offer in `LGPL-SOURCES.txt`
 | Built-in US keyboard map `third_party/gpui-platform-linux/src/linux/wayland/default_keymap.xkb` (compiled in, Linux) | xkeyboard-config's MIT/X11-style notices (`licenses/xkeyboard-config-COPYING.txt`, the 2.41 `COPYING`) | Compiled by libxkbcommon from xkeyboard-config 2.41 (https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config). Used on Wayland only when the compositor sends no usable keymap and the system has none. |
 | App and tray icons (`assets/icons/`) | Quill project | Quill's own design, a "Q" with a quill feather (`docs/decisions/codex-app-icon.md`). It is not the Telegram logo. |
 | Call tones | Quill project | Synthesized in code (`src/ui/call_tones.rs`); no audio files and none of Telegram's GPL sounds. |
-| Fonts | The flag font above, on Windows | Everything else uses the operating system's fonts. |
+| Material Symbols (Google), 221 icons in `assets/icons/material-symbols/` (compiled in; not in the website's demo) | Apache-2.0 (`licenses/material-symbols-Apache-2.0.txt`) | Copyright Google LLC. Unmodified: `symbols/web/<name>/materialsymbolsrounded/<name>_fill1_24px.svg` of https://github.com/google/material-design-icons at commit `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`. Quill shows a part of each drawing, chosen when it is loaded. Used only when a style file asks for filled icons. |
+| Open Sans 3.003, seven files in `assets/fonts/open-sans/` (compiled in; not in the website's demo) | SIL Open Font License 1.1 (`assets/fonts/open-sans/OFL.txt`, shipped as `licenses/open-sans-OFL-1.1.txt`) | Copyright 2020 The Open Sans Project Authors. Unmodified: `fonts/ttf/` of https://github.com/googlefonts/opensans at commit `6cbc400d4855abee59d85c4ed871d510399bce7b` (Light, Regular, Italic, SemiBold, Bold, BoldItalic, ExtraBold). The license reserves no font name, and the files allow embedding (`fsType` 0). Open Sans is a trademark of Google. Used only when a person or a style file chooses it. |
+| Other fonts | The flag font above, on Windows | Everything else uses the operating system's fonts. |
 
 ## Source not used
 

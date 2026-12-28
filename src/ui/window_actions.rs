@@ -12,16 +12,16 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::actions::{
-    AttachFile, ChatSearchNewer, ChatSearchOlder, ComposerEditCodeLanguage, ComposerEditDate,
-    ComposerEditLink, ComposerInsertControlChar, ComposerPastePlain, DeleteSelection,
-    EmojiWordBlock, EmojiWordSuggest, EmojiWordsOff, FocusComposer, FormatBlockQuote, FormatBold,
-    FormatClear, FormatItalic, FormatMonospace, FormatSpoiler, FormatStrikethrough,
-    FormatUnderline, HistoryPageDown, HistoryPageUp, HistoryToBottom, HistoryToTop, LoadOlder,
-    OpenChatSearch, ReplyToNext, ReplyToPrevious, SelectionExtendNewer, SelectionExtendOlder,
-    SelectionFocusNewer, SelectionFocusOlder, SpellingIgnore, SpellingLearn, SpellingReplace,
-    SpellingUnlearn, ToggleMessageSelection, ViewerCopy, ViewerFlipHorizontal, ViewerFlipVertical,
-    ViewerNext, ViewerPrev, ViewerQuickLook, ViewerSave, ViewerZoomIn, ViewerZoomOut,
-    ViewerZoomReset,
+    AttachFile, ChatSearchNewer, ChatSearchOlder, ComposerCodeBlock, ComposerEditCodeLanguage,
+    ComposerEditDate, ComposerEditLink, ComposerInsertControlChar, ComposerPastePlain,
+    DeleteSelection, EmojiWordBlock, EmojiWordSuggest, EmojiWordsOff, FocusComposer,
+    FormatBlockQuote, FormatBold, FormatClear, FormatItalic, FormatMonospace, FormatSpoiler,
+    FormatStrikethrough, FormatUnderline, HistoryPageDown, HistoryPageUp, HistoryToBottom,
+    HistoryToTop, LoadOlder, OpenChatSearch, ReplyToNext, ReplyToPrevious, SelectionExtendNewer,
+    SelectionExtendOlder, SelectionFocusNewer, SelectionFocusOlder, SpellingIgnore, SpellingLearn,
+    SpellingReplace, SpellingUnlearn, ToggleMessageSelection, ViewerCopy, ViewerFlipHorizontal,
+    ViewerFlipVertical, ViewerNext, ViewerPrev, ViewerQuickLook, ViewerSave, ViewerZoomIn,
+    ViewerZoomOut, ViewerZoomReset,
 };
 use super::actions::{
     LockApp, MinimizeWindow, OpenHelp, OpenSettings, OpenShortcuts, QuitApp, ToggleFullscreen,
@@ -430,6 +430,10 @@ fn composer_actions<E: InteractiveElement>(
     });
     let el = on::<_, ComposerInsertControlChar>(el, o, scope, |app, action, window, cx| {
         app.insert_composer_control_char(action.character, window, cx);
+        true
+    });
+    let el = on::<_, ComposerCodeBlock>(el, o, scope, |app, _, window, cx| {
+        app.apply_composer_format(quill::composer::FormatAction::Pre, window, cx);
         true
     });
     let el = on::<_, ComposerEditCodeLanguage>(el, o, scope, |app, _, window, cx| {

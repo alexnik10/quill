@@ -79,6 +79,8 @@ impl Session {
                 }
             }
             MediaPayload::ProfileAudios(page) => self.apply_profile_audios(page, pending),
+            // The driver answers it; no state changes.
+            MediaPayload::UpdateFileGenerationStart { .. } => {}
         }
     }
 }

@@ -21,7 +21,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     }
 
     /// `getProxies` — once per session when nothing is cached (the
-    /// connection strip needs to know whether a proxy is enabled), and
+    /// connection pill needs to know whether a proxy is enabled), and
     /// again whenever a mutation marked the list stale.
     pub fn maybe_fetch_proxies(&mut self) -> Result<Option<RequestId>, ConnectSendError> {
         self.maybe_fetch_proxies_at(crate::clock::Instant::now())

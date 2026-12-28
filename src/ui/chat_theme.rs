@@ -325,10 +325,6 @@ pub fn success() -> Rgba {
     pick(0x3fb950, 0x1a7f37, None)
 }
 #[inline]
-pub fn success_bg() -> Rgba {
-    pick(0x238636, 0x1f883d, Some(0xd2b16))
-}
-#[inline]
 pub fn success_bg_subtle() -> Rgba {
     pick(0x1b3324, 0xdafbe1, Some(0xd2b16))
 }

@@ -112,6 +112,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.session.chat_is_shown(chat_id) {
             return Ok(None);
         }
+        self.narrow_chat_search();
         self.fetch_history_for(chat_id)
     }
 

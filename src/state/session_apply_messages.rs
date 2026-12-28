@@ -41,6 +41,9 @@ impl Session {
             // The list holds each chat's rows; an answer replaces only the
             // rows of the chat it was asked for, and only the ask the chat
             // waits for.
+            for message in &messages {
+                self.remember_message_files(&message.files);
+            }
             self.messages
                 .scheduled_messages
                 .answered(pending, &messages);
@@ -281,7 +284,7 @@ impl Session {
         if pending.map(|p| p.purpose) == Some(RequestPurpose::GetPinnedMessages) {
             if let Some(chat_id) = pending.and_then(|p| p.chat_id) {
                 for message in &messages {
-                    self.remember_files(&message.files);
+                    self.remember_message_files(&message.files);
                 }
                 let rows: Vec<HistoryMessage> = messages
                     .into_iter()
@@ -307,7 +310,7 @@ impl Session {
                 && let Some(chat_id) = pending.chat_id
             {
                 for message in &messages {
-                    self.remember_files(&message.files);
+                    self.remember_message_files(&message.files);
                 }
                 let rows: Vec<HistoryMessage> = messages
                     .into_iter()
@@ -328,7 +331,7 @@ impl Session {
             && pending.map(|p| p.purpose) == Some(RequestPurpose::SearchChatMessagesMore)
         {
             for message in &messages {
-                self.remember_files(&message.files);
+                self.remember_message_files(&message.files);
             }
             let hits = messages.iter().map(SearchMessageHit::from_parsed).collect();
             if let Some(pending) = pending {
@@ -344,7 +347,7 @@ impl Session {
             && pending.map(|p| p.purpose) == Some(RequestPurpose::SearchChatMessages)
         {
             for message in &messages {
-                self.remember_files(&message.files);
+                self.remember_message_files(&message.files);
             }
             let hits = messages.iter().map(SearchMessageHit::from_parsed).collect();
             self.search
@@ -359,7 +362,7 @@ impl Session {
             && let Some(request) = pending.map(|p| p.id)
         {
             for message in &messages {
-                self.remember_files(&message.files);
+                self.remember_message_files(&message.files);
             }
             let items: Vec<SharedMediaItem> = messages
                 .iter()
@@ -380,7 +383,7 @@ impl Session {
             && let Some(request) = pending.map(|p| p.id)
         {
             for message in &messages {
-                self.remember_files(&message.files);
+                self.remember_message_files(&message.files);
             }
             let items: Vec<SharedMediaItem> = messages
                 .iter()
@@ -438,7 +441,7 @@ impl Session {
         content: MessageContent,
         files: Vec<ParsedFile>,
     ) {
-        self.remember_files(&files);
+        self.remember_message_files(&files);
         let preview = content.preview();
         // Slice chatlist-list-style: style inputs for the new
         // content, before `content` moves into the history below.
@@ -550,7 +553,7 @@ impl Session {
         // A comment / reply thread open in any window shows its own replies.
         self.in_every_view(|session| {
             if session.thread_accepts(&message) {
-                session.remember_files(&message.files);
+                session.remember_message_files(&message.files);
                 session.index_poll_parsed(&message);
                 session.thread_upsert(history_message(message.clone(), false));
             }
@@ -570,7 +573,7 @@ impl Session {
         } else {
             // Outside the loaded window: keep its files and any loaded
             // forum-topic copy, but leave the main history alone.
-            self.remember_files(&message.files);
+            self.remember_message_files(&message.files);
             self.note_message_effect(&message, false);
             if let Some(topic_id) = topic_id
                 && self

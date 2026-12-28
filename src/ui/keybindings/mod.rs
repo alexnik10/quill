@@ -683,6 +683,10 @@ fn claim_defaults(ra: &RebindableAction, claimed: &mut Vec<Keystroke>) -> Vec<St
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(default_bindings());
+    // A bound account chord never types (issue 1765). The main window
+    // switches on it; wherever no element handles it (a chat window, a
+    // box's field) it ends here instead of reaching the field.
+    cx.on_action(|_: &ShowAccount, _| {});
     trace_keys(cx);
 }
 

@@ -27,12 +27,17 @@ fn sign_in_via_proxy(cx: &mut TestAppContext) -> (Entity<QuillApp>, VisualTestCo
         Root::new(shell, window, cx)
     });
     let app = slot.borrow().clone().expect("the window built the app");
-    let vcx = VisualTestContext::from_window(handle.into(), cx);
+    let mut vcx = VisualTestContext::from_window(handle.into(), cx);
+    // The connection pill waits out the start's quiet.
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.render_frame(cx));
+    vcx.executor()
+        .advance_clock(crate::ui::connection_pill::START_QUIET);
     (app, vcx)
 }
 
 #[gpui_kit::test]
-fn the_strip_link_opens_the_proxy_list_over_sign_in(cx: &mut TestAppContext) {
+fn the_pill_link_opens_the_proxy_list_over_sign_in(cx: &mut TestAppContext) {
     let (app, mut vcx) = sign_in_via_proxy(cx);
     vcx.run_until_parked();
     vcx.update(|window, cx| window.render_frame(cx));

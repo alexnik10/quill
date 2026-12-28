@@ -23,6 +23,9 @@ pub enum Entry {
     MyProfile,
     MyStories,
     EmojiStatus,
+    /// Only while the chat list is narrow and has no tabs, as Calls is.
+    Contacts,
+    Calls,
     NewGroup,
     NewChannel,
     Communities,
@@ -37,13 +40,16 @@ pub enum Entry {
 }
 
 /// The grid's tiles; the archive pair only while the archive lives in
-/// the menu (tdesktop `archiveInMainMenu`).
-pub fn entries(archive_in_menu: bool) -> Vec<Entry> {
+/// the menu (tdesktop `archiveInMainMenu`), Contacts and Calls only
+/// while the chat list is narrow.
+pub fn entries(archive_in_menu: bool, narrow_list: bool) -> Vec<Entry> {
     use Entry::*;
     [
         MyProfile,
         MyStories,
         EmojiStatus,
+        Contacts,
+        Calls,
         NewGroup,
         NewChannel,
         Communities,
@@ -58,6 +64,7 @@ pub fn entries(archive_in_menu: bool) -> Vec<Entry> {
     ]
     .into_iter()
     .filter(|e| archive_in_menu || !matches!(e, Archive | ArchiveToList))
+    .filter(|e| narrow_list || !matches!(e, Contacts | Calls))
     .collect()
 }
 
@@ -168,11 +175,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn contacts_and_calls_are_tiles_only_while_the_list_is_narrow() {
+        for narrow in [false, true] {
+            let tiles = entries(false, narrow);
+            assert_eq!(tiles.contains(&Entry::Contacts), narrow);
+            assert_eq!(tiles.contains(&Entry::Calls), narrow);
+        }
+    }
+
+    #[test]
     fn archive_tiles_follow_the_setting() {
-        assert!(!entries(false).contains(&Entry::Archive));
-        let with = entries(true);
+        assert!(!entries(false, false).contains(&Entry::Archive));
+        let with = entries(true, false);
         assert!(with.contains(&Entry::Archive) && with.contains(&Entry::ArchiveToList));
-        assert_eq!(with.len(), entries(false).len() + 2);
+        assert_eq!(with.len(), entries(false, false).len() + 2);
     }
 
     #[test]

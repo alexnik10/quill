@@ -5,7 +5,7 @@ use crate::state::request_purpose::flat_purposes;
 /// [`RequestPurpose::Threads`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThreadsPurpose {
-    /// Phase 5.1: `getForumTopics` (first page). Response is `forumTopics`.
+    /// Phase 5.1: `getForumTopics` (one page). Response is `forumTopics`.
     GetForumTopics,
     /// Phase 5.1: `searchChatMessages` with `topic_id = messageTopicForum`
     /// and an empty query — per-topic history. Response is

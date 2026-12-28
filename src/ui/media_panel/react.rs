@@ -22,6 +22,7 @@ impl QuillApp {
             input.set_value("", window, cx);
             input.focus(window, cx);
         });
+        self.retry_reaction_art();
         self.enter_selector_mode(PanelMode::Reaction(ReactionTarget {
             chat_id,
             message_id,
@@ -45,6 +46,7 @@ impl QuillApp {
             input.set_value("", window, cx);
             input.focus(window, cx);
         });
+        self.retry_reaction_art();
         self.enter_selector_mode(PanelMode::QuickReaction(position));
         if let Some(live) = self.live.as_mut() {
             // Loads the installed custom emoji packs.

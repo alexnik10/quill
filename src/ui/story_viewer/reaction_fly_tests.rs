@@ -413,3 +413,14 @@ fn a_story_reaction_left_halfway_still_plays_on_the_next_visit(cx: &mut TestAppC
         "it plays again"
     );
 }
+
+/// Telegram Desktop paints the strip's still pictures with motion off.
+#[gpui_kit::test]
+fn a_story_reaction_rests_on_its_picture_with_motion_off(cx: &mut TestAppContext) {
+    let (app, mut vcx) = selector(cx);
+    vcx.update(|_, cx| cx.set_reduce_motion(true));
+    app.update(&mut vcx, |_, cx| cx.notify());
+    settle(&app, &mut vcx);
+    assert!(vcx.debug_bounds("story-reaction-animated-0").is_none());
+    assert!(vcx.debug_bounds("story-reaction-still-\u{1f525}").is_some());
+}

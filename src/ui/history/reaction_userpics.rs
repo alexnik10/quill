@@ -2,7 +2,7 @@
 //! and `GenerateUserpicsInRow`).
 #![deny(clippy::indexing_slicing)]
 
-use crate::ui::image_budget::{SizedSource, sized_image};
+use crate::ui::image_budget::{PictureEdge, profile_picture};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
@@ -58,14 +58,11 @@ fn face(selector: String, name: &str, photo: Option<&std::path::Path>) -> AnyEle
         .debug_selector(move || selector)
         .size(px(SIZE))
         .child(
-            img(sized_image(
-                SizedSource::Path(std::sync::Arc::from(path)),
-                px(SIZE),
-            ))
-            .size(px(SIZE))
-            .rounded_full()
-            .object_fit(ObjectFit::Cover)
-            .with_fallback(initials),
+            img(profile_picture(path, px(SIZE), PictureEdge::Bare))
+                .size(px(SIZE))
+                .rounded_full()
+                .object_fit(ObjectFit::Cover)
+                .with_fallback(initials),
         )
         .into_any_element()
 }

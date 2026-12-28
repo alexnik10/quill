@@ -3,6 +3,7 @@
 //! (`Iv::Editor::OfferRichMessagePremiumChoice`) and the Premium toast
 //! (`ShowRichMessagesPremiumToast`).
 
+use super::PlainSend;
 use crate::ui::ai_compose::marked_link;
 use crate::ui::app::QuillApp;
 use crate::ui::composer_sends::SendOnce;
@@ -41,7 +42,7 @@ impl QuillApp {
     /// with the box. `None` once the window shows another chat than the
     /// one the box was opened for (its `ChatUi` is replaced at the next
     /// frame, and a click can land before that).
-    pub(super) fn take_rich_premium_choice(&mut self) -> Option<String> {
+    pub(super) fn take_rich_premium_choice(&mut self) -> Option<PlainSend> {
         if !self.chat_ui_is_current() {
             self.chat_ui.rich.dismiss();
             return None;
@@ -212,14 +213,18 @@ impl QuillApp {
                         .label(tr(keys::ARTICLE_PREMIUM_CHOICE_PLAIN))
                         .outline()
                         .on_click(cx.listener(|this, _, window, cx| {
-                            let plain = this.take_rich_premium_choice();
+                            let send = this.take_rich_premium_choice();
                             this.close_kit_dialog_if_done(
                                 DialogKind::RichPremiumChoice,
                                 window,
                                 cx,
                             );
-                            if let Some(plain) = plain {
-                                this.send_rich_draft_plain(plain, SendOnce::default(), window, cx);
+                            if let Some(send) = send {
+                                let once = SendOnce {
+                                    when_online: send.when_online,
+                                    ..SendOnce::default()
+                                };
+                                this.send_rich_draft_plain(send.markup, once, window, cx);
                             }
                             cx.notify();
                         })),

@@ -7,6 +7,7 @@
 
 use super::app::QuillApp;
 use super::signin_clock::{ErrorClock, StepClock, Ticker};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea};
@@ -702,6 +703,7 @@ impl QuillApp {
             .w_full()
             .max_h(px(240.))
             .overflow_y_scroll()
+            .with_scrollbar()
             .flex()
             .flex_col();
         if hits.is_empty() && self.countries_failed() {

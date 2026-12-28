@@ -38,6 +38,9 @@ pub enum AdminFollowup {
     /// The group's history is now visible: link it to `channel`
     /// (TDLib: `toggleSupergroupIsAllHistoryAvailable` must come first).
     LinkAfterHistory { channel: ChatId, group: ChatId },
+    /// The basic group `old` was upgraded: link the new supergroup to
+    /// `channel` (tdesktop migrates first, `EditDiscussionLinkBox`).
+    LinkAfterUpgrade { old: ChatId, channel: ChatId },
 }
 
 /// Why the Topics control can't be switched on.
@@ -444,13 +447,55 @@ impl Session {
     pub fn drop_admin_followups_of_lost(&mut self, request: RequestId) {
         let mut linking = None;
         while let Some(followup) = self.take_admin_followup(request) {
-            let is_link = matches!(followup, AdminFollowup::LinkAfterHistory { .. });
+            let is_link = matches!(
+                followup,
+                AdminFollowup::LinkAfterHistory { .. } | AdminFollowup::LinkAfterUpgrade { .. }
+            );
             linking = Some(linking.unwrap_or(false) || is_link);
         }
         if let Some(linking) = linking {
             self.chats_state
                 .chat_action_error
                 .push(admin_followup_failure_note(linking));
+        }
+    }
+
+    /// Phase D3a: invite-link / join-request gate for a chat. The
+    /// `ChatSummary` path covers channels (own membership probed via
+    /// `getChatMember`); non-channel supergroups carry own admin rights
+    /// on the `updateSupergroup` / `getSupergroup` status block instead.
+    pub fn chat_can_invite_users(&self, chat_id: ChatId) -> bool {
+        let Some(chat) = self.chats.get(&chat_id.0) else {
+            return false;
+        };
+        if chat.can_invite_users() {
+            return true;
+        }
+        // `updateSupergroup` / `updateBasicGroup` carry the viewer's own
+        // status; the own-member record is not always fetched.
+        match chat.kind {
+            ChatKind::Supergroup { supergroup_id, .. } => {
+                self.supergroup_own_status(supergroup_id) == Some(ChannelMemberStatus::Creator)
+                    || self.supergroup_can_invite_users(supergroup_id)
+            }
+            ChatKind::BasicGroup { basic_group_id } => self
+                .groups
+                .basic_group_own
+                .get(&basic_group_id)
+                .is_some_and(|own| {
+                    own.status == ChannelMemberStatus::Creator || own.can_invite_users
+                }),
+            _ => false,
+        }
+    }
+
+    /// Whether `chat` is a basic group that was upgraded or deactivated.
+    pub fn basic_group_is_deactivated(&self, chat: ChatId) -> bool {
+        match self.chats.get(&chat.0).map(|chat| &chat.kind) {
+            Some(ChatKind::BasicGroup { basic_group_id }) => {
+                self.groups.basic_group_active.get(basic_group_id) == Some(&false)
+            }
+            _ => false,
         }
     }
 

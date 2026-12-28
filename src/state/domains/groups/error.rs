@@ -56,6 +56,29 @@ impl Session {
         ) {
             self.note_premium_limit(err, pending);
         }
+        // A step of a save that ran after an upgrade: no box is left to
+        // show the refusals the arms below only record for one.
+        if let Some(pending) = pending
+            && self.groups.sent_after_upgrade.remove(&pending.id)
+            && matches!(
+                pending.purpose,
+                RequestPurpose::SetChatTitle
+                    | RequestPurpose::SetChatDescription
+                    | RequestPurpose::SetSupergroupUsername
+                    | RequestPurpose::SetChatPermissions
+                    | RequestPurpose::SetChatSlowModeDelay
+                    | RequestPurpose::ToggleSupergroupJoinByRequest
+                    | RequestPurpose::ReorderSupergroupUsernames
+                    | RequestPurpose::Groups(GroupsPurpose::GroupType(_))
+            )
+        {
+            self.chats_state
+                .chat_action_error
+                .push(crate::lang::tr_with(
+                    crate::lang::keys::Q_GROUP_SETTING_CHANGE_FAILED,
+                    &[("code", err.code.to_string().as_str())],
+                ));
+        }
         // The save that waited on a lost or refused upgrade has nothing to
         // wait for: it ends with the failure note below, and its entry goes
         // (an answered one was taken when the answer came).
@@ -188,6 +211,7 @@ impl Session {
                 | RequestPurpose::ToggleSupergroupIsAllHistoryAvailable
                 | RequestPurpose::ToggleSupergroupJoinToSendMessages
                 | RequestPurpose::ToggleSupergroupHasHiddenMembers
+                | RequestPurpose::ToggleSupergroupAggressiveAntiSpam
                 | RequestPurpose::ToggleChatHasProtectedContent
                 | RequestPurpose::SetChatAvailableReactions
                 | RequestPurpose::SetChatDiscussionGroup

@@ -21,7 +21,9 @@ pub(super) fn one_line_preview(text: &str) -> String {
 }
 
 use super::app::{PaneMode, QuillApp};
+use super::chat_row::{RowTextStyle, text_column};
 use super::pressable::PressableDiv;
+use crate::ui::line_room::LineRoom;
 use crate::ui::status_note::StatusNote;
 use crate::ui::user_error::user_error_for;
 use gpui_kit::component::button::*;
@@ -31,7 +33,6 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::connect::{ChatSearchQueryOutcome, SEARCH_DEBOUNCE, SearchQueryOutcome};
-use quill::density::DensityMetrics;
 use quill::diagnostics::{DiagnosticSink, MemorySink};
 use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr};
@@ -42,6 +43,7 @@ use quill::search_tabs::SearchTab;
 use quill::state::{
     ChatSearchJump, FromPicker, RequestPurpose, SearchConfirm, SearchStateView, Session,
 };
+use quill::style::Shape;
 use quill::telegram::client::copy_and_parse;
 use quill::telegram::envelope::MessageSender;
 use std::sync::Arc;
@@ -67,10 +69,11 @@ pub(super) fn search_result_row(
     photo: Option<std::path::PathBuf>,
     saved: bool,
     corners: Pixels,
-    m: &DensityMetrics,
+    m: &Shape,
     cx: &mut Context<QuillApp>,
     on_pick: impl Fn(&mut QuillApp, &mut Window, &mut Context<QuillApp>) + 'static,
 ) -> gpui_kit::Stateful<Div> {
+    let sizes = m.result_sizes();
     let preview = one_line_preview(&preview);
     let stamp = date.filter(|date| *date > 0).map(|date| {
         let now = quill::local_time::civil_local(quill::local_time::now_unix());
@@ -93,24 +96,25 @@ pub(super) fn search_result_row(
         .id(id)
         .flex()
         .items_center()
-        .gap(px(m.row_gap))
-        .px(px(m.row_inset))
-        .py(px(m.search_inset_y))
+        .gap(px(m.chat_row_gap))
+        .px(px(m.chat_row_side_padding))
+        .py(px(m.search_result_vertical_padding))
         .rounded(corners)
-        .role(gpui_kit::Role::Button)
-        .aria_label(format!("{title} · {preview}"))
-        .tab_index(0)
         .cursor_pointer()
         .pressable(cx.theme())
-        .on_click(cx.listener(move |this, _, window, cx| on_pick(this, window, cx)))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if !this.sidebar_overlay_blocked(window, cx) {
+                on_pick(this, window, cx);
+            }
+        }))
         .child(if saved {
-            super::chat_row::saved_messages_avatar(m.search_photo)
+            super::chat_row::saved_messages_avatar(m.search_result_photo)
         } else {
-            super::chat_row::chat_avatar(&title, photo.as_deref(), m.search_photo)
+            super::chat_row::chat_avatar(&title, photo.as_deref(), m.search_result_photo)
                 .into_any_element()
         })
         .child(
-            super::chat_row::row_text_lines(m)
+            text_column(&sizes)
                 .child(
                     div()
                         .flex()
@@ -121,15 +125,15 @@ pub(super) fn search_result_row(
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_sm()
-                                .font_medium()
+                                .row_text(sizes.name)
+                                .line_room(sizes.name.size, sizes.line)
                                 .child(super::bidi_line::name_line(title)),
                         )
                         .when_some(stamp, |this, stamp| {
                             this.child(
                                 div()
                                     .flex_none()
-                                    .text_xs()
+                                    .row_text(sizes.time)
                                     .text_color(cx.theme().muted_foreground)
                                     .child(stamp),
                             )
@@ -137,7 +141,7 @@ pub(super) fn search_result_row(
                 )
                 .child(
                     div()
-                        .text_xs()
+                        .row_text(sizes.preview)
                         .truncate()
                         .text_color(cx.theme().muted_foreground)
                         .child(super::bidi_line::one_line(preview, highlights, Vec::new())),
@@ -355,6 +359,8 @@ impl QuillApp {
         }
         // The results take the place of the rows.
         self.chat_list.leave_rows();
+        self.chat_list.keys.clear_search();
+        self.search_ui.tabs_revealed.set(None);
         if let Some(live) = self.live.as_mut() {
             match live.driver.open_search() {
                 Ok(Some(_)) => self.set_note(StatusNote::silent(tr(keys::Q_CHAT_SEARCHING_2))),
@@ -376,6 +382,8 @@ impl QuillApp {
     }
 
     pub(in crate::ui) fn close_search_ui(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat_list.keys.clear_search();
+        self.search_ui.tabs_revealed.set(None);
         if let Some(live) = self.live.as_mut() {
             live.driver.close_search();
         } else if let Some(session) = self.demo_session.as_mut() {
@@ -471,12 +479,16 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// Show (or dismiss) an inline confirmation.
+    /// Show (or dismiss) the search confirmation dialog (`DialogKind::SearchConfirm`).
     pub(in crate::ui) fn set_search_prompt(
         &mut self,
         confirm: Option<SearchConfirm>,
         cx: &mut Context<Self>,
     ) {
+        if let Some(ref current) = confirm {
+            self.search_ui.last_confirm = Some(current.clone());
+            self.open_box(crate::ui::shell::DialogKind::SearchConfirm);
+        }
         let search = if let Some(live) = self.live.as_mut() {
             Some(&mut live.driver.session.search.search)
         } else {
@@ -488,8 +500,13 @@ impl QuillApp {
         cx.notify();
     }
 
+    /// Clear any open search confirmation (dialog close and account switch farewell).
+    pub(in crate::ui) fn dismiss_search_confirm(&mut self, cx: &mut Context<Self>) {
+        self.set_search_prompt(None, cx);
+    }
+
     /// The user accepted the pending confirmation.
-    pub(super) fn accept_search_confirm(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn accept_search_confirm(&mut self, cx: &mut Context<Self>) {
         let confirm = self.session().and_then(|s| s.search.search.confirm.clone());
         self.set_search_prompt(None, cx);
         match confirm {
@@ -580,6 +597,7 @@ impl QuillApp {
         community_id: Option<i64>,
         cx: &mut Context<Self>,
     ) {
+        self.chat_list.keys.clear_search();
         if let Some(live) = self.live.as_mut() {
             if let Err(err) = live.driver.set_search_community_filter(community_id) {
                 self.set_note(StatusNote::error(user_error_for(
@@ -598,7 +616,9 @@ impl QuillApp {
             return;
         }
         let fresh = !self.session().is_some_and(|s| {
-            s.search.chat_search.is_open() && s.search.chat_search.chat_id() == s.open_chat_id()
+            s.search.chat_search.is_open()
+                && s.search.chat_search.chat_id() == s.open_chat_id()
+                && !s.chat_search_left_its_topic()
         });
         let opened = if let Some(live) = self.live.as_mut() {
             match live.driver.open_chat_search() {
@@ -926,6 +946,7 @@ impl QuillApp {
         filters: quill::search_filters::GlobalSearchFilters,
         cx: &mut Context<Self>,
     ) {
+        self.chat_list.keys.clear_search();
         if let Some(live) = self.live.as_mut() {
             if let Err(err) = live.driver.set_search_filters(filters) {
                 self.screen.connection.set_note_for(
@@ -941,28 +962,6 @@ impl QuillApp {
         }
         cx.notify();
     }
-
-    /// Small quiet toggle used by the search filter rows.
-    /// A search filter chip: the kit's ghost button, a pill in Floating.
-    fn filter_chip(
-        &self,
-        id: impl Into<ElementId>,
-        label: &str,
-        selected: bool,
-        on_click: impl Fn(&mut QuillApp, &mut Window, &mut Context<QuillApp>) + 'static,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        Button::new(id)
-            .label(label.to_string())
-            .ghost()
-            .xsmall()
-            .rounded(crate::ui::chrome::bars::action_rounding(
-                self.chrome_metrics(),
-            ))
-            .selected(selected)
-            .toggled(selected)
-            .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
-    }
 }
 
 impl QuillApp {
@@ -976,14 +975,22 @@ impl QuillApp {
     }
 }
 
+mod a11y;
+pub(in crate::ui) use a11y::SearchNavButton;
 mod chat_search_bar;
 mod filter_menus;
 mod global_search_for;
 mod search_results;
 mod tab_results;
 mod tab_strip;
+pub(in crate::ui) use tab_strip::SEARCH_TABS_CONTEXT;
 mod top_people;
 mod top_people_demo;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "a11y_tests.rs"]
+mod a11y_tests;
 
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
@@ -1032,3 +1039,7 @@ mod one_line_tests {
         assert_eq!(one_line_preview("🫠 Galaxy\nSamsung"), "🫠 Galaxy Samsung");
     }
 }
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod topic_search_tests;

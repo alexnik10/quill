@@ -135,6 +135,8 @@ pub struct TextSelectionSnapshot {
     is_selecting: bool,
     window_points: Option<TextSelectionWindowPoints>,
     coverage: TextSelectionCoverage,
+    /// QUILL: made by select all, not by where a pointer went.
+    select_all: bool,
 }
 
 /// How much of one participant participates in a window selection.
@@ -160,6 +162,7 @@ impl TextSelectionSnapshot {
             is_selecting: false,
             window_points: None,
             coverage: TextSelectionCoverage::Bounded,
+            select_all: false,
         }
     }
 
@@ -183,6 +186,12 @@ impl TextSelectionSnapshot {
     pub(crate) const fn with_coverage(mut self, coverage: TextSelectionCoverage) -> Self {
         self.coverage = coverage;
         self
+    }
+
+    /// QUILL: whether select all made this selection: its end points then
+    /// sit on the first and last glyphs, not where a pointer went.
+    pub const fn is_select_all(&self) -> bool {
+        self.select_all
     }
 
     /// Returns the stable anchor endpoint.
@@ -2663,9 +2672,12 @@ impl WindowSelectionState {
         let anchor = anchor_endpoint.resolve(&self.participants.borrow())?;
         let cursor = cursor_endpoint.resolve(&self.participants.borrow())?;
         (anchor != cursor).then(|| {
-            TextSelectionSnapshot::new(anchor_endpoint.snapshot(), cursor_endpoint.snapshot())
-                .with_selecting(self.is_selecting)
-                .with_window_points(Some(TextSelectionWindowPoints { anchor, cursor }))
+            let mut snapshot =
+                TextSelectionSnapshot::new(anchor_endpoint.snapshot(), cursor_endpoint.snapshot())
+                    .with_selecting(self.is_selecting)
+                    .with_window_points(Some(TextSelectionWindowPoints { anchor, cursor }));
+            snapshot.select_all = self.touch_select_all;
+            snapshot
         })
     }
 

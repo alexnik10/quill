@@ -69,11 +69,19 @@ fn a_forum_row_is_three_lines_and_a_plain_row_keeps_its_height(cx: &mut TestAppC
     let vcx = &mut vcx;
     let forum = shown(vcx, ("chat-row", 71));
     let plain = shown(vcx, ("chat-row", 11));
-    let line = quill::chatlist_style::chat_row_height_px(false, 3, &quill::density::STANDARD);
+    let line = quill::chatlist_style::chat_row_height_px(
+        false,
+        3,
+        quill::style::classic(quill::density::Density::Standard),
+    );
     assert_eq!(f32::from(forum.size.height), line);
     assert_eq!(
         f32::from(plain.size.height),
-        quill::chatlist_style::chat_row_height_px(false, 2, &quill::density::STANDARD)
+        quill::chatlist_style::chat_row_height_px(
+            false,
+            2,
+            quill::style::classic(quill::density::Density::Standard,)
+        )
     );
     // The topics line sits between the name and the message line.
     let titles = shown(vcx, ("forum-titles", 71));

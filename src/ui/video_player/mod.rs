@@ -78,6 +78,7 @@ pub(crate) use picture::SurfaceHandle;
 use picture::turn;
 pub(crate) use transport::{PlayState, Transport};
 
+use super::storage_holds::FileHold;
 use gpui_kit::*;
 use pacing::PresentEstimator;
 use quill::clock::Instant;
@@ -256,6 +257,8 @@ struct PlayerCell {
     /// back without touching `inner`'s borrow, so no borrow is held across
     /// a native call and a busy `inner` never loses the backend.
     backend: Cell<Option<Box<dyn Backend>>>,
+    /// The local file the backend reads, while it has one.
+    held: Cell<Option<FileHold>>,
     /// The frame request in flight: the view it redraws and when it counts
     /// as lost (`request_video_frame`).
     requested: FrameRequested,
@@ -321,6 +324,7 @@ impl VideoPlayer {
     ) -> Result<Self, PlayerError> {
         warm_decoder(cx);
         let player = Self::from_backend(open_backend(path, purpose)?, duration_hint);
+        player.0.held.set(Some(FileHold::new(path)));
         let waiting = player.await_open(cx);
         if let Ok(mut inner) = player.0.inner.try_borrow_mut() {
             inner._waker = waiting;
@@ -390,6 +394,7 @@ impl VideoPlayer {
                 _waker: None,
             }),
             backend: Cell::new(Some(backend)),
+            held: Cell::new(None),
             requested: FrameRequested::default(),
             shown: Cell::new(0),
             live,
@@ -489,6 +494,7 @@ impl VideoPlayer {
     }
 
     fn sleep(&self, keep_picture: bool) {
+        self.0.held.set(None);
         let now = Instant::now();
         let dropped = self.with_inner(|inner| {
             inner.machine.sleep(now);

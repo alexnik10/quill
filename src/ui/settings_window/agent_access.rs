@@ -9,6 +9,7 @@ use super::agent_tools::tool_name;
 use super::rows::{group, switch_row};
 use crate::ui::agent_labels::{agent_label, since_label};
 use crate::ui::message_text::MONO_FONT;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -303,6 +304,7 @@ impl QuillApp {
             .child(
                 div()
                     .id("agent-setup-prompt")
+                    .debug_selector(|| "agent-setup-prompt".into())
                     .max_h(rems(9.))
                     .overflow_y_scroll()
                     .px_2()
@@ -311,7 +313,8 @@ impl QuillApp {
                     .bg(cx.theme().muted)
                     .font_family(MONO_FONT)
                     .text_xs()
-                    .child(prompt),
+                    .child(prompt)
+                    .with_scrollbar(),
             )
             .into_any_element()
     }

@@ -3,6 +3,14 @@ use crate::state::*;
 use crate::telegram::envelope::GroupsPayload;
 
 impl Session {
+    /// An `ok` for a request of a group save. One sent after an upgrade is
+    /// forgotten: only its refusal is told, by the error handler, which
+    /// takes the id itself. All of them answer `ok`.
+    pub(crate) fn settle_group_save(&mut self, id: RequestId) {
+        self.groups.new_chats.type_save_done(id);
+        self.groups.sent_after_upgrade.remove(&id);
+    }
+
     /// Applies one groups payload; called by
     /// [`Session::apply_payload`].
     pub(crate) fn apply_groups_payload(
@@ -514,6 +522,12 @@ impl Session {
                 total_count,
             } => {
                 if let Some(pending) = pending
+                    && pending.purpose == RequestPurpose::GetChatAdministrators
+                    && let Some(chat_id) = pending.chat_id
+                {
+                    self.groups
+                        .answer_administrator_members(chat_id.0, pending.id, &members);
+                } else if let Some(pending) = pending
                     && pending.purpose == RequestPurpose::SearchMentionMembers
                 {
                     self.apply_mention_members(pending.id, &members);
@@ -725,6 +739,7 @@ impl Session {
                 let rights = status.rights();
                 let can_restrict_members = rights.is_some_and(|r| r.can_restrict_members);
                 let can_promote_members = rights.is_some_and(|r| r.can_promote_members);
+                let can_invite_users = rights.is_some_and(|r| r.can_invite_users);
                 let can_manage_tags = rights.is_some_and(|r| r.can_manage_tags);
                 let can_change_info = rights.map(|r| r.can_change_info);
                 let can_manage_video_chats = rights.map(|r| r.can_manage_video_chats);
@@ -742,6 +757,7 @@ impl Session {
                         can_restrict_members,
                         can_promote_members,
                         can_manage_tags,
+                        can_invite_users,
                     },
                 );
                 self.groups
@@ -778,6 +794,7 @@ impl Session {
                 direct_messages,
             } => {
                 let rights = status.rights();
+                self.groups.note_own_standing(supergroup_id, &status);
                 let can_restrict_members = rights.map(|r| r.can_restrict_members);
                 let can_invite_users = rights.map(|r| r.can_invite_users);
                 let can_promote_members = rights.map(|r| r.can_promote_members);

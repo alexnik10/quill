@@ -11,8 +11,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use quill::ids::ChatId;
 use quill::lang::{keys, tr, tr_with, trn_with};
-use quill::state::{AdminListFetch, InviteLinkFetch, JoinRequestFetch};
-use quill::telegram::envelope::{ChannelMemberStatus, ChatAdministratorEntry, ChatKind};
+use quill::state::{InviteLinkFetch, JoinRequestFetch};
+use quill::telegram::envelope::{ChannelMemberStatus, ChatKind};
 impl QuillApp {
     /// Slice G2: channel boost status (`getChatBoostStatus`, schema
     /// 1.8.67, line 13917) with the one-tap `boostChat` action. Shown
@@ -240,4 +240,5 @@ impl QuillApp {
     }
 }
 
+mod administrators;
 mod invite_links_section;

@@ -8,6 +8,7 @@
 use super::app::QuillApp;
 use super::forward_box::{RowPick, chooser_row, list_height};
 use super::shell::{DialogKind, QuillShell};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::*;
@@ -74,7 +75,8 @@ impl QuillApp {
             .flex()
             .flex_col()
             .h(list_height(viewport))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         if let Some(author) = author {
             list = list
                 .child(section_label(tr(keys::REPLY_IN_AUTHOR), cx))

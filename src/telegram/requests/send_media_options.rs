@@ -15,7 +15,8 @@ pub struct LocalAnimation {
 }
 
 /// `inputMessageAnimation` body for a local file, with a caption (TDLib
-/// 1.8.68, `schema/td_api.tl:6425`). The thumbnail is left to TDLib.
+/// 1.8.68, `schema/td_api.tl:6425`). The thumbnail goes on with
+/// [`with_thumbnail`]: TDLib uploads only the one it is given.
 pub fn input_message_animation_local(
     path: &str,
     animation: &LocalAnimation,
@@ -62,6 +63,30 @@ pub fn send_local_animation(
     )
 }
 
+/// Put the picture Quill made on an `inputMessageVideo` or
+/// `inputMessageAnimation` (`media` names which).
+pub fn with_thumbnail(
+    mut content: Value,
+    media: &str,
+    thumbnail: &crate::video::VideoNoteThumbnail,
+) -> Value {
+    crate::json_access::set_path(
+        &mut content,
+        &[media, "thumbnail"],
+        input_thumbnail(&thumbnail.path, thumbnail.width, thumbnail.height),
+    );
+    content
+}
+
+fn input_thumbnail(path: &std::path::Path, width: i32, height: i32) -> Value {
+    json!({
+        "@type": "inputThumbnail",
+        "thumbnail": { "@type": "inputFileLocal", "path": path.to_string_lossy() },
+        "width": width,
+        "height": height
+    })
+}
+
 /// Put the cover picked with "Edit Cover" and the cover frame chosen in the
 /// video editor on an `inputMessageVideo` (`inputVideo.cover`,
 /// `inputVideo.start_timestamp`). A zero timestamp and no cover leave the
@@ -97,6 +122,7 @@ pub enum PaidMediaItem<'a> {
         supports_streaming: bool,
         cover: Option<&'a str>,
         start_timestamp: i32,
+        thumbnail: Option<&'a crate::video::VideoNoteThumbnail>,
     },
 }
 
@@ -119,6 +145,7 @@ fn input_paid_media(item: &PaidMediaItem<'_>) -> Value {
             supports_streaming,
             cover,
             start_timestamp,
+            thumbnail,
         } => json!({
             "@type": "inputPaidMedia",
             "type": {
@@ -132,7 +159,7 @@ fn input_paid_media(item: &PaidMediaItem<'_>) -> Value {
                 "supports_streaming": supports_streaming
             },
             "media": { "@type": "inputFileLocal", "path": path },
-            "thumbnail": Value::Null,
+            "thumbnail": thumbnail.map_or(Value::Null, |t| input_thumbnail(&t.path, t.width, t.height)),
             "added_sticker_file_ids": [],
             "width": width,
             "height": height
@@ -262,6 +289,7 @@ mod tests {
                     supports_streaming: true,
                     cover: Some("/tmp/c.jpg"),
                     start_timestamp: 3,
+                    thumbnail: None,
                 },
             ],
             "caption",
@@ -307,6 +335,7 @@ mod tests {
                 supports_streaming: false,
                 cover: None,
                 start_timestamp: 0,
+                thumbnail: None,
             }],
             "",
             false,

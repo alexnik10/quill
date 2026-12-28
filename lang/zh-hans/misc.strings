@@ -573,7 +573,6 @@
 "qll_misc_voice_message" = "语音消息";
 "qll_misc_voice_note_mode" = "语音消息模式";
 "qll_misc_voice_recording_cancelled" = "语音录制已取消";
-"qll_misc_waiting_for_network" = "正在等待网络…";
 "qll_misc_waiting_for_telegram_to_link" = "正在等 Telegram 关联设备…";
 "qll_misc_wallpaper" = "壁纸";
 "qll_misc_wallpaper_will_be_removed" = "壁纸会被移除";

@@ -79,6 +79,7 @@ pub(in crate::ui) fn action_card(
     if let Some((unlocked, caption)) = bought_paid_album(&message.content) {
         return Some(paid_album_card(
             message,
+            session,
             unlocked,
             caption,
             files,

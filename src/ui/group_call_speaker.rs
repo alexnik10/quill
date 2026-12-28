@@ -11,8 +11,8 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::chat_row::chat_avatar;
 use super::group_call_panel::{MEMBER_ACTIVE, MEMBER_INACTIVE_STATUS, MEMBER_MUTED_ICON};
+use super::message_text::kit_avatar_moving;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable};
 use gpui_kit::prelude::FluentBuilder;
@@ -149,7 +149,7 @@ pub(super) fn speaker_userpic(
             // `RowBlobs`: the minor blob at half opacity, then the other.
             this.child(blob(inner, 0.5)).child(blob(outer, 0.2))
         })
-        .child(chat_avatar(name, photo, size))
+        .child(kit_avatar_moving(name, photo, px(size), px(USERPIC)))
         .into_any_element()
 }
 
@@ -239,9 +239,10 @@ impl QuillApp {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{blob_color, can_sound};
+pub(super) mod tests {
+    use super::{RowSpeaker, SpeakerLook, blob_color, can_sound};
     use crate::ui::group_call_panel::{MEMBER_ACTIVE, MEMBER_INACTIVE_STATUS, MEMBER_MUTED_ICON};
+    use gpui_kit::AnyElement;
     use quill::telegram::envelope::{MessageSender, ParsedGroupCallParticipant};
 
     #[test]
@@ -270,6 +271,20 @@ mod tests {
         assert!(can_sound(&p), "muted, but may unmute");
         p.is_muted_for_all_users = false;
         assert!(can_sound(&p));
+    }
+
+    /// The picture of someone who speaks at `level`, full size at 1.
+    #[cfg(feature = "demo-capture")]
+    pub(in crate::ui) fn speaking_at(level: f32) -> AnyElement {
+        let path = crate::ui::demo::demo_thumb_png_path();
+        let look = SpeakerLook {
+            sounding: true,
+            speaking: true,
+            level,
+            enter: 1.,
+        };
+        let speaker = RowSpeaker { look, level };
+        super::speaker_userpic("Ada", Some(std::path::Path::new(&path)), speaker, false)
     }
 
     #[test]

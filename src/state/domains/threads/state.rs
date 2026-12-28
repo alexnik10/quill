@@ -16,7 +16,7 @@ impl ThreadsState {
 }
 
 pub struct ThreadsState {
-    /// Phase 5.1: cached `forumTopics` per forum chat id (first page only),
+    /// Phase 5.1: cached `forumTopics` per forum chat id (the pages loaded),
     /// with whether the chat list asked for them and how that ended.
     pub forum_topics: ForumTopicsMap,
     /// Phase 5.1: per-topic histories keyed by `(chat_id, forum_topic_id)`.

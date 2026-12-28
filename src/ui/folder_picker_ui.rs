@@ -5,6 +5,7 @@
 
 use super::app::QuillApp;
 use super::chat_row::{chat_avatar, saved_messages_avatar};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
@@ -209,6 +210,7 @@ impl QuillApp {
             .flex_col()
             .gap_0p5()
             .overflow_y_scroll()
+            .with_scrollbar()
             .max_h(px(300.));
         if rows.is_empty() {
             list = list.child(

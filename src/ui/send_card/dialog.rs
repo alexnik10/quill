@@ -25,6 +25,7 @@ use crate::ui::app::{PaneMode, QuillApp};
 use crate::ui::composer_sends::SendOnce;
 use crate::ui::dismiss_layer::DismissLayer;
 use crate::ui::media_panel::PanelTab;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::shell::{DialogKind, QuillShell};
 use crate::ui::window_actions::WindowActions;
 use gpui_kit::assets::IconName;
@@ -473,6 +474,7 @@ impl QuillApp {
                             .w_full()
                             .max_h(available)
                             .overflow_y_scroll()
+                            .with_scrollbar()
                             .pb_2()
                             .border_b_1()
                             .border_color(border)

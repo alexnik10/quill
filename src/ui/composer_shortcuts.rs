@@ -505,6 +505,8 @@ impl QuillApp {
         has_selection: bool,
         in_code_block: bool,
         date_enabled: bool,
+        // The Aa button is not drawn: what only it has goes in here.
+        without_button: bool,
     ) -> NativeMenu {
         let item = |label: &str, shortcut: ComposerShortcut, action: Box<dyn Action>| {
             (labelled(label, shortcut), action)
@@ -549,6 +551,13 @@ impl QuillApp {
         let mut submenu = NativeMenu::new();
         for (label, action) in entries {
             submenu = submenu.menu_with_disabled(label, !has_selection, action);
+        }
+        if without_button {
+            submenu = submenu.menu_with_disabled(
+                tr(keys::Q_CHAT_CODE_BLOCK),
+                !has_selection,
+                Box::new(super::actions::ComposerCodeBlock),
+            );
         }
         submenu = submenu
             .separator()

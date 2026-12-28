@@ -10,7 +10,8 @@ use super::app::QuillApp;
 use super::context_menu_keys::{ContextMenuItems, MenuKeyTarget, row_key};
 use super::shell::{DialogKind, QuillShell};
 use super::*;
-use crate::ui::menu_surface::{MenuRowCorners as _, RowHighlight as _};
+use crate::ui::context_menu_keys::MenuItemShape as _;
+use crate::ui::menu_surface::{MenuLook, MenuRowShape as _, RowHighlight as _};
 use crate::ui::status_note::StatusNote;
 use crate::ui::vanish::Deletion;
 use gpui_kit::assets::IconName;
@@ -91,14 +92,8 @@ pub(super) fn menu_row(
         div()
             .id(id)
             .test_support()
-            .flex()
-            .items_center()
-            .gap_3()
-            .px_3()
-            .py_1p5()
-            .menu_row_corners(items, cx)
+            .menu_item(items, cx)
             .cursor_pointer()
-            .text_sm()
             .text_color(if danger { danger_bright() } else { text_menu() })
             .hover_highlight(row_hover, cx)
             .menu_key_target(row_key(order), items, cx)
@@ -113,6 +108,7 @@ pub(super) fn menu_row(
 
 /// A muted, non-clickable line (the date row, the no-forwards note).
 pub(super) fn info_row(
+    menu: MenuLook,
     order: u8,
     id: &'static str,
     icon: Option<IconName>,
@@ -125,9 +121,8 @@ pub(super) fn info_row(
             .test_support()
             .flex()
             .items_center()
-            .gap_3()
-            .px_3()
-            .py_1p5()
+            .gap(px(menu.sizes.row_gap()))
+            .menu_row_paddings(menu)
             .text_xs()
             .text_color(text_muted())
             .when_some(icon, |this, icon| this.child(Icon::new(icon).size(px(16.))))
@@ -137,13 +132,15 @@ pub(super) fn info_row(
 }
 
 /// A hairline between the actions and the information rows.
-pub(super) fn menu_separator(order: u8) -> MenuRow {
+pub(super) fn menu_separator(menu: MenuLook, order: u8) -> MenuRow {
     (
         order,
         div()
+            .id(("menu-divider", u64::from(order)))
+            .test_support()
             .h(px(1.))
             .mx_3()
-            .my_1()
+            .my(px(menu.sizes.divider_gap))
             .bg(border())
             .into_any_element(),
     )
@@ -377,6 +374,14 @@ impl QuillApp {
         local_media(session, content, &media_target(content)?)
     }
 
+    /// The original of the message's media, when you sent it and it is gone
+    /// by now, stops counting as on disk.
+    fn drop_missing_media(&mut self, chat_id: ChatId, message_id: MessageId) {
+        if let Some((file_id, _)) = self.menu_media_local(chat_id, message_id) {
+            self.drop_missing_original(file_id);
+        }
+    }
+
     /// "Save As...": pick a place, then copy the downloaded file there.
     pub(super) fn save_message_media_as(
         &mut self,
@@ -397,6 +402,7 @@ impl QuillApp {
                 ))
             });
         let Some(target) = target else { return };
+        self.drop_missing_media(chat_id, message_id);
         let local = if target.kind == MediaKind::Document {
             self.document_local_path_or_prune(target.file_id, cx)
                 .map(|path| (target.file_id, path))
@@ -462,6 +468,7 @@ impl QuillApp {
         if self.refuse_protected_copy(chat_id, cx) {
             return;
         }
+        self.drop_missing_media(chat_id, message_id);
         let Some((_, path)) = self.menu_media_local(chat_id, message_id) else {
             self.set_note(StatusNote::silent(tr(
                 keys::Q_CHAT_DOWNLOAD_THE_PHOTO_FIRST_TO,

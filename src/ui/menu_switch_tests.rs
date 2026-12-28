@@ -247,7 +247,7 @@ impl Render for Mixed {
                     .anchored(
                         point(px(620.), px(10.)),
                         div().w(px(100.)).h(px(100.)),
-                        quill::layout_style::CLASSIC.look,
+                        quill::layout_style::Look::Lines,
                         cx,
                     ),
                 )
@@ -421,7 +421,7 @@ impl Render for OccludedMixed {
                     .anchored(
                         point(px(620.), px(10.)),
                         div().w(px(100.)).h(px(100.)),
-                        quill::layout_style::CLASSIC.look,
+                        quill::layout_style::Look::Lines,
                         cx,
                     ),
                 )

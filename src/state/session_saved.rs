@@ -246,7 +246,7 @@ impl Session {
             return;
         };
         for message in &messages {
-            self.remember_files(&message.files);
+            self.remember_message_files(&message.files);
             self.index_poll_parsed(message);
         }
         // Only the page this view asked for: the same sublist entered
@@ -295,7 +295,7 @@ impl Session {
             return;
         };
         for message in &messages {
-            self.remember_files(&message.files);
+            self.remember_message_files(&message.files);
             self.index_poll_parsed(message);
         }
         let Some(search) = self

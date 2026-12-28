@@ -31,6 +31,15 @@ impl<S: JsonSender> ConnectDriver<S> {
         Ok(())
     }
 
+    /// [`Self::request_reaction_stickers`] for a reaction a selector draws
+    /// that no shown message or open menu offers.
+    pub fn ensure_reaction_stickers(&mut self, emoji: &str) -> Result<(), ConnectSendError> {
+        if !self.chats_path_active() {
+            return Ok(());
+        }
+        self.request_reaction_stickers(emoji)
+    }
+
     /// Asks for `emoji`'s stickers unless they are known or on their way.
     pub(super) fn request_reaction_stickers(
         &mut self,

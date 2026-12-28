@@ -63,6 +63,7 @@ impl QuillApp {
                         .py_1p5()
                         .child(
                             div()
+                                .min_w_0()
                                 .text_sm()
                                 .child(tr(keys::PROFILE_BOT_EMOJI_STATUS_ACCESS)),
                         )

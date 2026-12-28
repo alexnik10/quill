@@ -25,6 +25,7 @@ use super::group_call_panel::{MEMBER_MUTED_ICON, MEMBERS_BG, MEMBERS_BG_OVER};
 use super::screen_share_state::{
     Chooser, ChooserSource, ChooserTarget, DemoShare, OpenChooser, ScreenFor,
 };
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
@@ -656,6 +657,7 @@ impl QuillApp {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .with_scrollbar()
                     .child(grid),
             )
             .child(bottom)

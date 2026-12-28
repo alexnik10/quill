@@ -1844,6 +1844,8 @@ impl PopupMenu {
         };
 
         let selected = self.selected_index == Some(ix);
+        // QUILL: the app's own sizes (`PartShape`).
+        let shape = cx.theme().shape.menu;
         const EDGE_PADDING: Pixels = px(4.);
         const INNER_PADDING: Rems = rems(0.5);
 
@@ -1851,13 +1853,17 @@ impl PopupMenu {
 
         let item_height = match self.size {
             Size::Small => rems(1.25),
-            _ => rems(1.625),
+            _ => match shape.row_height {
+                Some(height) => rems(height / px(16.)),
+                None => rems(1.625),
+            },
         };
         let radius = options.radius;
 
         let this = MenuItemElement::new(ix)
             .relative()
             .text_sm()
+            .when_some(shape.text_size, |this, size| this.text_size(size))
             .py_0()
             .px(INNER_PADDING)
             .rounded(radius)
@@ -1902,7 +1908,7 @@ impl PopupMenu {
                 .flex_shrink_0()
                 .p_0()
                 .my_0p5()
-                .mx_neg_1()
+                .mx(-options.padding)
                 .rounded_none()
                 .border_b_1()
                 .border_color(cx.theme().border)
@@ -2115,6 +2121,7 @@ impl PopupMenu {
                 .when(submenu_open, |this| {
                     let menu = menu.clone();
                     let priority = gpui_base::layer_priority(self.priority + 1);
+                    let padding = options.padding;
                     let (corner, anchor) = submenu_attachment(LayoutDirection::global(cx).is_rtl());
                     // Built once the item is placed and attached to it, with no
                     // offset: a platform that places popups itself flips it
@@ -2124,7 +2131,7 @@ impl PopupMenu {
                             move |item, window, cx| {
                                 let mut submenu = deferred(
                                     anchored()
-                                        .attach(submenu_target(item, window.rem_size()), corner)
+                                        .attach(submenu_target(item, padding, window.rem_size()), corner)
                                         .anchor(anchor)
                                         .snap_to_window_with_margin(Edges::all(EDGE_PADDING))
                                         .child(
@@ -2175,6 +2182,8 @@ struct RenderOptions {
     has_left_icon: bool,
     check_side: Side,
     radius: Pixels,
+    /// QUILL: between the menu's edge and its rows.
+    padding: Pixels,
 }
 
 fn danger_text_color(danger: bool, disabled: bool, theme: &crate::Theme) -> Option<gpui::Hsla> {
@@ -2227,12 +2236,19 @@ impl Render for PopupMenu {
             .iter()
             .any(|item| item.has_left_icon(self.check_side));
 
+        // QUILL: the app's own sizes (`PartShape`).
+        let shape = cx.theme().shape.menu;
+        let padding = shape.padding.unwrap_or(MENU_PADDING);
         let options = RenderOptions {
             has_left_icon,
             check_side: self.check_side,
             // QUILL (concentric corners): the rows' corners follow the
             // menu's, inset by its padding (`p_1`) and edge.
-            radius: crate::popover_shape::popover_row_radius(MENU_PADDING, window, cx),
+            radius: shape.row_corner.unwrap_or_else(|| match shape.corner {
+                Some(corner) => crate::popover_shape::concentric_radius(corner, padding),
+                None => crate::popover_shape::popover_row_radius(padding, window, cx),
+            }),
+            padding,
         };
 
         v_flex()
@@ -2260,13 +2276,16 @@ impl Render for PopupMenu {
                 cx.stop_propagation();
             })
             .popover_style(window, cx)
+            .when_some(shape.corner, |this, corner| {
+                this.rounded(corner).clip_rounded()
+            })
             .text_color(cx.theme().popover_foreground)
             .relative()
             .occlude()
             .child(
                 v_flex()
                     .id("items")
-                    .p(MENU_PADDING)
+                    .p(padding)
                     .gap_y_0p5()
                     .min_w(rems(8.))
                     .when_some(self.min_width, |this, min_width| this.min_w(min_width))
@@ -2326,9 +2345,9 @@ fn submenu_attachment(rtl: bool) -> (Anchor, Anchor) {
 /// What a submenu is attached to: its item, grown by the menu's padding and
 /// the gap to the submenu across, and by the submenu's padding up, so that its
 /// first item lines up with this one on either side.
-fn submenu_target(item: Bounds<Pixels>, rem_size: Pixels) -> Bounds<Pixels> {
-    let across = rems(0.5).to_pixels(rem_size);
-    let up = rems(0.25).to_pixels(rem_size);
+fn submenu_target(item: Bounds<Pixels>, padding: Pixels, rem_size: Pixels) -> Bounds<Pixels> {
+    let across = padding + rems(0.25).to_pixels(rem_size);
+    let up = padding;
     item.extend(Edges {
         top: up,
         right: across,
@@ -2713,7 +2732,7 @@ mod tests {
 
         let item = Bounds::new(point(px(104.), px(50.)), size(px(182.), px(26.)));
         assert_eq!(
-            submenu_target(item, px(16.)),
+            submenu_target(item, MENU_PADDING, px(16.)),
             Bounds::from_corners(point(px(96.), px(46.)), point(px(294.), px(80.)))
         );
 

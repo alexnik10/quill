@@ -443,7 +443,7 @@
 "qll_prefs_run" = "Запустить";
 "qll_prefs_s" = "{title} ({max} с)";
 "qll_prefs_save_media" = "Сохранять медиафайлы";
-"qll_prefs_scales_the_whole_interface_applied" = "Масштабирует весь интерфейс, применяется сразу.";
+"qll_prefs_scales_the_whole_interface_applied" = "Масштабирует весь интерфейс, применяется сразу. 100% уже учитывает масштаб экрана, заданный в системе.";
 "qll_prefs_schedule" = "Запланировать";
 "qll_prefs_scheduled_messages" = "Отложенные сообщения";
 "qll_prefs_screenshot_demo_qr_sign_in" = "Демо: скриншот — вход по QR-коду со ссылкой ключа доступа (внедрённая авторизация, без подключения к Telegram)";

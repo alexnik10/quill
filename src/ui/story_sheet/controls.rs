@@ -4,6 +4,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::{QuillApp, section};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -163,7 +164,8 @@ impl QuillApp {
             .flex_col()
             .gap_1()
             .max_h(px(USERS_MAX_HEIGHT))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         if rows.is_empty() {
             list = list.child(
                 div()

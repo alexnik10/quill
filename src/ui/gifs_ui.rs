@@ -8,6 +8,7 @@ use super::dialogs::GroupConfirmAction;
 use super::inline_players::Panel;
 use super::inline_video::InlineTile;
 use super::pressable::PressableDiv;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
@@ -27,9 +28,6 @@ use std::time::Duration;
 
 /// tdesktop `kSearchRequestDelay`: typing waits this long before searching.
 const SEARCH_DELAY: Duration = Duration::from_millis(400);
-
-/// The grid's width: the panel's, inside its border.
-const GRID_WIDTH: i32 = super::media_panel::PANEL_WIDTH as i32 - 2;
 
 /// The corners of a tile (the inline results' cells have the same).
 const TILE_RADIUS: Pixels = px(4.);
@@ -421,7 +419,7 @@ impl QuillApp {
         if !matches!(self.gif_shown(panel), GifShown::Live) {
             return;
         }
-        let content = layout_gifs(panel.visible_animations(), GRID_WIDTH).height;
+        let content = layout_gifs(panel.visible_animations(), self.gif_grid_width()).height;
         let handle = &self.pickers.gif_scroll;
         let viewport = f32::from(handle.bounds().size.height);
         let scroll_top = -f32::from(handle.offset().y);
@@ -557,13 +555,18 @@ impl QuillApp {
             .into_any_element()
     }
 
+    /// The GIFs fill the panel inside its line.
+    fn gif_grid_width(&self) -> i32 {
+        self.media_panel_width() as i32 - 2
+    }
+
     fn gif_grid(
         &self,
         panel: &GifPanel,
         animations: &[AnimationItem],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mosaic = layout_gifs(animations, GRID_WIDTH);
+        let mosaic = layout_gifs(animations, self.gif_grid_width());
         let roots = self.media_display_roots();
         let pending = self
             .session()
@@ -594,7 +597,7 @@ impl QuillApp {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&self.pickers.gif_scroll)
+            .scrollbar_for(&self.pickers.gif_scroll)
             .on_scroll(cx.listener(|this, _, _, _| this.load_more_gifs_if_needed()))
             .child(grid)
             .into_any_element()
@@ -742,7 +745,7 @@ impl QuillApp {
     /// The footer: saved GIFs, trending and the search provider's emoji,
     /// like the sticker and emoji tabs' section strip.
     fn gif_sections(&self, panel: &GifPanel, cx: &mut Context<Self>) -> AnyElement {
-        let metrics = self.chrome_metrics();
+        let metrics = self.shape();
         let shown = GifSection::of(self.pickers.gif_tab.wanted(), panel);
         let glyph = |icon| Icon::new(icon).size(px(18.)).into_any_element();
         let mut sections = vec![
@@ -796,7 +799,7 @@ impl QuillApp {
                             }),
                             cx,
                         )
-                        .map(|chip| crate::ui::chrome::dropdown::footer_chip(chip, metrics))
+                        .map(|chip| crate::ui::chrome::dropdown::footer_chip(chip, &metrics))
                     }),
             )
             .into_any_element()

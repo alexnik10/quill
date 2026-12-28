@@ -11,6 +11,7 @@ use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use quill::connect::{ConnectDriver, JsonSender};
 
+use crate::ui::chrome::bars;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
 use quill::chat_bottom_bar::{BarFacts, BottomBar, ChannelFacts, StartState, bottom_bar};
@@ -112,6 +113,7 @@ impl QuillApp {
     pub(super) fn bottom_action_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let bar = self.bottom_action()?;
         let chat_id = self.session()?.open_chat_id()?;
+        let shape = self.shape();
         // `{name} only accepts messages from contacts and Premium users.`
         let sentence = (bar == BottomBar::PremiumRequired)
             .then(|| {
@@ -122,7 +124,8 @@ impl QuillApp {
         Some(
             div()
                 .id("bottom-action-bar")
-                .p_3()
+                .test_support()
+                .map(|this| bars::bottom_box(this, &shape))
                 .map(|this| self.bar_frame(this, BarLine::Over, cx))
                 .flex()
                 .flex_col()
@@ -132,26 +135,27 @@ impl QuillApp {
                 .when_some(sentence, |this, line| {
                     this.child(
                         div()
+                            .map(|this| bars::bottom_sentence(this, &shape, cx.theme()))
                             .text_sm()
                             .text_center()
                             .text_color(cx.theme().muted_foreground)
-                            .child(line),
+                            .child(
+                                div()
+                                    .debug_selector(|| "bottom-sentence-text".into())
+                                    .child(line),
+                            ),
                     )
                 })
-                .child(
+                .child(bars::bottom_button(
                     Button::new("bottom-action")
                         .label(bar.label())
-                        .primary()
-                        .rounded(crate::ui::chrome::bars::action_rounding(
-                            self.chrome_metrics(),
-                        ))
                         .disabled(matches!(bar, BottomBar::Starting { .. }))
-                        .w_full()
-                        .max_w(px(360.))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.press_bottom_action(bar, chat_id, cx);
                         })),
-                )
+                    &shape,
+                    cx,
+                ))
                 .into_any_element(),
         )
     }

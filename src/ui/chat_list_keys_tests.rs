@@ -175,11 +175,7 @@ fn page_keys_move_by_a_page(cx: &mut TestAppContext) {
     let page = app.update(vcx, |app, _| {
         crate::ui::chat_list_keys::rows_per_page(
             app.chat_list.scroll.bounds().size.height,
-            crate::ui::chat_row::chat_row_height(
-                false,
-                app.appearance.preview_lines,
-                app.density(),
-            ),
+            crate::ui::chat_row::chat_row_height(false, app.appearance.preview_lines, &app.shape()),
         )
     });
     assert!(page >= 2, "page of {page} rows");
@@ -345,6 +341,14 @@ fn arrows_in_the_search_field_walk_the_results_and_enter_opens_one(cx: &mut Test
         | SearchRow::PublicChat(id)
         | SearchRow::Message(id, _)
         | SearchRow::Top(id) => id,
+        SearchRow::ChannelsToggle
+        | SearchRow::LoadMore
+        | SearchRow::App(_)
+        | SearchRow::AppsRetry
+        | SearchRow::StorySearchGo
+        | SearchRow::Story(_, _) => {
+            panic!("first search result must be a chat or message")
+        }
     };
     press(vcx, "enter");
     assert_eq!(open_chat(&app, vcx), Some(target));
@@ -377,13 +381,14 @@ fn arrows_in_the_search_field_walk_the_results_and_enter_opens_one(cx: &mut Test
     );
     assert!(app.update(vcx, |app, _| app.search_is_open()));
 
-    // Focusing `focus_sidebar` while search is open (e.g. via `focus_chat_list`)
-    // must still match search navigation bindings (`Down` + `Enter`).
+    // Calling `focus_chat_list` while search is open returns focus to the
+    // search input so `Down` + `Enter` still drive the results.
     app.update_in(vcx, |app, window, cx| {
         app.search_ui
             .input
             .update(cx, |input, cx| input.set_value("a", window, cx));
         app.sync_search_query("a", cx);
+        window.focus(&app.focus_sidebar, cx);
         app.focus_chat_list(window, cx);
     });
     frames(vcx);

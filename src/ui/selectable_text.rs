@@ -31,7 +31,7 @@ mod copy_order;
 #[path = "selectable_text/selected.rs"]
 mod selected;
 pub(super) use copy_order::{
-    CARD_PIECE, CARD_PIECES, CopyBreaks, FACT_CHECK_PIECE, is_fact_check, message_order,
+    CARD_PIECE, CARD_PIECES, Clipped, CopyBreaks, FACT_CHECK_PIECE, is_fact_check, message_order,
 };
 pub(super) use selected::{selected_message_text, selection_is_quotable};
 
@@ -118,6 +118,8 @@ pub(super) struct SelectableRichText {
     /// What the shaped text dropped from the message: a copy puts it back.
     source: Option<quill::display_text::SourceMap>,
     breaks: CopyBreaks,
+    /// The text is drawn cut to fit: a copy reads its source.
+    clipped: Option<Clipped>,
     /// The text is appearing line by line (`text_reveal`).
     reveal: Option<super::text_reveal::RevealPaint>,
 }
@@ -183,6 +185,7 @@ impl SelectableRichText {
             emoji: Vec::new(),
             source: None,
             breaks: CopyBreaks::default(),
+            clipped: None,
             reveal: super::text_reveal::current(),
         }
     }
@@ -191,6 +194,16 @@ impl SelectableRichText {
     /// shaped text dropped comes back.
     pub(super) fn source_map(mut self, map: quill::display_text::SourceMap) -> Self {
         self.source = Some(map);
+        self
+    }
+
+    pub(super) fn clipped(mut self, clipped: Clipped) -> Self {
+        self.clipped = Some(clipped);
+        self
+    }
+
+    pub(super) fn revealing(mut self, reveal: Option<super::text_reveal::RevealPaint>) -> Self {
+        self.reveal = reveal;
         self
     }
 
@@ -692,7 +705,9 @@ impl Element for SelectableRichText {
             .flatten();
         with_selected(window, cx, |selected| selected.start.note(order, before));
         let (map, breaks) = (self.source.take(), self.breaks);
-        if map.is_some() || breaks != CopyBreaks::default() {
+        if let Some(clipped) = self.clipped.take() {
+            clipped.install(handle, projection.ranges().to_vec(), bounds, cx);
+        } else if map.is_some() || breaks != CopyBreaks::default() {
             let (text, ranges) = (self.text.clone(), projection.ranges().to_vec());
             handle.copy_with(move |_| breaks.copied(map.as_ref(), &text, &ranges), cx);
         }

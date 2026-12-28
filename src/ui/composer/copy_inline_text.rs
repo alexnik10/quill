@@ -206,6 +206,10 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The edit's delete is out: TDLib's answer ends it first.
+        if self.refused_while_deleting(cx) {
+            return;
+        }
         if self.chat_ui.is_editing() {
             let parked = self.park_waiting_save();
             self.clear_edit(window, cx);
@@ -266,6 +270,9 @@ impl QuillApp {
             self.set_status_note(StatusNote::error(tr(keys::EDIT_ERROR)), cx);
             return;
         };
+        if self.refused_while_deleting(cx) {
+            return;
+        }
         // A second upload for the same message would cancel the first in
         // TDLib (tdesktop offers no edit while one runs).
         if self.media_save_running(&edit) {
@@ -300,6 +307,12 @@ impl QuillApp {
         let reply = self.chat_ui.take_reply();
         let (edit, _, saved, stashed) =
             begin_edit_keeping_reply(current, edit, original.text.clone(), reply);
+        // What the message allows, for a Save that leaves it empty.
+        if let Some(live) = self.live.as_mut() {
+            let _ = live
+                .driver
+                .refresh_message_menu_actions(edit.chat_id, edit.message_id);
+        }
         self.chat_ui.enter_edit(edit, saved, stashed);
         let slot = self.send_slot();
         self.chat_ui.set_edit_slot(slot);
@@ -322,7 +335,8 @@ impl QuillApp {
     fn leave_edit_mode(&mut self) -> (Option<ComposerEdit>, String, Option<ComposerReplyTo>) {
         match self.chat_ui.leave_edit() {
             Some(mode) => {
-                if let EditStage::Sending { request, .. } = mode.stage
+                if let EditStage::Sending { request, .. } | EditStage::Deleting { request } =
+                    mode.stage
                     && let Some(live) = self.live.as_mut()
                 {
                     live.driver.session.acks.forget(request);
@@ -345,6 +359,9 @@ impl QuillApp {
     }
 
     pub(in crate::ui) fn clear_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.refused_while_deleting(cx) {
+            return;
+        }
         // tdesktop cancelEditMessage → applyDraft(): restore normal draft.
         // Sent already: closing the bar does not call it back.
         let note = if self.chat_ui.edit_sending().is_some() {
@@ -374,17 +391,13 @@ impl QuillApp {
         self.set_composer_markup(&saved, window, cx);
     }
 
-    /// A caption can be saved empty, so Save goes without any text.
-    pub(in crate::ui) fn editing_caption(&self) -> bool {
-        self.chat_ui
-            .pending_edit()
-            .is_some_and(|edit| edit.kind == quill::composer::ComposerEditKind::Caption)
-    }
-
     pub(in crate::ui) fn submit_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(edit) = self.chat_ui.pending_edit().cloned() else {
             return;
         };
+        if self.refused_while_deleting(cx) {
+            return;
+        }
         // Sent already: the answer decides, a second Enter sends nothing.
         if self.chat_ui.edit_sending().is_some() {
             self.set_note(StatusNote::silent(tr(keys::Q_CHAT_SAVING_EDIT)));
@@ -404,6 +417,15 @@ impl QuillApp {
             text: self.composer_formatted(cx),
             markup: self.composer_markup(cx),
         };
+        // No text left: tdesktop offers to delete the message instead. A
+        // caption saves empty, as does a text under a link preview you set.
+        if edit.kind == quill::composer::ComposerEditKind::Text
+            && asked.text.clone().trimmed().text.is_empty()
+            && !edit.keeps_own_preview()
+        {
+            self.ask_delete_emptied(edit, window, cx);
+            return;
+        }
         self.send_edit(edit, asked, window, cx);
     }
 
@@ -514,6 +536,7 @@ impl QuillApp {
             }
             return;
         }
+        self.settle_edit_delete(window, cx);
         let Some(request) = self.chat_ui.edit_sending() else {
             return;
         };

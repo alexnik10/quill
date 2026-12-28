@@ -3,6 +3,7 @@
 //! (docs/decisions/floating-layout.md). Classic passes
 //! [`HistoryInsets::ZERO`] everywhere, so every consumer has one code path.
 
+use gpui_kit::StyleRefinement;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{AnyElement, Bounds, IntoElement, ParentElement, Pixels, Styled, div, px};
 
@@ -49,6 +50,19 @@ impl HistoryInsets {
         left: px(0.),
         right: px(0.),
     };
+
+    /// The paddings of a list of messages under the bars: `margin` beside
+    /// the rows (`message.side_margin`), and the kit's own 8 px at the
+    /// list's ends past the pills.
+    pub(in crate::ui) fn list_style(&self, margin: f32) -> StyleRefinement {
+        let list = StyleRefinement::default()
+            .pl(self.left + px(margin))
+            .pr(self.right + px(margin));
+        if *self == Self::ZERO {
+            return list;
+        }
+        list.pt(self.top + px(8.)).pb(self.bottom + px(8.))
+    }
 
     /// `bounds` less the insets: what a reader can see of the history.
     pub(in crate::ui) fn inside(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {

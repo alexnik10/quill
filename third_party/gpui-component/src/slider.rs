@@ -251,6 +251,12 @@ impl RenderOnce for Slider {
         // The keys move the end thumb, so it carries the focus ring.
         let end_ring = ThumbRing::new(entity_id, false, is_focused, ring_color, window, cx);
 
+        // QUILL: the app's own sizes (`PartShape`); the thumb stays in the
+        // middle of the bar.
+        let shape = cx.theme().shape.slider;
+        let own = (shape.track.is_some() || shape.thumb.is_some())
+            .then(|| (shape.track.unwrap_or(px(6.)), shape.thumb.unwrap_or(px(16.))));
+
         let thumb = |position: DefiniteLength, start: bool, ring: ThumbRing| {
             SliderThumb::new(&self.state)
                 .axis(axis)
@@ -276,6 +282,14 @@ impl RenderOnce for Slider {
                 .rounded_full_style(cx)
                 .bg(bar_color.opacity(0.5))
                 .size_4()
+                .when_some(own, |this, (track, thumb)| {
+                    let across = (track - thumb) / 2.;
+                    let this = this.size(thumb);
+                    match axis.is_horizontal() {
+                        true => this.top(across).ms(-thumb / 2., cx),
+                        false => this.left(across).mb(-thumb / 2.),
+                    }
+                })
                 .p(px(1.))
                 // A disabled thumb stands on its value and keeps its look; only
                 // the pointer state that the hover ring and the drag need is
@@ -358,12 +372,20 @@ impl RenderOnce for Slider {
                     .when(axis.is_vertical(), |this| {
                         this.justify_center().w_6().h_full()
                     })
+                    .when_some(own, |this, (_, thumb)| match axis.is_horizontal() {
+                        true => this.h(thumb.max(px(24.))),
+                        false => this.w(thumb.max(px(24.))),
+                    })
                     .flex_shrink_0()
                     .child(
                         SliderIndicator::new(&self.state)
                             .relative()
                             .when(axis.is_horizontal(), |this| this.w_full().h_1p5())
                             .when(axis.is_vertical(), |this| this.h_full().w_1p5())
+                            .when_some(own, |this, (track, _)| match axis.is_horizontal() {
+                                true => this.h(track),
+                                false => this.w(track),
+                            })
                             .bg(bar_color.opacity(0.2))
                             .active(|this| this.bg(bar_color.opacity(0.4)))
                             .corner_radii(radius)

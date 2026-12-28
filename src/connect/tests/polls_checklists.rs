@@ -96,7 +96,9 @@ fn poll_creation_flags_reach_the_wire() {
         ..Default::default()
     };
     assert_eq!(draft.validate(), None);
-    driver.send_poll_draft(ChatId(7), &draft, None).unwrap();
+    driver
+        .send_poll_draft(ChatId(7), &draft, None, None)
+        .unwrap();
     let v = last_json(&recorder);
     let content = &v["input_message_content"];
     assert_eq!(content["type"]["allow_adding_options"], true);
@@ -116,7 +118,9 @@ fn poll_creation_flags_reach_the_wire() {
         ],
         ..draft.clone()
     };
-    driver.send_poll_draft(ChatId(7), &quiz, None).unwrap();
+    driver
+        .send_poll_draft(ChatId(7), &quiz, None, None)
+        .unwrap();
     let v = last_json(&recorder);
     assert_eq!(
         v["input_message_content"]["type"]["@type"],

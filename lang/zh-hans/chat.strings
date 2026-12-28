@@ -348,7 +348,6 @@
 "qll_chat_reminder" = "提醒";
 "qll_chat_remove_all_disable" = "全部移除并停用";
 "qll_chat_remove_from_recent_2" = "从最近移除";
-"qll_chat_remove_from_recent_3" = "从最近移除 {row_title}";
 "qll_chat_remove_spoiler" = "取消遮罩";
 "qll_chat_removed_from_favorites" = "已从收藏移除";
 "qll_chat_replace" = "更换";

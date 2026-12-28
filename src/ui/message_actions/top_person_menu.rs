@@ -42,9 +42,7 @@ impl QuillApp {
             .flex()
             .flex_col()
             .w(px(MENU_WIDTH))
-            .px_1()
-            .py_1()
-            .menu_surface(self.look(), cx)
+            .menu_panel(self.menu_look(), cx)
             .children(rows)
             .menu_aim_panel(&self.frame.menu.items);
         DismissLayer::menu(
@@ -83,7 +81,15 @@ impl QuillApp {
         };
         let hover = cx.theme().accent;
         let border = cx.theme().border;
-        let separator = move || div().h(px(1.)).mx_2().my_1().bg(border).into_any_element();
+        let gap = self.menu_look().sizes.divider_gap;
+        let separator = move || {
+            div()
+                .h(px(1.))
+                .mx_2()
+                .my(px(gap))
+                .bg(border)
+                .into_any_element()
+        };
         let mut rows: Vec<AnyElement> = Vec::new();
         if self.can_open_chat_window(&chat) {
             rows.push(selectable(
@@ -125,6 +131,7 @@ impl QuillApp {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.message_ui.menu.close_menu();
                 this.select_search_chat(chat_id, window, cx);
+                this.focus_clicked_chat(chat_id, window, cx);
                 cx.notify();
             }))
             .into_any_element(),
@@ -147,6 +154,7 @@ impl QuillApp {
             .menu_aim_row(row_key(50), cx)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.message_ui.menu.close_menu();
+                this.chat_list.keys.set_search_keyboard(None);
                 if let Some(target) = this
                     .session()
                     .and_then(|session| session.chat_info_target(chat_id))
@@ -171,9 +179,13 @@ impl QuillApp {
                 cx,
             )
             .menu_aim_row(row_key(60), cx)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.message_ui.menu.close_menu();
-                this.remove_top_chat(chat_id, cx);
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.remove_top_chat_with_neighbor_focus(
+                    chat_id,
+                    matches!(event, ClickEvent::Keyboard(_)),
+                    window,
+                    cx,
+                );
             }))
             .into_any_element(),
             "top-menu-remove",
@@ -190,12 +202,158 @@ impl QuillApp {
                 cx,
             )
             .menu_aim_row(row_key(70), cx)
-            .on_click(cx.listener(|this, _, _, cx| {
+            .on_click(cx.listener(|this, _, window, cx| {
                 this.message_ui.menu.close_menu();
+                // Move focus back to the search input before opening the modal
+                // dialog so Dialog snapshots it (not the unmounting menu item)
+                // as its Escape/Cancel restore target.
+                this.search_ui
+                    .input
+                    .update(cx, |input, cx| input.focus(window, cx));
                 this.set_search_prompt(Some(SearchConfirm::DisableTopChats), cx);
             }))
             .into_any_element(),
             "top-menu-disable",
+        ));
+        self.chat_menu_shell(menu.chat_id, menu.position, rows, cx)
+    }
+
+    /// Dispatch search-specific chat menus (`TopPerson`, `RecentSearch`).
+    pub(in crate::ui) fn search_menu_overlay(
+        &self,
+        menu: ChatMenuState,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        match menu.kind {
+            crate::ui::menu_states::ChatMenuKind::TopPerson => {
+                Some(self.top_person_menu_overlay(menu, cx))
+            }
+            crate::ui::menu_states::ChatMenuKind::RecentSearch => {
+                Some(self.recent_search_menu_overlay(menu, cx))
+            }
+            crate::ui::menu_states::ChatMenuKind::Row => None,
+        }
+    }
+
+    /// Context menu for a highlighted or right-clicked row in the search
+    /// "Recent" section (keyboard alternative to the mouse-only `✕` button).
+    fn recent_search_menu_overlay(
+        &self,
+        menu: ChatMenuState,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let chat_id = menu.chat_id;
+        let chat = self
+            .session()
+            .and_then(|session| session.chats.get(&chat_id.0))
+            .cloned();
+        let hover = cx.theme().accent;
+        let border = cx.theme().border;
+        let gap = self.menu_look().sizes.divider_gap;
+        let separator = move || {
+            div()
+                .h(px(1.))
+                .mx_2()
+                .my(px(gap))
+                .bg(border)
+                .into_any_element()
+        };
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if let Some(chat) = chat.as_ref()
+            && self.can_open_chat_window(chat)
+        {
+            rows.push(selectable(
+                menu_row(
+                    "recent-menu-new-window",
+                    Some(Lucide::ExternalLink),
+                    tr(keys::CONTEXT_NEW_WINDOW).to_string(),
+                    false,
+                    hover,
+                    row_key(5),
+                    &self.frame.menu.items,
+                    cx,
+                )
+                .menu_aim_row(row_key(5), cx)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.message_ui.menu.close_menu();
+                    this.open_chat_in_new_window(chat_id, window, cx);
+                    this.close_search_ui(window, cx);
+                    cx.notify();
+                }))
+                .into_any_element(),
+                "recent-menu-new-window",
+            ));
+            rows.push(separator());
+        }
+        rows.push(selectable(
+            menu_row(
+                "recent-menu-open",
+                Some(Lucide::MessageCircle),
+                tr(keys::PROFILE_SEND_MESSAGE).to_string(),
+                false,
+                hover,
+                row_key(10),
+                &self.frame.menu.items,
+                cx,
+            )
+            .menu_aim_row(row_key(10), cx)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.message_ui.menu.close_menu();
+                this.select_search_chat(chat_id, window, cx);
+                this.focus_clicked_chat(chat_id, window, cx);
+                cx.notify();
+            }))
+            .into_any_element(),
+            "recent-menu-open",
+        ));
+        rows.push(separator());
+        rows.push(selectable(
+            menu_row(
+                "recent-menu-remove",
+                Some(Lucide::Trash),
+                tr(keys::Q_CHAT_REMOVE_FROM_RECENT_2).to_string(),
+                true,
+                hover,
+                row_key(60),
+                &self.frame.menu.items,
+                cx,
+            )
+            .menu_aim_row(row_key(60), cx)
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.remove_recent_search_with_neighbor_focus(
+                    chat_id,
+                    matches!(event, ClickEvent::Keyboard(_)),
+                    window,
+                    cx,
+                );
+            }))
+            .into_any_element(),
+            "recent-menu-remove",
+        ));
+        rows.push(selectable(
+            menu_row(
+                "recent-menu-clear-all",
+                Some(Lucide::Eraser),
+                tr(keys::Q_CHAT_CLEAR_ALL).to_string(),
+                true,
+                hover,
+                row_key(70),
+                &self.frame.menu.items,
+                cx,
+            )
+            .menu_aim_row(row_key(70), cx)
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.message_ui.menu.close_menu();
+                // Move focus back to the search input before opening the modal
+                // dialog so Dialog snapshots it (not the unmounting menu item)
+                // as its Escape/Cancel restore target.
+                this.search_ui
+                    .input
+                    .update(cx, |input, cx| input.focus(window, cx));
+                this.set_search_prompt(Some(SearchConfirm::ClearRecents), cx);
+            }))
+            .into_any_element(),
+            "recent-menu-clear-all",
         ));
         self.chat_menu_shell(menu.chat_id, menu.position, rows, cx)
     }

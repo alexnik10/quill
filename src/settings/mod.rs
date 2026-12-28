@@ -247,9 +247,16 @@ pub struct WindowState {
     pub maximized: bool,
     #[serde(default = "default_sidebar_width")]
     pub sidebar_width: f32,
+    /// The forum topic column's width, as dragged.
+    #[serde(default = "default_forum_width")]
+    pub forum_width: f32,
     /// The chat list column is hidden (the conversation fills the window).
     #[serde(default)]
     pub sidebar_hidden: bool,
+    /// The chat list is the narrow column of pictures. An older Quill
+    /// skips the field and shows the list at `sidebar_width`.
+    #[serde(default)]
+    pub sidebar_narrow: bool,
 }
 
 fn default_sidebar_width() -> f32 {
@@ -262,19 +269,37 @@ pub const DEFAULT_SIDEBAR_WIDTH: f32 = 300.;
 pub const MIN_SIDEBAR_WIDTH: f32 = 240.;
 pub const MAX_SIDEBAR_WIDTH: f32 = 560.;
 
+fn default_forum_width() -> f32 {
+    DEFAULT_FORUM_WIDTH
+}
+
+/// Forum topic column width when nothing is stored.
+pub const DEFAULT_FORUM_WIDTH: f32 = 280.;
+/// Resizable forum topic column bounds.
+pub const MIN_FORUM_WIDTH: f32 = 220.;
+pub const MAX_FORUM_WIDTH: f32 = 480.;
+
 impl WindowState {
     /// Sizes that can't be a real window (corrupt file, 0×0 from a
-    /// minimized save) are rejected; the sidebar width is clamped.
+    /// minimized save) are rejected; the column widths are clamped.
     pub fn sanitized(mut self) -> Option<Self> {
-        let finite = [self.x, self.y, self.width, self.height, self.sidebar_width]
-            .iter()
-            .all(|v| v.is_finite());
+        let finite = [
+            self.x,
+            self.y,
+            self.width,
+            self.height,
+            self.sidebar_width,
+            self.forum_width,
+        ]
+        .iter()
+        .all(|v| v.is_finite());
         if !finite || self.width < 480. || self.height < 360. {
             return None;
         }
         self.sidebar_width = self
             .sidebar_width
             .clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
+        self.forum_width = self.forum_width.clamp(MIN_FORUM_WIDTH, MAX_FORUM_WIDTH);
         Some(self)
     }
 }
@@ -351,10 +376,26 @@ mod tests {
             height: 800.,
             maximized: false,
             sidebar_width: 9000.,
+            forum_width: 9000.,
             sidebar_hidden: true,
+            sidebar_narrow: false,
         };
         assert_eq!(state.sanitized().unwrap().sidebar_width, MAX_SIDEBAR_WIDTH);
         assert!(state.sanitized().unwrap().sidebar_hidden);
+        assert_eq!(state.sanitized().unwrap().forum_width, MAX_FORUM_WIDTH);
+        let narrow = WindowState {
+            forum_width: -5.,
+            ..state
+        };
+        assert_eq!(narrow.sanitized().unwrap().forum_width, MIN_FORUM_WIDTH);
+        assert!(
+            WindowState {
+                forum_width: f32::INFINITY,
+                ..state
+            }
+            .sanitized()
+            .is_none()
+        );
         let saved = serde_json::to_string(&state).unwrap();
         let loaded: WindowState = serde_json::from_str(&saved).unwrap();
         assert_eq!(loaded, state);
@@ -371,6 +412,7 @@ mod tests {
         let legacy: WindowState =
             serde_json::from_str(r#"{"x":0,"y":0,"width":1000,"height":700}"#).unwrap();
         assert_eq!(legacy.sidebar_width, DEFAULT_SIDEBAR_WIDTH);
+        assert_eq!(legacy.forum_width, DEFAULT_FORUM_WIDTH);
         assert!(!legacy.sidebar_hidden);
     }
 

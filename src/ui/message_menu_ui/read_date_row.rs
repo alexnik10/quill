@@ -5,6 +5,7 @@
 
 use super::{MenuRow, info_row};
 use crate::ui::app::QuillApp;
+use crate::ui::menu_surface::MenuRowShape as _;
 use crate::ui::profile_cover::ShowOrPremium;
 use crate::ui::text_muted;
 use gpui_kit::assets::IconName;
@@ -27,7 +28,13 @@ impl QuillApp {
     ) -> MenuRow {
         let label = read_status_label(read, now);
         let Some(user_id) = user_id.filter(|_| read == MessageReadDate::MyPrivacyRestricted) else {
-            return info_row(order, "menu-read-date", Some(IconName::Eye), label);
+            return info_row(
+                self.menu_look(),
+                order,
+                "menu-read-date",
+                Some(IconName::Eye),
+                label,
+            );
         };
         let open = cx.listener(move |this, _, _, cx| {
             this.close_message_menu();
@@ -37,11 +44,7 @@ impl QuillApp {
             order,
             div()
                 .id("menu-read-date")
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .py_1p5()
+                .menu_row_shape(self.menu_look(), cx)
                 .text_xs()
                 .text_color(text_muted())
                 .child(Icon::new(IconName::Eye).size(px(16.)))

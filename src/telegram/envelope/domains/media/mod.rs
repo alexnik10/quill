@@ -25,6 +25,13 @@ pub enum MediaPayload {
     },
     UpdateFile(ParsedFile),
     File(ParsedFile),
+    /// `updateFileGenerationStart`: TDLib asks the app to make a file. Quill
+    /// makes none; it asks for one only to refuse it
+    /// (`telegram::requests::abort_edit_content`).
+    UpdateFileGenerationStart {
+        generation_id: i64,
+        conversion: String,
+    },
     /// Slice media-downloads-pause: `updateFileDownload` — pause state and
     /// completion for a file in the persistent download list (schema
     /// 1.8.67, line 10795). `counts` is not kept (no list-wide UI).

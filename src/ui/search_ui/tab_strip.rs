@@ -6,44 +6,223 @@
 //! onto it ([`SearchTab::apply`]) and the driver reruns the query.
 
 use super::*;
+use crate::ui::chat_list_a11y::block_tabs_key_under_overlay;
+use gpui_kit::base::{LayoutDirection, Tab as BaseTab, Tabs as BaseTabs};
+
+/// Key context over the search category tabs, so history shortcuts (`Home`/`End`)
+/// let the focused tab strip handle those keys itself.
+pub(in crate::ui) const SEARCH_TABS_CONTEXT: &str = "QuillSearchTabs";
+
+/// Map a logical tab index (`0..count`) to the physical child index inside the
+/// horizontal scroll strip (`count - 1 - ix` in RTL where tabs are rendered
+/// right-to-left).
+fn search_tab_child_index(ix: usize, count: usize, rtl: bool) -> usize {
+    if rtl {
+        count.saturating_sub(1).saturating_sub(ix)
+    } else {
+        ix
+    }
+}
+
+/// Shared pill palette for `#search-tabs` and inline search action buttons.
+#[derive(Clone, Copy)]
+pub(super) struct SearchPillColors {
+    pub(super) rounding: Pixels,
+    pub(super) fg: Hsla,
+    pub(super) hover_bg: Hsla,
+    pub(super) hover_fg: Hsla,
+    pub(super) active_bg: Hsla,
+    pub(super) selected_bg: Hsla,
+}
+
+/// Apply the kit `Button`'s height, horizontal padding, and text sizing for
+/// `size` (including style `theme.shape.button` overrides on `Size::Medium`) so
+/// `#search-tabs` and `chat_search_nav_button` follow Compact and Standard
+/// density as the other buttons do.
+pub(super) fn apply_search_button_size<E: Styled + FluentBuilder>(
+    el: E,
+    size: gpui_kit::component::Size,
+    theme: &Theme,
+) -> E {
+    use gpui_kit::component::Size as KitSize;
+
+    let shape = &theme.shape.button;
+    let el = match size {
+        KitSize::XSmall => el.h_5().px_1().text_xs(),
+        KitSize::Small => el.h_6().px_2().text_sm(),
+        KitSize::Medium => el
+            .h_8()
+            .px_2p5()
+            .text_sm()
+            .when_some(shape.height, |this, height| this.h(height))
+            .when_some(shape.side_padding, |this, side| this.px(side))
+            .when_some(shape.text_size, |this, text| this.text_size(text)),
+        KitSize::Large => el.h_8().px_3().text_base(),
+        KitSize::Size(size) => el.px(size * 0.2).text_size(size * 0.875),
+    };
+    el.when_some(shape.text_weight, |this, weight| this.font_weight(weight))
+        .line_height(relative(1.25))
+}
 
 impl QuillApp {
+    pub(super) fn search_pill_colors(&self, cx: &App) -> SearchPillColors {
+        let theme = cx.theme();
+        let rounding = match crate::ui::chrome::bars::action_rounding(&self.shape()) {
+            ButtonRounded::Size(radius) => radius,
+            _ => theme.radius,
+        };
+        let hover_bg = if theme.mode.is_dark() {
+            theme.accent.opacity(0.5)
+        } else {
+            theme.accent
+        };
+        SearchPillColors {
+            rounding,
+            fg: theme.secondary_foreground,
+            hover_bg,
+            hover_fg: theme.accent_foreground,
+            active_bg: theme.button_active,
+            selected_bg: theme.secondary_active,
+        }
+    }
+
     pub(in crate::ui) fn search_tab_strip(
         &self,
         active: SearchTab,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let handle = self.search_ui.tabs_scroll.clone();
-        let chips: Vec<AnyElement> = SearchTab::strip(self.has_downloads())
+        let tab_list = SearchTab::strip(self.has_downloads());
+        let tab_count = tab_list.len();
+        let rtl = LayoutDirection::global(cx).is_rtl();
+        let tab_size = self.control_size().smaller();
+        let reveal_key = (
+            active,
+            tab_count,
+            rtl,
+            f32::from(self.list_width()) as i32,
+            tab_size,
+        );
+        if self.search_ui.tabs_revealed.get() != Some(reveal_key) {
+            self.search_ui.tabs_revealed.set(Some(reveal_key));
+            if let Some(active_ix) = tab_list.iter().position(|shown| *shown == active) {
+                handle.scroll_to_item(search_tab_child_index(active_ix, tab_count, rtl));
+            }
+        }
+        let pill = self.search_pill_colors(cx);
+        let theme = cx.theme();
+        let transparent = theme.transparent;
+        let epoch = self.screen_epoch();
+        let mut tabs: Vec<BaseTab> = tab_list
             .into_iter()
-            .map(|tab| {
-                div()
-                    .flex_none()
-                    .child(self.filter_chip(
-                        ("search-tab", tab as u64),
-                        tab.label(),
-                        tab == active,
-                        move |this, _, cx| this.pick_search_tab(tab, cx),
-                        cx,
-                    ))
-                    .into_any_element()
+            .enumerate()
+            .map(|(ix, tab)| {
+                let is_active = tab == active;
+                let label = tab.label();
+                let click_app = cx.weak_entity();
+                let scroll_app = cx.weak_entity();
+                let scroll_handle = handle.clone();
+                apply_search_button_size(
+                    BaseTab::new(("search-tab", tab as u64)).flex_none(),
+                    tab_size,
+                    theme,
+                )
+                .rounded(pill.rounding)
+                .whitespace_nowrap()
+                .cursor_default()
+                .bg(transparent)
+                .text_color(pill.fg)
+                .hover(move |style| {
+                    if is_active {
+                        style
+                    } else {
+                        style.bg(pill.hover_bg).text_color(pill.hover_fg)
+                    }
+                })
+                .active(move |style| {
+                    if is_active {
+                        style
+                    } else {
+                        style.bg(pill.active_bg).text_color(pill.fg)
+                    }
+                })
+                .styles(move |styles| {
+                    styles.selected(move |style| style.bg(pill.selected_bg).text_color(pill.fg))
+                })
+                .focus_ring_visible(theme)
+                .selected(is_active)
+                .set_position(ix + 1, tab_count)
+                .accessibility_label(label)
+                .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+                    let _ = click_app.update(cx, |this, cx| {
+                        if this.account.passcode.is_locked() {
+                            return;
+                        }
+                        this.in_screen_scope(epoch, cx, |this, cx| {
+                            if !this.sidebar_overlay_blocked(window, cx) && this.search_is_open() {
+                                this.pick_search_tab(tab, cx);
+                            }
+                        });
+                    });
+                })
+                .on_a11y_action(AccessibleAction::ScrollIntoView, move |_, window, cx| {
+                    let _ = scroll_app.update(cx, |this, cx| {
+                        if this.account.passcode.is_locked() {
+                            return;
+                        }
+                        this.in_screen_scope(epoch, cx, |this, cx| {
+                            if !this.sidebar_overlay_blocked(window, cx) && this.search_is_open() {
+                                let child_ix = search_tab_child_index(
+                                    ix,
+                                    tab_count,
+                                    LayoutDirection::global(cx).is_rtl(),
+                                );
+                                scroll_handle.scroll_to_item(child_ix);
+                                this.notify_sidebar(cx);
+                            }
+                        });
+                    });
+                })
+                .on_mouse_down(MouseButton::Left, |_, window, _| {
+                    window.prevent_default();
+                })
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    if this.sidebar_overlay_blocked(window, cx) {
+                        return;
+                    }
+                    this.pick_search_tab(tab, cx);
+                    if matches!(event, ClickEvent::Mouse(_)) {
+                        this.search_ui
+                            .input
+                            .update(cx, |input, cx| input.focus(window, cx));
+                    }
+                }))
+                .child(label)
             })
             .collect();
+        if rtl {
+            tabs.reverse();
+        }
         let wheel_handle = handle.clone();
         // Edge fades say "more this way": a clipped strip with no cue reads
         // as a bug (Design Guides, scroll regions need a deliberate edge).
         let offset = handle.offset().x;
         let max = handle.max_offset().x;
-        let fade_left = offset < px(-1.);
         // Before the first layout the strip's size is unknown: assume it
-        // overflows (six or more tabs) and re-render once measured.
+        // overflows (six or more tabs) toward the logical end and re-render
+        // once measured.
         let measured = handle.bounds().size.width > px(0.);
-        let fade_right = if measured {
-            max > px(1.) && offset > -max + px(1.)
+        let (fade_left, fade_right) = if measured {
+            (offset < px(-1.), max > px(1.) && offset > -max + px(1.))
         } else {
             let entity = cx.entity();
             cx.defer(move |cx| entity.update(cx, |_, cx| cx.notify()));
-            chips.len() >= 6
+            let overflow = tab_count >= 6;
+            if rtl {
+                (overflow, false)
+            } else {
+                (false, overflow)
+            }
         };
         // The fades are the list's own fill; on a glass card there is no
         // fill to fade into, and the clipped edge is the cue.
@@ -76,27 +255,47 @@ impl QuillApp {
                     linear_color_stop(to, 1.),
                 ))
         };
-        let strip = div()
-            .id("search-tabs")
+        let strip = BaseTabs::new("search-tabs")
+            .key_context(SEARCH_TABS_CONTEXT)
+            .axis(Axis::Horizontal)
+            .aria_label(tr(keys::Q_SEARCH_A11Y_TABS))
             .w_full()
             .flex()
             .items_center()
             .gap_1()
             .overflow_x_scroll()
             .track_scroll(&handle)
-            .on_scroll(move |event, window, cx| {
+            .capture_key_down(cx.listener(block_tabs_key_under_overlay))
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
                 // A vertical wheel moves the strip sideways.
                 let delta = event.delta.pixel_delta(window.line_height());
                 if delta.y.abs() > delta.x.abs() {
                     let offset = wheel_handle.offset();
                     let max = wheel_handle.max_offset().x;
-                    let x = (offset.x + delta.y).clamp(-max, px(0.));
+                    let step = if LayoutDirection::global(cx).is_rtl() {
+                        -delta.y
+                    } else {
+                        delta.y
+                    };
+                    let x = (offset.x + step).clamp(-max, px(0.));
                     wheel_handle.set_offset(point(x, offset.y));
-                    window.refresh();
+                    this.notify_sidebar(cx);
                     cx.stop_propagation();
+                } else {
+                    this.notify_sidebar(cx);
+                }
+            }))
+            .on_focus_tab({
+                let scroll = handle.clone();
+                let weak = cx.weak_entity();
+                move |ix, _, cx| {
+                    let child_ix =
+                        search_tab_child_index(ix, tab_count, LayoutDirection::global(cx).is_rtl());
+                    scroll.scroll_to_item(child_ix);
+                    let _ = weak.update(cx, |this, cx| this.notify_sidebar(cx));
                 }
             })
-            .children(chips);
+            .children(tabs);
         div()
             .id("search-tabs-frame")
             .relative()
@@ -121,11 +320,11 @@ impl QuillApp {
         if SearchTab::of(&current) == tab {
             return;
         }
-        if let Some(index) = SearchTab::strip(self.has_downloads())
-            .iter()
-            .position(|shown| *shown == tab)
-        {
-            self.search_ui.tabs_scroll.scroll_to_item(index);
+        let strip = SearchTab::strip(self.has_downloads());
+        if let Some(index) = strip.iter().position(|shown| *shown == tab) {
+            let child_ix =
+                search_tab_child_index(index, strip.len(), LayoutDirection::global(cx).is_rtl());
+            self.search_ui.tabs_scroll.scroll_to_item(child_ix);
         }
         self.set_search_filters(tab.apply(current), cx);
     }

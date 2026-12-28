@@ -33,6 +33,7 @@ pub(super) fn reply_header_strip(
     // replied sender has one and it is downloaded.
     pattern: Option<PathBuf>,
     on_fill: bool,
+    sizes: &quill::style::ReplySizes,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let color = if on_fill {
@@ -72,6 +73,9 @@ pub(super) fn reply_header_strip(
             &std::collections::HashMap::new(),
             &std::collections::HashMap::new(),
             None,
+            // A quote is a step smaller, 12 for 14.
+            (super::chatlist_style::QUOTE_TEXT * sizes.text / 14., None),
+            accent().into(),
             body,
         )
     });
@@ -84,19 +88,22 @@ pub(super) fn reply_header_strip(
     };
     div()
         .id(("reply-quote", row_id.0 as u64))
+        .test_support()
         .role(if clickable { Role::Button } else { Role::Group })
         .aria_label(aria)
         .mt_1()
         .mb_1()
-        .px_2()
-        .py_1()
+        .pt(px(sizes.padding.top))
+        .pr(px(sizes.padding.right))
+        .pb(px(sizes.padding.bottom))
+        .pl(px((sizes.padding.left - sizes.line).max(0.)))
         .gap_2()
         .flex()
         .items_center()
         .relative()
         .overflow_hidden()
-        .rounded_md()
-        .border_l_2()
+        .rounded(super::chrome::list_parts::corner(sizes.corner, cx.theme()))
+        .border_l(px(sizes.line))
         .border_color(color)
         .bg(color.opacity(0.1))
         .when_some(pattern, |this, (path, rgb)| {
@@ -153,7 +160,7 @@ pub(super) fn reply_header_strip(
                                     .flex_1()
                                     .min_w_0()
                                     .truncate()
-                                    .text_sm()
+                                    .text_size(px(sizes.text))
                                     .font_semibold()
                                     .text_color(color)
                                     .child(super::bidi_line::name_line(name)),
@@ -170,7 +177,7 @@ pub(super) fn reply_header_strip(
                 })
                 .child(
                     div()
-                        .text_sm()
+                        .text_size(px(sizes.text))
                         .truncate()
                         .text_color(if state == ReplyTargetView::Ready {
                             body
@@ -179,9 +186,9 @@ pub(super) fn reply_header_strip(
                         })
                         .when(state != ReplyTargetView::Ready, |this| this.italic())
                         .child(quote_line.unwrap_or_else(|| {
-                            super::emoji_sprites::one_line(&text, px(14.)).unwrap_or_else(|| {
-                                super::bidi_line::one_line_plain(text).into_any_element()
-                            })
+                            super::emoji_sprites::one_line(&text, px(sizes.text)).unwrap_or_else(
+                                || super::bidi_line::one_line_plain(text).into_any_element(),
+                            )
                         })),
                 ),
         )

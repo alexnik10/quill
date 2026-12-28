@@ -35,6 +35,7 @@ mod scrubber;
 mod sticker;
 mod story_card;
 mod surfaces;
+mod upload;
 mod video_note;
 mod visual;
 
@@ -62,8 +63,11 @@ pub(super) use scrubber::{AudioScrubber, HoverHandler, ScrubberFace};
 pub(super) use sticker::{sticker_attachment, sticker_box};
 pub(super) use story_card::{expired_mention_text, story_mention_extras};
 pub(super) use surfaces::{clip_tile, fading_spoiler, spoiler_cover, spoiler_surface, video_badge};
+pub(in crate::ui) use upload::{
+    UploadTarget, UploadUi, row_disc, upload_layer, upload_status, upload_ui, with_upload,
+};
 pub(super) use video_note::{VIDEO_NOTE_DIAMETER, video_note_attachment};
-pub(super) use visual::{animation_attachment, photo_attachment, video_attachment};
+pub(super) use visual::{animation_attachment, photo_attachment, sent_picture, video_attachment};
 
 use layout::MEDIA_VISUAL_GROUP;
 use surfaces::{

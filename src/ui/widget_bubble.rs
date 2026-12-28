@@ -54,6 +54,8 @@ pub(in crate::ui) fn time_over_widget(message: &HistoryMessage, bottom_bar: bool
     let tail = super::history::bubble_width::caption_tail(
         message,
         bottom_bar,
+        // Reactions to a widget stay under it.
+        Default::default(),
         quill::state::unix_ms_now(),
     );
     let caption_below = !content.caption.is_empty() && !tail.above_media;

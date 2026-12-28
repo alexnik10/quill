@@ -3,6 +3,7 @@
 
 use super::app::QuillApp;
 use super::chat_window::{Shown, ShownDialog};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::component::dialog::{Dialog, DialogContent};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
@@ -642,9 +643,7 @@ where
                 .w_full()
                 .max_h(available)
                 .overflow_y_scroll()
-                .when_some(scroll.as_ref(), |region, handle| {
-                    region.track_scroll(handle)
-                })
+                .scrollbar_maybe(scroll.as_ref())
                 .pb_2()
                 .border_b_1()
                 .border_color(border)
@@ -717,12 +716,14 @@ mod tests {
         DialogKind::ReceivedGifts,
         DialogKind::PremiumFeatures,
         DialogKind::Marketplace,
+        // Moved above the Members box (4280, 4285): it opens both ("Remove
+        // from group", the member tag), and they must show over it (#1743).
+        DialogKind::GroupConfirm,
+        DialogKind::Username,
         DialogKind::Restrict,
         DialogKind::Member,
         DialogKind::Permissions,
-        DialogKind::Username,
         DialogKind::Ownership,
-        DialogKind::GroupConfirm,
         DialogKind::GroupSettings,
         DialogKind::ArchivedStickers,
         DialogKind::EmojiSets,

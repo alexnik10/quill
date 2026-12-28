@@ -9,16 +9,16 @@ use crate::lang::{keys, tr};
 /// never as connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectionIndicator {
-    /// Fully offline — banner with the "Waiting for network…" label.
+    /// Fully offline — the "Waiting for network…" label.
     Offline,
-    /// Connecting / updating / proxy — presence dot plus the per-state
+    /// Connecting / updating / proxy — spinner plus the per-state
     /// label ("Connecting…", "Updating…", "Connecting to proxy…").
     /// (Slice parity:platform-reconnect-states.)
     Transitioning(&'static str),
 }
 
 impl ConnectionIndicator {
-    /// The label the connection strip renders for this indicator.
+    /// The label the connection pill renders for this indicator.
     pub fn label(&self) -> &'static str {
         match self {
             ConnectionIndicator::Offline => tr(keys::Q_MISC_CONNECTION_WAITING),

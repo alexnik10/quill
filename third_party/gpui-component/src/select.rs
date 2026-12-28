@@ -571,9 +571,10 @@ where
                                 .text_color(fg)
                                 .when(self.state.disabled, |this| this.opacity(0.5))
                                 .border_color(cx.theme().input)
-                                .rounded(cx.theme().radius)
+                                .rounded(cx.theme().field_corner())
                         })
                         .input_size(self.state.size)
+                        .map(|this| cx.theme().shape.field.frame(this, self.state.size))
                         .input_text_size(self.state.size)
                         .refine_style(&self.state.style)
                         .when(outline_visible && self.state.appearance, |this| {

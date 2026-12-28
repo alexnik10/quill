@@ -27,7 +27,7 @@ use quill::moderation_exceptions::initial_until;
 use quill::state::{
     AdminListFetch, AdminRightsFetch, MemberListFilter, SubmitView, SupergroupMembersFetch,
 };
-use quill::telegram::envelope::{ChatAdminRights, ChatPermissions, MessageSender};
+use quill::telegram::envelope::{ChatAdminRights, ChatKind, ChatPermissions, MessageSender};
 /// A member change that went out and waits for its answer: the note and
 /// the box that follow it say what TDLib answered, not what was queued.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,12 +64,21 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.admin.admin_dialog = Some(AdminDialog::promote(window, cx, chat_id));
+        // A new administrator starts with every right the viewer may give.
+        let rights = self
+            .rights_viewer_may_give(chat_id)
+            .unwrap_or_else(ChatAdminRights::all);
+        self.admin.admin_dialog = Some(AdminDialog::promote(window, cx, chat_id, rights));
+        let basic = self.chat_is_basic_group(chat_id);
         if let Some(live) = self.live.as_mut()
-            && live
-                .driver
-                .fetch_supergroup_members(chat_id, MemberListFilter::Recent, "")
-                .is_err()
+            && if basic {
+                // A basic group's members come with its full info.
+                live.driver.fetch_basic_group_members(chat_id).is_err()
+            } else {
+                live.driver
+                    .fetch_supergroup_members(chat_id, MemberListFilter::Recent, "")
+                    .is_err()
+            }
         {
             self.set_note(StatusNote::error(tr(keys::Q_PEOPLE_COULD_NOT_LOAD_MEMBERS)));
         }
@@ -88,7 +97,21 @@ impl QuillApp {
             },
             None => return,
         };
-        if let Some(live) = self.live.as_mut() {
+        if self.chat_is_basic_group(chat_id) {
+            // All members are held: narrowed by the text, asked again only
+            // while there is no list (its Retry).
+            if let Some(live) = self.live.as_mut() {
+                let _ = live.driver.fetch_basic_group_members(chat_id);
+            }
+            if let Some(AdminDialogKind::Promote { searched, .. }) = self
+                .admin
+                .admin_dialog
+                .as_mut()
+                .map(|dialog| &mut dialog.kind)
+            {
+                query.trim().clone_into(searched);
+            }
+        } else if let Some(live) = self.live.as_mut() {
             let filter = if query.trim().is_empty() {
                 MemberListFilter::Recent
             } else {
@@ -107,20 +130,15 @@ impl QuillApp {
                 self.set_note(StatusNote::error(tr(
                     keys::Q_PEOPLE_COULD_NOT_SEARCH_MEMBERS,
                 )));
-            } else if let Some(AdminDialogKind::Promote {
-                searched,
-                selected_user,
-                ..
-            }) = self
+            } else if let Some(AdminDialogKind::Promote { searched, .. }) = self
                 .admin
                 .admin_dialog
                 .as_mut()
                 .map(|dialog| &mut dialog.kind)
             {
+                // The picked person stays picked: the panel lists them even
+                // when the new page does not hold them.
                 query.clone_into(searched);
-                // The new page may not show the ticked member: Promote would
-                // act on someone the user can no longer see.
-                *selected_user = None;
             }
         } else {
             self.set_note(StatusNote::info(tr(
@@ -150,6 +168,23 @@ impl QuillApp {
                 _ => None,
             });
         self.admin.admin_dialog = Some(AdminDialog::edit_rights(chat_id, user_id, cached));
+        if let Some(live) = self.live.as_mut()
+            && live.driver.refresh_admin_rights(chat_id, user_id).is_err()
+        {
+            self.set_note(StatusNote::error(tr(
+                keys::Q_PEOPLE_COULD_NOT_LOAD_ADMIN_RIGHTS,
+            )));
+        }
+        cx.notify();
+    }
+
+    /// The rights editor's Retry: ask again, keeping the box.
+    pub(super) fn retry_admin_rights(
+        &mut self,
+        chat_id: ChatId,
+        user_id: i64,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(live) = self.live.as_mut()
             && live.driver.refresh_admin_rights(chat_id, user_id).is_err()
         {
@@ -765,10 +800,12 @@ impl QuillApp {
     /// (`{id_prefix}-{index}`).
     pub(super) fn rights_checkboxes(
         &self,
+        chat_id: ChatId,
         rights: &ChatAdminRights,
         id_prefix: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let may_give = self.rights_viewer_may_give(chat_id);
         let mut list = div().flex().flex_col().gap_1();
         let mut row = div().flex().gap_2();
         for (index, label) in ADMIN_RIGHT_LABELS.iter().enumerate() {
@@ -779,6 +816,7 @@ impl QuillApp {
                     // Phase 6: kit Checkbox (was: ghost button with ☑/☐ label).
                     Checkbox::new(format!("{prefix}-{index}"))
                         .checked(enabled)
+                        .disabled(may_give.is_some_and(|own| !admin_right_get(&own, index)))
                         .label(tr(*label))
                         .on_click(cx.listener(move |this, &on, _, cx| {
                             if on != enabled {
@@ -793,6 +831,20 @@ impl QuillApp {
             }
         }
         list.into_any_element()
+    }
+
+    /// The rights a viewer who is not the owner may hand out: their own
+    /// (tdesktop `EditAdminBox`, `filterByMyRights`). `None`: no limit.
+    pub(in crate::ui) fn rights_viewer_may_give(&self, chat_id: ChatId) -> Option<ChatAdminRights> {
+        let session = self.session()?;
+        let ChatKind::Supergroup { supergroup_id, .. } = session.chats.get(&chat_id.0)?.kind else {
+            return None;
+        };
+        session
+            .groups
+            .supergroup_own_rights
+            .get(&supergroup_id)
+            .copied()
     }
 
     /// Phase D3b: flip one rights checkbox on the open admin dialog. The

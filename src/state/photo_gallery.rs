@@ -485,7 +485,7 @@ impl Session {
             return;
         };
         for message in &messages {
-            self.remember_files(&message.files);
+            self.remember_message_files(&message.files);
         }
         let mut changes = match self.users_state.chat_photo_history.get(&chat_id.0) {
             Some(ChatPhotosFetch::Loading(id)) if *id == pending.id => Vec::new(),

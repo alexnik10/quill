@@ -7,6 +7,9 @@
 
 use super::catalog::EmojiSetId;
 
+/// The color emoji font every Windows has.
+pub const WINDOWS_COLOR_EMOJI_FONT: &str = "Segoe UI Emoji";
+
 /// Whether `fc-list :charset=1f600 color=true family` output names a font.
 /// Any non-blank line means fontconfig knows a color font covering U+1F600.
 pub fn fc_list_has_color_font(output: &str) -> bool {

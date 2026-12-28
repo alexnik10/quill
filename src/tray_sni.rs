@@ -398,6 +398,11 @@ fn start_registration(unread: u32, texts: TrayMenuTexts) -> Receiver<Option<Hand
     receiver
 }
 
+/// The zbus this tray, the media keys and the rest of the zbus 5 users share.
+#[cfg(test)]
+#[path = "dbus_header_tests.rs"]
+mod dbus_header_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

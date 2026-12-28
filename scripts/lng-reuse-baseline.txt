@@ -393,7 +393,6 @@ qll_ops_transfer_ownership_group
 qll_ops_video_chat
 qll_ops_voice_call_2
 qll_people_admin
-qll_people_administrators
 qll_people_all
 qll_people_ban
 qll_people_boost_channel

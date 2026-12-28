@@ -40,6 +40,7 @@ impl Session {
             self.settle_account_requests();
             self.account_generation.bump();
             self.media.files.clear();
+            self.media.originals.clear();
             self.media.downloads.clear();
             self.media.folder_saves.clear();
             self.media.download_extras.clear();
@@ -222,7 +223,7 @@ impl Session {
     }
 
     pub(crate) fn upsert_message(&mut self, message: ParsedMessage, pending: bool) {
-        self.remember_files(&message.files);
+        self.remember_message_files(&message.files);
         // A scheduled send is not in the chat yet: it lives in the
         // scheduled list until TDLib sends it at its time (tdesktop keeps
         // it out of the history too).

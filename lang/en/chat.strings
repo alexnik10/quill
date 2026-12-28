@@ -172,6 +172,9 @@
 "qll_chat_cancel_editing" = "Cancel editing";
 "qll_chat_cancel_reply" = "Cancel reply";
 "qll_chat_cancel_upload" = "Cancel Upload";
+"qll_chat_uploading" = "Uploading";
+"lng_selected_cancel_sure_this" = "Are you sure you want to cancel this upload?";
+"lng_attach_failed" = "Failed";
 "qll_chat_caption_above" = "Above";
 "qll_chat_caption_above_media" = "Caption above media";
 "qll_chat_caption_below" = "Below";
@@ -485,7 +488,6 @@
 "qll_chat_reminder" = "Reminder";
 "qll_chat_remove_all_disable" = "Remove all & Disable";
 "qll_chat_remove_from_recent_2" = "Remove from Recent";
-"qll_chat_remove_from_recent_3" = "Remove {row_title} from Recent";
 "qll_chat_remove_spoiler" = "Remove spoiler";
 "qll_chat_removed_from_favorites" = "Removed from favorites";
 "qll_chat_replace" = "Replace";
@@ -635,6 +637,7 @@
 "qll_chat_unpinning_all" = "Unpinning all…";
 "qll_chat_unsupported_chat" = "Unsupported chat";
 "qll_chat_upload_canceled" = "Upload canceled";
+"qll_chat_stopping_edit_upload" = "Stopping the upload. If the new file was already sent, the message still changes.";
 "qll_chat_v" = "⇧⌘V";
 "qll_chat_video" = "Video";
 "qll_chat_video_note_must_be_a" = "video note must be a square clip (max 60s, 640px)";

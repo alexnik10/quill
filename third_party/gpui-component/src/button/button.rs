@@ -200,6 +200,9 @@ impl ButtonVariant {
     }
 }
 
+/// QUILL: how much of the text's color a ripple has.
+const RIPPLE: f32 = 0.18;
+
 /// A Button element.
 #[derive(IntoElement)]
 pub struct Button {
@@ -690,7 +693,16 @@ impl InteractiveElement for Button {
 
 impl RenderOnce for Button {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let style: ButtonVariant = self.variant;
+        let shape = cx.theme().shape.button;
+        // QUILL: at the foot of a dialog a button may be a word alone.
+        let word = super::word_at_foot(self.variant, cx);
+        let style: ButtonVariant = word.unwrap_or(self.variant);
+        let outline = self.outline && word.is_none();
+        // QUILL: the app's own space beside the text gives way where the
+        // foot of a dialog has no room for all of its buttons.
+        let gives = super::in_foot()
+            .then(|| shape.space_that_gives(self.size, self.compact))
+            .flatten();
         let interactive = self.interactive();
         let hoverable = self.hoverable();
         let disabled = self.disabled;
@@ -705,9 +717,9 @@ impl RenderOnce for Button {
         let mut base = self.base;
         let children = self.children;
         let instance_style = base.style().clone();
-        let normal_style = style.normal(self.outline, cx);
-        let selected_style = style.selected(self.outline, cx);
-        let disabled_style = style.disabled(self.outline, cx);
+        let normal_style = style.normal(outline, cx);
+        let selected_style = style.selected(outline, cx);
+        let disabled_style = style.disabled(outline, cx);
         let icon_size = self.icon_size.unwrap_or_else(|| match self.size {
             Size::Size(v) => Size::Size(v * 0.75),
             _ => self.size,
@@ -732,7 +744,7 @@ impl RenderOnce for Button {
 
         let rounding = match self.rounded {
             ButtonRounded::Small => cx.theme().radius * 0.5,
-            ButtonRounded::Medium => cx.theme().radius,
+            ButtonRounded::Medium => shape.corner.unwrap_or(cx.theme().radius),
             ButtonRounded::Large => cx.theme().radius * 2.0,
             ButtonRounded::Size(px) => px,
             ButtonRounded::None => Pixels::ZERO,
@@ -780,6 +792,7 @@ impl RenderOnce for Button {
                             .px_3()
                             .when(self.compact, |this| this.min_w_8().px_2()),
                     }
+                    .map(|this| shape.frame(this, self.size, self.compact, gives))
                 }
             })
             .when(border_corners.top_left, |this| this.rounded_tl(rounding))
@@ -788,7 +801,7 @@ impl RenderOnce for Button {
             .when(border_corners.bottom_right, |this| {
                 this.rounded_br(rounding)
             })
-            .when(self.variant.is_default() || self.outline, |this| {
+            .when(style.is_default() || outline, |this| {
                 this.when(border_edges.left, |this| this.border_l_1())
                     .when(border_edges.right, |this| this.border_r_1())
                     .when(border_edges.top, |this| this.border_t_1())
@@ -803,7 +816,7 @@ impl RenderOnce for Button {
                     // to the pointer, it is not waiting for another click.
                     .when(interactive, |this| {
                         this.when_some(hover_group, |this, group| {
-                            let idle_bg = style.hovered(self.outline, cx).bg.opacity(0.5);
+                            let idle_bg = style.hovered(outline, cx).bg.opacity(0.5);
                             this.when(hover_group_held, |this| this.bg(idle_bg))
                                 .group_hover(group, |this| this.bg(idle_bg))
                         })
@@ -816,7 +829,7 @@ impl RenderOnce for Button {
                         let this = if selected {
                             this
                         } else {
-                            let active_style = style.active(self.outline, cx);
+                            let active_style = style.active(outline, cx);
                             this.bg(active_style.bg)
                                 .border_color(active_style.border)
                                 .text_color(active_style.fg)
@@ -828,6 +841,15 @@ impl RenderOnce for Button {
                     })
                 },
             )
+            // QUILL: a wave in the text's color in place of the pressed fill.
+            .when_some(
+                cx.theme()
+                    .shape
+                    .press
+                    .ripple(style.hovered(outline, cx).fg.opacity(RIPPLE))
+                    .filter(|_| interactive && !selected),
+                |this, ripple| this.press_ripple(ripple),
+            )
             .hover(|this| {
                 // Always register the hover style: GPUI only refreshes the cached
                 // hover state while one is present. If a selected button skipped it,
@@ -835,7 +857,7 @@ impl RenderOnce for Button {
                 if !interactive || selected {
                     return this;
                 }
-                let hover_style = style.hovered(self.outline, cx);
+                let hover_style = style.hovered(outline, cx);
                 this.bg(hover_style.bg)
                     .border_color(hover_style.border)
                     .text_color(hover_style.fg)
@@ -872,12 +894,14 @@ impl RenderOnce for Button {
             .items_center()
             .justify_center()
             .button_text_size(self.size)
+            .map(|this| shape.text(this, self.size))
             .map(|this| match self.size {
                 Size::XSmall => this.gap_1(),
                 Size::Small => this.gap_1(),
                 _ => this.gap_2(),
             })
             .refine_style(&self.content_style)
+            .children(gives.map(crate::theme::ButtonShape::giving_space))
             .when_some(icon, |this, icon| {
                 this.child(
                     icon.loading_icon(self.loading_icon)
@@ -889,12 +913,15 @@ impl RenderOnce for Button {
                 this.child(
                     div()
                         .min_w_0()
+                        // QUILL: the space beside it goes first.
+                        .when(gives.is_some(), |this| this.flex_shrink_0())
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .child(label),
                 )
             })
             .children(children)
+            .children(gives.map(crate::theme::ButtonShape::giving_space))
             .when(self.dropdown_caret, |this| {
                 this.when(has_content, |this| this.justify_between())
                     .child(Caret::new(self.size).text_color(normal_style.fg.opacity(0.75)))

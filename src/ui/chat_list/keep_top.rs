@@ -4,7 +4,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::*;
+use crate::ui::chat_list::pictures::ListForm;
 use crate::ui::chat_list_keys::ListRow;
+use crate::ui::chat_list_state::ChatListUi;
 
 /// The row at the top of the chat list and how far into it the list was
 /// scrolled, as a share of its height. Taken before the rows change height
@@ -48,13 +50,12 @@ fn heights(items: &[ChatListItem]) -> impl Iterator<Item = f32> + '_ {
     items.iter().map(|item| f32::from(item.height()))
 }
 
-impl QuillApp {
-    /// Note the row at the top of the chat list before its rows change
-    /// height. A list at its top stays there with nothing to note.
-    pub(in crate::ui) fn keep_chat_list_top(&mut self) {
-        let scrolled = -f32::from(self.chat_list.scroll.offset().y);
-        let items = &self.chat_list.items;
-        self.chat_list.keep_top = (scrolled > 0.)
+impl ChatListUi {
+    /// The top row of the rows as laid out, when the list is scrolled.
+    pub(in crate::ui) fn current_top(&self) -> Option<ListTop> {
+        let scrolled = -f32::from(self.scroll.offset().y);
+        let items = &self.items;
+        (scrolled > 0.)
             .then(|| top_at(heights(items), scrolled))
             .flatten()
             .and_then(|(index, into)| {
@@ -63,7 +64,32 @@ impl QuillApp {
                     row: items.get(index)?.list_row(),
                     into,
                 })
-            });
+            })
+    }
+}
+
+impl QuillApp {
+    /// Note the row at the top of the chat list before its rows change
+    /// height. A list at its top stays there with nothing to note.
+    pub(in crate::ui) fn keep_chat_list_top(&mut self) {
+        self.chat_list.keep_top = self.chat_list.current_top();
+    }
+
+    /// Before rows built in the form `new` replace the ones kept: where the
+    /// rows are now drawn differently they differ in height, so the top one
+    /// is noted. Rows that left the screen (a search) were noted as they
+    /// went.
+    pub(super) fn keep_top_over_form(&mut self, new: ListForm) {
+        let away = self.chat_list.left_top.take();
+        if !self.chat_list.items.is_empty() {
+            if self.chat_list.folder_tags.form != new {
+                self.keep_chat_list_top();
+            }
+        } else if let Some((top, form)) = away
+            && form != new
+        {
+            self.chat_list.keep_top = Some(top);
+        }
     }
 
     /// With the rows just built (in their new heights), before the list lays

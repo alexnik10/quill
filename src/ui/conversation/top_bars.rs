@@ -46,7 +46,7 @@ impl QuillApp {
         if rows.is_empty() {
             return Empty.into_any_element();
         }
-        let inset = px(self.density().header_inset_x);
+        let inset = px(self.shape().header_side_padding);
         let mut card = div()
             .id("conversation-bars-card")
             .debug_selector(|| "conversation-bars-card".into())

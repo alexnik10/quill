@@ -123,10 +123,12 @@ pub(in crate::ui) fn picture_file_attachment(
             .flex()
             .items_center()
             .justify_center()
+            .debug_selector(move || format!("picture-file-disc-{}", message_id.0))
             .child(media_disc(("picture-file-disc", row_id), state))
     });
     div()
         .id(("picture-file", row_id))
+        .debug_selector(move || format!("picture-file-{}", message_id.0))
         .relative()
         .overflow_hidden()
         .w(frame_w)

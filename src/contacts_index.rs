@@ -122,12 +122,14 @@ pub fn arrange(rows: &[ContactRow], mode: SortMode, query: &str) -> Vec<ListItem
 
 /// Heights used to place items without measuring the laid-out list.
 pub const HEADER_HEIGHT: f32 = 28.;
-pub const ROW_HEIGHT: f32 = 60.;
+/// Above and below each contact's row.
+pub const ROW_SPACE: f32 = 2.;
 
-pub fn item_height(item: &ListItem) -> f32 {
+/// `row` is the height of a contact's row (`Shape::contact_sizes`).
+pub fn item_height(item: &ListItem, row: f32) -> f32 {
     match item {
         ListItem::Header(_) => HEADER_HEIGHT,
-        ListItem::Contact(_) => ROW_HEIGHT,
+        ListItem::Contact(_) => row + 2. * ROW_SPACE,
     }
 }
 
@@ -138,7 +140,7 @@ pub struct SectionStop {
     pub top: f32,
 }
 
-pub fn section_stops(items: &[ListItem]) -> Vec<SectionStop> {
+pub fn section_stops(items: &[ListItem], row: f32) -> Vec<SectionStop> {
     let mut top = 0.;
     let mut stops = Vec::new();
     for item in items {
@@ -148,7 +150,7 @@ pub fn section_stops(items: &[ListItem]) -> Vec<SectionStop> {
                 top,
             });
         }
-        top += item_height(item);
+        top += item_height(item, row);
     }
     stops
 }
@@ -394,12 +396,12 @@ mod tests {
             .map(|i| row(i, if i < 3 { "Ann" } else { "Bea" }, 0))
             .collect();
         let items = arrange(&rows, SortMode::Alphabet, "");
-        let stops = section_stops(&items);
+        let stops = section_stops(&items, 56.);
         assert_eq!(stops.len(), 2);
         assert_eq!(stops[0].top, 0.);
-        assert_eq!(stops[1].top, HEADER_HEIGHT + 3. * ROW_HEIGHT);
+        assert_eq!(stops[1].top, HEADER_HEIGHT + 3. * 60.);
         assert!(index_shown(&stops));
-        let total: f32 = items.iter().map(item_height).sum();
+        let total: f32 = items.iter().map(|item| item_height(item, 56.)).sum();
         assert_eq!(visible_letters(&stops, total, 0., 100.), ['A']);
         assert_eq!(visible_letters(&stops, total, 150., 100.), ['A', 'B']);
         assert_eq!(visible_letters(&stops, total, total - 50., 50.), ['B']);
@@ -410,7 +412,7 @@ mod tests {
     #[test]
     fn single_section_hides_the_bar() {
         let rows = [row(1, "Ann", 0), row(2, "Al", 0)];
-        let stops = section_stops(&arrange(&rows, SortMode::Alphabet, ""));
+        let stops = section_stops(&arrange(&rows, SortMode::Alphabet, ""), 56.);
         assert!(!index_shown(&stops));
     }
 

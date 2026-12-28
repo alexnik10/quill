@@ -1,6 +1,8 @@
 //! Methods moved out of `message_text.rs` to keep files under 1000 lines.
 
+use super::card_text::{LineBudget, card_text, preview_frame};
 use super::*;
+use crate::ui::history::bubble_width::{PREVIEW_LINES, PREVIEW_TITLE_LINES};
 use crate::ui::selectable_text::CopyBreaks;
 use crate::ui::status_note::StatusNote;
 use quill::lang::{keys, tr};
@@ -572,27 +574,36 @@ pub(in crate::ui) fn message_text_block(
     block.into_any_element()
 }
 
-/// One of a link preview card's texts, selectable like the message's own.
-fn card_text(msg_key: (i64, u64), part: u64, above: bool, text: String) -> AnyElement {
-    use super::super::selectable_text::{CARD_PIECE, SelectableRichText, message_order};
-    let piece = if above { part } else { CARD_PIECE + part };
-    let text: SharedString = text.into();
-    let styled = StyledText::new(text.clone());
-    let selectable = SelectableRichText::new(
-        format!("link-preview-text-{}-{part}", msg_key.1),
-        text,
-        styled,
-    )
-    .bidi(Vec::new(), Vec::new())
-    .selection_color(accent().opacity(0.35).into())
-    .message(msg_key)
-    .document_order(message_order(msg_key.1, piece, false))
-    .beside_message_text();
-    div()
-        .debug_selector(move || format!("link-preview-text-{}-{part}", msg_key.1))
-        .min_w_0()
-        .child(selectable)
-        .into_any_element()
+/// The colors of a link's preview: its own on every bubble, or a tint of the
+/// bubble it is in (`message.link_preview.fill`).
+struct CardInk {
+    fill: Hsla,
+    /// Under the pointer, where the usual one would not show.
+    lit: Option<Hsla>,
+    label: Hsla,
+    text: Hsla,
+    line: Hsla,
+}
+
+impl CardInk {
+    fn of(bubble: Option<super::bubble_ink::Bubble>) -> Self {
+        match bubble {
+            None => Self {
+                fill: bg_canvas().into(),
+                lit: None,
+                label: accent().into(),
+                text: text_primary().into(),
+                line: text_muted().opacity(0.25).into(),
+            },
+            Some(bubble) => Self {
+                fill: bubble.tint(),
+                lit: Some(bubble.lit_tint()),
+                label: bubble.readable_on_tint(accent()),
+                text: bubble.text,
+                line: bubble.text.opacity(0.25),
+            },
+        }
+    }
 }
 
 pub(in crate::ui) fn link_preview_card(
@@ -612,8 +623,9 @@ pub(in crate::ui) fn link_preview_card(
     let site_empty = preview.site_name.is_empty();
     let title_empty = preview.title.is_empty();
     let description_empty = preview.description.is_empty();
-    let site = preview.site_name.clone();
-    let title = preview.title.clone();
+    // Telegram Desktop `TextUtilities::SingleLine`.
+    let site = preview.site_name.replace('\n', " ");
+    let title = preview.title.replace('\n', " ");
     let description = preview.description.clone();
     let display = if preview.display_url.is_empty() {
         preview.url.clone()
@@ -621,6 +633,7 @@ pub(in crate::ui) fn link_preview_card(
         preview.display_url.clone()
     };
     let small = font * (12.0 / 14.0);
+    let ink = CardInk::of(super::bubble_ink::under_preview());
     let thumb = preview.photo.as_ref().map(|photo| {
         let frame = preview_frame(preview, photo, font, small, room, cx);
         preview_thumb(row_id, photo, frame, files, downloading, media_roots)
@@ -719,33 +732,51 @@ pub(in crate::ui) fn link_preview_card(
             div()
                 .text_size(small)
                 .font_medium()
-                .text_color(accent())
-                .child(card_text(msg_key, 0, above, site)),
+                .text_color(ink.label)
+                .child(card_text(msg_key, 0, above, site, LineBudget::Fixed(1))),
         );
     }
+    let title_for_rest: SharedString = title.clone().into();
     if !title_empty {
         copy = copy.child(
             div()
                 .text_size(font)
                 .font_medium()
-                .text_color(text_primary())
-                .child(card_text(msg_key, 1, above, title)),
+                .text_color(ink.text)
+                .child(card_text(
+                    msg_key,
+                    1,
+                    above,
+                    title,
+                    LineBudget::Fixed(PREVIEW_TITLE_LINES),
+                )),
         );
     }
     if !description_empty {
-        copy = copy.child(
-            div()
-                .text_size(small)
-                .text_color(text_primary())
-                .child(card_text(msg_key, 2, above, description)),
-        );
+        copy = copy.child(div().text_size(small).text_color(ink.text).child(card_text(
+            msg_key,
+            2,
+            above,
+            description,
+            LineBudget::Rest {
+                site: usize::from(!site_empty),
+                title: title_for_rest,
+                title_size: font,
+            },
+        )));
     }
     if site_empty && title_empty && description_empty && !display.is_empty() {
         copy = copy.child(
             div()
                 .text_size(small)
-                .text_color(accent())
-                .child(card_text(msg_key, 3, above, display)),
+                .text_color(ink.label)
+                .child(card_text(
+                    msg_key,
+                    3,
+                    above,
+                    display,
+                    LineBudget::Fixed(PREVIEW_LINES),
+                )),
         );
     }
     // A wallpaper or theme link shows its picture under the copy
@@ -804,10 +835,16 @@ pub(in crate::ui) fn link_preview_card(
         .py_1()
         .rounded_md()
         .border_l_2()
-        .border_color(accent())
-        .bg(bg_canvas())
+        .border_color(ink.label)
+        .bg(ink.fill)
         .cursor_pointer()
-        .pressable(cx.theme())
+        .map(|this| match ink.lit {
+            None => this.pressable(cx.theme()),
+            Some(lit) => this
+                .hover(move |s| s.bg(lit))
+                .active(move |s| s.bg(lit))
+                .focus_ring_visible(cx.theme()),
+        })
         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
             // A drag across the card selects its text; it opens nothing.
             if super::super::selectable_text::was_drag(event) {
@@ -830,63 +867,16 @@ pub(in crate::ui) fn link_preview_card(
                         .mt_1()
                         .pt_1()
                         .border_t_1()
-                        .border_color(text_muted().opacity(0.25))
+                        .border_color(ink.line)
                         .text_size(small)
                         .font_semibold()
                         .text_center()
-                        .text_color(accent())
+                        .text_color(ink.label)
                         .child(label),
                 )
             },
         )
         .into_any_element()
-}
-
-/// The box of a link preview's picture, as `WebPage::countCurrentSize`
-/// sizes it: the large photo across the card's inside
-/// (`bubble_width::preview_photo_frame`), the small thumbnail as tall as
-/// the copy beside it up to five lines and at most square
-/// (`bubble_width::article_thumb`).
-fn preview_frame(
-    preview: &quill::telegram::envelope::LinkPreview,
-    photo: &quill::telegram::envelope::PhotoContent,
-    font: Pixels,
-    small: Pixels,
-    room: crate::ui::history::bubble_width::BubbleRoom,
-    cx: &App,
-) -> ThumbFrame {
-    use crate::ui::history::bubble_width::{
-        ArticleCopy, article_thumb, preview_inner_max, preview_photo_frame,
-    };
-    use crate::ui::history::text_measure::longest_line_width;
-    let dims = photo
-        .largest_size()
-        .or_else(|| photo.thumb_size())
-        .map_or((0, 0), |size| (size.width, size.height));
-    if preview.show_large_media {
-        let (w, h) = preview_photo_frame(dims, room);
-        return ThumbFrame::Fill {
-            min_width: px(w as f32),
-            ratio: w as f32 / h.max(1) as f32,
-        };
-    }
-    let measure =
-        |text: &str, size: Pixels| longest_line_width(cx, text, size, FontWeight::NORMAL, 0);
-    let copy = ArticleCopy {
-        site: measure(&preview.site_name, small),
-        title: measure(&preview.title, font),
-        description: preview
-            .description
-            .split('\n')
-            .filter(|_| !preview.description.is_empty())
-            .map(|line| measure(line, small))
-            .collect(),
-        // The bubble's line height (`relative(1.4)`).
-        title_line: f32::from(font) * 1.4,
-        small_line: f32::from(small) * 1.4,
-    };
-    let (w, h) = article_thumb(dims, &copy, preview_inner_max(room));
-    ThumbFrame::Fixed(px(w as f32), px(h as f32))
 }
 
 /// M2: render a `messageRichMessage` (schema 1.8.67, line 5143) as a stack

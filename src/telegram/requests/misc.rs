@@ -19,6 +19,12 @@ pub fn get_storage_statistics(extra: RequestId, chat_limit: i32) -> String {
     .to_string()
 }
 
+/// `getStorageStatisticsFast = StorageStatisticsFast;`: TDLib's running
+/// count of the cache, without reading the folders.
+pub fn get_storage_statistics_fast(extra: RequestId) -> String {
+    json!({"@type": "getStorageStatisticsFast", "@extra": extra.as_extra()}).to_string()
+}
+
 /// Batch 4: `setOption name:string value:OptionValue = Ok;` (TDLib 1.8.68,
 /// `schema/td_api.tl:16069`) with `optionValueBoolean`.
 pub fn set_option_boolean(extra: RequestId, name: &str, value: bool) -> String {
@@ -63,6 +69,8 @@ pub struct OptimizeStorage<'a> {
     pub chat_ids: &'a [i64],
     pub exclude_chat_ids: &'a [i64],
     pub chat_limit: i32,
+    /// Answer with what was deleted, instead of with what is left.
+    pub return_deleted_file_statistics: bool,
 }
 
 impl OptimizeStorage<'_> {
@@ -79,12 +87,13 @@ impl OptimizeStorage<'_> {
             chat_ids: &[],
             exclude_chat_ids: &[],
             chat_limit,
+            return_deleted_file_statistics: true,
         }
     }
 }
 
 /// Batch 6: `optimizeStorage` — deletes cached files and returns the
-/// statistics of what was deleted (`return_deleted_file_statistics`).
+/// statistics of what was deleted or left (`return_deleted_file_statistics`).
 pub fn optimize_storage(extra: RequestId, params: &OptimizeStorage<'_>) -> String {
     let file_types: Vec<_> = params
         .file_types
@@ -101,7 +110,7 @@ pub fn optimize_storage(extra: RequestId, params: &OptimizeStorage<'_>) -> Strin
         "file_types": file_types,
         "chat_ids": params.chat_ids,
         "exclude_chat_ids": params.exclude_chat_ids,
-        "return_deleted_file_statistics": true,
+        "return_deleted_file_statistics": params.return_deleted_file_statistics,
         "chat_limit": params.chat_limit,
     })
     .to_string()

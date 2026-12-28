@@ -15,8 +15,9 @@
 
 use super::menu_shape::menu_entrance;
 use crate::ui::glass;
+use crate::ui::motion::{MENU_ENTER_DURATION, short};
 use gpui_kit::component::popover_shape::MenuEnter;
-use gpui_kit::component::theme::ActiveTheme;
+use gpui_kit::component::theme::{ActiveTheme, Theme};
 use gpui_kit::*;
 use quill::layout_style::{Curve, Look};
 use std::time::Duration;
@@ -71,7 +72,15 @@ pub(in crate::ui) fn menu_pop(
     if !crate::ui::motion::ui_motion_enabled(cx) {
         return menu;
     }
-    if menu_entrance(look) != MenuEnter::Pop || glass::draws(glass::GlassRole::Menu, cx) {
+    // The style's way for every window, else the look's own.
+    let named = cx
+        .try_global::<Theme>()
+        .and_then(|theme| theme.shape.menu.enter);
+    let enter = named.unwrap_or(menu_entrance(look));
+    if enter == MenuEnter::AtOnce {
+        return menu;
+    }
+    if enter != MenuEnter::Pop || glass::draws(glass::GlassRole::Menu, cx) {
         let demo_still = cfg!(feature = "demo-capture")
             && std::env::var_os("QUILL_DEMO_CAPTURE").is_some()
             && !crate::ui::motion::held();
@@ -87,7 +96,7 @@ pub(in crate::ui) fn menu_pop(
             .child(menu)
             .with_animation(
                 ("menu-fade", anchor_key),
-                Animation::new(crate::ui::motion::MENU_ENTER_DURATION)
+                Animation::new(short(MENU_ENTER_DURATION))
                     .with_easing(crate::ui::motion::ease_out_cubic),
                 |this, delta| {
                     this.relative()
@@ -99,7 +108,7 @@ pub(in crate::ui) fn menu_pop(
     }
     menu.with_snapshot_animation(
         "menu-pop",
-        Animation::new(Duration::from_millis(POP_MS)),
+        Animation::new(short(Duration::from_millis(POP_MS))),
         move |t, bounds| pop_draw(t, bounds, anchor),
     )
     // Room for the menu's whole shadow in the picture: a clipped shadow

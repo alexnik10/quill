@@ -78,7 +78,10 @@ impl EditMode {
                 // newline in the field after the send.
                 sent.markup.trim() != markup.trim() || sent.edit != self.edit.for_display()
             }
-            EditStage::Editing | EditStage::ConfirmingCancel | EditStage::Waiting { .. } => false,
+            EditStage::Editing
+            | EditStage::ConfirmingCancel
+            | EditStage::Waiting { .. }
+            | EditStage::Deleting { .. } => false,
         }
     }
 
@@ -117,6 +120,12 @@ pub(super) enum EditStage {
         request: quill::ids::RequestId,
         /// What went out, to tell what was changed since.
         sent: Box<SentEdit>,
+    },
+    /// The text was deleted and the delete box confirmed: `request` deletes
+    /// the message. `ok`, or the message leaving, ends the edit; an error
+    /// returns it to `Editing`.
+    Deleting {
+        request: quill::ids::RequestId,
     },
 }
 

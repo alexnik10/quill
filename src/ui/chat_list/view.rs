@@ -38,6 +38,7 @@ impl ChatListUi {
             self.selected.clear();
             self.pin.end_drag();
             self.keep_top = None;
+            self.left_top = None;
             self.keys.on_view_changed();
         }
         self.view = next;
@@ -59,6 +60,9 @@ impl ChatListUi {
     /// in them are forgotten.
     pub(in crate::ui) fn leave_rows(&mut self) {
         self.pin.end_drag();
+        if let Some(top) = self.current_top() {
+            self.left_top = Some((top, self.folder_tags.form));
+        }
         self.items.clear();
         self.keep_top = None;
     }

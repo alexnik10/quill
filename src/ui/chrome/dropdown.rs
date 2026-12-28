@@ -7,22 +7,23 @@
 use super::menu_shape::menu_shadow;
 use gpui_kit::component::theme::Theme;
 use gpui_kit::*;
-use quill::layout_style::{ChromeMetrics, Look};
+use quill::layout_style::Look;
+use quill::style::Shape;
 
 /// Web K's emoji dropdown corner radius.
 const DROPDOWN_RADIUS: f32 = 20.;
 
 /// The panel's corners; over cards its content is clipped to them.
-pub(in crate::ui) fn corners<E: Styled>(this: E, metrics: &ChromeMetrics) -> E {
-    match metrics.look {
+pub(in crate::ui) fn corners<E: Styled>(this: E, shape: &Shape) -> E {
+    match shape.at.look {
         Look::Lines => this.rounded_lg(),
         Look::Cards => this.rounded(px(DROPDOWN_RADIUS)).clip_rounded(),
     }
 }
 
 /// The panel's shadow where it is solid (glass draws its own).
-pub(in crate::ui) fn shadow<E: Styled>(this: E, metrics: &ChromeMetrics, theme: &Theme) -> E {
-    match metrics.look {
+pub(in crate::ui) fn shadow<E: Styled>(this: E, shape: &Shape, theme: &Theme) -> E {
+    match shape.at.look {
         Look::Lines => this.shadow_lg(),
         Look::Cards => this.shadow(menu_shadow(theme.is_dark())),
     }
@@ -30,8 +31,8 @@ pub(in crate::ui) fn shadow<E: Styled>(this: E, metrics: &ChromeMetrics, theme: 
 
 /// A sticker's tile (the panel's and the composer's suggestions): the
 /// kit's corners, or Web K's `.super-sticker` (`$border-radius-medium`).
-pub(in crate::ui) fn sticker_tile<E: Styled>(this: E, metrics: &ChromeMetrics) -> E {
-    match metrics.look {
+pub(in crate::ui) fn sticker_tile<E: Styled>(this: E, shape: &Shape) -> E {
+    match shape.at.look {
         Look::Lines => this.rounded_md(),
         Look::Cards => this.rounded(px(STICKER_TILE_RADIUS)),
     }
@@ -39,8 +40,8 @@ pub(in crate::ui) fn sticker_tile<E: Styled>(this: E, metrics: &ChromeMetrics) -
 
 /// A button of the panel's footer strip (its sections): the kit's
 /// corners, or concentric with the panel's corner at the strip's inset.
-pub(in crate::ui) fn footer_chip<E: Styled>(this: E, metrics: &ChromeMetrics) -> E {
-    match metrics.look {
+pub(in crate::ui) fn footer_chip<E: Styled>(this: E, shape: &Shape) -> E {
+    match shape.at.look {
         Look::Lines => this.rounded_md(),
         Look::Cards => this.rounded(gpui_kit::component::popover_shape::concentric_radius(
             px(DROPDOWN_RADIUS),

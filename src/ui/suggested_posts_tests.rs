@@ -11,6 +11,7 @@ use crate::ui::suggested_posts_state::{SuggestTarget, TimeTarget};
 use crate::ui::wall_clock::WallClock;
 use gpui_kit::component::Root;
 use gpui_kit::{AppContext, Entity, TestAppContext, VisualTestContext, px, size};
+use quill::clock_style::ClockStyle;
 use quill::ids::{ChatId, MessageId};
 use quill::suggested_posts::{
     DirectMessagesRole, SuggestMode, SuggestTerms, SuggestedPostState, SuggestedPrice,
@@ -355,6 +356,7 @@ fn a_decided_post_closes_its_decline_box_and_declines_nothing(cx: &mut TestAppCo
 
 #[gpui_kit::test]
 fn the_accept_terms_date_reads_the_pickers_clock(cx: &mut TestAppContext) {
+    let _clock = ClockStyle::Hour24.pin();
     let (app, mut vcx) = new_app(cx);
     app.update_in(&mut vcx, |app, window, cx| {
         cx.set_global(WallClock::chicago_repeated_hour());
@@ -372,6 +374,7 @@ fn the_accept_terms_date_reads_the_pickers_clock(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_history_block_time_reads_the_pickers_clock(cx: &mut TestAppContext) {
+    let _clock = ClockStyle::Hour24.pin();
     cx.update(|cx| {
         cx.set_global(WallClock::chicago_repeated_hour());
         // 01:20 CST, fifteen minutes ahead on the Chicago clock.

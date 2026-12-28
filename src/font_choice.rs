@@ -4,6 +4,10 @@
 //! family still exists. An empty stored family means the platform default.
 #![deny(clippy::indexing_slicing)]
 
+/// The font Quill brings along, by its name in the font setting and in a
+/// style file (`src/ui/open_sans.rs` has the files).
+pub const OPEN_SANS: &str = "Open Sans";
+
 /// Longest family name kept from a prefs file.
 pub const MAX_FAMILY_LEN: usize = 120;
 

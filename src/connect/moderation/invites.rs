@@ -33,12 +33,42 @@ impl<S: JsonSender> ConnectDriver<S> {
         self.send_chat_invite_links(chat_id)
     }
 
+    /// Ask for the invite link lists that waited for the own user id.
+    pub(crate) fn ask_waiting_invite_links(&mut self) -> Result<(), ConnectSendError> {
+        if self.session.my_user_id.is_none() {
+            return Ok(());
+        }
+        let waiting = |lists: &std::collections::HashMap<i64, InviteLinkFetch>| {
+            lists
+                .iter()
+                .filter(|(_, fetch)| matches!(fetch, InviteLinkFetch::NeedsOwnId))
+                .map(|(chat, _)| ChatId(*chat))
+                .collect::<Vec<_>>()
+        };
+        for chat in waiting(&self.session.groups.invite_links) {
+            self.send_chat_invite_links(chat)?;
+        }
+        for chat in waiting(&self.session.groups.revoked_invite_links) {
+            self.fetch_revoked_chat_invite_links(chat)?;
+        }
+        Ok(())
+    }
+
     /// The `getChatInviteLinks` request itself, under a new id: the list
     /// waits for this request's answer alone.
     fn send_chat_invite_links(
         &mut self,
         chat_id: ChatId,
     ) -> Result<Option<RequestId>, ConnectSendError> {
+        // `creator_user_id` must be an administrator — yourself unless you
+        // own the chat (schema 1.8.67, line 14133); 0 is rejected (400).
+        let Some(creator) = self.session.my_user_id else {
+            self.session
+                .groups
+                .invite_links
+                .insert(chat_id.0, InviteLinkFetch::NeedsOwnId);
+            return Ok(None);
+        };
         let extra = self
             .session
             .request(RequestPurpose::GetChatInviteLinks, Some(chat_id));
@@ -46,9 +76,6 @@ impl<S: JsonSender> ConnectDriver<S> {
             .groups
             .invite_links
             .insert(chat_id.0, InviteLinkFetch::Loading(extra));
-        // `creator_user_id` must be an administrator — yourself unless you
-        // own the chat (schema 1.8.67, line 14133); 0 is rejected (400).
-        let creator = self.session.my_user_id.unwrap_or(0);
         if let Err(err) = self.sender.send_json(&get_chat_invite_links(
             extra, chat_id.0, creator, false, 0, "", 100,
         )) {

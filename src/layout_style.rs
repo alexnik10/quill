@@ -5,12 +5,15 @@
 //! One stored choice, [`LayoutStyle`], and a pure rule, [`resolve`], that
 //! turns it and what the window reads this frame into the [`Chrome`] every
 //! render site draws with. Render sites read numbers from
-//! [`ChromeMetrics`] or pass their element through the frame helpers in
+//! [`Shape`] or pass their element through the frame helpers in
 //! `ui/chrome`; they never ask which layout is on
 //! (`scripts/check-layout-style.py`).
 #![deny(clippy::indexing_slicing)]
 
+use crate::density::Density;
+use crate::style::Shape;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// What the person picked. Classic is the default, so a settings file
 /// written before the choice existed loads as Classic.
@@ -37,6 +40,34 @@ impl LayoutStyle {
         match self {
             Self::Classic => Self::Floating,
             Self::Floating => Self::Classic,
+        }
+    }
+
+    /// The word a file writes for it.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Floating => "floating",
+        }
+    }
+
+    /// Whether a window with this layout ever draws `look`: Floating draws
+    /// lines while it is narrow.
+    pub fn draws(self, look: Look) -> bool {
+        match look {
+            Look::Lines => true,
+            Look::Cards => match self {
+                Self::Classic => false,
+                Self::Floating => true,
+            },
+        }
+    }
+
+    /// The look of a window wide enough for it.
+    pub const fn widest_look(self) -> Look {
+        match self {
+            Self::Classic => Look::Lines,
+            Self::Floating => Look::Cards,
         }
     }
 
@@ -139,32 +170,6 @@ pub enum Look {
     Cards,
 }
 
-/// How the open chat's row in the list is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SelectedRow {
-    Tint,
-    Solid,
-}
-
-impl Look {
-    /// Lines tint the open chat's row; cards fill it with the accent.
-    pub fn selected_row(self) -> SelectedRow {
-        match self {
-            Look::Lines => SelectedRow::Tint,
-            Look::Cards => SelectedRow::Solid,
-        }
-    }
-}
-
-/// Row sizes in Standard density.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowScale {
-    /// Quill's own (64 rows, 46 avatars).
-    Quill,
-    /// Web K's (72 rows, 54 avatars).
-    WebK,
-}
-
 /// The easing of slides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Curve {
@@ -205,92 +210,72 @@ fn cubic_bezier(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
     at(y1, y2, (lo + hi) / 2.)
 }
 
-/// The layout's look and the numbers that vary with it. Data, like
-/// `density::DensityMetrics`.
+/// What comes only with the look: the hard limits of its frame, which no
+/// style file changes (docs/decisions/style-files.md).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ChromeMetrics {
-    pub look: Look,
-    /// Window edge to card, card to conversation column.
-    pub gutter: f32,
-    /// Between stacked floating bars.
-    pub bar_gap: f32,
-    /// Card and pill radius, in multiples of the theme radius.
-    pub radius: f32,
+pub struct Frame {
     /// Widest conversation column.
     pub chat_column: Option<f32>,
     /// The list is a drawer at this width and under.
     pub drawer_to: Option<f32>,
-    /// Row sizes in Standard density.
-    pub rows: RowScale,
 }
 
-/// Today's layout, value for value.
-pub const CLASSIC: ChromeMetrics = ChromeMetrics {
-    look: Look::Lines,
-    gutter: 0.,
-    bar_gap: 0.,
-    radius: 0.,
-    chat_column: None,
-    drawer_to: None,
-    rows: RowScale::Quill,
-};
+impl Look {
+    pub const fn frame(self) -> Frame {
+        match self {
+            Look::Lines => Frame {
+                chat_column: None,
+                drawer_to: None,
+            },
+            // Web K's column and drawer band.
+            Look::Cards => Frame {
+                chat_column: Some(696.),
+                drawer_to: Some(DRAWER_TO),
+            },
+        }
+    }
+}
 
-/// Web K's layout in Quill's units.
-pub const FLOATING: ChromeMetrics = ChromeMetrics {
-    look: Look::Cards,
-    gutter: 16.,
-    bar_gap: 8.,
-    radius: 4.,
-    chat_column: Some(696.),
-    drawer_to: Some(DRAWER_TO),
-    rows: RowScale::WebK,
-};
-
-/// What is drawn: a pure function of the choice and the readings.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// What is drawn: a pure function of the shape and the readings.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Chrome {
-    pub metrics: &'static ChromeMetrics,
+    pub shape: Arc<Shape>,
     pub edge: Edge,
     pub elevation: Elevation,
 }
 
 impl Default for Chrome {
     fn default() -> Self {
-        Self::CLASSIC
+        Self::flat(crate::style::built_in(Look::Lines, Density::Standard).clone())
     }
 }
 
 impl Chrome {
-    pub const CLASSIC: Chrome = Chrome {
-        metrics: &CLASSIC,
-        edge: Edge::None,
-        elevation: Elevation::Flat,
-    };
+    /// No edge and no shadow, as lines are drawn.
+    pub fn flat(shape: Arc<Shape>) -> Self {
+        Self {
+            shape,
+            edge: Edge::None,
+            elevation: Elevation::Flat,
+        }
+    }
 }
 
 /// The look a window this wide draws: Floating's cards only from
 /// [`FLOATING_FROM`] up.
 pub fn look_for(stored: LayoutStyle, overridden: Option<LayoutStyle>, width: f32) -> Look {
     match choice(stored, overridden) {
-        LayoutStyle::Floating if width >= FLOATING_FROM => Look::Cards,
+        chosen if width >= FLOATING_FROM => chosen.widest_look(),
         LayoutStyle::Classic | LayoutStyle::Floating => Look::Lines,
     }
 }
 
-/// The metrics of a look.
-pub fn metrics_of(look: Look) -> &'static ChromeMetrics {
-    match look {
-        Look::Lines => &CLASSIC,
-        Look::Cards => &FLOATING,
-    }
-}
-
-/// The chrome for `look` in a window that reads `readings` (only cards
+/// The chrome for `shape` in a window that reads `readings` (only cards
 /// read them). The first matching row wins
 /// (docs/decisions/floating-layout.md).
-pub fn resolve(look: Look, readings: impl FnOnce() -> Readings) -> Chrome {
-    let Look::Cards = look else {
-        return Chrome::CLASSIC;
+pub fn resolve(shape: Arc<Shape>, readings: impl FnOnce() -> Readings) -> Chrome {
+    let Look::Cards = shape.at.look else {
+        return Chrome::flat(shape);
     };
     let readings = readings();
     let plain_low = matches!(
@@ -314,7 +299,7 @@ pub fn resolve(look: Look, readings: impl FnOnce() -> Readings) -> Chrome {
         ),
     };
     Chrome {
-        metrics: &FLOATING,
+        shape,
         edge,
         elevation,
     }

@@ -5,6 +5,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
+use crate::ui::scroll_bar::kept_bar;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -147,8 +148,9 @@ impl QuillApp {
             .trim()
             .to_string();
         let items = self.contact_items(&query);
-        let stops = section_stops(&items);
-        let total: f32 = items.iter().map(index::item_height).sum();
+        let row = self.shape().contact_sizes().height;
+        let stops = section_stops(&items, row);
+        let total: f32 = items.iter().map(|item| index::item_height(item, row)).sum();
         let toolbar = div()
             .flex()
             .flex_col()
@@ -202,6 +204,7 @@ impl QuillApp {
             ));
         let mut scroll = div()
             .id("contacts-scroll")
+            .debug_selector(|| "contacts-scroll".into())
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.chat_list.global.contacts_scroll)
@@ -212,7 +215,13 @@ impl QuillApp {
         } else {
             0.
         }));
-        let bar = index::index_shown(&stops).then(|| self.index_bar(&stops, total, cx));
+        let letters = index::index_shown(&stops).then(|| self.index_bar(&stops, total, cx));
+        // The bar stands left of the letters, which take their own presses.
+        let bar = kept_bar(
+            &self.chat_list.global.contacts_scroll,
+            px(0.),
+            px(if letters.is_some() { BAR_WIDTH } else { 0. }),
+        );
         div()
             .flex()
             .flex_col()
@@ -226,7 +235,8 @@ impl QuillApp {
                     .flex_1()
                     .min_h_0()
                     .child(scroll)
-                    .children(bar),
+                    .child(bar)
+                    .children(letters),
             )
             .into_any_element()
     }
@@ -270,6 +280,7 @@ impl QuillApp {
         let (muted, active) = (theme.muted_foreground, theme.primary);
         let mut bar = div()
             .id("contacts-index")
+            .debug_selector(|| "contacts-index".into())
             .absolute()
             .top_0()
             .right_0()

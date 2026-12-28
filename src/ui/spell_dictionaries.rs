@@ -10,6 +10,7 @@
 //! languages in the OS, as in tdesktop.
 #![deny(clippy::indexing_slicing)]
 
+use crate::ui::scroll_bar::ScrollBarred as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -366,6 +367,7 @@ impl QuillApp {
                 .id("spell-dictionaries-list")
                 .max_h(px(260.))
                 .overflow_y_scroll()
+                .with_scrollbar()
                 .flex()
                 .flex_col()
                 .gap_2()

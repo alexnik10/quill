@@ -13,6 +13,7 @@
 #![deny(clippy::indexing_slicing)]
 use super::app::QuillApp;
 use super::{DialogKind, QuillShell};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -506,7 +507,7 @@ impl QuillApp {
                     .aria_label(tr(keys::STICKERS_YOU_HAVE))
                     .h(px(420.))
                     .overflow_y_scroll()
-                    .track_scroll(&self.settings.sticker_manager.scroll)
+                    .scrollbar_for(&self.settings.sticker_manager.scroll)
                     .on_scroll(cx.listener(move |this, _, _, cx| this.manager_load_more(kind, cx)))
                     .child(rows),
             )

@@ -163,6 +163,9 @@ pub struct EditMediaReplacement {
     pub probe: ReplacementProbe,
     /// A video's first frame, for the preview in the edit bar.
     pub preview: Option<crate::scratch::UnsentFile>,
+    /// The picture that goes with a replacement video (`inputThumbnail`),
+    /// made by the same read as `probe`.
+    pub thumbnail: Option<crate::video::VideoNoteThumbnail>,
     /// The copy made of a picture, removed with the replacement unless sent.
     pub converted: Option<crate::scratch::UnsentFile>,
     /// The read that filled `probe`, for a Save that waited for it.
@@ -320,6 +323,14 @@ impl LinkPreviewChoice {
 }
 
 impl ComposerEdit {
+    /// The message's link preview was set by hand and is still on: it
+    /// stands without any text (tdesktop `webPageDraft.manual`).
+    pub fn keeps_own_preview(&self) -> bool {
+        self.link_preview.own_link
+            && !self.link_preview.disabled
+            && !self.own_preview_url.is_empty()
+    }
+
     /// B5: mark the edited message as part of an album.
     pub fn in_album(mut self, in_album: bool) -> Self {
         self.media_edit.in_album = in_album;
@@ -381,6 +392,7 @@ impl ComposerEdit {
             file_name,
             kind,
             probe: ReplacementProbe::for_kind(kind),
+            thumbnail: None,
             preview: None,
             converted: None,
             read_by: None,

@@ -37,7 +37,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             .settings
             .export_files
             .set_leftovers(crate::export::leftovers::Leftovers::new(leftovers, run));
-        Self {
+        let mut driver = Self {
             session,
             sender,
             batch: Default::default(),
@@ -77,11 +77,16 @@ impl<S: JsonSender> ConnectDriver<S> {
             custom_emoji_hold: None,
             asked: Default::default(),
             last_request_sweep: None,
+            files_in_use: Vec::new(),
+            partial_shield: None,
             system_proxy: Default::default(),
             network_seen: None,
             carrier_host: None,
             view_metrics: Default::default(),
-        }
+        };
+        let folders = driver.tdlib_media_roots();
+        driver.session.set_media_folders(folders);
+        driver
     }
 
     /// `setTdlibParameters` is out (its answer pending) or answered:

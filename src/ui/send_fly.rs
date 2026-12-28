@@ -369,7 +369,7 @@ impl QuillApp {
                 Flight::Flying { fly, started } => (fly, Some(started)),
             };
             let ended = match started {
-                Some(started) => now.duration_since(started) >= DURATION,
+                Some(started) => now.duration_since(started) >= super::motion::short(DURATION),
                 None => now.duration_since(fly.armed) >= WAIT_FOR_TARGET,
             };
             if ended {
@@ -404,7 +404,10 @@ impl QuillApp {
         let origin = ORIGIN.with(Cell::get);
         let positioned = started.zip(TARGET.with(Cell::get)).zip(origin);
         let picture = positioned.map(|((started, target), origin)| {
-            let progress = super::motion::progress(now.duration_since(started), DURATION);
+            let progress = super::motion::progress(
+                now.duration_since(started),
+                super::motion::short(DURATION),
+            );
             let at = flight(rect_of(from), rect_of(target), ease_out_quint(progress));
             div()
                 .absolute()

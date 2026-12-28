@@ -29,6 +29,10 @@ pub(super) struct SelectionRow {
     pub(super) slide: f32,
 }
 
+/// `chat_wide::selection_right` counts from the edge of a history whose
+/// margins are 12; a row and its bubbles start inside them.
+const WIDE_CHECK_INSET: f32 = 24.;
+
 impl QuillApp {
     /// The row a Shift+click or Shift+arrow range runs from: the selection's
     /// own, so it is gone with the selection.
@@ -213,10 +217,9 @@ impl QuillApp {
                         .map(|this| match wide_right {
                             // Right of the wide column, not at the edge
                             // (`Message::draw`, `ElementChatMode::Wide`).
-                            Some(right) => this.left(px(right
-                                - 2. * super::chat_wide_ui::ROW_INSET
-                                - edge
-                                - select_check::SIZE)),
+                            Some(right) => {
+                                this.left(px(right - WIDE_CHECK_INSET - edge - select_check::SIZE))
+                            }
                             None => this.right(px(edge)),
                         })
                         // Level with a one-line bubble, and with the last

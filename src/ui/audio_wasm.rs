@@ -74,6 +74,11 @@ impl AudioEngine {
         None
     }
 
+    /// Nothing is loaded in the browser, so no file is held.
+    pub(in crate::ui) fn held_path(&self) -> Option<&Path> {
+        None
+    }
+
     pub(in crate::ui) fn state(&self) -> EngineView {
         EngineView::Idle
     }

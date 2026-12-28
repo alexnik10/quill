@@ -52,7 +52,7 @@ register_demos![
     })
     .setup(|app, _, _| app.demo_phone_countries()),
     // The phone step while connecting through a proxy: the connection
-    // strip shows its "Proxy settings" link.
+    // pill shows its "Proxy settings" link.
     DemoSpec::signed_out("wait-phone-proxy", || {
         (
             ConnectStage::Shown(AuthorizationState::WaitPhoneNumber),
@@ -61,7 +61,7 @@ register_demos![
     })
     .setup(|app, _, _| {
         app.demo_phone_countries();
-        // The strip reads the session's connection, which a signed-out
+        // The pill reads the session's connection, which a signed-out
         // demo has none of.
         let mut session = quill::state::Session::new(
             quill::ids::AccountKey::primary(),
@@ -70,7 +70,9 @@ register_demos![
         session.auth = AuthorizationState::WaitPhoneNumber;
         session.connection = ConnectionState::ConnectingToProxy;
         app.demo_session = Some(Box::new(session));
-    }),
+    })
+    // Past the quiet start, when the pill shows.
+    .timing(4500, 6500),
     DemoSpec::signed_out("wait-premium", || {
         (
             ConnectStage::Shown(AuthorizationState::WaitPremiumPurchase {

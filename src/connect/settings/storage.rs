@@ -15,6 +15,14 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.session.settings.storage_stats.can_ask() {
             return Ok(None);
         }
+        // The cleanup is asking for the same numbers: a second request
+        // would cancel it.
+        if self.chats_path_active()
+            && let Some(request) = self.session.settings.storage_cleanup.statistics_request()
+        {
+            self.session.settings.storage_stats.begin_with(request);
+            return Ok(Some(request));
+        }
         // A refused ask ends in the failure the usage list draws with its
         // Retry, never in a list that waits for good.
         if !self.chats_path_active() {
@@ -49,7 +57,9 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// the table: a late answer to it finds no stage waiting and is ignored.
     pub fn refresh_storage_statistics(&mut self) {
         let dropped = std::mem::take(&mut self.session.settings.storage_stats);
-        if let crate::state::fetch::Fetch::Loading { request, .. } = dropped {
+        if let crate::state::fetch::Fetch::Loading { request, .. } = dropped
+            && self.session.settings.storage_cleanup.request() != Some(request)
+        {
             self.session.requests.take(request);
         }
     }

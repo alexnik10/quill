@@ -93,13 +93,6 @@ impl GroupsState {
         }
     }
 
-    /// A stale administrators list nobody can ask again goes.
-    pub(crate) fn drop_stale_admin_list(&mut self, chat: i64) {
-        if self.admin_list_is_stale(chat) {
-            self.admin_lists.remove(&chat);
-        }
-    }
-
     /// A stale list nobody can ask again (no right to, not a group): it
     /// goes, so it does not wait for good.
     pub(crate) fn drop_stale_member_list(&mut self, key: Key) {
@@ -274,5 +267,51 @@ impl GroupsState {
             MoreMembers::Failed { offset }
         };
         true
+    }
+
+    /// Keep what `supergroup.status` says about the viewer beyond the
+    /// standing: an administrator's rights, a restricted member's limits.
+    pub(crate) fn note_own_standing(
+        &mut self,
+        supergroup_id: i64,
+        status: &crate::telegram::envelope::MemberStatus,
+    ) {
+        use crate::telegram::envelope::MemberStatus;
+        match status.rights() {
+            Some(rights) => self.supergroup_own_rights.insert(supergroup_id, rights),
+            None => self.supergroup_own_rights.remove(&supergroup_id),
+        };
+        match status {
+            MemberStatus::Restricted(restriction) => self
+                .supergroup_own_restriction
+                .insert(supergroup_id, *restriction),
+            _ => self.supergroup_own_restriction.remove(&supergroup_id),
+        };
+    }
+
+    /// A supergroup's or channel's administrators, answered as members of
+    /// the administrators filter; `chatMember.tag` is the custom title.
+    pub(crate) fn answer_administrator_members(
+        &mut self,
+        chat: i64,
+        request: RequestId,
+        members: &[crate::telegram::envelope::ParsedChatMember],
+    ) {
+        let administrators = members
+            .iter()
+            .filter_map(|member| {
+                let crate::telegram::envelope::MessageSender::User { user_id } = member.member_id
+                else {
+                    return None;
+                };
+                Some(crate::state::ChatAdministratorEntry {
+                    user_id,
+                    custom_title: member.tag.clone(),
+                    is_owner: member.status() == crate::state::ChannelMemberStatus::Creator,
+                    can_be_edited: member.can_be_edited(),
+                })
+            })
+            .collect();
+        self.answer_administrators(chat, request, administrators);
     }
 }

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ui::glass::{GlassRole, GlassSurface as _};
+use crate::ui::scroll_bar::scroll_bar;
 use crate::ui::status_note::StatusNote;
 use crate::ui::sticker_player::{Part, panel_sticker_head};
 use quill::lang::{keys, tr, tr_with};
@@ -408,7 +409,7 @@ impl QuillApp {
     pub(in crate::ui) fn media_panel(&mut self, cx: &mut Context<Self>) -> AnyElement {
         self.sync_media_panel_rows(cx);
         let tab = self.pickers.media_panel.tab;
-        let metrics = self.chrome_metrics();
+        let metrics = self.shape();
         // A live story comment takes emoji only (tdesktop's video stream
         // field has no sticker or GIF tabs).
         // The send box's caption too (tdesktop `SendFilesBox`).
@@ -428,7 +429,7 @@ impl QuillApp {
                     .label(label)
                     .ghost()
                     .small()
-                    .rounded(crate::ui::chrome::bars::action_rounding(metrics))
+                    .rounded(crate::ui::chrome::bars::action_rounding(&metrics))
                     .selected(tab == value)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_media_panel_tab(value, false, cx);
@@ -497,7 +498,8 @@ impl QuillApp {
                     })
                     .h(px(34.))
                     .center_line(true),
-                    metrics,
+                    &metrics,
+                    cx.theme(),
                 ));
             // Footer pack icons are each set's first sticker: load the sets
             // and icon files they need, after the visible rows (two defers
@@ -590,7 +592,7 @@ impl QuillApp {
                         }),
                         cx,
                     )
-                    .map(|chip| crate::ui::chrome::dropdown::footer_chip(chip, metrics))
+                    .map(|chip| crate::ui::chrome::dropdown::footer_chip(chip, &metrics))
                 }));
             div()
                 .flex_1()
@@ -616,6 +618,7 @@ impl QuillApp {
                 } else {
                     list.into_any_element()
                 })
+                .children((!empty).then(|| scroll_bar(&self.pickers.media_panel.list)))
                 .child(footer)
                 .into_any_element()
         };
@@ -625,18 +628,19 @@ impl QuillApp {
         // chat; sticker and GIF sends are refused while an agent drives).
         div()
             .id("media-panel")
+            .test_support()
             .occlude()
             .a11y_tag(quill::agent::ui_driver::redact::REGION_CHAT)
-            .w(px(PANEL_WIDTH))
+            .w(px(self.media_panel_width()))
             .h(px(PANEL_HEIGHT))
             .flex()
             .flex_col()
-            .map(|this| crate::ui::chrome::dropdown::corners(this, metrics))
+            .map(|this| crate::ui::chrome::dropdown::corners(this, &metrics))
             .border_1()
             .glass_or(GlassRole::Panel, cx, |this| {
                 crate::ui::chrome::dropdown::shadow(
                     this.border_color(cx.theme().border).bg(cx.theme().popover),
-                    metrics,
+                    &metrics,
                     cx.theme(),
                 )
             })

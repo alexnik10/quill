@@ -12,7 +12,7 @@ use smallvec::SmallVec;
 
 use super::{
     Tab, TabVariant,
-    tab::{FOLDER_TAB_GAP, FolderTabMetrics},
+    tab::{FOLDER_TAB_GAP, FolderTabMetrics, TabMetrics},
 };
 use crate::button::{Button, ButtonVariants as _};
 use crate::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -25,6 +25,8 @@ use crate::{
 struct TabIndicatorBounds {
     container: Bounds<Pixels>,
     tabs: Vec<Bounds<Pixels>>,
+    /// QUILL: the labels', where the underline is under them.
+    labels: Vec<Option<Bounds<Pixels>>>,
     /// Where the last render placed the indicator: its left edge from the
     /// first tab's, and its width (zero before the tabs were measured).
     placed: (Pixels, Pixels),
@@ -35,12 +37,23 @@ impl TabIndicatorBounds {
         Self {
             container: Bounds::default(),
             tabs: vec![Bounds::default(); num_tabs],
+            labels: vec![None; num_tabs],
             placed: (px(0.), px(0.)),
         }
     }
 
     fn resize(&mut self, num_tabs: usize) {
         self.tabs.resize(num_tabs, Bounds::default());
+        self.labels.resize(num_tabs, None);
+    }
+
+    /// QUILL: what the indicator of tab `ix` is as wide as.
+    fn marked(&self, ix: usize) -> Option<Bounds<Pixels>> {
+        self.labels
+            .get(ix)
+            .copied()
+            .flatten()
+            .or_else(|| self.tabs.get(ix).copied())
     }
 }
 
@@ -78,6 +91,30 @@ pub struct TabBar {
     external_indicator: bool,
     /// QUILL: reports the selected tab's prepainted window bounds.
     on_selected_bounds: Option<Rc<dyn Fn(usize, Bounds<Pixels>, &mut Window, &mut App)>>,
+    /// QUILL: sizes of the tabs in place of the variant's.
+    metrics: Option<TabMetrics>,
+    /// QUILL: the underline's own height, corner and width.
+    underline_style: UnderlineStyle,
+}
+
+/// QUILL: how [`TabVariant::Underline`] draws its line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnderlineStyle {
+    pub height: Pixels,
+    pub radius: Pixels,
+    /// As wide as the tab's label instead of the whole tab. A tab without a
+    /// label keeps the whole width.
+    pub under_label: bool,
+}
+
+impl Default for UnderlineStyle {
+    fn default() -> Self {
+        Self {
+            height: px(2.),
+            radius: px(0.),
+            under_label: false,
+        }
+    }
 }
 
 impl TabBar {
@@ -100,6 +137,8 @@ impl TabBar {
             selection_fill: None,
             external_indicator: false,
             on_selected_bounds: None,
+            metrics: None,
+            underline_style: UnderlineStyle::default(),
             selected_index: None,
             on_click: None,
             context_menu: None,
@@ -174,6 +213,20 @@ impl TabBar {
         f: impl Fn(usize, Bounds<Pixels>, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_selected_bounds = Some(Rc::new(f));
+        self
+    }
+
+    /// QUILL: give the tabs sizes of their own.
+    pub fn metrics(mut self, metrics: TabMetrics) -> Self {
+        self.metrics = Some(metrics);
+        self
+    }
+
+    /// QUILL: draw the underline with a height, corner and width of its own.
+    /// Under the label, [`Self::on_selected_bounds`] reports the label's
+    /// bounds too.
+    pub fn underline_style(mut self, style: UnderlineStyle) -> Self {
+        self.underline_style = style;
         self
     }
 
@@ -521,7 +574,8 @@ impl TabBar {
                         .left_0()
                         .right_0()
                         .bottom_0()
-                        .h(px(2.))
+                        .h(self.underline_style.height)
+                        .rounded(self.underline_style.radius)
                         .bg(cx.theme().tokens.primary),
                 ),
                 _ => el,
@@ -568,7 +622,7 @@ impl TabBar {
             .unwrap_or(container.origin.x);
 
         if prev_ix != selected_ix {
-            if let Some(to_b) = bounds.tabs.get(selected_ix) {
+            if let Some(to_b) = bounds.marked(selected_ix) {
                 let left = to_b.origin.x - first_tab_origin;
                 let width = to_b.size.width;
                 // Only a switch away from a tab that still exists restarts the
@@ -586,7 +640,7 @@ impl TabBar {
             return;
         }
 
-        if let Some(to_b) = bounds.tabs.get(selected_ix) {
+        if let Some(to_b) = bounds.marked(selected_ix) {
             const BOUNDS_EPSILON: Pixels = px(0.5);
             let left = to_b.origin.x - first_tab_origin;
             let width = to_b.size.width;
@@ -855,6 +909,25 @@ impl RenderOnce for TabBar {
             tab.selection_fill = self.selection_fill;
             tab.bar_radius = self.bar_radius;
             tab.hovered = hovered_ix == Some(ix);
+            tab.metrics = self.metrics;
+            let under_label = self.variant == TabVariant::Underline
+                && self.underline_style.under_label
+                && tab.label.is_some()
+                && tab.icon.is_none()
+                && max_width.is_some();
+            if let Some(rc) = &bounds_rc {
+                if !under_label && let Some(slot) = rc.borrow_mut().labels.get_mut(ix) {
+                    *slot = None;
+                }
+                tab.on_label_bounds = under_label.then(|| {
+                    let rc = rc.clone();
+                    Rc::new(move |bounds, _: &mut Window, _: &mut App| {
+                        if let Some(slot) = rc.borrow_mut().labels.get_mut(ix) {
+                            *slot = Some(bounds);
+                        }
+                    }) as _
+                });
+            }
             tab.separator = self.variant == TabVariant::Folder
                 && ix + 1 < num_tabs
                 && !has_shape(ix)
@@ -947,9 +1020,18 @@ impl RenderOnce for TabBar {
                         this
                     })
                     .when(push_end, |this| this.ml_auto())
+                    .relative()
+                    .when(ix == 0, |this| {
+                        this.when_some(indicator_element.take(), |this, indicator| {
+                            this.child(indicator)
+                        })
+                    })
+                    .child(tab)
                     .on_prepaint(move |bounds, window, cx| {
+                        // QUILL: after the tab, whose label reports first.
+                        let marked = rc.borrow().labels.get(ix).copied().flatten().unwrap_or(bounds);
                         if selected && let Some(cb) = &on_selected_bounds {
-                            cb(ix, bounds, window, cx);
+                            cb(ix, marked, window, cx);
                         }
                         let mut measured = rc.borrow_mut();
                         if let Some(slot) = measured.tabs.get_mut(ix) {
@@ -971,20 +1053,13 @@ impl RenderOnce for TabBar {
                                 .tabs
                                 .first()
                                 .map_or(bounds.origin.x, |tab| tab.origin.x);
-                            let delta_x = (bounds.origin.x - first - measured.placed.0).abs();
-                            let delta_w = (bounds.size.width - measured.placed.1).abs();
+                            let delta_x = (marked.origin.x - first - measured.placed.0).abs();
+                            let delta_w = (marked.size.width - measured.placed.1).abs();
                             if delta_x > BOUNDS_EPSILON || delta_w > BOUNDS_EPSILON {
                                 window.on_next_frame(move |_, cx| cx.notify(view));
                             }
                         }
                     })
-                    .relative()
-                    .when(ix == 0, |this| {
-                        this.when_some(indicator_element.take(), |this, indicator| {
-                            this.child(indicator)
-                        })
-                    })
-                    .child(tab)
                     .into_any_element()
             } else if let Some(hovered_tab) = hovered_tab.clone() {
                 div()

@@ -735,7 +735,7 @@ impl QuillApp {
             .h(bounds.size.height)
             .overflow_hidden()
             .rounded(px(f32::from(bounds.size.width) / 2.))
-            .menu_surface(self.look(), cx)
+            .menu_surface(self.menu_look(), cx)
             .rounded(px(f32::from(bounds.size.width) / 2.))
             .opacity(presence);
         // The column takes the pointer while it stands.

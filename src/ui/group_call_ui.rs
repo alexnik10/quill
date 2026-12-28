@@ -4,6 +4,7 @@
 use super::app::QuillApp;
 use super::chat_row::initials_avatar;
 use super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::*;
@@ -120,7 +121,8 @@ impl QuillApp {
                 .flex_col()
                 .gap_1()
                 .max_h(px(180.))
-                .overflow_y_scroll();
+                .overflow_y_scroll()
+                .with_scrollbar();
             for message in call.messages.iter().rev().take(50).rev() {
                 let sender = self.group_call_participant_name(&message.sender_id);
                 // The sender is isolated, so the message's own first letter sets
@@ -224,7 +226,8 @@ impl QuillApp {
             .flex_col()
             .gap_1()
             .max_h(px(200.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         let mut shown = 0;
         for user_id in contacts.iter().filter(|id| !in_call.contains(id)).take(30) {
             let name = self

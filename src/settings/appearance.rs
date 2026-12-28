@@ -243,6 +243,23 @@ pub struct AppearancePrefs {
         deserialize_with = "crate::layout_style::LayoutStyle::deserialize_or_classic"
     )]
     pub layout: crate::layout_style::LayoutStyle,
+    /// The style chosen over `layout` (`crate::style::store`), by its name.
+    /// `layout` is then the one it is based on: what a Quill without this
+    /// field shows, and this one when the file is gone. A name that cannot be
+    /// one of ours counts as none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "style_name"
+    )]
+    pub style_name: Option<String>,
+    /// The style in force: of the file `QUILL_STYLE_FILE` names, or else of
+    /// `style_name`. Read from its file, never saved.
+    #[serde(skip)]
+    pub style: Option<std::sync::Arc<crate::style::Style>>,
+    /// Started with Classic: neither `style_name` nor `layout` counts.
+    #[serde(skip)]
+    pub start_with: crate::style::start::StartWith,
     /// Appearance → App icon (`crate::app_icon`): Quill's icon or one of
     /// its variants. Classic for a value this build does not know, so the
     /// rest of the file still loads.
@@ -392,6 +409,9 @@ impl Default for AppearancePrefs {
             interface_scale_pct: INTERFACE_SCALE_DEFAULT,
             density: crate::density::Density::Standard,
             layout: crate::layout_style::LayoutStyle::Classic,
+            style_name: None,
+            style: None,
+            start_with: crate::style::start::StartWith::Stored,
             app_icon: crate::app_icon::AppIcon::Classic,
             app_icon_custom: String::new(),
             tray_icon: crate::app_icon::AppIcon::Classic,
@@ -478,6 +498,17 @@ impl AppearancePrefs {
             self.wallpaper_tile_day = tile;
         }
     }
+}
+
+fn style_name<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .filter(|name| crate::style::store::is_name(name))
+        .map(String::from))
 }
 
 pub fn load_appearance_prefs(paths: &AccountPaths) -> AppearancePrefs {
@@ -642,6 +673,9 @@ mod tests {
             interface_scale_pct: 150,
             density: crate::density::Density::Compact,
             layout: crate::layout_style::LayoutStyle::Floating,
+            style_name: None,
+            style: None,
+            start_with: crate::style::start::StartWith::Stored,
             app_icon: crate::app_icon::AppIcon::Sunset,
             app_icon_custom: "custom-0123456789abcdef.png".into(),
             tray_icon: crate::app_icon::AppIcon::Mint,
@@ -672,6 +706,39 @@ mod tests {
         save_appearance_prefs(&paths, &prefs);
         assert_eq!(load_appearance_prefs(&paths), prefs);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A chosen style is stored by its name. A Quill without that field reads
+    /// the file as before and shows the layout the style is based on; one
+    /// that does not know a field keeps the others.
+    #[test]
+    fn a_chosen_style_is_stored_and_no_other_setting_suffers() {
+        let read = |json: &str| serde_json::from_str::<AppearancePrefs>(json).unwrap();
+        assert_eq!(read("{}").style_name, None);
+        let newer = read(r#"{"style_name":"Flat","from_the_future":[1],"font_size_px":17}"#);
+        assert_eq!(newer.style_name.as_deref(), Some("Flat"));
+        assert_eq!(newer.font_size_px, 17);
+        // Not a name of ours, or not even text: none, and the rest stays.
+        for value in ["\"../secret\"", "\"nul\"", "\"\"", "7", "null", "{}"] {
+            let prefs = read(&format!(r#"{{"style_name":{value},"font_size_px":17}}"#));
+            assert_eq!(prefs.style_name, None, "{value}");
+            assert_eq!(prefs.font_size_px, 17, "{value}");
+        }
+        let mut chosen = AppearancePrefs {
+            layout: crate::layout_style::LayoutStyle::Floating,
+            style_name: Some("Flat".into()),
+            style: Some(crate::style::Style::built_in(Default::default()).clone()),
+            start_with: crate::style::start::StartWith::Classic,
+            ..Default::default()
+        };
+        let written = serde_json::to_value(&chosen).unwrap();
+        assert_eq!(written["style_name"], "Flat");
+        assert_eq!(written["layout"], "floating");
+        assert_eq!(written.get("style"), None);
+        assert_eq!(written.get("start_with"), None);
+        chosen.style_name = None;
+        let written = serde_json::to_value(&chosen).unwrap();
+        assert_eq!(written.get("style_name"), None, "the file as it always was");
     }
 
     /// Prefs written before "Use monochrome icon" existed keep it on, as

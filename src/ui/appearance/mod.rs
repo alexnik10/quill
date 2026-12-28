@@ -62,6 +62,16 @@ const WALLPAPER_PRESETS: &[(u32, Key)] = &[
     (0x141414, keys::Q_LEFTOVERS_WALLPAPER_NEAR_BLACK),
 ];
 
+/// Where a change of the appearance comes from.
+#[derive(Clone, Copy)]
+enum AppearanceSource {
+    /// A person chose it: it is saved.
+    Setting,
+    /// The style file was read. Nothing is saved: the settings on disk may be
+    /// damaged and the ones in memory the defaults that stand in for them.
+    StyleFile,
+}
+
 impl QuillApp {
     /// Closing the window keeps Quill running in the tray.
     pub(crate) fn run_in_background(&self) -> bool {
@@ -116,7 +126,11 @@ impl QuillApp {
 
     /// Load persisted prefs (defaults when the file is missing/corrupt).
     pub(crate) fn load_appearance() -> AppearancePrefs {
-        let prefs = load_appearance_prefs(&Self::appearance_paths());
+        let mut prefs = load_appearance_prefs(&Self::appearance_paths());
+        let named = quill::style::named_file();
+        let has_style = named.is_some() || prefs.style_name.is_some();
+        prefs.start_with = quill::style::start::this_run(has_style);
+        prefs.style = style_file::early_style(style_file::StyleSource::of(&prefs, named));
         quill::tray::monochrome::set_monochrome(prefs.tray_icon_monochrome);
         prefs
     }
@@ -136,7 +150,8 @@ impl QuillApp {
     /// reverted by the schedule.
     pub(crate) fn apply_appearance(&mut self, cx: &mut Context<Self>) {
         self.sync_night_clock(cx);
-        self.apply_title_bar_height(cx);
+        self.sync_style_file(cx);
+        self.apply_kit_shape(cx);
         let hc = self.appearance.theme == ThemeChoice::HighContrast;
         // The day or night theme (tdesktop keeps one of each and switches
         // with night mode); high contrast keeps its own palette.
@@ -188,7 +203,11 @@ impl QuillApp {
             self.preferences.system_accent.color(),
         );
         let scale = self.appearance.interface_scale_pct;
-        let family = super::appearance_power::interface_font(&self.appearance.font_family, cx);
+        let family = super::appearance_power::interface_font(
+            &self.appearance.font_family,
+            self.style().font(),
+            cx,
+        );
         let look = if painted {
             palette.fingerprint()
         } else {
@@ -255,6 +274,8 @@ impl QuillApp {
             }
         });
         self.preferences.appearance_applied = Some(applied);
+        // A dialog's words are in the new theme's accent.
+        self.apply_kit_shape(cx);
         cx.notify();
     }
 
@@ -295,6 +316,17 @@ impl QuillApp {
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut AppearancePrefs),
     ) {
+        self.change_appearance(AppearanceSource::Setting, cx, f);
+    }
+
+    /// The step behind [`Self::set_appearance`], for changes that are no
+    /// setting too.
+    fn change_appearance(
+        &mut self,
+        source: AppearanceSource,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut AppearancePrefs),
+    ) {
         let rows = density::RowLayout::of(&self.appearance);
         let icons = (
             self.appearance.app_icon,
@@ -322,7 +354,12 @@ impl QuillApp {
             self.close_hidden_menu_bar(cx);
         }
         self.appearance.font_size_px = clamp_font_size(self.appearance.font_size_px);
-        save_appearance_prefs(&Self::appearance_paths(), &self.appearance);
+        match source {
+            AppearanceSource::Setting => {
+                save_appearance_prefs(&Self::appearance_paths(), &self.appearance);
+            }
+            AppearanceSource::StyleFile => {}
+        }
         self.apply_appearance(cx);
         if density::RowLayout::of(&self.appearance) != rows {
             self.appearance_layout_changed(cx);
@@ -412,7 +449,13 @@ impl QuillApp {
     /// Current message font size (Settings → Appearance → Message text
     /// size).
     pub(crate) fn msg_font(&self) -> Pixels {
-        px(self.appearance.font_size_px as f32)
+        px(self.bubble_sizes().font)
+    }
+
+    /// The style's sizes of a bubble at the chosen text size.
+    pub(crate) fn bubble_sizes(&self) -> quill::style::BubbleSizes {
+        self.shape()
+            .bubble_sizes(f32::from(self.appearance.font_size_px))
     }
 
     /// Bubble look for history rows: font size + bubble/plain style.
@@ -420,8 +463,9 @@ impl QuillApp {
     /// Takes `&App` (not `&mut Context`) so callers can keep using `cx`
     /// afterwards.
     pub(crate) fn bubble_look(&self, cx: &App) -> BubbleLook {
+        let sizes = self.bubble_sizes();
         BubbleLook {
-            font: self.msg_font(),
+            font: px(sizes.font),
             plain: !self.appearance.bubbles,
             text: if self.appearance.bubbles {
                 Hsla::from(rgb(0xffffff))
@@ -429,11 +473,13 @@ impl QuillApp {
                 cx.theme().foreground
             },
             joined_above: false,
+            joined_below: false,
             out_fill: self
                 .chat_look(self.open_chat_id().map(|c| c.0), cx)
                 .outgoing,
             wide: self.chat_wide(),
             history: self.history.measure.get().width(),
+            sizes,
         }
     }
 
@@ -835,6 +881,7 @@ impl QuillApp {
 }
 
 mod night_clock;
+mod part_shape;
 pub(super) use night_clock::NightClock;
 mod app_icon_row;
 pub(in crate::ui) use app_icon_row::apply_icons;
@@ -850,7 +897,21 @@ pub(in crate::ui) use test_prefs::own_appearance_prefs;
 mod new_accent_picker;
 pub(in crate::ui) use new_accent_picker::{AccentSelect, LinkHandlerRecheck};
 mod send_to_menu_section;
+mod style_file;
+/// A drawn window for the tests of what a style file sets.
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+pub(in crate::ui) mod test_window {
+    pub(in crate::ui) use super::style_file::tests::{Named, bounds, follow, frames, open_demo};
+}
+mod style_rows;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod style_setting_tests;
+mod style_store;
 pub(in crate::ui) use send_to_menu_section::SendToMenu;
+pub(in crate::ui) use style_store::StylesUi;
+pub(in crate::ui) use style_store::demo_styles;
 mod telegram_wallpapers;
 
 #[cfg(test)]

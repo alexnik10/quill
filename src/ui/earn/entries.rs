@@ -326,16 +326,8 @@ impl QuillApp {
                 cx,
             )
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.close_group_edit_box(cx);
-                this.close_kit_dialog_if_done(
-                    crate::ui::shell::DialogKind::GroupEditBox,
-                    window,
-                    cx,
-                );
-                this.open_earn(
-                    EarnPanel::Join {
-                        peer: EarnPeer::Chat(chat_id.0),
-                    },
+                this.leave_group_edit(
+                    crate::ui::dialogs::LeaveGroupEdit::Affiliate { chat_id },
                     window,
                     cx,
                 );

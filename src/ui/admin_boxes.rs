@@ -15,7 +15,8 @@ use gpui_kit::component::dialog::Dialog;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::lang::{keys, tr, tr_with};
-use quill::state::Submit;
+use quill::state::{AdminRightsFetch, Submit};
+use quill::telegram::envelope::ChatAdminRights;
 
 /// tdesktop `boxWideWidth`: two columns of rights checkboxes.
 const BOX_WIDTH: f32 = 440.;
@@ -30,6 +31,26 @@ impl QuillApp {
             .and_then(|session| session.user(user_id))
             .map(|user| user.display_name())
             .unwrap_or_else(|| tr_with(keys::Q_PEOPLE_USER, &[("user_id", &user_id.to_string())]))
+    }
+
+    /// What Save would send from the rights editor: the ticked rights, or
+    /// those the lookup brought in. `None` while loading or after it failed.
+    fn admin_rights_to_save(&self) -> Option<ChatAdminRights> {
+        let dialog = self.admin.admin_dialog.as_ref()?;
+        let AdminDialogKind::EditRights { user_id, rights } = &dialog.kind else {
+            return None;
+        };
+        (*rights).or_else(|| {
+            match self
+                .session()?
+                .groups
+                .admin_rights
+                .get(&(dialog.chat_id.0, *user_id))
+            {
+                Some(AdminRightsFetch::Loaded(rights)) => Some(*rights),
+                _ => None,
+            }
+        })
     }
 
     /// Cancel and the primary button under the box. Promote stays disabled
@@ -190,7 +211,7 @@ impl QuillApp {
         let text = (
             tr_with(keys::Q_PEOPLE_EDIT_RIGHTS, &[("name", &name)]).into(),
             tr(keys::SETTINGS_SAVE).into(),
-            true,
+            this.admin_rights_to_save().is_some(),
         );
         Self::admin_box(app, shell, dialog, DialogKind::AdminRights, text, cx)
     }
@@ -300,7 +321,7 @@ impl QuillApp {
             Ok("rights") => AdminDialog::edit_rights(chat, 42, Some(ChatAdminRights::all())),
             Ok("demote") => AdminDialog::demote_confirm(chat, 43),
             _ => {
-                let mut dialog = AdminDialog::promote(window, cx, chat);
+                let mut dialog = AdminDialog::promote(window, cx, chat, ChatAdminRights::all());
                 if let AdminDialogKind::Promote { selected_user, .. } = &mut dialog.kind {
                     *selected_user = Some(42);
                 }

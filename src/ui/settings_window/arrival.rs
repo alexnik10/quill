@@ -108,7 +108,7 @@ impl Arrival {
 impl QuillApp {
     /// What scrolls `page`, or the screen open over it. Two pages keep their
     /// own handle for the scrolls and paging they do themselves.
-    pub(super) fn settings_scroll(&self, page: Page) -> &ScrollHandle {
+    pub(in crate::ui) fn settings_scroll(&self, page: Page) -> &ScrollHandle {
         if self.settings.sub().is_some() {
             return &self.settings.sub_scroll;
         }

@@ -1466,6 +1466,8 @@ fn story_tray_mouse_clicks_on_scrolled_unfocused_tray_do_not_snap_scroll(cx: &mu
     let _prefs = own_appearance_prefs("quill-m4-story-mouse-click");
     let (app, mut vcx) = open_demo(cx, 1100., 800.);
     let vcx = &mut vcx;
+    // As on Windows, where the chat list's scrollbar is always there.
+    crate::ui::scroll_bar::tests::show_bars(vcx);
     let posters: Vec<(i64, i32, i32, bool, bool)> = (0..12)
         .map(|i| (301 + i as i64, 0, 1, false, false))
         .collect();
@@ -1577,6 +1579,148 @@ fn story_tray_mouse_clicks_on_scrolled_unfocused_tray_do_not_snap_scroll(cx: &mu
     assert!(
         app.read_with(vcx, |app, _| app.stories.viewer.is_open()),
         "multi-frame left click on scrolled-to story tile must keep tile mounted and open stories.viewer"
+    );
+}
+
+#[gpui_kit::test]
+fn the_chat_lists_scrollbar_keeps_off_the_stories(cx: &mut TestAppContext) {
+    use crate::ui::scroll_bar::tests::{show_bars, thumb};
+    let _prefs = own_appearance_prefs("quill-bar-under-stories");
+    let (app, mut vcx) = open_demo(cx, 1100., 800.);
+    let vcx = &mut vcx;
+    show_bars(vcx);
+    let posters: Vec<(i64, i32, i32, bool, bool)> = (0..12)
+        .map(|i| (301 + i as i64, 0, 1, false, false))
+        .collect();
+    seed_stories(&app, vcx, &posters);
+    app.update_in(vcx, |app, window, cx| {
+        app.expand_story_strip_keyboard(window, cx);
+        app.composer.update(cx, |input, cx| input.focus(window, cx));
+        app.notify_sidebar(cx);
+    });
+    frames(vcx);
+    let tray = app.read_with(vcx, |app, _| app.stories.strip.tray_bounds.get());
+    let list = vcx.debug_bounds("chat-list-rows").expect("the rows");
+    let bar = thumb(vcx, list).expect("a long list has a bar");
+    assert!(
+        bar.origin.y >= f32::from(tray.bottom()) - 0.5,
+        "the thumb at {} lies over the stories, which end at {:?}",
+        bar.origin.y,
+        tray.bottom()
+    );
+
+    // Below the stories the thumb still drags the list, and by the pointer:
+    // no jump as the stories scroll out from over the track.
+    let grab = gpui_kit::point(
+        px(bar.origin.x + bar.size.width / 2.),
+        px(bar.origin.y + bar.size.height / 2.),
+    );
+    vcx.simulate_mouse_move(grab, None, Modifiers::default());
+    frames(vcx);
+    vcx.simulate_mouse_down(grab, MouseButton::Left, Modifiers::default());
+    // Where the list stands, counting the strip once it has folded away.
+    let top = |app: &QuillApp| f32::from(app.chat_list.scroll.offset().y);
+    let stands = |app: &QuillApp| {
+        let folded = match app.stories.strip.pull.expanded() {
+            true => 0.,
+            false => quill::stories_strip::FULL_HEIGHT,
+        };
+        folded - top(app)
+    };
+    let mut at = vec![0.];
+    for step in 1..=6 {
+        let to = gpui_kit::point(grab.x, grab.y + px(10. * step as f32));
+        vcx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+        frames(vcx);
+        at.push(app.read_with(vcx, |app, _| stands(app)));
+    }
+    assert!(
+        !app.read_with(vcx, |app, _| app.stories.strip.pull.expanded()),
+        "the drag ran past the stories"
+    );
+    // The same way for the same pull, through the folding of the strip.
+    let steps: Vec<f32> = at.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let (least, most) = steps
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(low, high), step| {
+            (low.min(*step), high.max(*step))
+        });
+    assert!(least > 0. && most - least < 8., "{steps:?}");
+    vcx.simulate_mouse_up(grab, MouseButton::Left, Modifiers::default());
+    frames(vcx);
+
+    // Back at the top with the stories open again: a press at the tray's
+    // right end, where the track lay, is the tray's and moves no list.
+    app.update_in(vcx, |app, window, cx| {
+        app.expand_story_strip_keyboard(window, cx);
+        app.composer.update(cx, |input, cx| input.focus(window, cx));
+        app.notify_sidebar(cx);
+    });
+    frames(vcx);
+    assert!(app.read_with(vcx, |app, _| app.stories.strip.pull.expanded()));
+    assert_eq!(app.read_with(vcx, |app, _| top(app)), 0.);
+    let at = gpui_kit::point(tray.right() - px(4.), tray.center().y);
+    vcx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+    vcx.simulate_mouse_move(
+        gpui_kit::point(at.x, at.y + px(60.)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    frames(vcx);
+    vcx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+    frames(vcx);
+    assert_eq!(
+        app.read_with(vcx, |app, _| top(app)),
+        0.,
+        "the list did not move"
+    );
+}
+
+/// A thumb held while its bar goes off screen never hears the release: the
+/// next bar starts afresh, not with the cover the old one was taken with.
+#[gpui_kit::test]
+fn an_abandoned_drag_leaves_the_next_bar_off_the_stories(cx: &mut TestAppContext) {
+    use crate::ui::scroll_bar::tests::{show_bars, thumb};
+    let _prefs = own_appearance_prefs("quill-bar-abandoned-drag");
+    let (app, mut vcx) = open_demo(cx, 1100., 800.);
+    let vcx = &mut vcx;
+    show_bars(vcx);
+    let posters: Vec<(i64, i32, i32, bool, bool)> = (0..12)
+        .map(|i| (301 + i as i64, 0, 1, false, false))
+        .collect();
+    seed_stories(&app, vcx, &posters);
+    // Taken with the stories folded away: nothing covers the track.
+    let list = vcx.debug_bounds("chat-list-rows").expect("the rows");
+    let bar = thumb(vcx, list).expect("a long list has a bar");
+    let grab = gpui_kit::point(
+        px(bar.origin.x + bar.size.width / 2.),
+        px(bar.origin.y + bar.size.height / 2.),
+    );
+    vcx.simulate_mouse_move(grab, None, Modifiers::default());
+    frames(vcx);
+    vcx.simulate_mouse_down(grab, MouseButton::Left, Modifiers::default());
+    // The window turns into one column with the chat: no list, and so no
+    // bar to hear the release.
+    vcx.simulate_resize(size(px(500.), px(800.)));
+    frames(vcx);
+    assert!(vcx.debug_bounds("chat-list-rows").is_none(), "no list");
+    vcx.simulate_mouse_up(grab, MouseButton::Left, Modifiers::default());
+    vcx.simulate_resize(size(px(1100.), px(800.)));
+    frames(vcx);
+    app.update_in(vcx, |app, window, cx| {
+        app.expand_story_strip_keyboard(window, cx);
+        app.composer.update(cx, |input, cx| input.focus(window, cx));
+        app.notify_sidebar(cx);
+    });
+    frames(vcx);
+    let tray = app.read_with(vcx, |app, _| app.stories.strip.tray_bounds.get());
+    let list = vcx.debug_bounds("chat-list-rows").expect("the rows");
+    let bar = thumb(vcx, list).expect("the bar again");
+    assert!(
+        bar.origin.y >= f32::from(tray.bottom()) - 0.5,
+        "the thumb at {} lies over the stories, which end at {:?}",
+        bar.origin.y,
+        tray.bottom()
     );
 }
 

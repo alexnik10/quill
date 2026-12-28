@@ -248,7 +248,11 @@ impl RenderOnce for NumberInput {
         div()
             .flex_1()
             .input_h(self.size)
-            .rounded(cx.theme().radius)
+            .when_some(
+                cx.theme().shape.field.height.filter(|_| self.size == Size::Medium),
+                |this, height| this.h(height),
+            )
+            .rounded(cx.theme().field_corner())
             .when(self.appearance, |this| {
                 this.bg(bg)
                     .border_1()

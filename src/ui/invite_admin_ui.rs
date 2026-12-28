@@ -249,9 +249,12 @@ impl QuillApp {
                                 Some(live) => {
                                     match live.driver.delete_all_revoked_chat_invite_links(chat_id)
                                     {
-                                        Ok(_) => {
+                                        Ok(Some(_)) => {
                                             StatusNote::info(tr(keys::Q_OPS_DELETING_REVOKED_LINKS))
                                         }
+                                        Ok(None) => StatusNote::info(tr(
+                                            keys::Q_PEOPLE_REQUEST_ALREADY_IN_FLIGHT,
+                                        )),
                                         Err(_) => StatusNote::error(tr(
                                             keys::Q_OPS_COULD_NOT_DELETE_REVOKED_LINKS,
                                         )),
@@ -457,7 +460,7 @@ impl QuillApp {
             .and_then(|s| s.groups.revoked_invite_links.get(&chat_id.0))
             .cloned();
         match fetch {
-            None | Some(InviteLinkFetch::Loading(_)) => {
+            None | Some(InviteLinkFetch::NeedsOwnId | InviteLinkFetch::Loading(_)) => {
                 block = block.child(loading_row(muted));
             }
             Some(InviteLinkFetch::Failed(message)) => {

@@ -7,6 +7,7 @@ use super::app::QuillApp;
 use super::chat_row::chat_avatar;
 use super::inline_members::GroupShape;
 use crate::ui::lean_buttons::{ghost_icon_button_untitled, ghost_text_button};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::*;
@@ -130,7 +131,7 @@ impl QuillApp {
             .w_full()
             .max_h(px(440.))
             .overflow_y_scroll()
-            .track_scroll(&self.inline_members.scroll)
+            .scrollbar_for(&self.inline_members.scroll)
             .on_scroll(cx.listener(|this, _, _, cx| this.maybe_load_more_inline(true, cx)));
         let muted = cx.theme().muted_foreground;
         let hint = move |text: String| {

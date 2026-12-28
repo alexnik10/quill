@@ -417,7 +417,12 @@ impl QuillApp {
                                 cx.notify();
                             })),
                     )
-                    .child(div().text_sm().child(tr(keys::PAID_REACT_SHOW_IN_TOP))),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_sm()
+                            .child(tr(keys::PAID_REACT_SHOW_IN_TOP)),
+                    ),
             );
             // Channels the account manages: send the Stars as one of them.
             for (ix, channel_id) in session

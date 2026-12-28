@@ -43,6 +43,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod actions;
+mod backdrop;
 mod caption;
 mod chrome;
 mod controller;
@@ -75,11 +76,15 @@ mod seek_preview;
 #[cfg(feature = "demo-capture")]
 mod stream_ui_tests;
 mod swipe_indicator;
+mod transparency;
 mod ttl_ui;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod under_tests;
 mod video;
 mod video_extras;
 
-pub(in crate::ui) use cover::ViewerCover;
+pub(in crate::ui) use cover::{Stacking, ViewerCover};
 pub(in crate::ui) use layer::ViewerVideoLayer;
 pub(in crate::ui) use pip::PipLink;
 pub(in crate::ui) use seek_preview::{SeekPreview, SeekPreviewDraw};

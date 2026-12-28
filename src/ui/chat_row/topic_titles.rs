@@ -51,17 +51,21 @@ fn picture(id: i64, emoji: &PreviewEmoji) -> Option<Picture> {
 }
 
 /// The topics line: titles (or "Loading…" / "No chats") and the badges.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn forum_topics_line(
     chat_id: ChatId,
     line: &ForumLine,
+    text: quill::style::RowText,
+    // The name's colour where the row sets one.
+    strong: Option<Hsla>,
     selected: bool,
     selecting: bool,
     muted_fg: Hsla,
     badges: Option<AnyElement>,
     cx: &mut Context<QuillApp>,
-) -> impl IntoElement + use<> {
+) -> Div {
     let forum = &line.forum;
-    let unread_fg = cx.theme().foreground;
+    let unread_fg = strong.unwrap_or(cx.theme().foreground);
     let jump = line
         .jump(selected)
         .and_then(|id| forum.topics.iter().find(|t| t.id == id));
@@ -89,7 +93,7 @@ pub(super) fn forum_topics_line(
         .flex()
         .items_center()
         .gap_2()
-        .text_xs()
+        .row_text(text)
         .text_color(muted_fg)
         .when(forum.topics.is_empty(), |this| match forum.topics {
             RowTopicsView::Failed => this

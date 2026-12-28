@@ -25,6 +25,7 @@ use super::dismiss_layer::DismissLayer;
 use super::group_call_state::CallBox;
 use super::group_call_stream_layout::{StreamFacts, leave_stream_full};
 use super::video_player::controls::bar_disc;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -210,6 +211,7 @@ impl QuillApp {
                     .w(px(340.))
                     .max_h(relative(0.9))
                     .overflow_y_scroll()
+                    .with_scrollbar()
                     .rounded(px(12.))
                     .bg(cx.theme().background)
                     .text_color(cx.theme().foreground)

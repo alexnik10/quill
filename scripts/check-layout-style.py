@@ -2,7 +2,7 @@
 """Reject feature code that asks which window layout is on.
 
 The window layout (Classic or Floating, `src/layout_style.rs`) is decided in
-one place. Render sites read numbers from `chrome().metrics` or pass their
+one place. Render sites read numbers from the style's `shape()` or pass their
 element through a frame helper in `src/ui/chrome/`; they never branch on the
 layout. So outside the files below, naming `LayoutStyle::` or one of the
 metrics' enums fails: a new bar calls `chrome().bar(..)`, a new card calls
@@ -23,13 +23,13 @@ SRC = ROOT / "src"
 NAMES = [
     "LayoutStyle",
     "Look",
-    "SelectedRow",
-    "RowScale",
     "MenuEnter",
     "PageSwitch",
     "Elevation",
     "Edge",
 ]
+# `quill::style` hands the same enums around (`shape().at.look`).
+REACHES = re.compile(r"\blayout_style\b|\bstyle::|\.at\.look\b")
 USE = re.compile(r"\b(" + "|".join(NAMES) + r")::")
 # `LayoutStyle` names nothing else; the metrics' enum names (`Edge`, `Look`)
 # are common, so they count only in a file that reaches `layout_style`.
@@ -52,11 +52,10 @@ LOOK_TEST = re.compile(r"(?:[!=]=\s*Look::|Look::\w+\s*[!=]=)")
 ALLOW = [
     "src/layout_style.rs",
     "src/settings/appearance.rs",
-    "src/density.rs",
+    "src/style/",
     "src/ui/chrome/",
     "src/ui/shell_layout/",
     "src/ui/app_slice/",
-    "src/ui/chat_row/row_ink.rs",
     "src/ui/appearance/",
     "src/ui/chat_list/folder_slide.rs",
 ]
@@ -87,7 +86,7 @@ def main():
                 hits.append(f"{rel}:{n}: tests a Look for equality; match on it")
         if allowed(rel):
             continue
-        pattern = USE if "layout_style" in text else ONLY_CHOICE
+        pattern = USE if REACHES.search(text) else ONLY_CHOICE
         for n, line in enumerate(text.splitlines(), 1):
             code = line.split("//", 1)[0]
             m = pattern.search(code)
@@ -97,7 +96,7 @@ def main():
             if m:
                 hits.append(f"{rel}:{n}: compares {m.group(1)} with 0")
     if hits:
-        print("Feature code asks which layout is on. Use chrome().metrics or a")
+        print("Feature code asks which layout is on. Use shape() or a")
         print("frame helper in src/ui/chrome/ instead (docs/decisions/floating-layout.md):")
         for hit in hits:
             print("  " + hit)

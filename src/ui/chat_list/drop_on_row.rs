@@ -691,7 +691,7 @@ impl QuillApp {
                         .test_support()
                         .absolute()
                         .inset_0()
-                        .rounded_md()
+                        .rounded(self.row_overlay_corners(cx))
                         .border_2()
                         .border_color(accent())
                         .bg(cx.theme().accent.opacity(0.12)),

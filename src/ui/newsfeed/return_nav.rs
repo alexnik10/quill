@@ -13,9 +13,9 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::*;
-use quill::density::ControlSize;
 use quill::lang::{keys, tr};
 use quill::state::RecommendedSearch;
+use quill::style::ControlSize;
 
 impl QuillApp {
     /// Captures the exact active Newsfeed feed, folder, search query/results,
@@ -168,14 +168,14 @@ impl QuillApp {
             return None;
         }
         let one_column = self.shell_layout().one_column;
-        let compact = self.density().control == ControlSize::Small;
+        let compact = self.shape().controls == ControlSize::Small;
         let label = if one_column {
             tr(keys::Q_NEWSFEED_TITLE)
         } else {
             tr(keys::Q_NEWSFEED_BACK_TO_NEWSFEED)
         };
         let a11y_label = tr(keys::Q_NEWSFEED_BACK_TO_NEWSFEED);
-        let rounding = crate::ui::chrome::bars::action_rounding(self.chrome_metrics());
+        let rounding = crate::ui::chrome::bars::action_rounding(&self.shape());
         let button = Button::new("chat-newsfeed-return-btn")
             .icon(IconName::ChevronLeft)
             .label(label)

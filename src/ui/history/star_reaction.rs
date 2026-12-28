@@ -5,6 +5,7 @@
 //! server's generic reaction bursts, tinted gold.
 #![deny(clippy::indexing_slicing)]
 
+use super::chip_copy::{ChipColors, ChipCopies, ChipOnPicture, ChipTail};
 use super::reaction_chip_art::{AROUND_SIDE, GLYPH_BOX, Playing, burst};
 use super::*;
 use crate::ui::earn::{STAR_GOLD, star_icon};
@@ -29,14 +30,7 @@ pub(in crate::ui) fn star_picture(name: impl Into<String>, side: f32) -> Div {
 /// The Star chip's glyph, with the burst over it while one plays.
 pub(in crate::ui) fn star_chip_glyph(message_id: MessageId, playing: Option<&StarBurst>) -> Div {
     let id = message_id.0;
-    div()
-        .flex_none()
-        .relative()
-        .size(px(GLYPH_BOX))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(star_picture(format!("paid-reaction-star-{id}"), 15.))
+    star_glyph(format!("paid-reaction-star-{id}"))
         .children(playing.map(|star| {
             let playing = star.playing.clone();
             // Painted only when the row is on screen.
@@ -58,6 +52,50 @@ pub(in crate::ui) fn star_chip_glyph(message_id: MessageId, playing: Option<&Sta
                 Some(star.playing.clone()),
             )
         }))
+}
+
+/// The Star `chip` of a row on a picture, and its copy. With whether it is
+/// yours, and its fill.
+pub(in crate::ui) fn star_on_picture(
+    chip: Stateful<Div>,
+    copies: &ChipCopies,
+    message_id: MessageId,
+    count: String,
+    (mine, fill): (bool, Hsla),
+    cx: &App,
+) -> AnyElement {
+    let id = message_id.0;
+    let gold: Hsla = warning().into();
+    let told = copies.add(
+        format!("paid-reaction-chip-{id}"),
+        ChipColors {
+            fill,
+            line: match mine {
+                true => gold,
+                false => gold.opacity(0.5),
+            },
+            text: text_primary().into(),
+        },
+        ChipTail::Count(count),
+        std::rc::Rc::new(move || {
+            star_glyph(format!("paid-reaction-star-{id}-copy")).into_any_element()
+        }),
+        cx,
+    );
+    ChipOnPicture::new(chip, format!("paid-reaction-chip-focus-{id}"), told, None)
+        .into_any_element()
+}
+
+/// The Star in the place of a chip's glyph.
+fn star_glyph(name: String) -> Div {
+    div()
+        .flex_none()
+        .relative()
+        .size(px(GLYPH_BOX))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(star_picture(name, 15.))
 }
 
 /// The burst a Star chip is playing.

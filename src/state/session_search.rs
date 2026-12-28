@@ -1,5 +1,6 @@
 //! Global search and history fetch.
 use super::*;
+use crate::ids::TopicId;
 
 impl Session {
     /// A request of the open global search: the leg (or the supplement) it
@@ -47,7 +48,45 @@ impl Session {
         {
             return false;
         }
-        self.search.chat_search.open_for(chat_id);
+        // Asked again while open: the search stays as it is, so the field's
+        // text and the search say the same. One of a topic since left was
+        // for that topic alone.
+        if self.search.chat_search.chat_id() == Some(chat_id) && !self.chat_search_left_its_topic()
+        {
+            return true;
+        }
+        let topic = self.open_topic_id(chat_id);
+        self.search.chat_search.open_for(chat_id, topic);
+        true
+    }
+
+    /// The open search is of another topic than the one now on screen, as
+    /// after picking another topic: it belongs to the one left (tdesktop's
+    /// search is part of the topic's section).
+    pub fn chat_search_left_its_topic(&self) -> bool {
+        let search = &self.search.chat_search;
+        let topic = search.topic();
+        topic != TopicId::None
+            && search.chat_id().is_some_and(|chat_id| {
+                self.open_chat_id() == Some(chat_id) && self.open_topic_id(chat_id) != topic
+            })
+    }
+
+    /// A topic was picked by hand while the whole chat was searched: the
+    /// open search narrows to it. `true` when it did.
+    pub(crate) fn narrow_chat_search(&mut self) -> bool {
+        let search = &self.search.chat_search;
+        let Some(chat_id) = search.chat_id() else {
+            return false;
+        };
+        if search.topic() != TopicId::None || self.open_chat_id() != Some(chat_id) {
+            return false;
+        }
+        let topic = self.open_topic_id(chat_id);
+        if topic == TopicId::None {
+            return false;
+        }
+        self.search.chat_search.narrow_to(topic);
         true
     }
 

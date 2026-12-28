@@ -30,7 +30,7 @@ fn connection_state_maps_to_indicator_visibility() {
     }
 }
 
-/// The indicator's label is what the connection strip renders.
+/// The indicator's label is what the connection pill renders.
 #[test]
 fn indicator_label_matches_state() {
     assert_eq!(ConnectionIndicator::Offline.label(), "Waiting for network…");

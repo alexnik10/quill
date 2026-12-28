@@ -20,6 +20,7 @@ mod post_as;
 
 use super::app::QuillApp;
 use super::dismiss_layer::DismissLayer;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::Size;
 use gpui_kit::TestSupportExt;
 use gpui_kit::component::button::*;
@@ -110,6 +111,7 @@ impl QuillApp {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .with_scrollbar()
                     .px_4()
                     .pb_4()
                     .flex()

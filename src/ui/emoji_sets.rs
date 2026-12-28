@@ -7,6 +7,7 @@ use super::app::QuillApp;
 use super::dialogs::GroupConfirmAction;
 use super::{DialogKind, QuillShell};
 use crate::ui::pickers_state::Debounce;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::scroll_load::scrolled_near_end;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
@@ -431,7 +432,7 @@ impl QuillApp {
                     .aria_label(tr(keys::Q_MEDIA_EMOJI_PACKS))
                     .h(px(360.))
                     .overflow_y_scroll()
-                    .track_scroll(&self.pickers.emoji_set_scroll)
+                    .scrollbar_for(&self.pickers.emoji_set_scroll)
                     .on_scroll(cx.listener(|this, _, _, cx| this.emoji_sets_load_more(cx)))
                     .child(rows),
             )

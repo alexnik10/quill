@@ -36,8 +36,11 @@ pub(super) use note_send::NoteSlot;
 
 mod note_send;
 mod notifications;
+mod partial_downloads;
 mod sessions;
 mod storage;
+pub(crate) use partial_downloads::PartialShield;
+mod storage_cleanup;
 mod tone_upload;
 
 impl<S: JsonSender> ConnectDriver<S> {

@@ -3,13 +3,14 @@
 
 use super::app::QuillApp;
 use super::app::{ChatListFilter, PaneMode};
-use super::chat_row::PinnedChatDrag;
 use super::chat_row::{
     ChatListItem, chat_list_caption, chat_list_skeleton_row, chat_row_has_tags, chat_row_height,
     static_chat_row,
 };
+use super::chat_row::{FolderTagContext, PinnedChatDrag};
 use super::notifications::notification_settings_json;
 use super::*;
+use crate::ui::chat_list::pictures::ListForm;
 use crate::ui::chat_list_state::SidebarTab;
 use crate::ui::status_note::StatusNote;
 use crate::ui::user_error::user_error_for;
@@ -641,6 +642,28 @@ impl QuillApp {
         }
     }
 
+    /// The height a chat's row is drawn at in the list `shown` describes:
+    /// the virtual list and pinned reordering reckon with the same one.
+    pub(in crate::ui) fn listed_row_height(
+        &self,
+        chat: &ChatSummary,
+        shown: &FolderTagContext,
+    ) -> Pixels {
+        let setting = self.appearance.preview_lines;
+        let m = self.shape();
+        // The narrow list draws neither tag strips nor preview lines.
+        if shown.form == ListForm::Pictures {
+            return chat_row_height(false, setting, &m);
+        }
+        let folder = self.chat_list.view.folder();
+        chat_row_height(
+            chat_row_has_tags(chat, &shown.names, shown.show, folder),
+            self.session()
+                .map_or(setting, |s| s.chat_row_lines(chat.id, setting)),
+            &m,
+        )
+    }
+
     /// Pinned drag, pointer moved (tdesktop `updateReorderPinned`): the
     /// first move starts the reorder, later ones swap rows live.
     pub(super) fn pin_drag_move(&mut self, drag: &PinnedChatDrag, y: f32, cx: &mut Context<Self>) {
@@ -660,20 +683,12 @@ impl QuillApp {
                 return;
             };
             let ids = session.pinned_chat_ids(drag.archived);
-            let names = quill::folder_limits::tag_names(&session.chat_list.chat_folders);
-            let tags = session.chat_list.are_folder_tags_enabled;
-            let viewing = self.chat_list.view.folder();
-            let setting = self.appearance.preview_lines;
+            let shown = &self.chat_list.folder_tags;
             let heights = ids
                 .iter()
                 .filter_map(|id| {
                     let chat = session.chats.get(id)?;
-                    let height = chat_row_height(
-                        chat_row_has_tags(chat, &names, tags, viewing),
-                        session.chat_row_lines(chat.id, setting),
-                        self.row_density(),
-                    );
-                    Some((*id, f32::from(height)))
+                    Some((*id, f32::from(self.listed_row_height(chat, shown))))
                 })
                 .collect();
             let press = self.chat_list.pin.take_press(drag.chat_id.0).unwrap_or(y);
@@ -842,10 +857,11 @@ impl QuillApp {
 
 mod drop_on_row;
 mod drop_on_row_tests;
-mod drop_topic;
+pub(in crate::ui) mod drop_topic;
 mod folder_slide;
 mod forward_drop_tests;
 mod media_drag_tests;
+pub(in crate::ui) mod pictures;
 mod pin_drag_tests;
 pub(in crate::ui) use drop_on_row::DropOnRow;
 pub(in crate::ui) use drop_topic::DropTopic;

@@ -275,10 +275,19 @@ impl QuillApp {
     /// `chat.can_be_deleted_for_all_users`), `leaveChat`, or the
     /// one-way `toggleSupergroupIsBroadcastGroup` upgrade (schema
     /// 1.8.67, line 15221).
-    pub(in crate::ui) fn submit_group_confirm(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn submit_group_confirm(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(dialog) = self.admin.group_confirm_dialog.take() else {
             return;
         };
+        // Nothing is sent: the box's changes are dropped and the step taken.
+        if let GroupConfirmAction::DiscardGroupEdit(then) = dialog.action {
+            self.finish_leaving_group_edit(then, window, cx);
+            return;
+        }
         // A driver's `Ok(None)` means the request was refused or is
         // already in flight — never report it as sent.
         fn sent_note(sent: Option<RequestId>, note: &str) -> String {
@@ -452,6 +461,8 @@ impl QuillApp {
                         .driver
                         .delete_community(community_id)
                         .map(|sent| sent_note(sent, tr(keys::Q_PEOPLE_DELETING_COMMUNITY))),
+                    // Settled before the live path, above.
+                    GroupConfirmAction::DiscardGroupEdit(_) => return,
                     GroupConfirmAction::RemoveMember { chat_id, user_id } => live
                         .driver
                         .remove_chat_member(chat_id, user_id)

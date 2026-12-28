@@ -26,8 +26,8 @@ cp -a "$HERE" "$DEST.new"
 rm -rf "$DEST"
 mv "$DEST.new" "$DEST"
 ln -sf "$DEST/quill" "$PREFIX/bin/quill"
-# The entry's own Exec takes links; its "Quit Quill" action passes --quit.
-sed -e "s|^Exec=quill --quit$|Exec=$DEST/quill --quit|" -e "s|^Exec=quill %u$|Exec=$DEST/quill %u|" \
+# The entry's own Exec takes links; its actions pass an option.
+sed -e "s|^Exec=quill \(--[a-z-]*\)$|Exec=$DEST/quill \1|" -e "s|^Exec=quill %u$|Exec=$DEST/quill %u|" \
   "$HERE/share/applications/org.shinycake.quill.desktop" > "$APPS/org.shinycake.quill.desktop"
 # Older installs (and a tg:// default chosen with them) used quill.desktop. The
 # window app_id is org.shinycake.quill, so the new name is the real entry; keep

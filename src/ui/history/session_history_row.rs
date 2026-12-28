@@ -1,7 +1,7 @@
 //! Methods moved out of `history.rs` to keep files under 1000 lines.
 
 use super::*;
-use crate::ui::widget_bubble::{time_over_widget, widget_width};
+use crate::ui::widget_bubble::widget_width;
 use quill::lang::{keys, tr};
 
 pub(in crate::ui) fn session_history_row(
@@ -79,6 +79,7 @@ pub(in crate::ui) fn session_history_row(
     if super::super::service_row::is_service_row(&message.content) {
         return super::super::chat_wide_ui::wide_column(
             wide,
+            look.sizes.margin,
             super::super::service_row::service_message_row(
                 message,
                 session,
@@ -95,6 +96,7 @@ pub(in crate::ui) fn session_history_row(
     {
         return super::super::chat_wide_ui::wide_column(
             wide,
+            look.sizes.margin,
             service_pill(("community-service-row", message.id.0 as u64), text, cx),
         );
     }
@@ -108,16 +110,18 @@ pub(in crate::ui) fn session_history_row(
     {
         return super::super::chat_wide_ui::wide_column(
             wide,
+            look.sizes.margin,
             QuillApp::group_call_invitation_row(message, *is_active, *was_missed, session, cx),
         );
     }
     let on_fill = message.is_outgoing && !look.plain;
+    let _bubble = bubble_ink::enter(&look, message.is_outgoing, cx);
     let header = row_header(
         message,
         reply_header,
         forward_header,
         via_bot,
-        on_fill,
+        &look,
         session,
         files,
         media_roots,
@@ -126,8 +130,7 @@ pub(in crate::ui) fn session_history_row(
     // How wide the bubble may get in this history (`BubbleRoom`), and its
     // picture: inside the border when it leads the bubble, inside the
     // padding under a header.
-    let room = bubble_width::BubbleRoom::new(look.history, sender_avatar.is_some(), look.plain);
-    let media_max = room.media(header.is_none());
+    let room = bubble_width::BubbleRoom::of(&look, sender_avatar.is_some());
     let header_free = header.is_none();
     let chat_id = message.chat_id;
     let message_id = message.id;
@@ -139,12 +142,12 @@ pub(in crate::ui) fn session_history_row(
         actions_span = span;
         buttons
     });
-    let footer_meta = row_footer_meta(message, receipt, session, files, media_roots);
-    let views = footer_meta.views;
-    let signature = footer_meta.signature.clone();
+    let footer_meta = row_footer_meta(message, receipt, session, files, media_roots, &look.sizes)
+        .with_ink(MetaInk::of(&look, message.is_outgoing, cx));
     // Telegram Desktop widens a picture to its caption's longest line (the
     // time's skip block included when the caption ends the bubble).
-    let info_width = footer_meta.reserve(footer_reserve(message.is_outgoing));
+    let time = bubble_width::time_width(cx, &footer_meta, message.is_outgoing, &look.sizes);
+    let info_width = time.room;
     let mut reply_bar_el = row_reply_bar(message, session, media_roots, cx);
     let fast_buttons = session.is_some_and(|session| {
         session
@@ -154,37 +157,28 @@ pub(in crate::ui) fn session_history_row(
             })
     });
     let keyboard = inline_keyboard(message, fast_buttons, session, cx);
-    let has_caption = match &message.content {
-        MessageContent::Photo(photo) => !photo.caption.is_empty(),
-        MessageContent::Document(doc) => !doc.caption.is_empty(),
-        MessageContent::Video(video) => !video.caption.is_empty(),
-        MessageContent::Animation(animation) => !animation.caption.is_empty(),
-        MessageContent::Widget(widget) => !widget.caption.is_empty(),
-        _ => false,
-    };
+    let has_caption = picture_row::has_caption(message);
+    let now_ms = unix_ms_now();
+    let parts = picture_row::RowParts {
+        header: header.is_some(),
+        sender_name: sender.is_some(),
+        comments_bar: reply_bar_el.is_some(),
+        ..Default::default()
+    }
+    .placed(cx, message, &look, room, time, now_ms);
+    let media_max = parts.media_max(room, time, &look.sizes);
+    let time_beside = parts.time == TimePlace::Beside;
     // A picture, video or GIF with nothing else in its bubble stands on its
     // own, as in Telegram Desktop (`quill::media_bubble`).
-    // A widget keeps its bubble: the bubble's color is its page.
-    let bubbleless = !look.plain
-        && !matches!(message.content, MessageContent::Widget(_))
-        && leads_with_media(effective_content(
-            &message.content,
-            message.ephemeral.as_ref(),
-        ))
-        && !quill::media_bubble::MediaSurroundings {
-            caption: has_caption,
-            header: header.is_some(),
-            sender_name: sender.is_some(),
-            comments_bar: reply_bar_el.is_some(),
-            keyboard: keyboard.is_some(),
-            fact_check: message.extras.fact_check.is_some(),
-            countdown: message.self_destruct_badge(unix_ms_now()).is_some()
-                || message.auto_delete_chip(unix_ms_now()).is_some(),
-        }
-        .needs_bubble();
+    let bubbleless = parts.bubbleless(message, look.plain, now_ms);
+    // Media with nothing under it shows its time on the picture.
+    let time_on_picture = parts.time_on_picture(message, look.plain, now_ms);
+    let copies = (parts.reactions == ReactionPlace::OnPicture).then(super::ChipCopies::default);
     let chip_row = message_reactions_row(
         message,
-        if bubbleless {
+        if let Some(copies) = &copies {
+            ChipPlace::OnPicture(copies)
+        } else if bubbleless || time_beside {
             ChipPlace::Outside
         } else {
             ChipPlace::InBubble(&footer_meta, (!look.plain).then(|| look.outgoing_fill()))
@@ -195,14 +189,12 @@ pub(in crate::ui) fn session_history_row(
         reaction_art,
         cx,
     );
+    let (chips_on_picture, chip_row) = match parts.reactions {
+        ReactionPlace::OnPicture => (chip_row, None),
+        ReactionPlace::Under => (None, chip_row),
+    };
     let has_chips = chip_row.is_some();
-    let tail = bubble_width::caption_tail(message, reply_bar_el.is_some(), unix_ms_now());
-    let caption_w = bubble_width::caption_width(
-        cx,
-        &message.content,
-        look.font,
-        bubble_width::caption_ends_bubble(tail).then_some(info_width),
-    );
+    let caption_w = parts.caption_width(cx, message, &look, time, now_ms);
     // A spoiler stays covered until clicked; once revealed, it renders as
     // the plain media it is.
     let reveal_key = super::super::spoiler_fx::media_key(message.chat_id, message.id);
@@ -211,10 +203,9 @@ pub(in crate::ui) fn session_history_row(
     // picture that leads the bubble takes its radius on the edges that are
     // free of the sender name, a caption above/below, badges or reactions.
     let corners = if bubbleless {
-        MediaCorners::bare(
-            cx,
+        look.bare_corners(
             quill::chat_wide::has_right_layout(message.is_outgoing, look.wide),
-            look.joined_above,
+            cx,
         )
     } else {
         let media_led = header.is_none()
@@ -229,14 +220,10 @@ pub(in crate::ui) fn session_history_row(
         MediaCorners::in_bubble(
             cx,
             message.is_outgoing,
-            look.plain,
+            &look,
             media_led,
             sender.is_none() && !caption_above,
             !caption_below && !badges && !has_chips,
-        )
-        .joined(
-            quill::chat_wide::has_right_layout(message.is_outgoing, look.wide),
-            look.joined_above,
         )
     };
     let covered_content = effective_content(&message.content, message.ephemeral.as_ref());
@@ -265,18 +252,24 @@ pub(in crate::ui) fn session_history_row(
             .ai_compose
             .transcript_closed(message.chat_id, message.id)
     });
+    // The send (or media edit) still going out for this message.
+    let upload = upload_ui(message, session);
     let extra_media = match content {
-        content if quill::media_spoiler::has_media_spoiler(content) => Some(spoiler_cover(
-            message.id.0 as u64,
-            message.chat_id,
-            message.id,
-            content,
-            files,
-            downloading,
-            (frame_w, frame_h),
-            corners,
-            cx,
-        )),
+        content if quill::media_spoiler::has_media_spoiler(content) => {
+            let cover = spoiler_cover(
+                message.id.0 as u64,
+                message.chat_id,
+                message.id,
+                content,
+                files,
+                downloading,
+                (frame_w, frame_h),
+                corners,
+                upload.is_some(),
+                cx,
+            );
+            Some(with_upload(message.id.0 as u64, cover, upload, cx))
+        }
         MessageContent::Photo(photo) => {
             Some(photo_attachment(
                 message.id.0 as u64,
@@ -289,12 +282,25 @@ pub(in crate::ui) fn session_history_row(
                 corners,
                 caption_w,
                 media_max,
+                upload,
                 cx,
             ))
         }
         MessageContent::Document(doc) if quill::media_viewer::shows_as_photo(doc) => {
             let gif = gif_play.filter(|_| animation_playing);
-            Some(picture_file_attachment(message.id.0 as u64, doc, files, downloading, media_roots, (message.chat_id, message.id), (frame_w, frame_h), corners, gif, cx))
+            let picture = picture_file_attachment(
+                message.id.0 as u64,
+                doc,
+                files,
+                downloading,
+                media_roots,
+                (message.chat_id, message.id),
+                (frame_w, frame_h),
+                corners,
+                gif,
+                cx,
+            );
+            Some(with_upload(message.id.0 as u64, picture, upload, cx))
         }
         MessageContent::Document(doc) => Some(document_chip(
             message.id.0 as u64,
@@ -311,6 +317,7 @@ pub(in crate::ui) fn session_history_row(
             DocOrigin::Message(message.chat_id, message.id),
             room,
             can_preview && !session.is_some_and(|s| s.chat_has_protected_content(message.chat_id)),
+            upload,
             cx,
         )),
         MessageContent::Sticker(sticker) => Some(crate::ui::send_fly::wrap(
@@ -351,6 +358,7 @@ pub(in crate::ui) fn session_history_row(
                 seek_bar,
                 room,
                 f32::from(info_width).ceil() as i32,
+                upload,
                 cx,
             )
         }),
@@ -363,6 +371,7 @@ pub(in crate::ui) fn session_history_row(
                 media_roots,
                 seek_bar,
                 room,
+                upload,
                 cx,
             )
         }),
@@ -380,6 +389,7 @@ pub(in crate::ui) fn session_history_row(
             corners,
             caption_w,
             media_max,
+            upload,
             cx,
         )),
         MessageContent::Video(video) => Some(video_attachment(
@@ -394,6 +404,7 @@ pub(in crate::ui) fn session_history_row(
             corners,
             caption_w,
             media_max,
+            upload,
             cx,
         )),
         MessageContent::VideoNote(note) => Some(video_note_attachment(
@@ -408,6 +419,7 @@ pub(in crate::ui) fn session_history_row(
             downloading,
             media_roots,
             inline,
+            upload,
             cx,
         )),
         MessageContent::Poll(poll) => Some(poll_row(
@@ -505,7 +517,7 @@ pub(in crate::ui) fn session_history_row(
         div()
             .id(("self-destruct-badge", message.id.0 as u64))
             .mt_1()
-            .text_xs()
+            .text_size(px(look.sizes.time))
             // Outgoing bubbles are accent-filled: inherit their text
             // color like the time footer instead of warning orange.
             .map(|this| {
@@ -524,7 +536,7 @@ pub(in crate::ui) fn session_history_row(
         div()
             .id(("auto-delete-chip", message.id.0 as u64))
             .mt_1()
-            .text_xs()
+            .text_size(px(look.sizes.time))
             // Outgoing bubbles are accent-filled: inherit their text
             // color like the time footer instead of warning orange.
             .map(|this| {
@@ -542,32 +554,12 @@ pub(in crate::ui) fn session_history_row(
         message,
         fact_check_expanded,
         revealed,
-        look.font,
+        &look,
         session,
         cx,
     );
-    let tail_empty = keyboard.is_none()
-        && fact_check.is_none()
-        && self_destruct_badge.is_none()
-        && auto_delete_chip.is_none()
-        && views.is_none()
-        && signature.is_none()
-        && reply_bar_el.is_none()
-        && chip_row.is_none();
-    // A message ending in a right-to-left line takes its time on a line of
-    // its own (Telegram Desktop): that line ends at the bubble's left.
-    let ends_rtl = match effective_content(&message.content, message.ephemeral.as_ref()) {
-        MessageContent::Text(text) => quill::text::last_line_is_rtl(&text.text),
-        MessageContent::Photo(photo) => quill::text::last_line_is_rtl(&photo.caption),
-        MessageContent::Document(doc) => quill::text::last_line_is_rtl(&doc.caption),
-        MessageContent::Animation(animation) => quill::text::last_line_is_rtl(&animation.caption),
-        MessageContent::Video(video) => quill::text::last_line_is_rtl(&video.caption),
-        MessageContent::VoiceNote(note) => quill::text::last_line_is_rtl(&note.caption),
-        MessageContent::Audio(audio) => quill::text::last_line_is_rtl(&audio.caption),
-        MessageContent::Widget(widget) => quill::text::last_line_is_rtl(&widget.caption),
-        _ => false,
-    };
-    let reserve_footer = tail_empty && message.date > 0 && !ends_rtl;
+    let tail_empty = parts.nothing_after(message, now_ms);
+    let reserve_footer = tail_empty && message.date > 0 && !picture_row::ends_rtl(message);
     // M2: ephemeral content replaces the regular content for rendering
     // (bot-built flows show the ephemeral variant to the current user).
     // A lone animated emoji or big custom emoji: stickers, not text.
@@ -597,7 +589,7 @@ pub(in crate::ui) fn session_history_row(
             // Settings → Appearance: message font size.
             look.font,
             session.is_none_or(|s| s.settings.media_prefs.big_emoji),
-            reserve_footer.then(|| footer_meta.reserve(footer_reserve(message.is_outgoing))),
+            reserve_footer.then_some(info_width),
             room,
             reveal,
             cx,
@@ -615,7 +607,7 @@ pub(in crate::ui) fn session_history_row(
             revealed,
             look.font,
             // The game card's padding and border.
-            room.media(false) - bubble_width::PADDED_CHROME,
+            room.media(false) - look.sizes.whole_chrome(),
             cx,
         )),
         // `HistoryView::Call`: a card in an ordinary bubble.
@@ -631,7 +623,7 @@ pub(in crate::ui) fn session_history_row(
             *duration,
             message.date,
             super::super::calls::call_message_peer(session, message.chat_id).map(|(id, _)| id),
-            look.plain,
+            room,
             cx,
         )),
         _ => None,
@@ -663,8 +655,7 @@ pub(in crate::ui) fn session_history_row(
                     media_roots,
                 ),
                 &HashMap::new(),
-                (below && reserve_footer)
-                    .then(|| footer_meta.reserve(footer_reserve(message.is_outgoing))),
+                (below && reserve_footer).then_some(info_width),
                 cx,
             )
         });
@@ -693,6 +684,7 @@ pub(in crate::ui) fn session_history_row(
                     downloading,
                     (frame_w, frame_h),
                     corners,
+                    upload.is_some(),
                     cx,
                 )
             });
@@ -709,16 +701,15 @@ pub(in crate::ui) fn session_history_row(
             &message.content,
             message.ephemeral.as_ref(),
         ));
-    // Media with nothing under it shows its time on the picture.
-    // Bubble-less media keeps it there even with reactions under it.
-    let footer_overlay = media_led
-        && match &message.content {
-            MessageContent::Widget(_) => time_over_widget(message, reply_bar_el.is_some()),
-            _ => caption_below_el.is_none() && (reserve_footer || (bubbleless && message.date > 0)),
-        };
+    let footer_overlay = media_led && time_on_picture;
+    let beside_picture = px(look.sizes.beside_picture());
     let caption_below_el = caption_below_el.map(|caption| {
         if media_led {
-            div().px_2().py_1().child(caption).into_any_element()
+            div()
+                .px(beside_picture)
+                .py_1()
+                .child(caption)
+                .into_any_element()
         } else {
             caption
         }
@@ -726,14 +717,32 @@ pub(in crate::ui) fn session_history_row(
     let extra_media = extra_media.map(|media| {
         crate::ui::forward_drag_source::media_block(session, message, media, media_led)
     });
+    let extra_media = extra_media.map(|media| match chips_on_picture.zip(copies) {
+        Some((chips, copies)) => super::around_picture::with_reactions_on(
+            media,
+            chips,
+            copies,
+            frame_w,
+            parts.time_taken(message, &look, time, now_ms),
+            !matches!(content, MessageContent::Photo(_)),
+        ),
+        None => media,
+    });
     // Bubble-less media carries its time itself, so reactions under it
     // don't push the pill off the picture.
     let extra_media = extra_media.map(|media| {
+        if time_beside {
+            return super::around_picture::with_time_beside(
+                media,
+                message_footer_meta(&footer_meta.on_picture()),
+                quill::chat_wide::has_right_layout(message.is_outgoing, look.wide),
+            );
+        }
         if !bubbleless {
             return media;
         }
         let pill = footer_overlay
-            .then(|| message_footer_meta(&footer_meta))
+            .then(|| message_footer_meta(&footer_meta.on_picture()))
             .flatten()
             .map(|footer| {
                 let meta = footer_meta.mirrored();
@@ -755,6 +764,7 @@ pub(in crate::ui) fn session_history_row(
     let extra = Some(
         div()
             .id(("bubble-extra", message.id.0 as u64))
+            .test_support()
             .flex()
             .flex_col()
             .when_some(extra_media, |this, media| this.child(media))
@@ -762,17 +772,16 @@ pub(in crate::ui) fn session_history_row(
             .when_some(caption_below_el, |this, el| this.child(el))
             .when_some(fact_check, |this, block| this.child(block))
             .when_some(self_destruct_badge, |this, badge| {
-                this.child(badge.when(media_led, |badge| badge.px_2()))
+                this.child(badge.when(media_led, |badge| badge.px(beside_picture)))
             })
             .when_some(auto_delete_chip, |this, chip| {
-                this.child(chip.when(media_led, |chip| chip.px_2()))
+                this.child(chip.when(media_led, |chip| chip.px(beside_picture)))
             })
             .when_some(keyboard, |this, keyboard| this.child(keyboard))
             .when_some(chip_row, |this, chips| {
-                this.child(chips.when(
-                    media_led && !bubbleless,
-                    super::reaction_chip_row::under_media,
-                ))
+                this.child(chips.when(media_led && !bubbleless, |chips| {
+                    super::reaction_chip_row::under_media(chips, &look.sizes)
+                }))
             })
             .into_any_element(),
     )
@@ -791,6 +800,11 @@ pub(in crate::ui) fn session_history_row(
         );
     // The leading picture / video / GIF decides the bubble's width; the
     // footer only widens it when the media is tiny.
+    // A picture with the time on it is wide enough for it already.
+    let under_picture = match time_on_picture || time_beside {
+        true => px(0.),
+        false => time.under_picture,
+    };
     let media_width = (extra_media_present && !emoji_only)
         .then(|| {
             single_media_width(
@@ -800,10 +814,13 @@ pub(in crate::ui) fn session_history_row(
             )
         })
         .flatten()
-        .map(|width| media_content_width(width, info_width, media_max))
+        .map(|width| {
+            let beside = parts.beside(time, &look.sizes, room.media(header_free));
+            media_content_width(width, under_picture, media_max, &look.sizes) + px(beside as f32)
+        })
         // A widget is as wide as its card.
         .or_else(|| widget_width(content, room, header_free).filter(|_| extra_media_present));
-    let max_width = bubble_width::message_width_limit(cx, content, look.font, look.plain);
+    let max_width = bubble_width::message_width_limit(cx, content, &look);
     let mut avatar_link = avatar_link(&sender_avatar, message, cx);
     let mut sender_status = sender_status;
     let mut chrome = |footer_inline: bool| {
@@ -821,8 +838,11 @@ pub(in crate::ui) fn session_history_row(
             chrome.avatar = Some(link.wrap(avatar));
         }
         chrome.sender_status = sender_status.take();
-        chrome.footer = message_footer_meta(&footer_meta);
-        if has_chips || bubbleless {
+        chrome.footer = match footer_overlay {
+            true => message_footer_meta(&footer_meta.on_picture()),
+            false => message_footer_meta(&footer_meta),
+        };
+        if has_chips || bubbleless || time_beside {
             // The reaction row or the media carries the time.
             chrome.footer = None;
         }
@@ -868,6 +888,7 @@ pub(in crate::ui) fn session_history_row(
             header,
             // Settings → Appearance: font size + bubble/plain style.
             look,
+            cx,
         );
     }
     if let Some(text_body) = text_body {
@@ -883,6 +904,7 @@ pub(in crate::ui) fn session_history_row(
             header,
             // Settings → Appearance: font size + bubble/plain style.
             look,
+            cx,
         );
     }
     // MED4: caption above the media → bubble body. Caption below the
@@ -899,6 +921,7 @@ pub(in crate::ui) fn session_history_row(
             header,
             // Settings → Appearance: font size + bubble/plain style.
             look,
+            cx,
         );
     }
     session_bubble_quoted(
@@ -911,5 +934,6 @@ pub(in crate::ui) fn session_history_row(
         header,
         // Settings → Appearance: font size + bubble/plain style.
         look,
+        cx,
     )
 }

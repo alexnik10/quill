@@ -161,4 +161,4 @@ tells scripts what went wrong (`--json` prints `{"error": {"kind",
 | 5 | token | Quill has no token yet or refused it, its data folder wasn't found, or it's another user's Quill. Retry; if it keeps failing, ask the user to restart Quill. |
 | 6 | window_control_off | The UI tools need "Let agents drive Quill's window". The chat tools still work. |
 | 7 | connection | Quill quit or closed the connection. Retry. |
-| 8 | local_file | A local file couldn't be written, or holds edits `--force` would replace. |
+| 8 | local_file | A local file couldn't be read, used or written, or holds edits `--force` would replace. |

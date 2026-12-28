@@ -3,14 +3,17 @@
 use super::reaction_chip_art::reaction_head;
 use super::reaction_chip_tests::{bounds, open, open_with, settle};
 use crate::ui::app::QuillApp;
+use crate::ui::frame_clock::frames_over;
 use crate::ui::menu_states::MessageMenuState;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext, point, px};
-use quill::ids::{ChatId, MessageId};
+use quill::ids::{ChatId, FileId, MessageId};
 use quill::state::ReactionChoice;
+use quill::telegram::envelope::{MessageContent, PhotoContent, PhotoSizeView};
 use std::time::Duration;
 
 const CHAT: ChatId = ChatId(11);
+const PHOTO: i64 = 9_700;
 const COUNTS: i64 = 9_603;
 const CENTER_FILE: i32 = 7_601;
 
@@ -121,4 +124,54 @@ fn a_flight_leaves_the_history_alone(cx: &mut TestAppContext) {
         drawn.get("app").copied().unwrap_or(0) > 4,
         "it moved: {drawn:?}"
     );
+}
+
+/// The flight is painted above the media viewer, so it lands there too,
+/// moved on by the frame clock alone.
+#[gpui_kit::test]
+fn a_flight_over_the_media_viewer_lands(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open(cx);
+    let vcx = &mut vcx;
+    vcx.update(|window, _| window.activate_window());
+    app.update(vcx, |app, cx| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        let history = session.histories.get_mut(&CHAT.0).expect("history");
+        let mut message = history.messages.get(&COUNTS).expect("a message").clone();
+        message.id = MessageId(PHOTO);
+        message.content = MessageContent::Photo(PhotoContent {
+            caption: String::new(),
+            caption_entities: Vec::new(),
+            show_caption_above_media: false,
+            sizes: vec![PhotoSizeView {
+                type_name: "m".into(),
+                width: 100,
+                height: 100,
+                file_id: FileId(PHOTO as i32),
+            }],
+            is_secret: false,
+            has_spoiler: false,
+            has_stickers: false,
+            minithumbnail: None,
+        });
+        history.messages.insert(PHOTO, message);
+        app.open_media_viewer(CHAT, MessageId(PHOTO), cx);
+    });
+    settle(&app, vcx);
+    let _ = frames_over(vcx, 20);
+    assert!(app.read_with(vcx, |app, _| app.viewer.state.is_open()));
+    pick_thumb(&app, vcx);
+    assert!(bounds(vcx, "reaction-flight").is_some(), "in the air");
+    // The viewer's wall-clock fade asks for frames of its own here, so look
+    // at what the frame clock was asked: the flight's 60 a second.
+    app.update(vcx, |app, cx| {
+        app.frame.animation_demand.set(0);
+        cx.notify();
+    });
+    vcx.update(|window, cx| window.render_frame(cx));
+    assert_eq!(
+        app.read_with(vcx, |app, _| app.frame.animation_demand.get()),
+        60
+    );
+    advance(&app, vcx, 350);
+    assert!(bounds(vcx, "reaction-flight").is_none(), "landed");
 }

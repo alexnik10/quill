@@ -184,7 +184,9 @@ impl<S: JsonSender> ConnectDriver<S> {
                     AttachmentKind::VideoNote => return Err(ConnectSendError::InvalidRequest),
                 };
             let mut content = match att.kind {
-                AttachmentKind::Video => self.with_attachment_video_options(chat_id, att, content),
+                AttachmentKind::Video => {
+                    self.with_attachment_video_options(chat_id, att, snapshot, content)
+                }
                 _ => content,
             };
             if att.spoiler

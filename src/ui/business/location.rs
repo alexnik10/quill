@@ -83,6 +83,7 @@ impl QuillApp {
                     .gap_3()
                     .child(
                         div()
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .child(div().text_sm().child(tr(keys::LOCATION_SET_MAP)))

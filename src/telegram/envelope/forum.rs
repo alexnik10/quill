@@ -1,6 +1,14 @@
 use super::*;
 use serde_json::Value;
 
+/// Where the next `getForumTopics` page starts (`forumTopics.next_offset_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TopicCursor {
+    pub date: i32,
+    pub message_id: crate::ids::MessageId,
+    pub topic_id: i32,
+}
+
 /// One `forumTopic` (TDLib 1.8.67, `schema/td_api.tl:3968` + `forumTopicInfo`
 /// at 3953). Only the fields the topic list / topic view need are kept;
 /// fields no feature reads (such as `is_name_implicit`,

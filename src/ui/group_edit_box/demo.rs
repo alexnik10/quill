@@ -6,15 +6,22 @@
 
 use super::super::profile_photo_sources::PhotoTarget;
 use crate::ui::app::QuillApp;
+use crate::ui::dialogs::GroupSettingsView;
 use crate::ui::groups::apply_ready_group_manage;
 use crate::ui::screenshot_demo::{DemoSpec, register_demos};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::*;
 use quill::diagnostics::{DiagnosticSink, MemorySink};
 use quill::ids::ChatId;
-use quill::state::{InviteLinkFetch, InviteLinkList, Session};
+use quill::state::{
+    AdminListFetch, InviteLinkFetch, InviteLinkList, MemberList, MemberListFilter, RequestPurpose,
+    Session, SupergroupMembersFetch,
+};
 use quill::telegram::client::copy_and_parse;
 use quill::telegram::envelope::ParsedBoostStatus;
+use quill::telegram::envelope::{
+    ChatAdministratorEntry, MemberStatus, MessageSender, ParsedChatMember,
+};
 use quill::telegram::envelope::{ParsedBoostFeatures, ParsedBoostLevelFeatures};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -37,6 +44,10 @@ register_demos![
         "screenshot demo — group photo crop"
     )
     .setup(QuillApp::demo_group_photo_crop),
+    // `QUILL_DEMO_ADMINS=filled` (default), `loading`, `empty`, `failed`
+    // or `search`.
+    DemoSpec::chats("ready-group-admins", "screenshot demo — Administrators")
+        .setup(QuillApp::demo_group_admins),
 ];
 
 const GROUP: i64 = 61;
@@ -144,6 +155,83 @@ fn demo_picture() -> image::RgbaImage {
 }
 
 impl QuillApp {
+    fn demo_group_admins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let state = std::env::var("QUILL_DEMO_ADMINS").unwrap_or_default();
+        self.demo_group_edit_box(window, cx);
+        self.open_group_settings_view(ChatId(GROUP), GroupSettingsView::Administrators, cx);
+        let Some(session) = self.demo_session.as_mut() else {
+            return;
+        };
+        let users = [
+            (71, "Maya Chen", 2),
+            (72, "Leo Park", 5),
+            (73, "Marta Silva", 1),
+            (74, "Jonas Weber", 3),
+        ]
+        .map(|(id, name, color)| {
+            format!(
+                r#"{{"@type":"updateUser","user":{{"id":{id},"first_name":"{name}","last_name":"","accent_color_id":{color},"type":{{"@type":"userTypeRegular"}}}}}}"#
+            )
+        });
+        apply(session, &self.demo_ui.sink, &self.demo_ui.seq, &users);
+        // `QUILL_DEMO_ADMINS_ROLE=moderator` keeps a viewer who may not
+        // add administrators.
+        if std::env::var("QUILL_DEMO_ADMINS_ROLE").as_deref() != Ok("moderator") {
+            let owner = [format!(
+                r#"{{"@type":"updateSupergroup","supergroup":{{"@type":"supergroup","id":{GROUP},"status":{CREATOR},"member_count":5}}}}"#
+            )];
+            apply(session, &self.demo_ui.sink, &self.demo_ui.seq, &owner);
+        }
+        let entry = |user_id, title: &str, is_owner| ChatAdministratorEntry {
+            user_id,
+            custom_title: title.to_string(),
+            is_owner,
+            can_be_edited: !is_owner,
+        };
+        let list = match state.as_str() {
+            "loading" => AdminListFetch::Loading(
+                session.request(RequestPurpose::GetChatAdministrators, Some(ChatId(GROUP))),
+            ),
+            "empty" => AdminListFetch::Loaded(Vec::new()),
+            "failed" => AdminListFetch::Failed("Could not load administrators (code 500)".into()),
+            _ => AdminListFetch::Loaded(vec![
+                entry(71, "", true),
+                entry(72, "Route planner", false),
+                entry(74, "", false),
+            ]),
+        };
+        session.groups.admin_lists.insert(GROUP, list);
+        if state == "search" {
+            let found = [73]
+                .map(|user_id| ParsedChatMember {
+                    member_id: MessageSender::User { user_id },
+                    standing: MemberStatus::Member,
+                    tag: String::new(),
+                    inviter_user_id: 0,
+                    joined_chat_date: 0,
+                })
+                .to_vec();
+            session.groups.supergroup_members.insert(
+                (GROUP, MemberListFilter::Search),
+                MemberList::of(
+                    "ma",
+                    SupergroupMembersFetch::Loaded {
+                        members: found,
+                        total_count: 1,
+                    },
+                ),
+            );
+            self.admin_search_upkeep(window, cx);
+            if let Some(search) = self.admin.admin_search.as_mut() {
+                search.searched = "ma".into();
+                search
+                    .input
+                    .update(cx, |input, cx| input.set_value("ma", window, cx));
+            }
+        }
+        cx.notify();
+    }
+
     fn seed_edit_box(&mut self) {
         if let Some(session) = self.demo_session.as_mut() {
             self.demo_ui.seq.store(session.last_seq, Ordering::SeqCst);

@@ -142,3 +142,15 @@ fn custom_reactions_over_the_level_show_the_level_text() {
     assert_eq!(custom_reactions_over_level(Some(&three), None), None);
     assert_eq!(custom_reactions_over_level(None, Some(0)), None);
 }
+
+#[test]
+fn people_match_by_the_start_of_a_name_word_or_the_username() {
+    let ada = |query| person_matches("Ada Byron King", "countess", query);
+    assert!(ada(""));
+    assert!(ada("by"));
+    assert!(ada("KING ada"));
+    assert!(ada("@count"));
+    assert!(ada("countess"));
+    assert!(!ada("ron"), "not the middle of a word");
+    assert!(!ada("ada lovelace"));
+}

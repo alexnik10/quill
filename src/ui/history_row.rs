@@ -140,6 +140,28 @@ pub(crate) enum HistoryRow {
     },
 }
 
+/// Which neighbours the bubble of a row joins in one run. A line without a
+/// bubble ends a run for the bubble above it and for the one below.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Joins {
+    pub(crate) above: bool,
+    pub(crate) below: bool,
+}
+
+impl Joins {
+    pub(crate) fn of(rows: &[HistoryRow], ix: usize) -> Self {
+        let bubble = |ix: usize| rows.get(ix).filter(|row| !row.has_no_bubble());
+        let join = |upper: Option<&HistoryRow>, lower: Option<&HistoryRow>| {
+            upper.is_some() && lower.is_some_and(HistoryRow::joins_above)
+        };
+        let row = bubble(ix);
+        Self {
+            above: join(ix.checked_sub(1).and_then(bubble), row),
+            below: join(row, ix.checked_add(1).and_then(bubble)),
+        }
+    }
+}
+
 impl HistoryRow {
     pub(crate) fn day_label(&self) -> Option<&str> {
         match self {
@@ -204,6 +226,18 @@ impl HistoryRow {
             HistoryRow::Single(inputs) => inputs.spot,
             HistoryRow::Album { spot, .. } => *spot,
         }
+    }
+
+    /// The same sender as the row above, and no day or unread marker between.
+    /// Whether there is a bubble to join is for [`Joins`].
+    fn joins_above(&self) -> bool {
+        !self.spot().sender_changed && self.day_label().is_none() && !self.unread_divider()
+    }
+
+    /// The row is a line without a bubble (`service_row::has_no_bubble`).
+    fn has_no_bubble(&self) -> bool {
+        self.first_message()
+            .is_some_and(|message| super::service_row::has_no_bubble(&message.content))
     }
 
     pub(crate) fn first_message(&self) -> Option<&HistoryMessage> {

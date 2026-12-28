@@ -146,6 +146,7 @@ impl QuillApp {
         }
         if self.stories.viewer_ui().is_open(PanelKind::ReactionPicker) {
             self.stories.reaction_fx.selector_opened();
+            self.retry_reaction_art();
             if let Some(live) = self.live.as_mut() {
                 if live.driver.session.stories.available_reactions.can_ask() {
                     match live.driver.get_story_available_reactions() {
@@ -898,6 +899,9 @@ mod open;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod open_tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod over_media_tests;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod panel_tests;

@@ -69,6 +69,12 @@ pub(crate) fn look(cx: &App) -> GlassLook {
         .map_or(GlassLook::Solid(SolidReason::Off), |state| state.look)
 }
 
+/// Quill's own high-contrast theme is on.
+fn theme_contrast(cx: &App) -> bool {
+    cx.try_global::<GlassState>()
+        .is_some_and(|state| state.high_contrast_theme)
+}
+
 /// Whether `role` is glass now: the look is glass and the Glassiness
 /// notch reaches the role.
 pub(crate) fn draws(role: GlassRole, cx: &App) -> bool {

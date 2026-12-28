@@ -1,5 +1,6 @@
 //! The row of reaction chips (or Saved Messages tags) under a message.
 
+use super::chip_copy::{ChipColors, ChipCopies, ChipOnPicture, ChipTail, GlyphCopy, glyph_copy};
 use super::reaction_chip_art::{ReactionChipArt, chip_glyph};
 use super::reaction_userpics::userpics;
 use super::*;
@@ -8,7 +9,7 @@ use quill::telegram::envelope::ChatKind;
 use quill::telegram::envelope::MessageReaction;
 
 /// Whether `message` shows reaction chips (or a paid reaction).
-fn has_reactions(message: &HistoryMessage) -> bool {
+pub(in crate::ui) fn has_reactions(message: &HistoryMessage) -> bool {
     !message.reaction_chips().is_empty() || message.paid_reaction().is_some()
 }
 
@@ -29,8 +30,11 @@ pub(super) fn album_reactions_owner<'a>(
 /// album): the caption's side inset and tdesktop's `msgPadding.bottom`
 /// below, so they sit off the picture and the bubble's edge. Outside a
 /// bubble they stay flush with the media.
-pub(in crate::ui) fn under_media(chips: Stateful<Div>) -> Stateful<Div> {
-    chips.px_2().pb_2()
+pub(in crate::ui) fn under_media(
+    chips: Stateful<Div>,
+    sizes: &quill::style::BubbleSizes,
+) -> Stateful<Div> {
+    chips.px(px(sizes.beside_picture())).pb_2()
 }
 
 /// Where a reaction row stands.
@@ -44,6 +48,9 @@ pub(in crate::ui) enum ChipPlace<'a> {
     /// message: the chips take the service pill colors and the time stays
     /// elsewhere (tdesktop reactions without `Flag::InBubble`).
     Outside,
+    /// On the picture itself, looking as outside a bubble. A clip playing
+    /// under them is drawn over the row, with these copies above it.
+    OnPicture(&'a ChipCopies),
 }
 
 /// Telegram Desktop's chip (`reactionInlinePadding` 5 2 7 2 around an 18px
@@ -122,6 +129,18 @@ pub(in crate::ui) fn message_reactions_row(
     ))
 }
 
+/// A standard reaction as its emoji, while its sticker is not there.
+fn emoji_glyph(emoji: &str) -> AnyElement {
+    let emoji = super::super::reactions::emoji_presentation(emoji);
+    super::super::emoji_sprites::glyph(&emoji, px(16.)).unwrap_or_else(|| {
+        div()
+            .text_size(px(15.))
+            .line_height(px(18.))
+            .child(emoji)
+            .into_any_element()
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn reaction_chip_row(
     message: &HistoryMessage,
@@ -136,7 +155,11 @@ fn reaction_chip_row(
     art: &ReactionChipArt,
     cx: &mut Context<QuillApp>,
 ) -> Stateful<Div> {
-    let outside = matches!(place, ChipPlace::Outside);
+    let outside = !matches!(place, ChipPlace::InBubble(..));
+    let copies = match place {
+        ChipPlace::OnPicture(copies) => Some(copies),
+        ChipPlace::InBubble(..) | ChipPlace::Outside => None,
+    };
     let outside_bg = super::super::chat_palette::service_bg(cx.theme().secondary.opacity(0.85));
     let unchosen_bg = if outside {
         outside_bg
@@ -152,7 +175,8 @@ fn reaction_chip_row(
         .flex_wrap()
         .items_center()
         .gap_1()
-        .mt_1();
+        .mt_1()
+        .children(copies.map(ChipCopies::row_place));
     // The Star reaction leads the row (tdesktop sorts it first).
     if let Some(paid) =
         super::super::paid_reaction_chip::row_paid_reaction(message, session, !chips.is_empty())
@@ -161,6 +185,7 @@ fn reaction_chip_row(
             message,
             &paid,
             art.star.as_ref(),
+            copies,
             cx,
         ));
     }
@@ -202,18 +227,9 @@ fn reaction_chip_row(
             format!("reaction-art-{}-{index}", message_id.0),
             art.get(&choice),
             || match &choice {
-                quill::state::ReactionChoice::Emoji(emoji) => {
-                    let emoji = super::super::reactions::emoji_presentation(emoji);
-                    super::super::emoji_sprites::glyph(&emoji, px(16.)).unwrap_or_else(|| {
-                        div()
-                            .text_size(px(15.))
-                            .line_height(px(18.))
-                            .child(emoji)
-                            .into_any_element()
-                    })
-                }
+                quill::state::ReactionChoice::Emoji(emoji) => emoji_glyph(emoji),
                 quill::state::ReactionChoice::CustomEmoji(id) => {
-                    custom_emoji_chip_glyph(*id, session, files, media_roots)
+                    custom_emoji_chip_glyph(*id, session, files, media_roots)()
                 }
             },
         );
@@ -303,11 +319,14 @@ fn reaction_chip_row(
                     }),
                 )
             })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if are_tags {
-                    this.open_saved_tag(clicked_tag.clone(), cx);
-                } else {
-                    this.toggle_reaction(chat_id, message_id, choice.clone(), cx);
+            .on_click(cx.listener({
+                let choice = choice.clone();
+                move |this, _, _, cx| {
+                    if are_tags {
+                        this.open_saved_tag(clicked_tag.clone(), cx);
+                    } else {
+                        this.toggle_reaction(chat_id, message_id, choice.clone(), cx);
+                    }
                 }
             }))
             .child(glyph)
@@ -315,7 +334,7 @@ fn reaction_chip_row(
                 if are_tags {
                     this
                 } else if reactors.is_empty() {
-                    this.child(count_text)
+                    this.child(count_text.clone())
                 } else {
                     let fill = if chosen {
                         accent_strong().into()
@@ -331,7 +350,7 @@ fn reaction_chip_row(
             });
         // A Saved Messages tag has its own menu (Filter by Tag, Add or
         // Edit Name, Remove Tag).
-        row = row.child(if are_tags {
+        let menu = are_tags.then(|| {
             let named = session.is_some_and(|s| {
                 s.threads
                     .saved
@@ -342,20 +361,67 @@ fn reaction_chip_row(
             let premium = session
                 .and_then(|s| s.my_user_id.and_then(|id| s.user(id)))
                 .is_some_and(|user| user.is_premium);
-            super::super::saved_sublists::tag_chip_menu(
-                chip_el,
-                super::super::saved_sublists::TagChipMenu {
-                    owner: cx.entity().downgrade(),
-                    tag: tag_type,
-                    choice: quill::state::ReactionChoice::from_type(&chip.reaction_type),
-                    chat_id,
-                    message_id,
-                    named,
-                    premium,
+            super::super::saved_sublists::TagChipMenu {
+                owner: cx.entity().downgrade(),
+                tag: tag_type,
+                choice: quill::state::ReactionChoice::from_type(&chip.reaction_type),
+                chat_id,
+                message_id,
+                named,
+                premium,
+            }
+        });
+        // One that is still on its way shows nothing, and its copy neither.
+        let awaited = art.get(&choice).is_some_and(|art| art.awaited_alone());
+        let copied = copies.filter(|_| !awaited).map(|copies| {
+            let fallback: GlyphCopy = match &choice {
+                quill::state::ReactionChoice::Emoji(emoji) => {
+                    let emoji = emoji.clone();
+                    std::rc::Rc::new(move || emoji_glyph(&emoji))
+                }
+                quill::state::ReactionChoice::CustomEmoji(id) => {
+                    std::rc::Rc::new(custom_emoji_chip_glyph(*id, session, files, media_roots))
+                }
+            };
+            let fill: Hsla = if chosen {
+                accent_strong().into()
+            } else {
+                unchosen_bg
+            };
+            copies.add(
+                format!("reaction-chip-{}-{index}", message_id.0),
+                ChipColors {
+                    fill,
+                    line: match chosen {
+                        true => accent().into(),
+                        false => gpui_kit::transparent_black(),
+                    },
+                    text: match chosen {
+                        true => text_on_fill().into(),
+                        false => cx.theme().secondary_foreground,
+                    },
                 },
+                if are_tags {
+                    ChipTail::Nothing
+                } else if reactors.is_empty() {
+                    ChipTail::Count(count_text)
+                } else {
+                    ChipTail::Photos(reactors, fill)
+                },
+                glyph_copy(art.get(&choice), fallback),
+                cx,
             )
-        } else {
-            chip_el.into_any_element()
+        });
+        row = row.child(match (copies, menu) {
+            (Some(_), menu) => ChipOnPicture::new(
+                chip_el,
+                format!("reaction-chip-focus-{}-{index}", message_id.0),
+                copied.unwrap_or_default(),
+                menu,
+            )
+            .into_any_element(),
+            (None, Some(menu)) => super::super::saved_sublists::tag_chip_menu(chip_el, menu),
+            (None, None) => chip_el.into_any_element(),
         });
     }
     // Telegram Desktop keeps the time on the reactions' line.

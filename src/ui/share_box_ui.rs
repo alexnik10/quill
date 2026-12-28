@@ -14,6 +14,7 @@ use crate::ui::recording_leave::MoveTo;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::composer::ComposerSnapshot;
@@ -519,6 +520,102 @@ impl QuillApp {
                     ),
             )
             .child(self.forward_option_checkboxes("forward-bar-option", cx))
+    }
+
+    /// The same bar where the style gives it a height: one line like a reply's,
+    /// with the options in a menu.
+    pub(super) fn forward_line(&self, height: f32, cx: &mut Context<Self>) -> AnyElement {
+        let (from, text) = self.forward_lines();
+        let options = self.forward_line_menu(cx);
+        super::composer_ui::composer_context_bar_rich(
+            "forward-bar",
+            gpui_kit::assets::IconName::Forward,
+            accent().into(),
+            from,
+            div()
+                .text_sm()
+                .truncate()
+                .child(super::bidi_line::one_line_plain(text))
+                .into_any_element(),
+            self.forward_line_thumb(cx),
+            Some(options),
+            Button::new("forward-bar-cancel")
+                .icon(gpui_kit::assets::IconName::X)
+                .ghost()
+                .small()
+                .tooltip(tr(keys::Q_OPS_CANCEL_FORWARD))
+                .accessibility_label(tr(keys::Q_OPS_CANCEL_FORWARD))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.clear_forward(window, cx);
+                })),
+            None,
+            Some(height),
+            cx,
+        )
+        .into_any_element()
+    }
+
+    /// Change recipient, and the options of [`Self::forward_option_checkboxes`].
+    fn forward_line_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let draft = self.share.forward.draft();
+        let send_copy = draft.is_some_and(|draft| draft.send_copy);
+        let remove_caption = draft.is_some_and(|draft| draft.remove_caption);
+        let multiple = self.forward_draft().is_some_and(|draft| draft.count() > 1);
+        let owner = cx.entity().downgrade();
+        Button::new("forward-bar-options")
+            .icon(gpui_kit::assets::IconName::EllipsisVertical)
+            .ghost()
+            .small()
+            .tooltip(tr(keys::Q_MEDIA_OPTIONS))
+            .accessibility_label(tr(keys::Q_MEDIA_OPTIONS))
+            .on_click(|event, window, cx| {
+                if matches!(event, ClickEvent::Keyboard(_)) {
+                    window.dispatch_action(
+                        Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
+                        cx,
+                    );
+                }
+            })
+            .dropdown_menu(move |menu, _, _| {
+                let (names, captions, change) = (owner.clone(), owner.clone(), owner.clone());
+                menu.item(
+                    PopupMenuItem::new(if multiple {
+                        tr(keys::Q_OPS_HIDE_SENDER_NAMES)
+                    } else {
+                        tr(keys::Q_OPS_HIDE_SENDER_NAME)
+                    })
+                    .checked(send_copy)
+                    .on_click(move |_, _, cx| {
+                        let _ = names.update(cx, |this, cx| {
+                            this.set_forward_send_copy(!send_copy, cx);
+                        });
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new(if multiple {
+                        tr(keys::Q_OPS_HIDE_CAPTIONS)
+                    } else {
+                        tr(keys::Q_OPS_HIDE_CAPTION)
+                    })
+                    .checked(remove_caption)
+                    .disabled(!send_copy)
+                    .on_click(move |_, _, cx| {
+                        let _ =
+                            captions.update(cx, |this, cx| this.toggle_forward_remove_caption(cx));
+                    }),
+                )
+                .separator()
+                .item(
+                    PopupMenuItem::new(tr(keys::Q_OPS_CHANGE_RECIPIENT)).on_click(
+                        move |_, window, cx| {
+                            let _ = change.update(cx, |this, cx| {
+                                this.change_forward_recipient(window, cx);
+                            });
+                        },
+                    ),
+                )
+            })
+            .into_any_element()
     }
 
     /// "Change recipient": reopen the share box with the current chat

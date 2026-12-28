@@ -277,6 +277,7 @@ pub(in crate::ui) fn story_mention_extras(
             ring,
             MENTION_SIDE,
             text_muted().into(),
+            None,
         ));
     Some(
         div()

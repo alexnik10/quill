@@ -393,6 +393,7 @@ impl QuillApp {
             | self.drain_newsfeed(cx)
             | self.drain_new_chat_done(cx)
             | self.drain_statistics_theme(cx)
+            | self.drain_search_initial_selection(cx)
         {
             progressed = true;
         }

@@ -6,6 +6,7 @@
 use super::{PickerDraft, Recipients, View};
 use crate::ui::app::QuillApp;
 use crate::ui::chat_row::chat_avatar;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
@@ -434,6 +435,7 @@ impl QuillApp {
             .flex_col()
             .gap_0p5()
             .overflow_y_scroll()
+            .with_scrollbar()
             .max_h(px(280.));
         if rows.is_empty() {
             list = list.child(

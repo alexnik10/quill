@@ -34,6 +34,7 @@ preferences.keybinding.refusals | the chords the page refused, per row; gone wit
 preferences.keybinding.keymap | the account whose overrides the process keymap carries
 preferences.appearance_applied | the theme, accent and font last applied to the windows
 preferences.night_clock * | the wake for scheduled auto-night: the schedule is an app-wide setting, so its timer is the process's, held by this stage and dropped when the schedule is off
+preferences.styles * | styles from files: the one in use, the folder of them and what is being done with it; files on disk and an app-wide setting, not per account
 preferences.app_theme * | the app theme: custom themes, palettes, the theme editor, Omarchy; files on disk, not per account
 preferences.system_accent | the OS accent color
 preferences.system_accent.Read.0 | the OS accent color once read
@@ -57,10 +58,11 @@ frame.still_ticks * | per-view still ticks, keyed by view entity
 frame.window_views | the views of chat windows, by entity
 frame.animation_sound | an animation is playing a sound this frame
 frame.own_window_tick | the window ticks on its own clock
+frame.started | when the process started, for the quiet before the connection pill
 frame.window_active | the window is active
 frame.main_active | the main window is active
 frame.main_covered | the main window is covered
-frame.viewer_cover | the media viewer covers the window, for the frame clock
+frame.building | whether what a render is building sits behind that window's viewer, set and restored within the render
 frame.window_title_shown | the title last given to the OS window
 frame.title_badge | the unread badge image cache, by count
 frame.media_roots_frame | the media folders read this frame, rebuilt every frame
@@ -72,6 +74,8 @@ frame.main_refresh | the main window's refresh interval
 frame.layers_drawn | which layers drew this frame, reset each frame
 frame.motion * | reveal and selection motion: glides and per-row check fades of the frame drawn; nothing acts on them, and the selection fades clear when selection mode ends
 frame.sidebar_width | the sidebar's width, a window preference
+frame.list_column * | whether the chat list is the narrow column, a window preference, and the glide between its two widths
+frame.forum_width | the forum topic column's width, a window preference
 frame.sidebar * | the sidebar's dock and peek glides
 frame.focus_drawer | focus-trap handle for the held sidebar drawer, matching frame.sidebar's lifetime
 frame.main_width | the main column's width, a window preference

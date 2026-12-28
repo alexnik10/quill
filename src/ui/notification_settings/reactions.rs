@@ -251,6 +251,7 @@ impl QuillApp {
                         .gap_2()
                         .child(
                             div()
+                                .min_w_0()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(tr(keys::Q_PREFS_SHOW_SENDER_AND_EMOJI_IN)),

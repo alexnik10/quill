@@ -685,7 +685,7 @@ impl QuillApp {
             .mx_4()
             .mb_2()
             .p_1()
-            .rounded(menu_radius(self.look(), cx))
+            .rounded(menu_radius(self.menu_look(), cx))
             .border_1()
             .glass_or(GlassRole::Menu, cx, |this| {
                 this.border_color(cx.theme().border)
@@ -709,7 +709,7 @@ impl QuillApp {
                             .items_center()
                             .px_2()
                             .py_1()
-                            .rounded(menu_row_radius(self.look(), cx))
+                            .rounded(menu_row_radius(self.menu_look(), cx))
                             .role(gpui_kit::Role::ListBoxOption)
                             .aria_label(format!("#{}", item.name))
                             .cursor_pointer()

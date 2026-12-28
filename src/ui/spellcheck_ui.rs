@@ -409,7 +409,14 @@ impl QuillApp {
             app.composer_code_block_at_caret(cx).is_some()
         };
         let date_enabled = app.composer_date_enabled(cx);
-        Self::formatting_menu_items(menu.separator(), has_selection, in_code_block, date_enabled)
+        let without_button = !app.shape().format_button();
+        Self::formatting_menu_items(
+            menu.separator(),
+            has_selection,
+            in_code_block,
+            date_enabled,
+            without_button,
+        )
     }
 
     pub(super) fn on_spelling_replace(

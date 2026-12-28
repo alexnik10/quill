@@ -80,6 +80,15 @@ pub(super) const ENTRIES: &[Entry] = &[
     .keywords(&["zoom", "dpi", "size"]),
     Entry::new("appearance.layout", P, keys::Q_PREFS_LAYOUT)
         .keywords(&["layout", "floating", "classic", "cards", "rounded"]),
+    Entry::new("appearance.styles", P, keys::Q_STYLE_FROM_FILES)
+        .section(keys::Q_PREFS_LAYOUT)
+        .keywords(&[
+            "import a style",
+            "style file",
+            "sizes",
+            "spacing",
+            "corners",
+        ]),
     Entry::new("appearance.app_icon", P, keys::Q_PREFS_APP_ICON).keywords(&[
         "icon",
         "dock",

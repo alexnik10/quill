@@ -222,6 +222,17 @@ impl RenderOnce for Switch {
             _ => px(16.),
         };
         let inset = px(2.);
+        // QUILL: the app's own sizes (`PartShape`). The thumb fills the
+        // height and always has some way to go.
+        let shape = cx.theme().shape.switch;
+        let (bg_width, bg_height, bar_width) = match self.size {
+            Size::Medium => {
+                let height = shape.height.unwrap_or(bg_height);
+                let width = shape.width.unwrap_or(bg_width).max(height + inset * 2);
+                (width, height, height - inset * 2)
+            }
+            _ => (bg_width, bg_height, bar_width),
+        };
         let radius = if cx.theme().radius >= px(4.) {
             bg_height
         } else {

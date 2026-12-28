@@ -137,7 +137,7 @@ impl<S: JsonSender> ConnectDriver<S> {
     }
 
     /// A topic open in a view but not in its forum's loaded list (which
-    /// holds one page) is asked for, so its row and corner counts show.
+    /// holds the pages reached) is asked for, so its row and corner counts show.
     pub(crate) fn ask_unlisted_open_topics(&mut self) {
         let unlisted: Vec<(ChatId, i32)> = self
             .session

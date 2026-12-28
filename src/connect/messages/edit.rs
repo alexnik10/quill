@@ -46,7 +46,10 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
         let formatted = text.into().trimmed();
         let caption = formatted.text.as_str();
-        if matches!(edit.kind, ComposerEditKind::Text) && caption.is_empty() {
+        if matches!(edit.kind, ComposerEditKind::Text)
+            && caption.is_empty()
+            && !edit.keeps_own_preview()
+        {
             return Err(ConnectSendError::InvalidRequest);
         }
         // MED4: caption-length gate for caption edits (same runtime
@@ -107,6 +110,9 @@ impl<S: JsonSender> ConnectDriver<S> {
             )
             .ok_or(ConnectSendError::InvalidRequest)?;
             crate::json_access::set(&mut content, "caption", formatted.to_json(strip_blockquote));
+            if let Some(thumbnail) = rep.thumbnail.as_ref() {
+                content = crate::telegram::requests::with_thumbnail(content, "video", thumbnail);
+            }
             replacement_content = Some(content);
         }
         // The cover frame chosen in the video editor.
@@ -165,6 +171,22 @@ impl<S: JsonSender> ConnectDriver<S> {
             self.session
                 .request(RequestPurpose::EditMessage, Some(edit.chat_id))
         };
+        if let Some((path, kind)) =
+            replacement.and_then(|rep| Some((rep.send_path_str()?, rep.kind)))
+        {
+            self.session.media.edit_uploads.start(
+                crate::state::EditUpload {
+                    request: extra,
+                    chat_id: edit.chat_id,
+                    message_id: edit.message_id,
+                    kind,
+                    path: path.into(),
+                    file: None,
+                    stage: Default::default(),
+                },
+                &self.session.requests,
+            );
+        }
         let replacement_json = replacement_content
             .map(|content| edit_message_media(extra, edit.chat_id, edit.message_id, content));
         let json = match edit.kind {
@@ -185,7 +207,8 @@ impl<S: JsonSender> ConnectDriver<S> {
                 // The message's own link, while the text still has it.
                 Some(edit.own_preview_url.as_str()).filter(|url| {
                     edit.link_preview.own_link
-                        && (formatted.text.contains(url)
+                        && (formatted.text.is_empty()
+                            || formatted.text.contains(url)
                             || formatted.entities.iter().any(|entity| {
                                 matches!(&entity.kind, crate::text::TextEntityKind::TextUrl { url: link } if link == url)
                             }))

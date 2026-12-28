@@ -6,6 +6,7 @@
 
 use crate::ui::app::QuillApp;
 use crate::ui::demo::{demo_file_json, demo_media_allowlist};
+use crate::ui::menu_states::MessageMenuState;
 use crate::ui::screenshot_demo::{DemoSpec, register_demos};
 use gpui_kit::*;
 use quill::state::{RequestPurpose, Session};
@@ -203,6 +204,88 @@ fn demo_add(session: &mut Session, add: &str) {
     }
 }
 
+/// The demo chat as Saved Messages with tags, one of them without stickers.
+fn tag_the_demo_chat(app: &mut QuillApp) {
+    let Some(session) = app.demo_session.as_mut() else {
+        return;
+    };
+    let sink: std::sync::Arc<dyn quill::diagnostics::DiagnosticSink> = app.demo_ui.sink.clone();
+    let tag = |emoji: &str, label: &str| {
+        format!(
+            r#"{{"@type":"savedMessagesTag","tag":{{"@type":"reactionTypeEmoji","emoji":"{emoji}"}},"label":"{label}","count":2}}"#
+        )
+    };
+    let tags = [tag("👍", "work"), tag("✍", "notes"), tag("🤔", "later")].join(",");
+    for json in [
+        format!(
+            r#"{{"@type":"updateOption","name":"my_id","value":{{"@type":"optionValueInteger","value":"{CHAT}"}}}}"#
+        ),
+        format!(
+            r#"{{"@type":"updateSavedMessagesTags","saved_messages_topic_id":0,"tags":{{"@type":"savedMessagesTags","tags":[{tags}]}}}}"#
+        ),
+    ] {
+        if let Some(owned) = copy_and_parse(&json, &app.demo_ui.seq, &sink) {
+            session.apply(owned);
+        }
+    }
+}
+
+/// See `QUILL_DEMO_REACTION_MENU` below.
+fn open_demo_reactions(
+    app: &mut QuillApp,
+    shown: &str,
+    window: &mut Window,
+    cx: &mut Context<QuillApp>,
+) {
+    let chat = quill::ids::ChatId(CHAT);
+    let message = quill::ids::MessageId(CHIPS_MESSAGE + 2);
+    let position = point(px(560.), px(330.));
+    match shown {
+        "settings" => {
+            use quill::settings_catalog::Page;
+            app.open_settings_at(Page::Chats, "chats.quick_reaction", cx);
+            return;
+        }
+        "tags" => {
+            tag_the_demo_chat(app);
+            cx.notify();
+            return;
+        }
+        "panel" => {}
+        _ => app.open_message_menu(
+            MessageMenuState {
+                chat_id: chat,
+                message_id: message,
+                position,
+            },
+            window,
+            cx,
+        ),
+    }
+    if let Some(session) = app.demo_session.as_mut() {
+        super::reaction_fixtures::seed_reaction_options(session, chat, message);
+        if let Some(options) = session
+            .stickers
+            .message_reaction_options
+            .ready_mut(chat, message)
+        {
+            options.allow_custom_emoji = shown != "grid";
+            options
+                .top
+                .insert(1, quill::state::ReactionChoice::Emoji("✍".into()));
+        }
+    }
+    match shown {
+        "panel" => app.open_reaction_selector(chat, message, position, window, cx),
+        "grid" => app
+            .message_ui
+            .menu
+            .expand_reactions_animated(false, cx.background_executor().now()),
+        _ => {}
+    }
+    cx.notify();
+}
+
 impl QuillApp {
     /// `QUILL_DEMO_LAYOUT=floating`, `QUILL_DEMO_GLASS=on`,
     /// `QUILL_DEMO_DENSITY=compact`.
@@ -319,6 +402,14 @@ impl QuillApp {
         answer_emoji_reactions(session, &apply);
         answer_generic_animations(session, &apply);
         answer_star_effect(session, &apply);
+        // `QUILL_DEMO_REACTION_MENU=strip|panel|grid|settings|tags`: the
+        // message menu with its strip, the selector behind the strip's arrow,
+        // the grid of a chat that allows only some reactions, the quick
+        // reaction picker in Settings, or Saved Messages' tag bar.
+        if let Ok(shown) = std::env::var("QUILL_DEMO_REACTION_MENU") {
+            open_demo_reactions(self, &shown, window, cx);
+            return;
+        }
         // `QUILL_DEMO_REACTION_BUTTON=1`: the messages' reactions are known,
         // so the button shows under the pointer. `=closed` and `=open` show
         // it on the counts with no pointer at hand.

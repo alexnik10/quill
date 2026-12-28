@@ -230,7 +230,7 @@ fn chat_search_bar_opens_reverses_settles_and_snaps_on_reduced_motion(cx: &mut T
 }
 
 #[gpui_kit::test]
-fn action_bar_update_and_connection_banners_animate_and_settle(cx: &mut TestAppContext) {
+fn action_bar_update_banner_and_connection_pill_animate_and_settle(cx: &mut TestAppContext) {
     let _prefs = own_appearance_prefs("quill-motion-banners");
     let _motion = enable_test_motion();
     quill::power_saving::isolate_for_tests();
@@ -242,7 +242,22 @@ fn action_bar_update_and_connection_banners_animate_and_settle(cx: &mut TestAppC
     vcx.executor().advance_clock(BAR_ENTER_DURATION + ms(60));
     step_frames(vcx, 2);
 
-    // Trigger action bar swap + update banner + connection banner.
+    // The pill slides only in the window in front.
+    vcx.update(|window, _| window.activate_window());
+    vcx.run_until_parked();
+
+    // The connection is lost past the start's quiet and the pill's delay;
+    // the action bar swaps and the update banner opens as the pill does.
+    vcx.executor()
+        .advance_clock(crate::ui::connection_pill::START_QUIET);
+    app.update(vcx, |app, cx| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        session.connection = ConnectionState::ConnectingToProxy;
+        cx.notify();
+    });
+    step_frames(vcx, 1);
+    vcx.executor()
+        .advance_clock(crate::ui::connection_pill::DELAY);
     let chat_id = app.read_with(vcx, |app, _| {
         app.open_chat_id().expect("open chat in ready-auto-spam")
     });
@@ -256,7 +271,6 @@ fn action_bar_update_and_connection_banners_animate_and_settle(cx: &mut TestAppC
                 request_date: 1,
             }),
         );
-        session.connection = ConnectionState::ConnectingToProxy;
         app.preferences.update_state =
             UpdateState::Installed(sample_release(), ChangelogBanner::Shown);
         cx.notify();
@@ -269,7 +283,7 @@ fn action_bar_update_and_connection_banners_animate_and_settle(cx: &mut TestAppC
         let now = now_in(cx);
         assert!(app.frame.surfaces.action_bar.borrow().moving(now));
         assert!(app.frame.surfaces.update_banner.borrow().moving(now));
-        assert!(app.frame.surfaces.connection_banner.borrow().moving(now));
+        assert!(app.frame.surfaces.connection_pill.borrow().moving(now));
     });
 
     // Advance past enter duration -> all three settle cleanly to zero motion.
@@ -279,14 +293,14 @@ fn action_bar_update_and_connection_banners_animate_and_settle(cx: &mut TestAppC
         let now = now_in(cx);
         assert!(!app.frame.surfaces.action_bar.borrow().moving(now));
         assert!(!app.frame.surfaces.update_banner.borrow().moving(now));
-        assert!(!app.frame.surfaces.connection_banner.borrow().moving(now));
+        assert!(!app.frame.surfaces.connection_pill.borrow().moving(now));
         assert!(matches!(
             app.frame.surfaces.action_bar.borrow().peek(),
             Some(ActionBarShown::Action(_))
         ));
     });
 
-    // Dismissing update & connection banners animates out cleanly and stops ticking.
+    // Dismissing the update banner and the pill animates out cleanly and stops ticking.
     app.update(vcx, |app, cx| {
         let session = app.demo_session.as_mut().expect("demo session");
         session.connection = ConnectionState::Ready;
@@ -297,14 +311,14 @@ fn action_bar_update_and_connection_banners_animate_and_settle(cx: &mut TestAppC
     app.read_with(vcx, |app, cx| {
         let now = now_in(cx);
         assert!(app.frame.surfaces.update_banner.borrow().moving(now));
-        assert!(app.frame.surfaces.connection_banner.borrow().moving(now));
+        assert!(app.frame.surfaces.connection_pill.borrow().moving(now));
     });
     vcx.executor().advance_clock(BAR_EXIT_DURATION + ms(60));
     step_frames(vcx, 2);
     app.read_with(vcx, |app, cx| {
         let now = now_in(cx);
         assert!(!app.frame.surfaces.update_banner.borrow().moving(now));
-        assert!(!app.frame.surfaces.connection_banner.borrow().moving(now));
+        assert!(!app.frame.surfaces.connection_pill.borrow().moving(now));
     });
 }
 
@@ -879,8 +893,8 @@ fn full_ui_permutation_matrix_across_animated_surfaces(cx: &mut TestAppContext) 
                 case.name
             );
             assert!(
-                !app.frame.surfaces.connection_banner.borrow().moving(now),
-                "{}: connection_banner still moving",
+                !app.frame.surfaces.connection_pill.borrow().moving(now),
+                "{}: connection_pill still moving",
                 case.name
             );
             assert!(

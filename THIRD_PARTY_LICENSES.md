@@ -13,7 +13,7 @@ under `licenses/`.
 
 ## Overview
 
-- MIT License: 662
+- MIT License: 663
 - Apache License 2.0: 42
 - Unicode License v3: 27
 - ISC License: 22
@@ -9115,10 +9115,11 @@ SOFTWARE.
 ### MIT License
 
 Used by:
+- [quill 0.1.0](https://github.com/shinycake/quill)
 - [zbus 5.19.0](https://github.com/z-galaxy/zbus/)
-- [zbus 6.7.0](https://github.com/z-galaxy/zbus/)
+- [zbus 6.9.0](https://github.com/z-galaxy/zbus/)
 - [zbus_macros 5.19.0](https://github.com/z-galaxy/zbus/)
-- [zbus_macros 6.7.0](https://github.com/z-galaxy/zbus/)
+- [zbus_macros 6.9.0](https://github.com/z-galaxy/zbus/)
 - [zbus_names 4.3.5](https://github.com/z-galaxy/zbus/)
 - [zbus_utils 6.2.0](https://github.com/z-galaxy/zbus/)
 - [zbus_xml 5.2.1](https://github.com/z-galaxy/zbus/)

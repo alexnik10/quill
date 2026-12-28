@@ -1,6 +1,7 @@
 //! Methods moved out of `story_viewer.rs` to keep files under 1000 lines.
 
 use super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::stories_state::PanelKind;
 use quill::lang::{keys, tr, tr_with};
 
@@ -226,7 +227,17 @@ impl QuillApp {
                             .pressable(cx.theme())
                             .text_2xl()
                             .p_1()
-                            .child(art.unwrap_or_else(|| emoji.clone().into_any_element()))
+                            .child(art.unwrap_or_else(|| {
+                                // The picture's box, so nothing moves when
+                                // it arrives.
+                                crate::ui::reaction_picture::color_emoji(div())
+                                    .size(px(32.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(crate::ui::reactions::emoji_presentation(&emoji))
+                                    .into_any_element()
+                            }))
                             .child(probe)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 let from = pressed.get().unwrap_or_else(|| window.mouse_position());
@@ -347,7 +358,7 @@ impl QuillApp {
             .max_w(px(360.))
             .max_h(px(260.))
             .overflow_y_scroll()
-            .track_scroll(&self.stories.viewers_scroll)
+            .scrollbar_for(&self.stories.viewers_scroll)
             .on_scroll(cx.listener(|this, _, _, cx| this.story_viewers_scrolled(cx)))
             .p_2()
             .rounded_md()

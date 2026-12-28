@@ -7,12 +7,11 @@ use super::app::{ChatListFilter, QuillApp};
 use super::chat_theme::{accent, accent_strong, text_on_fill};
 use super::folder_extras::FolderTabTarget;
 use super::folder_glyphs::folder_glyph;
-use super::folder_rail_indicator::RailIndicatorTrack;
-use super::folder_tabs_drag::{folder_tab_drag, slot_can_reorder};
+use super::folder_rail_item::folder_rail_item;
+use super::folder_tabs_drag::slot_can_reorder;
 use super::folder_tabs_fit::{FadeEdges, RevealKey, fade_edges, needs_reveal};
-use super::pressable::PressableDiv;
 use gpui_kit::assets::IconName;
-use gpui_kit::base::{Tab as BaseTab, Tabs as BaseTabs};
+use gpui_kit::base::Tabs as BaseTabs;
 use gpui_kit::component::button::*;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem, ShowContextMenu};
 use gpui_kit::component::tab::{Tab, TabBar};
@@ -23,13 +22,8 @@ use quill::chat_row_a11y::format_folder_tab_label;
 use quill::folder_icons::{FolderTabsMode, FolderTabsView};
 use quill::lang::{keys, tr};
 use quill::state::FolderBadge;
+use quill::style::{CounterSizes, RailMark};
 
-/// Column width (tdesktop `windowFiltersWidth` is 72px; the topic column
-/// uses 68px with the same name width).
-pub(super) const RAIL_WIDTH: f32 = 68.;
-/// Narrower column when only icons show.
-pub(super) const RAIL_WIDTH_ICONS: f32 = 52.;
-const RAIL_NAME_WIDTH: f32 = 54.;
 /// Key contexts over the tabs, so the history shortcuts can tell that the
 /// focused control moves with these keys itself.
 pub(super) const FOLDER_TABS_CONTEXT: &str = "QuillFolderTabs";
@@ -112,7 +106,12 @@ pub(super) fn selected_slot(
 /// The unread-chats counter on a folder tab: accent when something unmuted
 /// is unread, muted gray when every counted chat is muted. On the solid
 /// accent pill of the selected tab it inverts, or it would vanish into it.
-fn folder_badge_pill(badge: FolderBadge, on_accent: bool, cx: &App) -> AnyElement {
+pub(super) fn folder_badge_pill(
+    badge: FolderBadge,
+    on_accent: bool,
+    sizes: CounterSizes,
+    cx: &App,
+) -> AnyElement {
     let (bg, fg) = match (on_accent, badge.muted) {
         (true, _) => (Hsla::from(text_on_fill()), Hsla::from(accent_strong())),
         (false, true) => (
@@ -128,23 +127,24 @@ fn folder_badge_pill(badge: FolderBadge, on_accent: bool, cx: &App) -> AnyElemen
     };
     div()
         .id(("folder-badge", badge.count as usize))
+        .test_support()
         .flex_none()
-        .h(px(16.))
-        .min_w(px(16.))
-        .px(px(4.))
+        .h(px(sizes.height))
+        .min_w(px(sizes.height))
+        .px(px(sizes.side))
         .rounded_full()
         .flex()
         .items_center()
         .justify_center()
         .bg(bg)
         .text_color(fg)
-        .text_size(px(10.))
-        .font_semibold()
+        .text_size(px(sizes.text.size))
+        .font_weight(FontWeight(sizes.text.weight))
         .child(label)
         .into_any_element()
 }
 
-fn folder_tab_menu_target(kind: FolderSlotKind) -> Option<FolderTabTarget> {
+pub(super) fn folder_tab_menu_target(kind: FolderSlotKind) -> Option<FolderTabTarget> {
     match kind {
         FolderSlotKind::All => Some(FolderTabTarget::All),
         FolderSlotKind::Newsfeed => Some(FolderTabTarget::Newsfeed),
@@ -153,36 +153,13 @@ fn folder_tab_menu_target(kind: FolderSlotKind) -> Option<FolderTabTarget> {
     }
 }
 
-/// Block roving tab navigation and keyboard activation while a hand-drawn
-/// overlay, viewer, menu, or Settings covers the sidebar. GPUI dispatches
-/// keybinding actions (`Escape` / `CancelSearch`, viewer `Left`/`Right`/`Space`,
-/// `Shift+F10`) before `dispatch_key_down_up_event`, so stopping propagation in
-/// Capture leaves overlay/viewer actions intact while blocking both
-/// `gpui_base::Tabs`'s Bubble `on_key_down` and `Div`'s `Enter`/`Space`
-/// keyboard click activation.
-fn block_folder_tabs_key_under_overlay(
-    this: &mut QuillApp,
-    event: &KeyDownEvent,
-    window: &mut Window,
-    cx: &mut Context<QuillApp>,
-) {
-    if !event.keystroke.modifiers.modified()
-        && matches!(
-            event.keystroke.key.as_str(),
-            "left" | "right" | "up" | "down" | "home" | "end" | "enter" | "space"
-        )
-        && this.sidebar_overlay_blocked(window, cx)
-    {
-        window.prevent_default();
-        cx.stop_propagation();
-    }
-}
+use super::chat_list_a11y::block_tabs_key_under_overlay;
 
 /// Attach the `ShowContextMenu` (`Shift+F10`) handler for a folder tab or
 /// rail item. Always attached (even when `menu_target` is `None` for
 /// Unread/Archived) so `Shift+F10` on a tab without a menu stays a clean
 /// no-op instead of bubbling.
-fn folder_menu_action<E: InteractiveElement>(
+pub(super) fn folder_menu_action<E: InteractiveElement>(
     element: E,
     menu_target: Option<FolderTabTarget>,
     anchor: impl Fn(&QuillApp, &App) -> Point<Pixels> + 'static,
@@ -213,6 +190,7 @@ fn folder_tab(
     show_icon: bool,
     show_text: bool,
     premium: bool,
+    counter: CounterSizes,
     weak: &WeakEntity<QuillApp>,
     cx: &mut Context<QuillApp>,
 ) -> Tab {
@@ -231,7 +209,7 @@ fn folder_tab(
         _ => tab,
     };
     if let Some(badge) = slot.badge {
-        tab = tab.suffix(folder_badge_pill(badge, on_accent, cx));
+        tab = tab.suffix(folder_badge_pill(badge, on_accent, counter, cx));
     }
     // Right-click & keyboard menu: Edit / Mark as read / Remove (the All tab:
     // Mark all as read / Edit folders; Newsfeed: Hide Newsfeed).
@@ -272,13 +250,13 @@ fn folder_tabs_fade(start: bool, width: f32, color: Hsla) -> Div {
         ))
 }
 
-/// The chevron beside the strip: every tab in a menu, the selected one
-/// checked.
-#[inline(never)]
-fn folder_tabs_more(
+/// `button` opening every tab in a menu, the selected one checked.
+fn folder_menu(
+    button: Button,
     slots: &[FolderSlot],
     selected: usize,
     weak: &WeakEntity<QuillApp>,
+    anchor: Anchor,
 ) -> AnyElement {
     let menu_kinds: Vec<FolderSlotKind> = slots.iter().map(|s| s.kind).collect();
     let menu_labels: Vec<SharedString> = slots
@@ -286,10 +264,7 @@ fn folder_tabs_more(
         .map(|s| SharedString::from(s.name.clone()))
         .collect();
     let menu_weak = weak.clone();
-    Button::new("folder-tabs-more")
-        .xsmall()
-        .ghost()
-        .dropdown_caret(true)
+    button
         .accessibility_label(tr(keys::Q_CHATLIST_ALL_FOLDERS))
         .tooltip(tr(keys::Q_CHATLIST_ALL_FOLDERS))
         .aria_has_popup(gpui_kit::accesskit::HasPopup::Menu)
@@ -311,8 +286,22 @@ fn folder_tabs_more(
             }
             menu
         })
-        .anchor(Anchor::TopRight)
+        .anchor(anchor)
         .into_any_element()
+}
+
+/// The chevron beside the strip.
+#[inline(never)]
+fn folder_tabs_more(
+    slots: &[FolderSlot],
+    selected: usize,
+    weak: &WeakEntity<QuillApp>,
+) -> AnyElement {
+    let button = Button::new("folder-tabs-more")
+        .xsmall()
+        .ghost()
+        .dropdown_caret(true);
+    folder_menu(button, slots, selected, weak, Anchor::TopRight)
 }
 
 /// The gear that opens Settings > Folders.
@@ -328,127 +317,6 @@ fn folder_manage_button(weak: WeakEntity<QuillApp>) -> AnyElement {
             let _ = weak.update(cx, |this, cx| this.open_folder_manage(cx));
         })
         .into_any_element()
-}
-
-/// One vertical folder-rail tab inside `#folder-rail-scroll`.
-#[allow(clippy::too_many_arguments)]
-#[inline(never)]
-fn folder_rail_item(
-    slot: &FolderSlot,
-    ix: usize,
-    slot_count: usize,
-    active: bool,
-    width: f32,
-    show_icon: bool,
-    show_text: bool,
-    premium: bool,
-    use_layered_indicator: bool,
-    indicator: &RailIndicatorTrack,
-    weak: &WeakEntity<QuillApp>,
-    cx: &mut Context<QuillApp>,
-) -> AnyElement {
-    let color = if active {
-        Hsla::from(accent())
-    } else {
-        cx.theme().muted_foreground
-    };
-    let kind = slot.kind;
-    let name = slot.name.clone();
-    let a11y_label = format_folder_tab_label(&slot.name, slot.badge);
-    let menu_target = folder_tab_menu_target(kind);
-    let item = BaseTab::new(("folder-rail-item", ix))
-        .selected(active)
-        .set_position(ix + 1, slot_count)
-        .accessibility_label(a11y_label)
-        .relative()
-        .flex_col()
-        .flex_none()
-        .w_full()
-        .py(px(8.))
-        .gap(px(4.))
-        .cursor_pointer()
-        .pressable(cx.theme())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            if this.sidebar_overlay_blocked(window, cx) {
-                return;
-            }
-            this.select_folder_slot(kind, cx);
-        }))
-        .when_some(menu_target, |this, target| {
-            this.on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.open_folder_tab_menu(target, event.position, cx);
-                }),
-            )
-        })
-        .when(show_icon, |this| {
-            this.child(Icon::new(slot.glyph).size(px(22.)).text_color(color))
-        })
-        .when(show_text, |this| {
-            this.child(
-                div()
-                    .w(px(RAIL_NAME_WIDTH.min(width - 6.)))
-                    .text_size(px(10.))
-                    .line_height(px(12.))
-                    .text_center()
-                    .line_clamp(2)
-                    .text_ellipsis()
-                    .text_color(color)
-                    .child(name),
-            )
-        })
-        .when_some(slot.badge, |this, badge| {
-            this.child(
-                div()
-                    .absolute()
-                    .top(px(2.))
-                    .right(px(6.))
-                    .child(folder_badge_pill(badge, false, cx)),
-            )
-        })
-        .when(active, |this| {
-            if use_layered_indicator {
-                let indicator = indicator.clone();
-                this.child(
-                    canvas(
-                        move |bounds, _window, cx| {
-                            let animate = super::motion::ui_motion_enabled(cx);
-                            indicator.record_selected(
-                                ix,
-                                bounds,
-                                animate,
-                                cx.background_executor().now(),
-                            );
-                        },
-                        |_, _, _, _| {},
-                    )
-                    .absolute()
-                    .inset_0(),
-                )
-            } else {
-                this.child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .top(px(8.))
-                        .bottom(px(8.))
-                        .w(px(4.))
-                        .rounded_r(px(2.))
-                        .bg(accent()),
-                )
-            }
-        });
-    let item = folder_menu_action(
-        item,
-        menu_target,
-        move |this, _| {
-            this.folders.rail_scroll.scroll_to_item(ix);
-            this.folder_rail_menu_anchor(ix)
-        },
-        cx,
-    );
-    folder_tab_drag(item, kind, slot.name.clone().into(), premium, weak).into_any_element()
 }
 
 impl QuillApp {
@@ -506,6 +374,19 @@ impl QuillApp {
         slots
     }
 
+    /// The folders on top, as the narrow chat list reaches them.
+    pub(in crate::ui) fn pictures_folder_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let slots = self.folder_slots();
+        let selected = self.selected_folder_slot(&slots);
+        let button = Button::new("chat-list-pictures-folders")
+            .icon(IconName::Folder)
+            .ghost()
+            .with_size(self.control_size())
+            .debug_selector(|| "chat-list-pictures-folders".into());
+        let weak = cx.weak_entity();
+        folder_menu(button, &slots, selected, &weak, Anchor::TopLeft)
+    }
+
     pub(super) fn selected_folder_slot(&self, slots: &[FolderSlot]) -> usize {
         if self.newsfeed.is_open()
             && let Some(ix) = slots
@@ -539,10 +420,11 @@ impl QuillApp {
             .appearance
             .folder_tabs_mode
             .resolved(self.appearance.folder_tabs_view);
+        let sizes = self.shape().rail_sizes();
         if icon && !text {
-            RAIL_WIDTH_ICONS
+            sizes.icons_width
         } else {
-            RAIL_WIDTH
+            sizes.width
         }
     }
 
@@ -617,9 +499,8 @@ impl QuillApp {
             false => fades,
         };
         let weak = cx.weak_entity();
-        let use_layered_underline =
-            !super::chrome::list_parts::folder_tabs_pill(self.chrome_metrics())
-                && super::anim_layer::current().is_some();
+        let use_layered_underline = !super::chrome::list_parts::folder_tabs_pill(&self.shape())
+            && super::anim_layer::current().is_some();
         self.folders.rail_indicator.reset();
         if !use_layered_underline {
             self.folders.tabs_underline.reset();
@@ -629,6 +510,7 @@ impl QuillApp {
         // fade marks an edge that hides tabs; wheel and trackpad scroll it.
         div()
             .id("folder-tabs-row")
+            .test_support()
             .role(gpui_kit::Role::Group)
             .a11y_tag(quill::agent::ui_driver::redact::PART_FOLDERS)
             .flex()
@@ -639,12 +521,13 @@ impl QuillApp {
             .child(
                 div()
                     .id("folder-tabs-strip")
+                    .test_support()
                     .relative()
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
                     .key_context(FOLDER_TABS_CONTEXT)
-                    .capture_key_down(cx.listener(block_folder_tabs_key_under_overlay))
+                    .capture_key_down(cx.listener(block_tabs_key_under_overlay))
                     .on_scroll(cx.listener(|this, _, _, cx| this.notify_sidebar(cx)))
                     .child(self.folder_tab_bar(
                         &slots,
@@ -657,7 +540,7 @@ impl QuillApp {
                         this.child(
                             self.folders
                                 .tabs_underline
-                                .painter(*cx.theme().tokens.primary),
+                                .painter(*cx.theme().tokens.primary, self.shape().tab_sizes()),
                         )
                     })
                     .when(fades.start > 0., |this| {
@@ -695,16 +578,18 @@ impl QuillApp {
         // The selected tab sits on a solid accent pill in Floating unless
         // the pill is glass (the kit draws a pill with the lit row's
         // `Highlight` glass).
-        let accent_pill = super::chrome::list_parts::folder_tabs_pill(self.chrome_metrics())
+        let accent_pill = super::chrome::list_parts::folder_tabs_pill(&self.shape())
             && !super::glass::draws(super::glass::GlassRole::Highlight, cx);
         let tab_count = slots.len();
+        let counter = self.shape().folder_counter();
         let tabs: Vec<Tab> = slots
             .iter()
             .enumerate()
             .map(|(ix, slot)| {
                 let on_accent = accent_pill && ix == selected;
                 folder_tab(
-                    slot, ix, tab_count, on_accent, show_icon, show_text, premium, &weak, cx,
+                    slot, ix, tab_count, on_accent, show_icon, show_text, premium, counter, &weak,
+                    cx,
                 )
             })
             .collect();
@@ -716,7 +601,7 @@ impl QuillApp {
             .children(tabs)
             .selected_index(selected);
         let underline = self.folders.tabs_underline.clone();
-        super::chrome::list_parts::folder_tabs(bar, self.chrome_metrics())
+        super::chrome::list_parts::folder_tabs(bar, &self.shape())
             .with_size(self.control_size())
             .max_width(px(140.))
             .track_scroll(scroll)
@@ -791,7 +676,7 @@ impl QuillApp {
 
     /// Window anchor for a keyboard-opened context menu on a vertical folder
     /// rail tab (`Shift+F10`), computed without `RefCell`.
-    fn folder_rail_menu_anchor(&self, ix: usize) -> Point<Pixels> {
+    pub(super) fn folder_rail_menu_anchor(&self, ix: usize) -> Point<Pixels> {
         let scroll = &self.folders.rail_scroll;
         let viewport = scroll.bounds();
         let offset = scroll.offset();
@@ -827,9 +712,14 @@ impl QuillApp {
         let selected = self.selected_folder_slot(&slots);
         let slot_count = slots.len();
         let width = self.folder_rail_width();
+        let (sizes, counter) = {
+            let shape = self.shape();
+            (shape.rail_sizes(), shape.folder_counter())
+        };
         let premium = self.session().is_some_and(|s| s.my_is_premium());
         self.folders.tabs_underline.reset();
-        let use_layered_indicator = super::anim_layer::current().is_some();
+        let use_layered_indicator =
+            sizes.mark == RailMark::Bar && super::anim_layer::current().is_some();
         if !use_layered_indicator {
             self.folders.rail_indicator.reset();
         }
@@ -851,7 +741,7 @@ impl QuillApp {
             .w_full()
             .overflow_y_scroll()
             .track_scroll(&rail_scroll)
-            .capture_key_down(cx.listener(block_folder_tabs_key_under_overlay))
+            .capture_key_down(cx.listener(block_tabs_key_under_overlay))
             .on_scroll(cx.listener(|this, _, _, cx| this.notify_sidebar(cx)))
             .on_focus_tab({
                 let scroll = rail_scroll.clone();
@@ -867,7 +757,8 @@ impl QuillApp {
                 ix,
                 slot_count,
                 ix == selected,
-                width,
+                sizes,
+                counter,
                 show_icon,
                 show_text,
                 premium,
@@ -879,6 +770,7 @@ impl QuillApp {
         }
         div()
             .id("folder-rail")
+            .test_support()
             .flex()
             .flex_col()
             .flex_none()

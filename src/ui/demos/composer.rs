@@ -104,7 +104,7 @@ enum SpellcheckDemo {
 }
 
 impl QuillApp {
-    fn demo_ready_chats(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn demo_ready_chats(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         // `QUILL_DEMO_HISTORY_ANIM=…,panel|menu|select`: something over the
         // animated history, to check what the animation layer draws under it.
         use crate::ui::demo::demo_history_extra;

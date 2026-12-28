@@ -17,6 +17,8 @@ pub(crate) struct ConnectionUi {
     pub(super) status_traced: String,
     /// Batch 4: the last `online` value sent to TDLib.
     pub(super) presence: quill::presence::PresenceSync,
+    /// How long the connection has been lost (`ui/connection_pill.rs`).
+    pub(super) outage: super::connection_pill::Outage,
 }
 
 impl ConnectionUi {
@@ -25,6 +27,7 @@ impl ConnectionUi {
             toasts: ToastQueue::with_note(StatusNote::new(NoteKind::Silent, status_note)),
             status_traced: String::new(),
             presence: Default::default(),
+            outage: Default::default(),
         }
     }
 }

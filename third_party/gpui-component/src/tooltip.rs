@@ -111,6 +111,8 @@ impl Render for Tooltip {
             }
         };
 
+        // QUILL: the app's own sizes (`PartShape`).
+        let shape = cx.theme().shape.tooltip;
         div().child(
             // Wrap in a child, to ensure the left margin is applied to the tooltip
             BaseTooltip::new("tooltip-popup")
@@ -123,11 +125,14 @@ impl Render for Tooltip {
                 .border_1()
                 .border_color(cx.theme().border)
                 .shadow_md()
-                .rounded(cx.theme().radius)
+                .rounded(shape.corner.unwrap_or(cx.theme().radius))
                 .justify_between()
                 .py_0p5()
                 .px_2()
                 .text_sm()
+                .when_some(shape.vertical_padding, |this, space| this.py(space))
+                .when_some(shape.side_padding, |this, space| this.px(space))
+                .when_some(shape.text_size, |this, size| this.text_size(size))
                 .gap_3()
                 .refine_style(&self.style)
                 .map(|this| {

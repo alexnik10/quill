@@ -339,12 +339,17 @@ impl ReactionArt {
         }
     }
 
+    /// Forget the failed `getEmojiReaction`s, so each is asked once more.
+    pub fn retry_failed_lookups(&mut self) {
+        self.lookups
+            .retain(|_, lookup| !matches!(lookup, Lookup::Failed));
+    }
+
     /// The reaction list arrived: ask again for what failed without it
     /// (TDLib answers "Not Found" for every emoji while it could not load
     /// the list). Once per update, never in a loop.
     pub fn retry_failed(&mut self) {
-        self.lookups
-            .retain(|_, lookup| !matches!(lookup, Lookup::Failed));
+        self.retry_failed_lookups();
         if matches!(self.generic, Generic::Failed) {
             self.generic = Generic::Unasked;
         }
@@ -429,6 +434,14 @@ impl Session {
         wanted.sort_unstable_by_key(|file| file.0);
         wanted.dedup();
         wanted
+    }
+
+    /// Whether `emoji`'s stickers have to be asked for: never asked, or the
+    /// ask is gone without an answer.
+    pub fn reaction_stickers_needed(&self, emoji: &str) -> bool {
+        self.stickers
+            .reaction_art
+            .needs(emoji, |request| self.requests.get(request).is_some())
     }
 
     /// The standard reactions under the shown messages whose stickers have

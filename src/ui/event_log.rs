@@ -8,6 +8,7 @@ use super::admin_state::{EventLogAutoload, EventLogPage, EventLogPoll, EventLogS
 use super::app::QuillApp;
 use super::dialogs::group_admin_settings::GroupSettingsView;
 use super::event_log_rows::{LogEntry, render_entry};
+use crate::ui::scroll_bar::scroll_bar;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -166,7 +167,10 @@ impl QuillApp {
     pub(super) fn refresh_event_log(&mut self, chat_id: ChatId, cx: &mut Context<Self>) {
         if let Some(live) = self.live.as_mut() {
             match live.driver.refresh_chat_event_log(chat_id) {
-                Ok(_) => {}
+                Ok(Some(_)) => {}
+                Ok(None) => self.set_note(StatusNote::info(tr(
+                    keys::Q_OPS_COULD_NOT_REFRESH_RECENT_ACTIONS,
+                ))),
                 Err(_) => {
                     self.set_note(StatusNote::error(tr(
                         keys::Q_OPS_COULD_NOT_REFRESH_RECENT_ACTIONS,
@@ -613,7 +617,8 @@ impl QuillApp {
                 .flex_1()
                 .min_h_0()
                 .w_full()
-                .child(rows_list),
+                .child(rows_list)
+                .child(scroll_bar(self.admin.event_log_rows.list())),
         );
         area.into_any_element()
     }

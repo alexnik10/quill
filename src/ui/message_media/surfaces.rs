@@ -48,6 +48,25 @@ pub(super) fn round_inline_surface(inline: crate::ui::inline_video::InlineFrame)
         .into_any_element()
 }
 
+/// A clip as the animation layer draws it, from its current frame.
+struct ClipTile<F> {
+    live: crate::ui::inline_video::LiveSource,
+    visual: std::rc::Rc<F>,
+}
+
+impl<F: Fn(crate::ui::inline_video::InlineFrame) -> AnyElement> crate::ui::anim_layer::TileContent
+    for ClipTile<F>
+{
+    fn build(&self, _: bool) -> Option<AnyElement> {
+        self.live.frame().map(|frame| (self.visual)(frame))
+    }
+
+    fn covers(&self) -> bool {
+        let frame = self.live.frame();
+        frame.is_some_and(|frame| frame.player.current_picture().is_some())
+    }
+}
+
 /// An autoplaying clip's tile, `visual` of its frame, over `still` (the
 /// thumbnail, shown until the player has its first picture). When the
 /// clip is layered (`InlineFrame::live`), the conversation's animation
@@ -63,9 +82,8 @@ pub(super) fn live_tile(
     let tile = match inline.live.clone() {
         Some(live) => {
             let visual = std::rc::Rc::new(visual);
-            let rebuild = visual.clone();
-            crate::ui::anim_layer::tile(visual(inline), 0, move || live.frame().map(|f| rebuild(f)))
-                .into_any_element()
+            let child = visual(inline);
+            crate::ui::anim_layer::tile_of(child, 0, ClipTile { live, visual }).into_any_element()
         }
         None => visual(inline),
     };
@@ -167,6 +185,8 @@ pub(in crate::ui) fn spoiler_cover(
     downloading: &quill::state::DownloadIntents,
     (frame_w, frame_h): (Pixels, Pixels),
     corners: MediaCorners,
+    // The file is going up: the upload's disc takes the play disc's place.
+    uploading: bool,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let key = crate::ui::spoiler_fx::media_key(chat_id, message_id);
@@ -185,8 +205,8 @@ pub(in crate::ui) fn spoiler_cover(
             } else {
                 MediaDisc::Play
             };
-            Some([
-                video_badge(format_voice_duration(video.duration), false).into_any_element(),
+            let badge = video_badge(format_voice_duration(video.duration), false);
+            let disc = (!uploading).then(|| {
                 div()
                     .absolute()
                     .inset_0()
@@ -194,13 +214,14 @@ pub(in crate::ui) fn spoiler_cover(
                     .items_center()
                     .justify_center()
                     .child(media_disc(("spoiler-disc", row_id), disc))
-                    .into_any_element(),
-            ])
+                    .into_any_element()
+            });
+            Some([Some(badge.into_any_element()), disc])
         }
         _ => None,
     };
     spoiler_surface(row_id, minithumbnail, frame_w, frame_h, corners)
-        .children(video_marks.into_iter().flatten())
+        .children(video_marks.into_iter().flatten().flatten())
         .role(gpui_kit::Role::Button)
         .aria_label(tr(keys::Q_REST_REVEAL_SPOILER))
         .tab_index(0)

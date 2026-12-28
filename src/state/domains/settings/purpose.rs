@@ -205,6 +205,9 @@ pub enum SettingsPurpose {
     /// the cached usage stats are dropped and refetched so the screen
     /// shows the post-clear numbers.
     OptimizeStorage,
+    /// A request of the automatic cleanup to the storage limits
+    /// (`storage_cleanup`); the stage that waits for it says which.
+    StorageCleanup,
     /// Batch 6: a `setOption` for a storage limit (`storage_max_*`,
     /// `use_storage_optimizer`). Response is `ok`; TDLib echoes the new
     /// value as `updateOption`.
@@ -340,6 +343,7 @@ flat_purposes!(Settings(SettingsPurpose) {
     GetDefaultAutoDelete,
     GetStorageStatistics,
     OptimizeStorage,
+    StorageCleanup,
     SetStorageOption,
     SetOnline,
     AcceptTermsOfService,

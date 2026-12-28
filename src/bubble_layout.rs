@@ -10,14 +10,19 @@
 //! `docs/decisions/codex-bubble-layout.md` has the rules in words.
 #![deny(clippy::indexing_slicing)]
 
+use crate::style::BubbleSizes;
+
 /// `msgMaxWidth`: the widest a text bubble gets (padding included).
 pub const MSG_MAX_WIDTH: i32 = 430;
 /// `msgMinWidth`: narrower bubbles still lay their text out at this width.
 pub const MSG_MIN_WIDTH: i32 = 160;
-/// `msgPadding`: left, top, right, bottom.
-pub const MSG_PADDING: Margins = Margins::new(11, 8, 11, 8);
-/// `msgMargin`: left, top, right, bottom around a bubble.
-pub const MSG_MARGIN: Margins = Margins::new(16, 6, 56, 2);
+/// What a caption adds to the picture it widens. The bubble's real padding
+/// is the style's (`style::BubbleSizes`).
+pub const CAPTION_CHROME: i32 = 22;
+/// Right of a voice note's time.
+const VOICE_RIGHT: i32 = 11;
+/// `msgMargin.left`, in the widths of the wide layout.
+pub const MSG_MARGIN_LEFT: i32 = 16;
 /// `msgPhotoSkip`: the sender avatar column.
 pub const MSG_PHOTO_SKIP: i32 = 40;
 /// `maxMediaSize`: the box a photo or video is fitted into.
@@ -34,9 +39,8 @@ pub const MAX_VIDEO_MESSAGE_SIZE: i32 = 240;
 pub const MAX_STICKER_SIZE: i32 = 224;
 /// `maxAnimatedEmojiSize`: dice and slot machines (`Sticker::EmojiSize`).
 pub const DICE_SIZE: i32 = 112;
-/// `largeEmojiSize` and `largeEmojiSkip`: emoji-only messages.
+/// `largeEmojiSize`: emoji-only messages.
 pub const LARGE_EMOJI_SIZE: i32 = 36;
-pub const LARGE_EMOJI_SKIP: i32 = 4;
 /// `msgFileMinWidth`: files, voice notes and music never get narrower.
 pub const FILE_MIN_WIDTH: i32 = 268;
 /// `msgFileLayout` (no thumbnail) and `msgFileThumbLayout`.
@@ -67,30 +71,13 @@ pub const DATE_IMG_PADDING_X: i32 = 8;
 /// for the inline time.
 pub const DATE_SPACE: i32 = 12;
 pub const DATE_DELTA_X: i32 = 2;
-/// `msgServicePadding` and `msgServiceMargin`.
-pub const SERVICE_PADDING: Margins = Margins::new(12, 3, 12, 4);
-pub const SERVICE_MARGIN: Margins = Margins::new(10, 10, 10, 2);
 /// `historyGroupWidthMax` (= `maxMediaSize`), `historyGroupWidthMin`
 /// (= `minPhotoSize`), `historyGroupSkip`.
 pub const GROUP_WIDTH_MAX: i32 = MAX_MEDIA_SIZE;
 pub const GROUP_WIDTH_MIN: i32 = MIN_PHOTO_SIZE;
 pub const GROUP_SKIP: i32 = 4;
-/// `reactionInline*`: one reaction chip and the gap between chips.
-pub const REACTION_PADDING: Margins = Margins::new(5, 2, 7, 2);
-pub const REACTION_SIZE: i32 = 18;
-pub const REACTION_SKIP: i32 = 3;
-pub const REACTION_BETWEEN: i32 = 4;
-pub const REACTION_EMPTY_SKIP: i32 = 2;
-/// `historyReplyPadding`, `historyReplyTop`/`Bottom`, `historyReplyPreview`
-/// and its margin.
-pub const REPLY_PADDING: Margins = Margins::new(11, 2, 6, 2);
-pub const REPLY_TOP: i32 = 2;
-pub const REPLY_BOTTOM: i32 = 2;
+/// `historyReplyPreview`: the thumbnail in a reply strip.
 pub const REPLY_PREVIEW: i32 = 32;
-pub const REPLY_PREVIEW_MARGIN: Margins = Margins::new(7, 4, 4, 4);
-/// `mediaInBubbleSkip`, `mediaCaptionSkip`.
-pub const MEDIA_IN_BUBBLE_SKIP: i32 = 5;
-pub const MEDIA_CAPTION_SKIP: i32 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Margins {
@@ -112,10 +99,6 @@ impl Margins {
 
     pub const fn horizontal(self) -> i32 {
         self.left + self.right
-    }
-
-    pub const fn vertical(self) -> i32 {
-        self.top + self.bottom
     }
 }
 
@@ -289,7 +272,7 @@ pub fn min_width_for_media(info_width: i32, keyboard_width: i32) -> i32 {
 /// `Element::textualMaxWidth` for a caption or text of `text_width`
 /// (0 when there is none).
 pub fn textual_max_width(text_width: i32) -> i32 {
-    MSG_PADDING.horizontal() + text_width.max(0)
+    CAPTION_CHROME + text_width.max(0)
 }
 
 /// What a photo, video or GIF bubble needs to know besides its pixels.
@@ -490,9 +473,8 @@ pub fn file_max_width(context: FileContext) -> i32 {
         } else {
             0
         };
-        max_width = max_width.max(
-            tleft + context.status_width + unread + context.skip_block_width + MSG_PADDING.right,
-        );
+        max_width = max_width
+            .max(tleft + context.status_width + unread + context.skip_block_width + VOICE_RIGHT);
     }
     if context.name_width > 0 {
         max_width = max_width.max(tleft + context.name_width + tright);
@@ -511,11 +493,6 @@ pub fn file_max_width(context: FileContext) -> i32 {
     max_width
 }
 
-/// The widest voice-note waveform (`kWaveformSamplesCount` bars).
-pub const fn waveform_max_width() -> i32 {
-    WAVEFORM_SAMPLES * (WAVEFORM_BAR + WAVEFORM_SKIP)
-}
-
 /// `Element::skipBlockWidth`: the trailing room a text line keeps for the
 /// inline time, 0 when the bottom info is hidden.
 pub fn skip_block_width(info_width: i32) -> i32 {
@@ -524,28 +501,6 @@ pub fn skip_block_width(info_width: i32) -> i32 {
     } else {
         0
     }
-}
-
-/// `Message::countGeometry` for a text bubble (no media): the bubble's
-/// width for `text_width` (the longest line, unpadded), `non_text_max`
-/// (the widest of sender name, reply, forward line, keyboard, info; 0 when
-/// none), `monospace_max` (the widest monospace block, unpadded; 0 when
-/// none, lets code widen past `msgMaxWidth`) and the `available` width.
-pub fn text_bubble_width(
-    text_width: i32,
-    non_text_max: i32,
-    monospace_max: i32,
-    available: i32,
-) -> i32 {
-    let textual = textual_max_width(text_width);
-    let max_width = textual.max(non_text_max);
-    let limit = MSG_MAX_WIDTH.max(textual_max_width(monospace_max));
-    let mut content = available.min(max_width).min(limit);
-    // `shrunk`: the real text width (which wrapped at the limit) plus
-    // padding, never under the non-text parts.
-    let shrunk = textual.min(limit).max(non_text_max);
-    content = content.min(shrunk);
-    content.max(0)
 }
 
 /// `Sticker::Size(document)`: a sticker's box, downscaled into 224x224
@@ -558,93 +513,6 @@ pub fn sticker_size(dims: Size) -> Size {
         downscaled(dims, bounds)
     }
 }
-
-/// `LargeEmoji::countOptimalSize` width for `count` emoji in a row.
-pub fn large_emoji_width(count: i32) -> i32 {
-    if count <= 0 {
-        return 0;
-    }
-    count * LARGE_EMOJI_SIZE + (count - 1) * LARGE_EMOJI_SKIP
-}
-
-/// `Service::performCountOptimalSize`: the pill's width for its text.
-pub fn service_max_width(text_width: i32) -> i32 {
-    text_width.max(0) + SERVICE_PADDING.horizontal()
-}
-
-/// `Service::performCountCurrentSize`: the width a service pill may take
-/// in a history `available` wide (wide mode caps it like a bubble column).
-pub fn service_content_width(available: i32) -> i32 {
-    let capped = available.min(MSG_MAX_WIDTH + 2 * MSG_PHOTO_SKIP + 2 * MSG_MARGIN.left);
-    (capped - 2 * SERVICE_MARGIN.left).max(SERVICE_PADDING.horizontal() + 1)
-}
-
-/// `InlineList::countOptimalSize` for one chip: `count_width` is the
-/// count label's width (0 when the chip shows no count).
-pub fn reaction_chip_width(count_width: i32) -> i32 {
-    if count_width > 0 {
-        REACTION_PADDING.left + REACTION_SIZE + REACTION_SKIP + REACTION_PADDING.right + count_width
-    } else {
-        REACTION_PADDING.horizontal() + REACTION_SIZE - REACTION_EMPTY_SKIP
-    }
-}
-
-/// Height of one reaction chip.
-pub const fn reaction_chip_height() -> i32 {
-    REACTION_PADDING.vertical() + REACTION_SIZE
-}
-
-/// `InlineList::countCurrentSize`: the rows the chips wrap into at
-/// `available` width; returns `(row count, height)`. `skip_block_width`
-/// adds a row when the time would not fit after the last chip.
-pub fn reactions_rows(chip_widths: &[i32], available: i32, skip_block_width: i32) -> (i32, i32) {
-    if chip_widths.is_empty() {
-        return (0, 0);
-    }
-    let height = reaction_chip_height();
-    let mut rows = 1;
-    let mut x = 0;
-    for &width in chip_widths {
-        if x > 0 && x + width > available {
-            rows += 1;
-            x = 0;
-        }
-        x += width + REACTION_BETWEEN;
-    }
-    let right = x - REACTION_BETWEEN + skip_block_width;
-    let extra = if right > available { 1 } else { 0 };
-    (
-        rows,
-        rows * height + (rows - 1) * REACTION_BETWEEN + extra * height,
-    )
-}
-
-/// `Reply::resizeToWidth`/`height`: the reply block's height for a name of
-/// `name_lines` (1 or 2) and `text_lines` of text, with the fonts' line
-/// heights, plus the block's outer top and bottom.
-pub fn reply_block_height(
-    name_lines: i32,
-    name_line_height: i32,
-    text_lines: i32,
-    text_line_height: i32,
-) -> i32 {
-    REPLY_PADDING.top
-        + name_lines.max(1) * name_line_height
-        + (text_lines.max(1) * text_line_height).max(text_line_height)
-        + REPLY_PADDING.bottom
-        + REPLY_TOP
-        + REPLY_BOTTOM
-}
-
-/// The width an album mosaic is laid out at (`historyGroupWidthMax`,
-/// capped by what the history can show).
-pub fn album_max_width(available: i32) -> i32 {
-    GROUP_WIDTH_MAX.min(available).max(GROUP_WIDTH_MIN)
-}
-
-/// The history scroller's inset on each side of a row (`MessageScroller`
-/// wraps every row in `px_3`).
-pub const HISTORY_ROW_INSET: i32 = 12;
 
 /// The history's width as bubble layout reads it. Telegram Desktop
 /// narrows every bubble to the history it is laid out in
@@ -660,7 +528,8 @@ impl HistoryWidth {
     /// From this width on every bubble gets its whole `msgMaxWidth` and a
     /// picture its whole `maxMediaSize` inside the bubble's border: the
     /// narrowest row, one with a sender photo, leaves
-    /// `(640 - 24 - 40) * 4 / 5 = 460`.
+    /// `(640 - 24 - 40) * 4 / 5 = 460`, and still 433 with the widest
+    /// margins and tail a style file can give.
     pub const WIDE: Self = Self(640);
 
     /// `width` in logical pixels, as the history measured it at paint.
@@ -682,9 +551,13 @@ impl HistoryWidth {
     /// that (the kit `Bubble`'s `max_w(relative(0.8))`, which stands in for
     /// `msgMargin.right`), and a plain-look row all of it. Never under
     /// `msgMinWidth`, below which Telegram Desktop stops narrowing.
-    pub const fn bubble_room(self, photo: bool, plain: bool) -> i32 {
-        let skip = if photo { MSG_PHOTO_SKIP } else { 0 };
-        let column = self.0 - 2 * HISTORY_ROW_INSET - skip;
+    pub fn bubble_room(self, photo: bool, plain: bool, sizes: &BubbleSizes) -> i32 {
+        let skip = if photo {
+            MSG_PHOTO_SKIP + sizes.beyond_photo_gap().ceil() as i32
+        } else {
+            0
+        };
+        let column = self.0 - (2. * sizes.margin).ceil() as i32 - skip;
         let room = if plain { column } else { column * 4 / 5 };
         if room < MSG_MIN_WIDTH {
             MSG_MIN_WIDTH
@@ -881,56 +754,16 @@ mod tests {
             ..thumbed
         };
         assert_eq!(file_max_width(thumbed), MSG_MAX_WIDTH);
-        assert_eq!(waveform_max_width(), 300);
         assert_eq!(FILE_LAYOUT.row_height(), 60);
         assert_eq!(FILE_LAYOUT.text_left(), 67);
     }
 
     #[test]
-    fn text_bubbles_shrink_to_their_text_and_cap_at_430() {
-        assert_eq!(text_bubble_width(100, 0, 0, 800), 122);
-        assert_eq!(text_bubble_width(1000, 0, 0, 800), 430);
-        assert_eq!(text_bubble_width(1000, 0, 0, 300), 300);
-        // A long sender name or reply widens a short text.
-        assert_eq!(text_bubble_width(20, 180, 0, 800), 180);
-        // Monospace blocks may pass the cap, up to their own width.
-        assert_eq!(text_bubble_width(1000, 0, 520, 800), 542);
-        assert_eq!(skip_block_width(30), 40);
-        assert_eq!(skip_block_width(0), 0);
-    }
-
-    #[test]
-    fn stickers_emoji_and_service_pills() {
+    fn stickers_fit_their_box() {
         assert_eq!(sticker_size(Size::new(512, 512)), Size::new(224, 224));
         assert_eq!(sticker_size(Size::new(512, 256)), Size::new(224, 112));
         assert_eq!(sticker_size(Size::new(100, 100)), Size::new(100, 100));
         assert_eq!(sticker_size(Size::new(0, 0)), Size::new(224, 224));
-        assert_eq!(large_emoji_width(3), 36 * 3 + 8);
-        assert_eq!(service_max_width(100), 124);
-        assert_eq!(service_content_width(1000), 430 + 80 + 32 - 20);
-        assert_eq!(service_content_width(200), 180);
-    }
-
-    #[test]
-    fn reaction_chips_wrap_and_keep_room_for_the_time() {
-        assert_eq!(reaction_chip_width(10), 5 + 18 + 3 + 7 + 10);
-        assert_eq!(reaction_chip_width(0), 5 + 7 + 18 - 2);
-        assert_eq!(reaction_chip_height(), 22);
-        let chips = [43, 43, 43];
-        assert_eq!(reactions_rows(&chips, 200, 0), (1, 22));
-        assert_eq!(reactions_rows(&chips, 90, 0), (2, 48));
-        // The time does not fit after the row: one more row of height.
-        assert_eq!(reactions_rows(&chips, 141, 40), (1, 44));
-        assert_eq!(reactions_rows(&[], 100, 40), (0, 0));
-    }
-
-    #[test]
-    fn reply_block_and_album_widths() {
-        assert_eq!(reply_block_height(1, 18, 1, 18), 2 + 18 + 18 + 2 + 4);
-        assert_eq!(reply_block_height(2, 18, 1, 18), 2 + 36 + 18 + 2 + 4);
-        assert_eq!(album_max_width(1000), 430);
-        assert_eq!(album_max_width(300), 300);
-        assert_eq!(album_max_width(50), 100);
     }
 
     #[test]
@@ -949,11 +782,14 @@ mod tests {
         let wide = HistoryWidth::WIDE;
         for (photo, plain) in [(false, false), (true, false), (false, true), (true, true)] {
             // msgMaxWidth, plus the 1 px border on each side of a picture.
-            assert!(wide.bubble_room(photo, plain) >= MSG_MAX_WIDTH + 2);
+            assert!(wide.bubble_room(photo, plain, &BubbleSizes::built_in()) >= MSG_MAX_WIDTH + 2);
         }
-        assert_eq!(wide.bubble_room(true, false), 460);
-        assert_eq!(wide.bubble_room(false, false), 492);
-        assert_eq!(wide.bubble_room(true, true), 576);
+        assert_eq!(wide.bubble_room(true, false, &BubbleSizes::built_in()), 460);
+        assert_eq!(
+            wide.bubble_room(false, false, &BubbleSizes::built_in()),
+            492
+        );
+        assert_eq!(wide.bubble_room(true, true, &BubbleSizes::built_in()), 576);
     }
 
     #[test]
@@ -961,16 +797,25 @@ mod tests {
         // A 380 px history (Telegram Desktop's narrowest): 356 px of row,
         // 316 beside a sender photo; a bubble takes four fifths.
         let narrow = HistoryWidth::new(380.);
-        assert_eq!(narrow.bubble_room(false, false), 284);
-        assert_eq!(narrow.bubble_room(true, false), 252);
-        assert_eq!(narrow.bubble_room(true, true), 316);
+        assert_eq!(
+            narrow.bubble_room(false, false, &BubbleSizes::built_in()),
+            284
+        );
+        assert_eq!(
+            narrow.bubble_room(true, false, &BubbleSizes::built_in()),
+            252
+        );
+        assert_eq!(
+            narrow.bubble_room(true, true, &BubbleSizes::built_in()),
+            316
+        );
         // Never under msgMinWidth.
         assert_eq!(
-            HistoryWidth::new(100.).bubble_room(true, false),
+            HistoryWidth::new(100.).bubble_room(true, false, &BubbleSizes::built_in()),
             MSG_MIN_WIDTH
         );
         assert_eq!(
-            HistoryWidth::new(0.).bubble_room(false, true),
+            HistoryWidth::new(0.).bubble_room(false, true, &BubbleSizes::built_in()),
             MSG_MIN_WIDTH
         );
     }

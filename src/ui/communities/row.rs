@@ -6,13 +6,16 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::*;
+use crate::ui::chat_list::pictures::{ListForm, PictureMarks, named, picture_cell};
 use crate::ui::chat_list_keys::ListRow;
-use crate::ui::chat_row::row_text_lines;
+use crate::ui::chat_row::{RowTextStyle, row_body, row_lines};
+use crate::ui::line_room::LineRoom;
 use crate::ui::pressable::PressableDiv;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use quill::lang::trn_with;
 use quill::local_path::sandboxed_display_path;
+use quill::style::{RowText, Shape};
 
 /// Strip to the left of the userpic the cards peek into (`kPeek`).
 const PEEK: f32 = 0.3;
@@ -159,9 +162,10 @@ fn initials_tile(name: &str, size: f32) -> AnyElement {
 /// The community photo on the same rounded square, decoded at the drawn
 /// size as chat avatars are.
 pub(super) fn photo_tile(path: &std::path::Path, size: f32) -> AnyElement {
-    img(crate::ui::image_budget::sized_image(
-        crate::ui::image_budget::SizedSource::Path(std::sync::Arc::from(path)),
+    img(crate::ui::image_budget::profile_picture(
+        path,
         px(size),
+        crate::ui::image_budget::PictureEdge::Bare,
     ))
     .size(px(size))
     .flex_none()
@@ -267,7 +271,7 @@ impl QuillApp {
 /// `ComposeFolderListEntryText`: the joined chats' names, unread ones in
 /// semibold and the full text color, then "and N more chats" for the
 /// chats outside the list.
-fn names_line(summary: &CommunityRowSummary, cx: &App) -> AnyElement {
+fn names_line(summary: &CommunityRowSummary, text_style: RowText, cx: &App) -> AnyElement {
     let muted = cx.theme().muted_foreground;
     let strong = cx.theme().foreground;
     let list = summary.joined_names();
@@ -303,20 +307,20 @@ fn names_line(summary: &CommunityRowSummary, cx: &App) -> AnyElement {
         .min_w_0()
         .flex_1()
         .truncate()
-        .text_xs()
+        .row_text(text_style)
         .text_color(muted)
         .child(crate::ui::bidi_line::one_line(text, highlights, Vec::new()))
         .into_any_element()
 }
 
 /// The unread-chats counter, grey when every unread chat is muted.
-fn unread_badge(text: String, muted: bool, cx: &App) -> AnyElement {
+fn unread_badge(text: String, muted: bool, m: &Shape, cx: &App) -> AnyElement {
     div()
         .id("community-unread")
         .flex_none()
-        .h(px(20.))
-        .min_w(px(20.))
-        .px(px(6.))
+        .h(px(m.chat_row_counter_height))
+        .min_w(px(m.chat_row_counter_height))
+        .px(px(m.chat_row_counter_side_padding))
         .rounded_full()
         .flex()
         .items_center()
@@ -329,24 +333,23 @@ fn unread_badge(text: String, muted: bool, cx: &App) -> AnyElement {
             }
         })
         .text_color(crate::ui::chat_theme::text_on_fill())
-        .text_xs()
-        .font_semibold()
+        .row_text(m.counter_text())
         .child(text)
         .into_any_element()
 }
 
-fn mention_badge() -> AnyElement {
+/// The @ of an unread mention, as large as the counter beside it.
+fn mention_badge(m: &Shape) -> AnyElement {
     div()
         .flex_none()
-        .size(px(20.))
+        .size(px(m.chat_row_counter_height))
         .rounded_full()
         .flex()
         .items_center()
         .justify_center()
         .bg(crate::ui::chat_theme::accent())
         .text_color(crate::ui::chat_theme::text_on_fill())
-        .text_xs()
-        .font_semibold()
+        .row_text(m.counter_text())
         .child("@")
         .into_any_element()
 }
@@ -370,8 +373,9 @@ impl QuillApp {
         let Some(summary) = self.community_row_summary(community_id) else {
             return div().into_any_element();
         };
-        let m = self.density();
-        let avatar_size = m.avatar;
+        let m = self.shape();
+        let sizes = m.chat_sizes();
+        let avatar_size = m.archive_row_photo;
         let badge = summary.badge();
         let mentioned = summary.mentioned;
         let joined_names = summary.joined_names();
@@ -383,10 +387,11 @@ impl QuillApp {
             &joined_names,
             date_audio.as_deref(),
         );
+        let form = self.chat_list.folder_tags.form;
         div()
             .id(("community-row", community_id as u64))
             .w_full()
-            .px(px(m.row_inset))
+            .px(px(m.chat_row_side_padding))
             .h(height)
             .flex()
             .flex_col()
@@ -408,24 +413,44 @@ impl QuillApp {
                     cx.notify();
                 }),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(m.row_gap))
-                    .child(
-                        div()
-                            .ml(px(-avatar_size * PEEK))
-                            .child(self.community_userpic_on(
-                                community_id,
-                                avatar_size,
-                                cx.theme().sidebar,
-                                cx,
-                            )),
-                    )
-                    .child(
-                        row_text_lines(m)
-                            .child(
+            .when(form == ListForm::Pictures, |row| {
+                let marks = PictureMarks {
+                    counter: badge
+                        .clone()
+                        .map(|text| unread_badge(text, summary.badge_muted, &m, cx)),
+                    low: mentioned.then(|| mention_badge(&m)).into_iter().collect(),
+                    pin: None,
+                };
+                let fill = cx.theme().sidebar;
+                // The strip on the right as wide as the cards' peek, so the
+                // picture is the middle one.
+                let face = div()
+                    .pr(px(avatar_size * PEEK))
+                    .child(self.community_userpic_on(community_id, avatar_size, fill, cx));
+                named(row, summary.name.clone().into()).child(picture_cell(
+                    face,
+                    marks,
+                    fill,
+                    avatar_size,
+                ))
+            })
+            .when(form == ListForm::Full, |this| {
+                this.child(
+                    row_body(&m, &sizes, height)
+                        .child(
+                            div()
+                                .ml(px(-avatar_size * PEEK))
+                                .child(self.community_userpic_on(
+                                    community_id,
+                                    avatar_size,
+                                    cx.theme().sidebar,
+                                    cx,
+                                )),
+                        )
+                        .child(row_lines(
+                            &m,
+                            &sizes,
+                            [
                                 div()
                                     .flex()
                                     .items_center()
@@ -433,10 +458,10 @@ impl QuillApp {
                                     .child(
                                         div()
                                             .flex_1()
-                                            .text_sm()
-                                            .font_semibold()
+                                            .row_text(sizes.name)
                                             .min_w_0()
                                             .truncate()
+                                            .line_room(sizes.name.size, sizes.line)
                                             .child(summary.name.clone()),
                                     )
                                     .when_some(
@@ -445,26 +470,25 @@ impl QuillApp {
                                             line.child(
                                                 div()
                                                     .flex_none()
-                                                    .text_xs()
+                                                    .row_text(sizes.time)
                                                     .text_color(cx.theme().muted_foreground)
                                                     .child(stamp),
                                             )
                                         },
                                     ),
-                            )
-                            .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .gap_1()
-                                    .child(names_line(&summary, cx))
-                                    .when(mentioned, |line| line.child(mention_badge()))
+                                    .child(names_line(&summary, sizes.preview, cx))
+                                    .when(mentioned, |line| line.child(mention_badge(&m)))
                                     .when_some(badge, |line, text| {
-                                        line.child(unread_badge(text, summary.badge_muted, cx))
+                                        line.child(unread_badge(text, summary.badge_muted, &m, cx))
                                     }),
-                            ),
-                    ),
-            )
+                            ],
+                        )),
+                )
+            })
             .map(|row| {
                 self.chat_list_nav_row(row, ListRow::Community(community_id), false, pos_in_set, cx)
             })

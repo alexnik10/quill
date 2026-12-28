@@ -104,7 +104,7 @@ fn closing_a_search_drops_the_query_waiting_out_its_quiet_window() {
     assert_eq!(search.typed.take_if(token), None);
 
     let chat = &mut session.search.chat_search;
-    chat.open_for(ChatId(4));
+    chat.open_for(ChatId(4), crate::ids::TopicId::None);
     chat.begin_query("dun");
     let token = chat.typed.arm("dun".into());
     chat.close();

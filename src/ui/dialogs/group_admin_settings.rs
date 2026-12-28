@@ -10,6 +10,8 @@ pub(crate) enum GroupSettingsView {
     /// answer or on the chat's `pump_chat_upgrades` event.
     ConfirmUpgrade(quill::state::Submit),
     ConfirmUnlink,
+    /// A basic group picked for the discussion: ask before upgrading it.
+    ConfirmLinkUpgrade(ChatId),
     Boosts,
     InviteLinks,
     JoinRequests,
@@ -52,5 +54,7 @@ pub(crate) enum GroupSettingsAction {
     ToggleEmoji(String),
     PaidReaction(bool),
     LinkGroup(ChatId),
+    /// Upgrade this basic group, then link it.
+    UpgradeAndLink(ChatId),
     Unlink,
 }

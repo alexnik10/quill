@@ -298,7 +298,7 @@ impl QuillApp {
                 None | Some(InviteLinkFetch::Loaded(_)) => block
                     .child(about(tr(keys::Q_PEOPLE_NO_INVITE_LINKS), cx))
                     .into_any_element(),
-                Some(InviteLinkFetch::Loading(_)) => block
+                Some(InviteLinkFetch::NeedsOwnId | InviteLinkFetch::Loading(_)) => block
                     .child(about(tr(keys::Q_PEOPLE_LOADING), cx))
                     .into_any_element(),
             };

@@ -204,6 +204,10 @@ impl<S: JsonSender> ConnectDriver<S> {
         // The creator is the viewer: until getMe has answered there is no
         // id to ask with (0 would ask for nobody's links).
         let Some(creator) = self.session.my_user_id else {
+            self.session
+                .groups
+                .revoked_invite_links
+                .insert(chat_id.0, InviteLinkFetch::NeedsOwnId);
             return Ok(None);
         };
         let extra = self

@@ -392,6 +392,7 @@ impl QuillApp {
             )
             .child(
                 div()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .child(div().text_sm().child(tr(keys::Q_AV_PUSH_TO_TALK)))

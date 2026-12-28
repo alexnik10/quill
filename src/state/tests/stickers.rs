@@ -1,6 +1,7 @@
 //! State reducer tests: stickers.
 use super::common::*;
 use super::*;
+use crate::telegram::envelope::DocumentContent;
 
 #[test]
 fn s8_sticker_backend_purpose_gated_dispatch() {
@@ -302,6 +303,21 @@ fn message_emoji_packs_are_distinct_and_skip_unresolved_emoji() {
         animated: None,
     });
     assert_eq!(session.message_emoji_pack_ids(&content), vec![70, 71]);
+    // A caption's custom emoji count too.
+    let MessageContent::Text(text) = &content else {
+        panic!("text");
+    };
+    let caption = MessageContent::Document(DocumentContent {
+        caption: text.text.clone(),
+        caption_entities: text.entities.clone(),
+        file_name: "a.txt".into(),
+        mime_type: "text/plain".into(),
+        file_id: crate::ids::FileId(2),
+        thumbnail: None,
+        minithumbnail: None,
+        size: 0,
+    });
+    assert_eq!(session.message_emoji_pack_ids(&caption), vec![70, 71]);
     assert!(
         session
             .message_emoji_pack_ids(&MessageContent::Text("plain".into()))

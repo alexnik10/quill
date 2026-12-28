@@ -41,6 +41,8 @@ pub(crate) struct TestWindowState {
     attached_native_views: Rc<Cell<usize>>,
     /// QUILL: the fake snapshot renderer (`TestWindow::set_snapshots_supported`).
     snapshots: TestSnapshots,
+    /// QUILL: what `window_control_hit_point` answers.
+    control_hit_point: Option<Point<Pixels>>,
     focused_native_view: Option<NativeViewId>,
     hit_test_native_view_callback: Option<Box<dyn FnMut(Point<Pixels>) -> Option<NativeViewId>>>,
     native_view_focused_callback: Option<Box<dyn FnMut(NativeViewId)>>,
@@ -143,6 +145,11 @@ impl HasDisplayHandle for TestWindow {
 
 #[allow(missing_docs)]
 impl TestWindow {
+    /// QUILL: what the platform reports as the window control's hit point.
+    pub fn set_window_control_hit_point(&mut self, point: Option<Point<Pixels>>) {
+        self.0.lock().control_hit_point = point;
+    }
+
     #[cfg(feature = "bench-support")]
     pub(crate) fn take_gpu_stats(&self) -> anyhow::Result<crate::GpuStats> {
         match self.0.lock().renderer.as_mut() {
@@ -185,6 +192,7 @@ impl TestWindow {
             previewed_file: None,
             should_close_handler: None,
             close_callback: None,
+            control_hit_point: None,
             hit_test_window_control_callback: None,
             input_callback: None,
             active_status_change_callback: None,
@@ -782,6 +790,10 @@ impl PlatformWindow for TestWindow {
 
     fn on_close(&self, callback: Box<dyn FnOnce()>) {
         self.0.lock().close_callback = Some(callback);
+    }
+
+    fn window_control_hit_point(&self) -> Option<Point<Pixels>> {
+        self.0.lock().control_hit_point
     }
 
     fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {

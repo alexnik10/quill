@@ -553,6 +553,8 @@ const MAIN_WINDOW: &[Surface] = &[
 
 #[gpui_kit::test]
 fn closing_a_surface_of_the_main_window_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    // Settings and its counts read the process-wide Agent access state.
+    let _agents = quill::locks::lock_or_recover(&crate::ui::agent_state::TEST_LOCK);
     let mut h = new_app(cx, "ready-chats");
     add_photo(&mut h, PHOTO);
     let failures = check(&mut h, MAIN_WINDOW);
@@ -577,6 +579,8 @@ thread_local! {
 /// window, and detaches a task that never ends.
 #[gpui_kit::test]
 fn a_surface_that_keeps_what_it_made_is_named(cx: &mut TestAppContext) {
+    // Settings and its counts read the process-wide Agent access state.
+    let _agents = quill::locks::lock_or_recover(&crate::ui::agent_state::TEST_LOCK);
     let mut h = new_app(cx, "ready-chats");
     let failures = check(
         &mut h,
@@ -644,6 +648,8 @@ fn a_surface_that_keeps_what_it_made_is_named(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn leaving_a_settings_page_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    // Settings and its counts read the process-wide Agent access state.
+    let _agents = quill::locks::lock_or_recover(&crate::ui::agent_state::TEST_LOCK);
     // The System page asks `xdg-mime` for the `tg:` handler; every test app
     // pins the answer (`QuillApp::new_with_demo`), so no process starts.
     let mut h = new_app(cx, "ready-chats");
@@ -695,6 +701,8 @@ fn leaving_a_settings_page_lets_go_of_what_it_made(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn switching_between_chats_lets_go_of_the_chats_left(cx: &mut TestAppContext) {
+    // Settings and its counts read the process-wide Agent access state.
+    let _agents = quill::locks::lock_or_recover(&crate::ui::agent_state::TEST_LOCK);
     let mut h = new_app(cx, "ready-chats");
     let chats: Vec<ChatId> = h.app.read_with(&h.vcx, |app, _| {
         let session = app.session().expect("a signed-in demo");
@@ -718,6 +726,8 @@ fn switching_between_chats_lets_go_of_the_chats_left(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn closing_the_story_viewer_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    // Settings and its counts read the process-wide Agent access state.
+    let _agents = quill::locks::lock_or_recover(&crate::ui::agent_state::TEST_LOCK);
     let mut h = new_app(cx, "ready-story-viewer");
     // The demo starts with Leo's story open.
     h.act(|app, _, cx| app.close_story_viewer(cx));
@@ -740,6 +750,8 @@ fn closing_the_story_viewer_lets_go_of_what_it_made(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn closing_the_call_window_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    // Settings and its counts read the process-wide Agent access state.
+    let _agents = quill::locks::lock_or_recover(&crate::ui::agent_state::TEST_LOCK);
     let mut h = new_app(cx, "ready-video-call");
     h.act(|app, _, cx| app.sync_call_window(cx));
     let call = h.app.read_with(&h.vcx, |app, _| {
@@ -792,6 +804,8 @@ fn closing_the_call_window_lets_go_of_what_it_made(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn closing_the_live_stream_window_lets_go_of_what_it_made(cx: &mut TestAppContext) {
+    // Settings and its counts read the process-wide Agent access state.
+    let _agents = quill::locks::lock_or_recover(&crate::ui::agent_state::TEST_LOCK);
     let mut h = new_app(cx, "ready-channels");
     let failures = check(
         &mut h,

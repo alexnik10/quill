@@ -25,7 +25,7 @@ impl KeptEdit {
     /// The request of a Save that is still out.
     pub(in crate::ui) fn sending(&self) -> Option<RequestId> {
         match self.mode.stage {
-            EditStage::Sending { request, .. } => Some(request),
+            EditStage::Sending { request, .. } | EditStage::Deleting { request } => Some(request),
             EditStage::Editing | EditStage::ConfirmingCancel | EditStage::Waiting { .. } => None,
         }
     }
@@ -52,7 +52,10 @@ impl QuillApp {
             let Some(mut kept) = self.composer_sends.take_kept_edit(&slot) else {
                 continue;
             };
+            let deleting = matches!(kept.mode.stage, EditStage::Deleting { .. });
             let keep = match answer {
+                // Deleted: nothing is left to edit.
+                Answer::Done if deleting => false,
                 Answer::Done => {
                     let changed = kept.mode.changed_since_sent(&kept.field.to_markup());
                     if changed {
@@ -62,7 +65,12 @@ impl QuillApp {
                 }
                 Answer::Failed(reason) => {
                     kept.mode.stage = EditStage::Editing;
-                    let line = format!("{}: {reason}", tr(keys::Q_CHAT_COULD_NOT_EDIT_MESSAGE));
+                    let what = if deleting {
+                        keys::Q_CHAT_COULD_NOT_DELETE_MESSAGE
+                    } else {
+                        keys::Q_CHAT_COULD_NOT_EDIT_MESSAGE
+                    };
+                    let line = format!("{}: {reason}", tr(what));
                     // A background account's refusal waits in its own
                     // notes until that account is shown, as a parked Save's.
                     let on_screen = self
@@ -128,7 +136,7 @@ impl QuillApp {
             .session()
             .is_some_and(|session| session.edit_target_gone(&mode.edit));
         if gone {
-            if let EditStage::Sending { request, .. } = mode.stage
+            if let EditStage::Sending { request, .. } | EditStage::Deleting { request } = mode.stage
                 && let Some(session) = self.session_mut()
             {
                 session.acks.forget(request);

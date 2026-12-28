@@ -13,6 +13,7 @@
 use super::app::QuillApp;
 use super::chat_row::chat_avatar;
 use super::group_call_state::CallBox;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
@@ -225,7 +226,8 @@ impl QuillApp {
             .flex_col()
             .gap_1()
             .max_h(px(220.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         if choices.is_empty() {
             list = list.child(
                 div()

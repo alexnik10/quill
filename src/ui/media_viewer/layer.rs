@@ -1,5 +1,5 @@
-//! The viewer's layers in the main window, bottom to top: the opaque
-//! backdrop, the media box as a cached slice (`SliceKind::Viewer`: the
+//! The viewer's layers in the main window, bottom to top: the
+//! backdrop (`backdrop`), the media box as a cached slice (`SliceKind::Viewer`: the
 //! thumbnail or photo with its zoom, pan and menu handlers), the video
 //! layer (a small view that draws only the playing picture), and the
 //! chrome as a cached slice (`SliceKind::ViewerChrome`: top bar, arrows,
@@ -307,7 +307,8 @@ impl QuillApp {
                     .occlude()
                     .absolute()
                     .inset_0()
-                    .bg(gpui_kit::black())
+                    .bg(self.viewer_backdrop_color())
+                    .debug_selector(|| "media-viewer-backdrop".into())
                     .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
                         this.viewer_note_pointer(false, cx);
                     }))

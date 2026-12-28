@@ -7,10 +7,10 @@
 //! here.
 #![deny(clippy::indexing_slicing)]
 
-use crate::density::DensityMetrics;
 use crate::ids::ChatId;
 use crate::lang::{keys, tr};
 use crate::state::Session;
+use crate::style::Shape;
 use crate::telegram::envelope::ChatKind;
 
 /// `st::slideDuration`, the expand and collapse animation.
@@ -134,9 +134,9 @@ impl StripView {
 }
 
 /// Tiles per row for a strip `width` wide (`std::max(width / single, 1)`),
-/// at the density's tile ([`DensityMetrics::top_tile_width`]).
-pub fn columns(width: f32, m: &DensityMetrics) -> usize {
-    let single = m.top_tile_width();
+/// at the density's tile ([`Shape::frequent_contact_width`]).
+pub fn columns(width: f32, m: &Shape) -> usize {
+    let single = m.frequent_contact_width();
     if !width.is_finite() || width < single {
         return 1;
     }
@@ -146,8 +146,8 @@ pub fn columns(width: f32, m: &DensityMetrics) -> usize {
 
 /// Whether the people do not fit one row, so the header offers the
 /// expand link (`count * single > width + single * 2 / 3`).
-pub fn overflows(count: usize, width: f32, m: &DensityMetrics) -> bool {
-    let single = m.top_tile_width();
+pub fn overflows(count: usize, width: f32, m: &Shape) -> bool {
+    let single = m.frequent_contact_width();
     width.is_finite() && count as f32 * single > width + single * 2. / 3.
 }
 
@@ -228,14 +228,8 @@ pub fn step(
 
 /// The horizontal scroll that shows tile `index` in a collapsed strip
 /// (`scrollToSelected`): the least change to `scroll_left`.
-pub fn reveal_scroll(
-    scroll_left: f32,
-    viewport: f32,
-    index: usize,
-    max: f32,
-    m: &DensityMetrics,
-) -> f32 {
-    let single = m.top_tile_width();
+pub fn reveal_scroll(scroll_left: f32, viewport: f32, index: usize, max: f32, m: &Shape) -> f32 {
+    let single = m.frequent_contact_width();
     let left = index as f32 * single;
     let right = left + single;
     let next = if scroll_left > left {
@@ -255,11 +249,20 @@ pub fn reveal_scroll(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::density::{COMPACT, STANDARD};
+    use crate::density::Density;
+    use crate::style::classic;
+
+    fn standard() -> &'static Shape {
+        classic(Density::Standard)
+    }
+
+    fn compact() -> &'static Shape {
+        classic(Density::Compact)
+    }
 
     #[test]
     fn columns_never_drop_below_one() {
-        let m = &STANDARD;
+        let m = standard();
         assert_eq!(columns(0., m), 1);
         assert_eq!(columns(f32::NAN, m), 1);
         assert_eq!(columns(65., m), 1);
@@ -269,15 +272,15 @@ mod tests {
 
     #[test]
     fn compact_tiles_fit_more_people_in_a_row() {
-        assert!(columns(330., &COMPACT) > columns(330., &STANDARD));
-        assert!(!overflows(6, 330., &COMPACT));
-        assert!(overflows(6, 330., &STANDARD));
+        assert!(columns(330., compact()) > columns(330., standard()));
+        assert!(!overflows(6, 330., compact()));
+        assert!(overflows(6, 330., standard()));
     }
 
     #[test]
     fn the_link_shows_only_when_a_row_overflows() {
         // Five tiles exactly fit 330; a sixth tile pokes out.
-        let m = &STANDARD;
+        let m = standard();
         assert!(!overflows(5, 330., m));
         assert!(overflows(6, 330., m));
         // A tile that sticks out by less than two thirds still fits.
@@ -366,10 +369,10 @@ mod tests {
     #[test]
     fn reveal_scrolls_the_least() {
         // Viewport 200 wide over 66-wide tiles.
-        assert_eq!(reveal_scroll(0., 200., 1, 400., &STANDARD), 0.);
-        assert_eq!(reveal_scroll(0., 200., 3, 400., &STANDARD), 64.);
-        assert_eq!(reveal_scroll(300., 200., 2, 400., &STANDARD), 132.);
-        assert_eq!(reveal_scroll(0., 200., 20, 100., &STANDARD), 100.);
-        assert_eq!(reveal_scroll(5., 200., 0, f32::NAN, &STANDARD), 0.);
+        assert_eq!(reveal_scroll(0., 200., 1, 400., standard()), 0.);
+        assert_eq!(reveal_scroll(0., 200., 3, 400., standard()), 64.);
+        assert_eq!(reveal_scroll(300., 200., 2, 400., standard()), 132.);
+        assert_eq!(reveal_scroll(0., 200., 20, 100., standard()), 100.);
+        assert_eq!(reveal_scroll(5., 200., 0, f32::NAN, standard()), 0.);
     }
 }

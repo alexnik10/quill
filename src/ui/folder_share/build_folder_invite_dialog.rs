@@ -159,7 +159,8 @@ impl QuillApp {
                     .flex_col()
                     .gap_1()
                     .max_h(px(240.))
-                    .overflow_y_scroll();
+                    .overflow_y_scroll()
+                    .with_scrollbar();
                 for chat_id in missing.iter().copied() {
                     let checked = state.selected.contains(&chat_id);
                     list = list.child(

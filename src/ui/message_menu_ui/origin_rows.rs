@@ -29,6 +29,7 @@ impl QuillApp {
         let now = quill::local_time::civil_local(quill::local_time::now_unix());
         let when = quill::local_time::civil_local(i64::from(date));
         let row = info_row(
+            self.menu_look(),
             order::AUDIENCE,
             "menu-original-date",
             Some(IconName::Forward),

@@ -84,6 +84,7 @@ impl QuillApp {
                         .gap_2()
                         .child(
                             div()
+                                .min_w_0()
                                 .font_semibold()
                                 .text_sm()
                                 .child(tr(keys::Q_OPS_SHOW_NOTIFICATIONS_FROM)),

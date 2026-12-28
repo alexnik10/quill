@@ -45,7 +45,11 @@ impl QuillApp {
         self.report_visible_history(window.is_window_active(), cx);
         self.report_visible_sponsored(window.is_window_active());
         self.sync_window_userpic_videos(chat_id);
-        let effects = self.emoji_effect_overlay(self.effects_window_active(), cx);
+        // Before anything behind the viewer is built.
+        self.follow_viewer_cover(cx);
+        let effects = self.behind_viewer(cx, |this, cx| {
+            this.emoji_effect_overlay(this.effects_window_active(), cx)
+        });
         let forum_column = self.forum_column_layout(window);
         let topic_open = self
             .session()
@@ -55,13 +59,13 @@ impl QuillApp {
         let column = (forum_column != ForumColumn::Hidden
             && !(forum_column == ForumColumn::Replacing && topic_open))
             .then(|| {
-                self.forum_column_view(
-                    Some(chat_id),
-                    crate::ui::shell_layout::ForumPane::Column {
-                        chats_button: false,
-                    },
-                    cx,
-                )
+                let pane = crate::ui::shell_layout::ForumPane::Column {
+                    chats_button: false,
+                    width: self.chat_window_forum_width(window),
+                };
+                self.behind_viewer(cx, |this, cx| {
+                    this.forum_column_view(Some(chat_id), pane, cx)
+                })
             });
         let drop_state = self.visible_drop_state(cx);
         let drop_overlay = drop_state.map(|state| self.drop_zone_overlay(state, cx));
@@ -93,21 +97,24 @@ impl QuillApp {
                 .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                     this.drop_files_plain(paths.paths(), cx);
                 }));
-            self.conversation_column(history, cx)
-                .children(composer_toast.map(|toast| {
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        // Over the composer pill when it floats.
-                        .bottom(px(self.chrome_metrics().gutter))
-                        .h(self.slices.composer_height())
-                        .child(toast)
-                }))
-                .children(drop_overlay)
-                .children(effects)
-                .test_support()
+            self.behind_viewer(cx, |this, cx| {
+                this.conversation_column(history, cx)
+                    .children(composer_toast.map(|toast| {
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            // Over the composer pill when it floats.
+                            .bottom(px(this.shape().card_margin))
+                            .h(this.slices.composer_height())
+                            .child(toast)
+                    }))
+                    .children(drop_overlay)
+                    .children(effects)
+                    .test_support()
+            })
         });
+        let hover_reaction = self.behind_viewer(cx, |this, cx| this.hover_reaction_layer(cx));
         div()
             .id("chat-window-body")
             .relative()
@@ -118,7 +125,7 @@ impl QuillApp {
             .children(column)
             .children(conversation)
             // The reaction button on the hovered message, under every layer.
-            .children(self.hover_reaction_layer(cx))
+            .children(hover_reaction)
             // MED1: fullscreen media viewer over the window's content.
             .when(viewer_open, |this| {
                 this.child(self.media_viewer_panel(

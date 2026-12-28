@@ -8,8 +8,8 @@
 //! ⌘L, ⌘W and the rest do nothing and the macOS menu greys their items.
 //!
 //! Each window draws a home, an empty element inside the one that binds its
-//! actions. When GPUI reports the focus lost and the window's focus still
-//! names the element that is gone, the keyboard moves to the
+//! actions. When GPUI reports the focus lost, unless the window was blurred
+//! on purpose, the keyboard moves to the
 //! nearest focusable ancestor that is still drawn, else to the first of the
 //! places the window names for what it shows (Settings, the composer, the
 //! chat list) that is drawn where the actions reach, else home.
@@ -52,9 +52,10 @@ impl KeyboardHome {
         }
         let home = self.handle.clone();
         self.watch = Some(cx.on_focus_lost(window, move |owner, window, cx| {
-            // A window blurred on purpose has nothing focused: only a focus
-            // that names an element no longer drawn is moved.
-            if window.focused(cx).is_none() {
+            // A window blurred on purpose has nothing focused and is left
+            // alone. GPUI also blurs one whose focused handle was released
+            // (an account switch drops the screen that held it).
+            if window.focused(cx).is_none() && !window.focus_was_released(cx) {
                 return;
             }
             let target = window
@@ -80,3 +81,8 @@ impl KeyboardHome {
 pub(in crate::ui) fn reaches_actions(handle: &FocusHandle, window: &Window, cx: &App) -> bool {
     window.is_action_available_in(&OpenSettings, handle, cx)
 }
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "keyboard_home_tests.rs"]
+mod tests;

@@ -1420,6 +1420,12 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn on_display_changed(&self, callback: Box<dyn FnMut()>);
     fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>);
     fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>);
+    /// QUILL: the point the running window control hit test asks about,
+    /// for a platform that is told one (Windows `WM_NCHITTEST`). A touch or
+    /// pen tap arrives there with no mouse move before it.
+    fn window_control_hit_point(&self) -> Option<Point<Pixels>> {
+        None
+    }
     fn on_close(&self, callback: Box<dyn FnOnce()>);
 
     /// Adds a platform view beneath the window's rendered content, hidden

@@ -7,6 +7,9 @@ use gpui::{
 use gpui_base::{A11yDisabledExt as _, LogicalStyledExt as _, TestSupportExt as _};
 use smallvec::SmallVec;
 
+/// QUILL: how much of the text's color a ripple on a row has.
+const ROW_RIPPLE: f32 = 0.11;
+
 #[derive(IntoElement)]
 pub(crate) struct MenuItemElement {
     id: ElementId,
@@ -231,7 +234,12 @@ impl RenderOnce for MenuItemElement {
                 // QUILL (glass effects): the lit row is glass in a glass menu, in
                 // upstream's danger colors for a destructive item.
                 let danger = self.danger;
-                this.when(danger, |this| this.text_color(cx.theme().danger))
+                // QUILL: a style may have the row show the press.
+                let ripple = cx.theme().shape.press.ripple(
+                    cx.theme().foreground.opacity(ROW_RIPPLE),
+                );
+                this.when_some(ripple, |this, ripple| this.press_ripple(ripple))
+                    .when(danger, |this| this.text_color(cx.theme().danger))
                     .when(self.lit_by_pointer, |this| {
                         this.hover(|this| crate::popover_glass::highlight_item(this, danger, cx))
                     })

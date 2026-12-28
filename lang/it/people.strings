@@ -22,7 +22,6 @@
 "qll_people_admin_actions_need_a_live" = "le azioni di amministrazione richiedono una connessione attiva (demo)";
 "qll_people_admin_demoted" = "Amministratore rimosso";
 "qll_people_admin_rights_updated" = "Diritti di amministrazione aggiornati";
-"qll_people_administrators" = "Amministratori";
 "qll_people_administrators_need_a_live_connection" = "Gli amministratori richiedono una connessione attiva (demo)";
 "qll_people_aggressive_anti_spam" = "Antispam aggressivo";
 "qll_people_all" = "Tutti";
@@ -355,7 +354,6 @@
 "qll_people_photo_update_requested" = "Aggiornamento della foto richiesto.";
 "qll_people_pick_a_chat_for_the" = "Scegli una chat per la community";
 "qll_people_pick_a_date_and_time" = "Scegli data e ora";
-"qll_people_pick_at_least_one_contact" = "Scegli almeno un contatto da aggiungere";
 "qll_people_pinned_2" = " · fissato";
 "qll_people_pinning_needs_a_live_connection" = "Per fissare serve una connessione attiva (demo)";
 "qll_people_posting_as" = "Pubblichi come {title}.";

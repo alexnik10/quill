@@ -71,7 +71,7 @@ impl QuillApp {
         cx.notify();
     }
 
-    pub(super) fn close_permissions_dialog(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::ui) fn close_permissions_dialog(&mut self, cx: &mut Context<Self>) {
         self.admin.permissions_dialog = None;
         cx.notify();
     }
@@ -409,12 +409,17 @@ impl QuillApp {
             .when(locked.is_some(), |this| {
                 this.child(Icon::new(IconName::Lock).size(px(14.)).text_color(muted))
             })
+            // Dimmed, not disabled: a disabled switch eats the click, and
+            // the row's click is what says why it is locked.
             .child(
-                Switch::new(SharedString::from(format!("{id}-switch")))
-                    .checked(on)
-                    .small()
-                    .tab_stop(false)
-                    .disabled(locked.is_some()),
+                div()
+                    .when(locked.is_some(), |this| this.opacity(0.5))
+                    .child(
+                        Switch::new(SharedString::from(format!("{id}-switch")))
+                            .checked(on)
+                            .small()
+                            .tab_stop(false),
+                    ),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.permissions_box_toggle(row, !on, cx);
@@ -526,7 +531,7 @@ impl QuillApp {
             cx,
         )
         .aria_selected(on)
-        .child(div().flex_1())
+        .child(div().min_w_0().flex_1())
         .child(
             Switch::new("permissions-boosters-switch")
                 .checked(on)
@@ -609,6 +614,7 @@ impl QuillApp {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_permissions_list(chat_id, tab, window, cx);
             }))
+            .test_support()
             .into_any_element()
     }
 }
@@ -616,7 +622,7 @@ impl QuillApp {
 crate::ui::shell::register_dialogs! {
     Permissions => DialogSpec::new(
         4400,
-        |app| app.admin.permissions_dialog.is_some(),
+        |app| app.admin.permissions_dialog.is_some() && app.admin.boxes_under_profile.is_none(),
         QuillApp::build_permissions_dialog,
     )
     .close(|app, _, cx| app.close_permissions_dialog(cx)),

@@ -3,13 +3,14 @@
 use super::*;
 
 /// A custom-emoji reaction's image inside a chip; its fallback emoji (or a
-/// blank disc) until the sticker resolves and downloads.
+/// blank disc) until the sticker resolves and downloads. Built again for each
+/// place it is drawn in.
 pub(super) fn custom_emoji_chip_glyph(
     id: i64,
     session: Option<&Session>,
     files: &quill::state::FileMap,
     media_roots: &[PathBuf],
-) -> AnyElement {
+) -> impl Fn() -> AnyElement + 'static {
     let size = super::reaction_chip_art::CUSTOM_SIDE;
     let sticker = session.and_then(|s| s.stickers.emoji.custom_emoji_stickers.lookup(id));
     let path = sticker
@@ -17,7 +18,8 @@ pub(super) fn custom_emoji_chip_glyph(
         .and_then(|file| files.get(&file.0))
         .and_then(|file| file.usable_path())
         .and_then(|path| sandboxed_display_path(path, media_roots));
-    match (path, sticker) {
+    let emoji = sticker.map(|item| item.emoji.clone());
+    move || match (&path, &emoji) {
         // Decoded at the drawn size: scaling the file's 100px down on the
         // GPU leaves hard, jagged edges.
         (Some(path), _) => img(super::super::image_budget::sized_image(
@@ -28,9 +30,7 @@ pub(super) fn custom_emoji_chip_glyph(
         .aspect_square()
         .object_fit(ObjectFit::Contain)
         .into_any_element(),
-        (None, Some(item)) if !item.emoji.is_empty() => {
-            div().child(item.emoji.clone()).into_any_element()
-        }
+        (None, Some(emoji)) if !emoji.is_empty() => div().child(emoji.clone()).into_any_element(),
         _ => div()
             .size(px(size))
             .rounded_full()

@@ -15,6 +15,7 @@ use gpui_kit::{AppContext, Bounds, Entity, Pixels, TestAppContext, VisualTestCon
 use quill::density::Density;
 use quill::ids::ChatId;
 use quill::settings_catalog::Page;
+use quill::style::classic;
 
 fn new_app(cx: &mut TestAppContext, height: f32) -> (Entity<QuillApp>, VisualTestContext) {
     // Saved to a scratch root, never the installed app's settings.
@@ -80,13 +81,13 @@ fn set_density(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, density: Den
 fn the_compact_switch_saves_the_density_and_the_app_follows_it(cx: &mut TestAppContext) {
     let _prefs = own_appearance_prefs("quill-density-switch");
     // Tall enough for the Appearance page down to the compact switch.
-    let (app, mut vcx) = new_app(cx, 1900.);
+    let (app, mut vcx) = new_app(cx, 2300.);
     let vcx = &mut vcx;
     let standard_row = bounds(vcx, chat_row(11)).size.height;
     assert_eq!(standard_row, declared(&app, vcx, 11));
     assert_eq!(
         bounds(vcx, "title-bar").size.height,
-        px(quill::density::STANDARD.title_bar)
+        px(classic(Density::Standard).title_bar_height)
     );
 
     app.update(vcx, |app, cx| app.open_settings(Some(Page::Appearance), cx));
@@ -97,12 +98,15 @@ fn the_compact_switch_saves_the_density_and_the_app_follows_it(cx: &mut TestAppC
     // Saved, and the kit draws the title bar (and keeps its overlays clear
     // of it) at the compact height.
     assert_eq!(QuillApp::load_appearance().density, Density::Compact);
-    let compact = quill::density::COMPACT;
+    let compact = classic(Density::Compact);
     assert_eq!(
         vcx.update(|_, cx| cx.theme().title_bar_height),
-        px(compact.title_bar)
+        px(compact.title_bar_height)
     );
-    assert_eq!(bounds(vcx, "title-bar").size.height, px(compact.title_bar));
+    assert_eq!(
+        bounds(vcx, "title-bar").size.height,
+        px(compact.title_bar_height)
+    );
 
     vcx.simulate_keystrokes("escape");
     frames(vcx);
@@ -121,7 +125,7 @@ fn the_compact_switch_saves_the_density_and_the_app_follows_it(cx: &mut TestAppC
     assert_eq!(bounds(vcx, chat_row(11)).size.height, standard_row);
     assert_eq!(
         bounds(vcx, "title-bar").size.height,
-        px(quill::density::STANDARD.title_bar)
+        px(classic(Density::Standard).title_bar_height)
     );
 }
 
@@ -233,16 +237,16 @@ fn the_header_fit_reckons_with_the_sizes_the_kit_draws(cx: &mut TestAppContext) 
     let vcx = &mut vcx;
     for density in [Density::Standard, Density::Compact] {
         set_density(&app, vcx, density);
-        let m = density.metrics();
+        let m = classic(density);
         // The window's left edge, the list's (inside the sidebar's inset),
         // and the menu button leading the header at the same inset.
         let window = bounds(vcx, "title-bar");
         let list = app.read_with(vcx, |app, _| app.chat_list.scroll.bounds());
         let menu = bounds(vcx, "main-menu");
-        assert_eq!(menu.size.width, px(m.icon_button), "{density:?}");
+        assert_eq!(menu.size.width, px(m.controls.icon_button()), "{density:?}");
         assert_eq!(
             list.left() - window.left(),
-            px(m.sidebar_inset_x),
+            px(m.sidebar_side_padding),
             "{density:?}"
         );
         assert_eq!(menu.left(), list.left(), "{density:?}");

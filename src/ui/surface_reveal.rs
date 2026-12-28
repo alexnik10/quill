@@ -22,7 +22,7 @@
 
 use super::motion::{
     BAR_ENTER_DURATION, BAR_EXIT_DURATION, Glide, ease_out_circ, ease_out_cubic, elapsed_since,
-    progress, ui_motion_enabled,
+    progress, short, ui_motion_enabled,
 };
 use gpui_kit::*;
 use quill::clock::Instant;
@@ -165,10 +165,9 @@ impl<T: Clone + PartialEq> Presence<T> {
             }
         }
         let value = self.last.clone()?;
-        let swap = self
-            .swap
-            .as_ref()
-            .map_or(1., |swap| progress(elapsed_since(swap.since, now), SWAP));
+        let swap = self.swap.as_ref().map_or(1., |swap| {
+            progress(elapsed_since(swap.since, now), short(SWAP))
+        });
         if swap >= 1. {
             self.swap = None;
         }
@@ -187,7 +186,7 @@ impl<T: Clone + PartialEq> Presence<T> {
             || self
                 .swap
                 .as_ref()
-                .is_some_and(|swap| elapsed_since(swap.since, now) < SWAP)
+                .is_some_and(|swap| elapsed_since(swap.since, now) < short(SWAP))
     }
 
     /// Inspects the currently retained value without mutating state.
@@ -243,7 +242,7 @@ pub(crate) struct Surfaces {
     pub(crate) topic_info_card: std::cell::RefCell<Presence<()>>,
     pub(crate) thread_info_card: std::cell::RefCell<Presence<()>>,
     pub(crate) update_banner: std::cell::RefCell<Presence<()>>,
-    pub(crate) connection_banner: std::cell::RefCell<Presence<quill::state::ConnectionIndicator>>,
+    pub(crate) connection_pill: std::cell::RefCell<Presence<quill::state::ConnectionIndicator>>,
     pub(crate) media_panel: Presence<super::media_panel::PanelTab>,
     /// The "@", heart and poll corner buttons, by `UnreadJumpKind`.
     pub(crate) corners: std::cell::RefCell<[Presence<i32>; 3]>,
@@ -259,7 +258,6 @@ pub(crate) struct Surfaces {
     pub(crate) topic_info_card_size: Measured,
     pub(crate) thread_info_card_size: Measured,
     pub(crate) update_banner_size: Measured,
-    pub(crate) connection_banner_size: Measured,
     pub(crate) media_panel_size: Measured,
 }
 
@@ -292,7 +290,7 @@ impl Surfaces {
                 now,
             )),
             update_banner: std::cell::RefCell::new(Presence::new(SLIDE, EXIT, ease_out_cubic, now)),
-            connection_banner: std::cell::RefCell::new(Presence::new(
+            connection_pill: std::cell::RefCell::new(Presence::new(
                 SLIDE,
                 EXIT,
                 ease_out_cubic,
@@ -315,7 +313,6 @@ impl Surfaces {
             topic_info_card_size: Measured::default(),
             thread_info_card_size: Measured::default(),
             update_banner_size: Measured::default(),
-            connection_banner_size: Measured::default(),
             media_panel_size: Measured::default(),
         }
     }

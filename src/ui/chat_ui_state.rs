@@ -155,6 +155,9 @@ pub(crate) struct ChatUi {
     pub(super) rich: super::rich_draft::RichComposer,
     /// The composer's "send as" identity list is open.
     pub(super) send_as_open: bool,
+    /// The list of the emoji packs a message of this chat uses, by set id
+    /// (`ui/emoji_packs_box.rs`), while it is open.
+    pub(super) emoji_packs: Option<Vec<i64>>,
     /// Messages of this chat whose fact-check block is expanded (tdesktop
     /// `Factcheck::expanded`, held by the view's own message element): each
     /// window has its own, and a chat change starts them collapsed.
@@ -228,6 +231,8 @@ pub(crate) struct ChatUi {
     /// `StopPollWarn` / `StopQuizWarn`: nobody can vote afterwards and
     /// the action can't be undone.
     pub(super) pending_stop_poll: Option<(ChatId, MessageId, bool)>,
+    /// The upload the "cancel this upload?" box asks about.
+    pub(super) cancel_upload: Option<crate::ui::message_media::UploadTarget>,
     /// What keyboard selection and the screen reader's focus rest on in
     /// this chat: a row (Ctrl+Space, Up / Down) or the unread bar. One
     /// value of the chat, so another chat starts with none.
@@ -296,7 +301,7 @@ impl ChatUi {
         if self
             .schedule_picker
             .as_ref()
-            .is_some_and(|picker| picker.target != super::scheduled::ScheduleTarget::Share)
+            .is_some_and(|picker| !picker.target.in_box())
         {
             self.schedule_picker = None;
         }
@@ -306,7 +311,7 @@ impl ChatUi {
     pub(super) fn schedule_popup_shown(&self) -> bool {
         self.schedule_picker
             .as_ref()
-            .is_some_and(|picker| picker.target != super::scheduled::ScheduleTarget::Share)
+            .is_some_and(|picker| !picker.target.in_box())
     }
 
     /// A fresh value for `chat`.
@@ -417,7 +422,28 @@ impl ChatUi {
     pub(super) fn edit_sending(&self) -> Option<quill::ids::RequestId> {
         match self.edit_mode.as_ref()?.stage {
             EditStage::Sending { request, .. } => Some(request),
-            EditStage::Editing | EditStage::ConfirmingCancel | EditStage::Waiting { .. } => None,
+            EditStage::Editing
+            | EditStage::ConfirmingCancel
+            | EditStage::Waiting { .. }
+            | EditStage::Deleting { .. } => None,
+        }
+    }
+
+    /// The delete of the edited message that is out.
+    pub(super) fn edit_deleting(&self) -> Option<quill::ids::RequestId> {
+        match self.edit_mode.as_ref()?.stage {
+            EditStage::Deleting { request } => Some(request),
+            EditStage::Editing
+            | EditStage::ConfirmingCancel
+            | EditStage::Waiting { .. }
+            | EditStage::Sending { .. } => None,
+        }
+    }
+
+    /// The edited message is being deleted as `request`.
+    pub(super) fn mark_edit_deleting(&mut self, request: quill::ids::RequestId) {
+        if let Some(mode) = self.edit_mode.as_mut() {
+            mode.stage = EditStage::Deleting { request };
         }
     }
 
@@ -425,7 +451,10 @@ impl ChatUi {
     pub(super) fn sent_edit(&self) -> Option<&ComposerEdit> {
         match &self.edit_mode.as_ref()?.stage {
             EditStage::Sending { sent, .. } => Some(&sent.edit),
-            EditStage::Editing | EditStage::ConfirmingCancel | EditStage::Waiting { .. } => None,
+            EditStage::Editing
+            | EditStage::ConfirmingCancel
+            | EditStage::Waiting { .. }
+            | EditStage::Deleting { .. } => None,
         }
     }
 
@@ -433,7 +462,10 @@ impl ChatUi {
     pub(super) fn save_waits_for(&self) -> Option<&quill::composer::RenderToken> {
         match &self.edit_mode.as_ref()?.stage {
             EditStage::Waiting { read, .. } => Some(read.token()),
-            EditStage::Editing | EditStage::ConfirmingCancel | EditStage::Sending { .. } => None,
+            EditStage::Editing
+            | EditStage::ConfirmingCancel
+            | EditStage::Sending { .. }
+            | EditStage::Deleting { .. } => None,
         }
     }
 
@@ -514,7 +546,7 @@ impl ChatUi {
         if let Some(mode) = self.edit_mode.as_mut()
             && matches!(
                 mode.stage,
-                EditStage::Sending { .. } | EditStage::Waiting { .. }
+                EditStage::Sending { .. } | EditStage::Waiting { .. } | EditStage::Deleting { .. }
             )
         {
             mode.stage = EditStage::Editing;
@@ -742,6 +774,13 @@ impl QuillApp {
             self.cancel_recording_here(cx);
         }
         self.profile_modal_leaves_chat(cx);
+        self.forget_topic_scroll();
+    }
+
+    /// Another chat's topic list and tabs start at the top.
+    fn forget_topic_scroll(&mut self) {
+        self.history.topic_list = Default::default();
+        self.history.subsection_tabs = Default::default();
     }
 
     /// The one writer of the value in place: the visit it ends takes with
@@ -845,6 +884,7 @@ impl QuillApp {
     /// The view in place shows no chat any more (`leave_open_chat`).
     pub(super) fn leave_chat_ui(&mut self, cx: &mut Context<Self>) {
         self.replace_chat_ui(ChatUi::for_chat(None), cx);
+        self.forget_topic_scroll();
     }
 
     /// Frame upkeep: the value follows the chat and topic the view shows,

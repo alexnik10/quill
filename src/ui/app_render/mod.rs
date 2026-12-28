@@ -14,15 +14,13 @@ use super::command_shortcuts::CommandActions;
 use super::main_title_bar::{main_title_bar, menu_bar_peek_strip};
 use super::window_actions::WindowActions;
 use crate::ui::dismiss_layer::DismissLayer;
-use gpui_kit::component::alert::Alert;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use quill::agent::ui_driver::guard::{self, HardSurface};
 use quill::auth::{AuthAction, view_for};
 use quill::ids::ChatId;
-use quill::lang::{keys, tr};
-use quill::state::{ConnectionIndicator, connection_indicator};
+use quill::state::connection_indicator;
 impl QuillApp {
     fn update_banner_slot(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let open = matches!(
@@ -47,64 +45,6 @@ impl QuillApp {
             drawn.shown,
             self.frame.surfaces.update_banner_size.height.clone(),
             px(36.),
-            px(0.),
-            super::surface_reveal::Attached::Top,
-        ))
-    }
-
-    fn connection_banner_slot(
-        &self,
-        connection: Option<ConnectionIndicator>,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let now = super::surface_reveal::now_in(cx);
-        let animate = super::surface_reveal::animate(cx);
-        let (drawn, moving) = {
-            let Ok(mut presence) = self.frame.surfaces.connection_banner.try_borrow_mut() else {
-                return None;
-            };
-            let drawn = presence.follow(connection, 0, animate, now);
-            (drawn, presence.moving(now))
-        };
-        if moving {
-            self.request_animation_tick(60, cx);
-        }
-        let drawn = drawn?;
-        let content = match drawn.value {
-            ConnectionIndicator::Offline => {
-                Alert::warning("connection-indicator", tr(keys::Q_MISC_WAITING_FOR_NETWORK))
-                    .banner()
-                    .into_any_element()
-            }
-            ConnectionIndicator::Transitioning(label) => div()
-                .w_full()
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap(px(6.))
-                .py(px(4.))
-                // tdesktop's connecting widget spins
-                // (`Window::ConnectionState`).
-                .child(
-                    gpui_kit::component::spinner::Spinner::new()
-                        .xsmall()
-                        .color(cx.theme().muted_foreground),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(label),
-                )
-                .child(self.proxy_strip_link(cx))
-                .into_any_element(),
-        };
-        Some(super::surface_reveal::slide_open(
-            content,
-            drawn.shown,
-            self.frame.surfaces.connection_banner_size.height.clone(),
-            px(32.),
             px(0.),
             super::surface_reveal::Attached::Top,
         ))
@@ -181,6 +121,8 @@ impl Render for QuillApp {
         let history_drawn = self.slices.window.history_drawn();
         self.players.inline_videos.set_scale(window.scale_factor());
         self.widgets.scales.insert(None, window.scale_factor());
+        // First: what follows asks whether the viewer still covers.
+        self.follow_viewer_cover(cx);
         self.widgets_frame_start(None, cx);
         // Picture-in-Picture outlives neither its message, the account
         // nor an unlocked app.
@@ -202,17 +144,10 @@ impl Render for QuillApp {
         self.sync_userpic_videos(active, window.scale_factor(), history_drawn);
         self.viewer_follow_window_fullscreen(window);
         self.frame.media_roots_frame.set(None);
-        let opening = self
-            .viewer
-            .state
-            .is_open()
-            .then_some(self.viewer.state.opened().get());
-        let cover = self.frame.viewer_cover.get();
-        self.frame
-            .viewer_cover
-            .set(cover.follow(opening, cx.background_executor().now()));
         // Spoiler specks painted last frame keep drifting.
-        if super::spoiler_fx::take_text_painted(window) || super::spoiler_fx::revealing() {
+        if super::spoiler_fx::take_text_painted(window) && self.specks_in_sight(cx)
+            || super::spoiler_fx::revealing()
+        {
             self.request_animation_tick(30, cx);
         }
         let status_toast = self.status_toast_in(None, cx);
@@ -240,6 +175,8 @@ impl Render for QuillApp {
             .session()
             .map(|session| session.connection)
             .and_then(connection_indicator);
+        // Before the page is built: the chat header reads it too.
+        let connection_lost = self.follow_outage(connection.is_some(), cx);
         // A focus left on something no longer drawn comes back where the
         // root's actions reach it: Settings while open, else the chat's
         // composer, else the chat list.
@@ -254,6 +191,10 @@ impl Render for QuillApp {
                 ])
                 .collect()
         });
+        // Everything up to the viewer's layer is behind it.
+        self.frame
+            .building
+            .set(super::media_viewer::Stacking::Behind);
         let root = div()
             .flex()
             .flex_col()
@@ -380,10 +321,9 @@ impl Render for QuillApp {
                     cx.propagate();
                 }
             }))
+            // Not propagated even when nothing switches: the key would type.
             .on_action(cx.listener(|this, action: &ShowAccount, window, cx| {
-                if !this.show_account_by_key(action.index, window, cx) {
-                    cx.propagate();
-                }
+                this.show_account_by_key(action.index, window, cx);
             }))
             .on_action(cx.listener(|this, _: &OpenSavedMessages, window, cx| {
                 if !this.open_saved_by_key(window, cx) {
@@ -477,50 +417,61 @@ impl Render for QuillApp {
             .children(self.live_share_strip(cx))
             .children(self.unconfirmed_login_banner(cx))
             .children(self.update_banner_slot(cx))
-            // Slice parity:platform-offline-indicator — slim connection
-            // strip below the title bar, sliding open and shut smoothly.
-            .children(self.connection_banner_slot(connection, cx))
-            .when(
-                self.pane_mode() == super::app::PaneMode::Connecting && !self.shows_disk_screen(),
-                |this| {
-                    // Sign-in replaces the chat layout until the account is
-                    // ready; the first-run onboarding comes before it.
-                    let page = match self.first_run_view(cx) {
-                        Some(first_run) => first_run,
-                        None => self.onboarding(
-                            &auth,
-                            show_phone,
-                            show_code,
-                            show_password,
-                            show_qr,
-                            cx,
-                        ),
-                    };
-                    this.child(div().flex_1().min_h_0().child(page))
-                },
-            )
-            .when(
-                self.pane_mode() != super::app::PaneMode::Connecting,
-                |this| {
-                    // The onboarding replayed from Settings takes the
-                    // signed-in layout's place until it is finished.
-                    match self.first_run_view(cx) {
-                        Some(first_run) => this.child(div().flex_1().min_h_0().child(first_run)),
-                        // Settings covers the chat list and the chat.
-                        None if self.settings.open() => {
-                            this.child(self.settings_window(window, cx))
-                        }
-                        None => this.child(self.shell_columns(
-                            &auth,
-                            show_phone,
-                            show_code,
-                            show_password,
-                            show_qr,
-                            window,
-                            cx,
-                        )),
-                    }
-                },
+            // The page under the bars, with the connection pill over its
+            // lower left corner (`connection_pill`).
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .when(
+                        self.pane_mode() == super::app::PaneMode::Connecting
+                            && !self.shows_disk_screen(),
+                        |this| {
+                            // Sign-in replaces the chat layout until the account is
+                            // ready; the first-run onboarding comes before it.
+                            let page = match self.first_run_view(cx) {
+                                Some(first_run) => first_run,
+                                None => self.onboarding(
+                                    &auth,
+                                    show_phone,
+                                    show_code,
+                                    show_password,
+                                    show_qr,
+                                    cx,
+                                ),
+                            };
+                            this.child(div().flex_1().min_h_0().child(page))
+                        },
+                    )
+                    .when(
+                        self.pane_mode() != super::app::PaneMode::Connecting,
+                        |this| {
+                            // The onboarding replayed from Settings takes the
+                            // signed-in layout's place until it is finished.
+                            match self.first_run_view(cx) {
+                                Some(first_run) => {
+                                    this.child(div().flex_1().min_h_0().child(first_run))
+                                }
+                                // Settings covers the chat list and the chat.
+                                None if self.settings.open() => {
+                                    this.child(self.settings_window(window, cx))
+                                }
+                                None => this.child(self.shell_columns(
+                                    &auth,
+                                    show_phone,
+                                    show_code,
+                                    show_password,
+                                    show_qr,
+                                    window,
+                                    cx,
+                                )),
+                            }
+                        },
+                    )
+                    .children(self.connection_pill(connection, connection_lost, cx)),
             )
             // Screenshot demos keep their caption as a fixed footer line
             // (`QUILL_DEMO_HIDE_STATUS=1` hides it, for recordings). The
@@ -563,7 +514,11 @@ impl Render for QuillApp {
             // The Instant View reader.
             .when_some(self.instant_view_overlay(cx), |this, overlay| {
                 this.child(overlay)
-            })
+            });
+        self.frame
+            .building
+            .set(super::media_viewer::Stacking::Front);
+        let root = root
             .when(self.viewer.state.is_open(), |this| {
                 this.child(self.media_viewer_overlay(window, cx))
             })
@@ -732,11 +687,32 @@ impl QuillApp {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    fn title_bar_search_tab_stop(&self, search_open: bool) -> bool {
+        if search_open {
+            return false;
+        }
+        if self.list_is_pictures() {
+            return true;
+        }
+        let layout = self.shell_layout();
+        let empty_drawer =
+            layout.drawer() && self.session().is_none_or(|s| s.open_chat_id().is_none());
+        layout.list.is_none()
+            || (layout.list_column_hidden()
+                && !empty_drawer
+                && self.frame.sidebar.pointer() == super::sidebar_reveal::Peek::Off)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn main_title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let search_open = self.search_is_open();
         main_title_bar(
             self.pane_mode(),
             self.control_size(),
-            self.search_is_open(),
+            super::main_title_bar::TitleBarSearch {
+                open: search_open,
+                tab_stop: self.title_bar_search_tab_stop(search_open),
+            },
             self.title_bar_update_button(cx),
             // kit Phase 7: the in-window menu bar on Linux/Windows leads
             // the title row (macOS uses the native menu bar installed by

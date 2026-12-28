@@ -106,6 +106,14 @@ pub(in crate::ui) fn suggested_post_block(
     )
 }
 
+/// Whether [`suggestion_buttons`] shows any.
+pub(in crate::ui) fn has_suggestion_buttons(message: &HistoryMessage) -> bool {
+    message
+        .extras
+        .suggested_post
+        .is_some_and(|info| SuggestionButtons::for_info(&info).any())
+}
+
 /// The decision buttons as inline keyboard rows, styled like a bot's
 /// buttons: [Decline | Accept] then [Suggest Changes]; [Decline] alone
 /// when that's all the viewer may do. `inline_keyboard` places them after

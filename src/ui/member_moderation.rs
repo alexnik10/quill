@@ -8,11 +8,12 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::dialogs::{AdminDialog, AdminDialogKind, GroupConfirmAction};
+use super::dialogs::{AdminDialog, AdminDialogKind, GroupConfirmAction, LeaveGroupEdit};
 use super::shell::DialogKind;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::*;
+use quill::earn::{EarnPanel, EarnPeer};
 use quill::ids::ChatId;
 use quill::lang::{keys, tr};
 use quill::moderation::{
@@ -162,12 +163,10 @@ impl QuillApp {
     ) {
         match action {
             MemberAction::Mention => {
-                self.leave_member_dialog(window, cx);
-                self.mention_member(user_id, window, cx);
+                self.leave_group_edit(LeaveGroupEdit::Mention { user_id }, window, cx);
             }
             MemberAction::SearchMessages => {
-                self.leave_member_dialog(window, cx);
-                self.search_messages_from(user_id, window, cx);
+                self.leave_group_edit(LeaveGroupEdit::SearchMessages { user_id }, window, cx);
             }
             MemberAction::EditTag => {
                 self.open_custom_title_dialog(chat_id, user_id, tag, window, cx)
@@ -200,6 +199,120 @@ impl QuillApp {
         }
     }
 
+    /// Close every management box, for an action that goes to the chat or a
+    /// profile: "Edit group" or Permissions underneath would still cover it
+    /// (tdesktop `Ui::hideLayer`).
+    pub(super) fn leave_management_boxes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_member_dialog(window, cx);
+        self.close_permissions_dialog(cx);
+        self.close_group_settings_dialog(cx);
+        self.close_group_edit_box(cx);
+        for kind in [
+            DialogKind::Permissions,
+            DialogKind::GroupSettings,
+            DialogKind::GroupEditBox,
+        ] {
+            self.close_kit_dialog_if_done(kind, window, cx);
+        }
+    }
+
+    /// Take `then`, which closes "Edit group": unsaved changes are asked
+    /// about first, never dropped without a word.
+    pub(super) fn leave_group_edit(
+        &mut self,
+        then: LeaveGroupEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.group_edit_box_unsaved(cx) {
+            self.open_group_confirm(GroupConfirmAction::DiscardGroupEdit(then), cx);
+        } else {
+            self.finish_leaving_group_edit(then, window, cx);
+        }
+    }
+
+    pub(super) fn finish_leaving_group_edit(
+        &mut self,
+        then: LeaveGroupEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.leave_management_boxes(window, cx);
+        match then {
+            LeaveGroupEdit::Mention { user_id } => self.mention_member(user_id, window, cx),
+            LeaveGroupEdit::SearchMessages { user_id } => {
+                self.search_messages_from(user_id, window, cx)
+            }
+            LeaveGroupEdit::Affiliate { chat_id } => self.open_earn(
+                EarnPanel::Join {
+                    peer: EarnPeer::Chat(chat_id.0),
+                },
+                window,
+                cx,
+            ),
+            LeaveGroupEdit::Community { community_id } => self.open_info_panel_target(
+                quill::state::InfoPanelTarget::Community(community_id),
+                window,
+                cx,
+            ),
+        }
+    }
+
+    /// A basic group that became a supergroup elsewhere is dead: its boxes
+    /// close (tdesktop closes them on migration).
+    pub(super) fn dead_group_boxes_upkeep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(session) = self.session() else {
+            return;
+        };
+        let dead = [
+            self.admin.group_edit_box.as_ref().map(|edit| edit.chat_id),
+            self.admin
+                .member_dialog
+                .as_ref()
+                .map(|dialog| dialog.chat_id),
+            self.admin
+                .group_settings_dialog
+                .as_ref()
+                .map(|dialog| dialog.chat_id),
+            self.admin
+                .permissions_dialog
+                .as_ref()
+                .map(|dialog| dialog.chat_id),
+            self.admin
+                .admin_dialog
+                .as_ref()
+                .map(|dialog| dialog.chat_id),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|chat| session.basic_group_is_deactivated(chat));
+        if dead {
+            self.close_admin_dialog(cx);
+            self.leave_management_boxes(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The profile over the boxes is gone: they show again. When it led to
+    /// another chat, boxes with nothing unsaved close instead of covering it.
+    pub(super) fn boxes_under_profile_upkeep(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.profile_modal_active() {
+            return;
+        }
+        let Some(under) = self.admin.boxes_under_profile.take() else {
+            return;
+        };
+        let selected = self.session().and_then(|session| session.open_chat_id());
+        if selected != under.selected && !self.group_edit_box_unsaved(cx) {
+            self.leave_management_boxes(window, cx);
+        }
+        cx.notify();
+    }
+
     /// Close the member dialog so what the action opens is not hidden
     /// behind it.
     fn leave_member_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -209,13 +322,7 @@ impl QuillApp {
 
     /// "Add to group" for a removed user (tdesktop `unkickParticipant`).
     fn add_removed_member(&mut self, chat_id: ChatId, user_id: i64, cx: &mut Context<Self>) {
-        let note = match self.live.as_mut() {
-            Some(live) => match live.driver.add_chat_members(chat_id, &[user_id]) {
-                Ok(_) => StatusNote::silent(tr(keys::Q_PEOPLE_ADDING_MEMBERS)),
-                Err(_) => StatusNote::error(tr(keys::Q_PEOPLE_COULD_NOT_ADD_MEMBERS)),
-            },
-            None => StatusNote::info(tr(keys::Q_PEOPLE_MEMBER_ACTIONS_NEED_A_LIVE)),
-        };
+        let (note, _) = self.add_members(chat_id, &[user_id]);
         // The member page is fetched again when the request answers
         // (the lists go `Stale`), not before the change applies.
         self.set_note(note);

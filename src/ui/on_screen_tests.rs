@@ -278,7 +278,7 @@ fn the_search_farewell_closes_a_chat_search_still_typing(cx: &mut TestAppContext
     app.update(&mut vcx, |app, _| {
         let session = app.demo_session.as_mut().expect("a demo session");
         let search = &mut session.search.chat_search;
-        search.open_for(quill::ids::ChatId(11));
+        search.open_for(quill::ids::ChatId(11), quill::ids::TopicId::None);
         search.begin_query("hello");
         assert_eq!(
             search.status(),

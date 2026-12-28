@@ -787,7 +787,7 @@ impl QuillApp {
             );
         }
         row = row
-            .child(div().flex_1())
+            .child(div().min_w_0().flex_1())
             .child(Switch::new(("earn-ads-off", 1u64)).checked(off).small())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !off && !lock_known {

@@ -15,6 +15,9 @@ pub(in crate::ui) struct SendOptionsState {
     kind: quill::schedule::ScheduleKind,
     pub(in crate::ui) has_ai_chat_style: bool,
     pub(in crate::ui) ai_compose_available: bool,
+    /// "Send when online" stands in the menu (tdesktop
+    /// `SendMenu::Type::ScheduledToUser`).
+    pub(in crate::ui) when_online: bool,
 }
 
 impl QuillApp {
@@ -42,7 +45,11 @@ impl QuillApp {
         let send = self.pending_send();
         SendOptions {
             disable_notification: self.composer_effective_silent() || once.silent,
-            scheduling: send.scheduling,
+            scheduling: if once.when_online {
+                ComposerScheduling::SendWhenOnline
+            } else {
+                send.scheduling
+            },
             link_preview_disabled: send.preview.disabled,
             link_preview_above_text: send.preview.above_text,
             link_preview_media: send.preview.media,
@@ -170,97 +177,99 @@ impl QuillApp {
     /// `textEntities` (`parse_format_markup`).
     pub(in crate::ui) fn format_menu_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let owner = cx.entity().downgrade();
-        Button::new("composer-format-menu")
-            .icon(IconName::ALargeSmall)
-            .ghost()
-            .tooltip(tr(keys::Q_CHAT_FORMATTING))
-            .accessibility_label(tr(keys::Q_CHAT_FORMATTING))
-            .on_click(|event, window, cx| {
-                if matches!(event, ClickEvent::Keyboard(_)) {
-                    window.dispatch_action(
-                        Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
-                        cx,
-                    );
-                }
-            })
-            .dropdown_menu(move |mut menu, _, _| {
-                // The shortcut is shown next to each item through its
-                // action's key binding; the click handler applies the
-                // format directly because focus is on the menu, not the
-                // composer, when it fires.
-                let entries: [(&str, FormatAction, Option<Box<dyn Action>>); 9] = [
-                    (
-                        tr(keys::Q_CHAT_BOLD),
-                        FormatAction::Bold,
-                        Some(Box::new(FormatBold)),
-                    ),
-                    (
-                        tr(keys::Q_CHAT_ITALIC),
-                        FormatAction::Italic,
-                        Some(Box::new(FormatItalic)),
-                    ),
-                    (
-                        tr(keys::Q_CHAT_UNDERLINE),
-                        FormatAction::Underline,
-                        Some(Box::new(FormatUnderline)),
-                    ),
-                    (
-                        tr(keys::Q_CHAT_STRIKETHROUGH),
-                        FormatAction::Strikethrough,
-                        Some(Box::new(FormatStrikethrough)),
-                    ),
-                    (
-                        tr(keys::Q_CHAT_INLINE_CODE),
-                        FormatAction::Code,
-                        Some(Box::new(FormatMonospace)),
-                    ),
-                    (tr(keys::Q_CHAT_CODE_BLOCK), FormatAction::Pre, None),
-                    (
-                        tr(keys::MENU_FORMATTING_SPOILER),
-                        FormatAction::Spoiler,
-                        Some(Box::new(FormatSpoiler)),
-                    ),
-                    (
-                        tr(keys::Q_CHAT_BLOCK_QUOTE),
-                        FormatAction::BlockQuote,
-                        Some(Box::new(FormatBlockQuote)),
-                    ),
-                    (
-                        tr(keys::Q_CHAT_INSERT_LINK),
-                        FormatAction::Link(String::new()),
-                        None,
-                    ),
-                ];
-                for (name, action, shortcut) in entries {
-                    let owner = owner.clone();
-                    let mut item = PopupMenuItem::new(name).on_click(move |_, window, cx| {
-                        let _ = owner.update(cx, |this, cx| {
-                            if matches!(action, FormatAction::Link(_))
-                                && !this.composer.read(cx).selected_range().is_empty()
-                            {
-                                // With selected text, ask for the address
-                                // (Cmd/Ctrl+K); without, insert `[]()`.
-                                this.open_composer_link_dialog(window, cx);
-                                return;
-                            }
-                            this.apply_composer_format(action.clone(), window, cx)
-                        });
-                    });
-                    if let Some(shortcut) = shortcut {
-                        item = item.action(shortcut);
-                    }
-                    menu = menu.item(item);
-                }
+        crate::ui::chrome::bars::field_button(
+            Button::new("composer-format-menu"),
+            self.shape().composer_button(),
+        )
+        .icon(IconName::ALargeSmall)
+        .ghost()
+        .tooltip(tr(keys::Q_CHAT_FORMATTING))
+        .accessibility_label(tr(keys::Q_CHAT_FORMATTING))
+        .on_click(|event, window, cx| {
+            if matches!(event, ClickEvent::Keyboard(_)) {
+                window.dispatch_action(
+                    Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
+                    cx,
+                );
+            }
+        })
+        .dropdown_menu(move |mut menu, _, _| {
+            // The shortcut is shown next to each item through its
+            // action's key binding; the click handler applies the
+            // format directly because focus is on the menu, not the
+            // composer, when it fires.
+            let entries: [(&str, FormatAction, Option<Box<dyn Action>>); 9] = [
+                (
+                    tr(keys::Q_CHAT_BOLD),
+                    FormatAction::Bold,
+                    Some(Box::new(FormatBold)),
+                ),
+                (
+                    tr(keys::Q_CHAT_ITALIC),
+                    FormatAction::Italic,
+                    Some(Box::new(FormatItalic)),
+                ),
+                (
+                    tr(keys::Q_CHAT_UNDERLINE),
+                    FormatAction::Underline,
+                    Some(Box::new(FormatUnderline)),
+                ),
+                (
+                    tr(keys::Q_CHAT_STRIKETHROUGH),
+                    FormatAction::Strikethrough,
+                    Some(Box::new(FormatStrikethrough)),
+                ),
+                (
+                    tr(keys::Q_CHAT_INLINE_CODE),
+                    FormatAction::Code,
+                    Some(Box::new(FormatMonospace)),
+                ),
+                (tr(keys::Q_CHAT_CODE_BLOCK), FormatAction::Pre, None),
+                (
+                    tr(keys::MENU_FORMATTING_SPOILER),
+                    FormatAction::Spoiler,
+                    Some(Box::new(FormatSpoiler)),
+                ),
+                (
+                    tr(keys::Q_CHAT_BLOCK_QUOTE),
+                    FormatAction::BlockQuote,
+                    Some(Box::new(FormatBlockQuote)),
+                ),
+                (
+                    tr(keys::Q_CHAT_INSERT_LINK),
+                    FormatAction::Link(String::new()),
+                    None,
+                ),
+            ];
+            for (name, action, shortcut) in entries {
                 let owner = owner.clone();
-                menu.separator().item(
-                    PopupMenuItem::new(tr(keys::Q_CHAT_CLEAR_FORMATTING))
-                        .action(Box::new(FormatClear))
-                        .on_click(move |_, window, cx| {
-                            let _ =
-                                owner.update(cx, |this, cx| this.clear_composer_format(window, cx));
-                        }),
-                )
-            })
+                let mut item = PopupMenuItem::new(name).on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        if matches!(action, FormatAction::Link(_))
+                            && !this.composer.read(cx).selected_range().is_empty()
+                        {
+                            // With selected text, ask for the address
+                            // (Cmd/Ctrl+K); without, insert `[]()`.
+                            this.open_composer_link_dialog(window, cx);
+                            return;
+                        }
+                        this.apply_composer_format(action.clone(), window, cx)
+                    });
+                });
+                if let Some(shortcut) = shortcut {
+                    item = item.action(shortcut);
+                }
+                menu = menu.item(item);
+            }
+            let owner = owner.clone();
+            menu.separator().item(
+                PopupMenuItem::new(tr(keys::Q_CHAT_CLEAR_FORMATTING))
+                    .action(Box::new(FormatClear))
+                    .on_click(move |_, window, cx| {
+                        let _ = owner.update(cx, |this, cx| this.clear_composer_format(window, cx));
+                    }),
+            )
+        })
     }
 
     /// What the send options menu shows: silent, previews off, scheduled
@@ -289,6 +298,7 @@ impl QuillApp {
             preview_off: self.pending_send().preview.disabled,
             scheduled: !matches!(self.pending_send().scheduling, ComposerScheduling::None),
             can_schedule: self.open_chat_takes_scheduled(),
+            when_online: self.can_send_when_online(),
             kind: self.schedule_kind(),
             has_ai_chat_style,
             ai_compose_available,
@@ -308,12 +318,14 @@ impl QuillApp {
             preview_off,
             scheduled,
             can_schedule,
+            when_online,
             kind,
             has_ai_chat_style,
             ai_compose_available,
         } = state;
         let toggle_silent = owner.clone();
         let schedule = owner.clone();
+        let online = owner.clone();
         let toggle_preview = owner.clone();
         let turn_off_ai = owner.clone();
         let open_ai = owner;
@@ -340,6 +352,15 @@ impl QuillApp {
                     });
                 },
             ));
+        }
+        if can_schedule && when_online {
+            menu = menu.item(
+                PopupMenuItem::new(tr(keys::SCHEDULED_SEND_UNTIL_ONLINE)).on_click(
+                    move |_, window, cx| {
+                        let _ = online.update(cx, |this, cx| this.send_when_online(window, cx));
+                    },
+                ),
+            );
         }
         menu = menu.item(
             PopupMenuItem::new(tr(keys::Q_CHAT_LINK_PREVIEW))

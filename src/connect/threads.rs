@@ -220,12 +220,14 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Ok(None);
         };
         if thread.thread_id == 0
+            || thread.status == ThreadStatus::RootGone
             || thread.history.loaded_complete()
             || thread.history.older == OlderEnd::Failed
         {
             return Ok(None);
         }
         let (origin_chat, origin_message) = (thread.origin_chat_id, thread.origin_message_id);
+        let (chat, root) = thread.history_target();
         let first_page = !thread.has_reply_rows() && thread.history.next_from_message_id.0 == 0;
         let (from, offset) = match thread.unread_anchor {
             Some(anchor) if first_page => (anchor, -(THREAD_PAGE / 2)),
@@ -244,8 +246,8 @@ impl<S: JsonSender> ConnectDriver<S> {
         let extra = self.session.request(purpose, Some(origin_chat));
         if let Err(err) = self.sender.send_json(&get_message_thread_history(
             extra,
-            origin_chat,
-            origin_message,
+            chat,
+            root,
             from,
             offset,
             THREAD_PAGE,
@@ -279,6 +281,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Ok(None);
         };
         let (origin_chat, origin_message) = (thread.origin_chat_id, thread.origin_message_id);
+        let (chat, root) = thread.history_target();
         let purpose = RequestPurpose::Threads(ThreadsPurpose::GetMessageThreadHistoryNewer {
             message_id: origin_message.0,
         });
@@ -292,8 +295,8 @@ impl<S: JsonSender> ConnectDriver<S> {
         let extra = self.session.request(purpose, Some(origin_chat));
         if let Err(err) = self.sender.send_json(&get_message_thread_history(
             extra,
-            origin_chat,
-            origin_message,
+            chat,
+            root,
             from,
             -(THREAD_PAGE - 1),
             THREAD_PAGE,

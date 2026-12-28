@@ -1,19 +1,19 @@
 //! The colours of a chat row, chosen once from whether it is the open
-//! chat's row and how the layout draws that row (`SelectedRow`): Classic's
+//! chat's row and how the layout draws that row (`chat_row.open.fill`): Classic's
 //! tint, or Floating's solid accent row (docs/decisions/floating-layout.md).
 
 use gpui_kit::component::theme::ThemeColor;
 use gpui_kit::{Hsla, Rgba};
-use quill::layout_style::SelectedRow;
+use quill::style::OpenFill;
 
 use super::selected_secondary_fg;
 use crate::ui::chat_theme::accent;
 
 /// The open chat's row under the pointer (or the keyboard selection).
-pub(in crate::ui) fn open_row_hover_fill(selected: SelectedRow, theme: &ThemeColor) -> Hsla {
+pub(in crate::ui) fn open_row_hover_fill(selected: OpenFill, theme: &ThemeColor) -> Hsla {
     match selected {
-        SelectedRow::Tint => theme.primary.opacity(0.3),
-        SelectedRow::Solid => solid_fill(theme),
+        OpenFill::Tint => theme.primary.opacity(0.3),
+        OpenFill::Solid => solid_fill(theme),
     }
 }
 
@@ -46,7 +46,7 @@ fn rgb_of(color: Hsla) -> u32 {
 /// The open row's hover fill on a tinted row (a forum's topic rows keep
 /// the tint in every layout).
 pub(in crate::ui) fn tinted_open_row_hover_fill(theme: &ThemeColor) -> Hsla {
-    open_row_hover_fill(SelectedRow::Tint, theme)
+    open_row_hover_fill(OpenFill::Tint, theme)
 }
 
 /// How a row's counters are coloured: their own colours, or inverted on a
@@ -59,6 +59,17 @@ pub(in crate::ui) enum BadgeInk {
         fill: Hsla,
         text: Hsla,
     },
+}
+
+impl BadgeInk {
+    /// The one colour marks take on a fill, where their own colours cannot
+    /// be read; `None` where they keep them.
+    pub(in crate::ui) fn on_fill(self) -> Option<Hsla> {
+        match self {
+            Self::Own => None,
+            Self::OnFill { text, .. } => Some(text),
+        }
+    }
 }
 
 /// A chat row's colours.
@@ -86,7 +97,7 @@ impl RowInk {
     /// clear on a glass card); `muted_fg` its secondary text.
     pub(in crate::ui) fn of(
         open: bool,
-        selected: SelectedRow,
+        selected: OpenFill,
         rest_fill: Hsla,
         muted_fg: Hsla,
         theme: &ThemeColor,
@@ -102,7 +113,7 @@ impl RowInk {
                 ring: theme.sidebar,
                 badges: BadgeInk::Own,
             },
-            (true, SelectedRow::Tint) => {
+            (true, OpenFill::Tint) => {
                 let secondary = selected_secondary_fg(theme.foreground);
                 Self {
                     fill: theme.primary.opacity(0.25),
@@ -118,7 +129,7 @@ impl RowInk {
                     badges: BadgeInk::Own,
                 }
             }
-            (true, SelectedRow::Solid) => {
+            (true, OpenFill::Solid) => {
                 let text = theme.primary_foreground;
                 let fill = solid_fill(theme);
                 Self {
@@ -137,6 +148,15 @@ impl RowInk {
 }
 
 impl RowInk {
+    /// The line under the name; `accented` where it is the word for a picture
+    /// or file and the style has that in the accent.
+    pub(in crate::ui) fn preview(&self, accented: bool) -> Hsla {
+        match accented {
+            true => self.activity,
+            false => self.secondary,
+        }
+    }
+
     /// The ink of a row on a glass card, whose open row is a glass
     /// highlight: Classic's tint colours, but the lens is the open row's
     /// fill, so the row keeps the list's own (`rest_fill`) and no hover fill
@@ -150,7 +170,7 @@ impl RowInk {
         Self {
             fill: rest_fill,
             open_hover: None,
-            ..Self::of(open, SelectedRow::Tint, rest_fill, muted_fg, theme)
+            ..Self::of(open, OpenFill::Tint, rest_fill, muted_fg, theme)
         }
     }
 }

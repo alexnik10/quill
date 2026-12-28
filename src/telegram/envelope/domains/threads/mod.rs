@@ -29,11 +29,12 @@ pub enum ThreadsPayload {
     SavedMessagesTags { tags: Vec<SavedMessagesTag> },
     /// `messageThreadInfo` — the answer to `getMessageThread`.
     MessageThreadInfo(Box<ParsedMessageThreadInfo>),
-    /// `forumTopics` — `getForumTopics` response. Only the first page is
-    /// fetched; `next_offset_*` are dropped (see Phase 5.1 DECISIONS).
+    /// `forumTopics` — one page of `getForumTopics`.
     ForumTopics {
         total_count: i32,
         topics: Vec<ForumTopic>,
+        /// Where the next page starts; `None` when the answer names none.
+        next: Option<TopicCursor>,
     },
     /// `forumTopicInfo` — `createForumTopic` answer: the chat and the new
     /// topic.

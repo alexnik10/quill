@@ -81,7 +81,7 @@ pub(super) fn sponsored_message_row(
     revealed: &crate::ui::message_text::revealed::Revealed,
     // Settings → Appearance: font size + bubble/plain style.
     look: BubbleLook,
-    metrics: &quill::layout_style::ChromeMetrics,
+    metrics: &quill::style::Shape,
     can_preview: bool,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
@@ -157,7 +157,7 @@ pub(super) fn sponsored_message_row(
                 }),
         );
     // The sponsored row has no sender photo column.
-    let room = crate::ui::history::bubble_width::BubbleRoom::new(look.history, false, look.plain);
+    let room = crate::ui::history::bubble_width::BubbleRoom::of(&look, false);
     let content: Option<AnyElement> = match &message.content {
         MessageContent::Text(text) => Some(message_text_block(
             (chat_id.0, row_id),
@@ -191,6 +191,7 @@ pub(super) fn sponsored_message_row(
                     MediaCorners::small(),
                     0,
                     room.media(false),
+                    None,
                     cx,
                 ))
                 .into_any_element(),
@@ -212,6 +213,7 @@ pub(super) fn sponsored_message_row(
                     MediaCorners::small(),
                     0,
                     room.media(false),
+                    None,
                     cx,
                 ))
                 .into_any_element(),
@@ -231,6 +233,7 @@ pub(super) fn sponsored_message_row(
                     MediaCorners::small(),
                     0,
                     room.media(false),
+                    None,
                     cx,
                 ))
                 .into_any_element(),
@@ -249,6 +252,7 @@ pub(super) fn sponsored_message_row(
             DocOrigin::Sponsored(chat_id, message.message_id),
             room,
             can_preview,
+            None,
             cx,
         )),
         _ => None,
@@ -434,7 +438,7 @@ impl QuillApp {
                 &media_roots,
                 &self.message_ui.revealed,
                 look,
-                self.chrome_metrics(),
+                &self.shape(),
                 can_preview,
                 cx,
             );

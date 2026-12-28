@@ -22,7 +22,6 @@
 "qll_people_admin_actions_need_a_live" = "管理员操作需要实时连接（演示）";
 "qll_people_admin_demoted" = "管理员已降级";
 "qll_people_admin_rights_updated" = "管理员权限已更新";
-"qll_people_administrators" = "管理员";
 "qll_people_administrators_need_a_live_connection" = "管理员列表需要实时连接（演示）";
 "qll_people_aggressive_anti_spam" = "严格的反垃圾信息";
 "qll_people_all" = "全部";
@@ -352,7 +351,6 @@
 "qll_people_photo_update_requested" = "已请求更新照片。";
 "qll_people_pick_a_chat_for_the" = "给社群选一个聊天";
 "qll_people_pick_a_date_and_time" = "选一个日期和时间";
-"qll_people_pick_at_least_one_contact" = "至少选一个联系人来添加";
 "qll_people_pinned_2" = "· 已置顶";
 "qll_people_pinning_needs_a_live_connection" = "置顶需要实时连接（演示）";
 "qll_people_posting_as" = "以 {title} 的身份发布。";

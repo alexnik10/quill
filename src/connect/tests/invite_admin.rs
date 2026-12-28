@@ -675,7 +675,7 @@ fn a_fetch_that_cannot_be_sent_is_a_failed_page_with_a_retry() {
         Some(JoinRequestFetch::Failed(_))
     ));
     let mut rig = Rig::new(false, CREATOR);
-    rig.recorder.refuse(Some("getChatAdministrators"));
+    rig.recorder.refuse(Some("getSupergroupMembers"));
     assert!(rig.driver.fetch_chat_administrators(ChatId(13)).is_err());
     assert!(matches!(
         rig.driver.session.groups.admin_lists.get(&13),
@@ -822,11 +822,44 @@ fn revoked_links_wait_for_the_viewers_id() {
             .is_none()
     );
     assert_eq!(rig.sent_count("getChatInviteLinks"), 0);
-    assert!(rig.driver.session.groups.revoked_invite_links.is_empty());
+    assert_eq!(
+        rig.driver.session.groups.revoked_invite_links.get(&13),
+        Some(&InviteLinkFetch::NeedsOwnId),
+        "the list waits, and says loading"
+    );
     rig.driver.session.my_user_id = Some(777);
     rig.driver
         .fetch_revoked_chat_invite_links(ChatId(13))
         .unwrap()
         .expect("sent once the id is known");
     assert_eq!(rig.last_sent("getChatInviteLinks")["creator_user_id"], 777);
+}
+
+/// Before the viewer's own id is known nothing is asked (TDLib refuses
+/// creator 0): the lists wait, and are asked when the id arrives.
+#[test]
+fn invite_links_wait_for_the_own_user_id() {
+    let mut rig = Rig::new(false, CREATOR);
+    rig.driver.session.my_user_id = None;
+    let chat = ChatId(13);
+    rig.driver.fetch_chat_invite_links(chat).unwrap();
+    rig.driver.fetch_revoked_chat_invite_links(chat).unwrap();
+    let asks = |rig: &Rig| {
+        rig.recorder
+            .snapshot()
+            .iter()
+            .filter(|raw| raw.contains("\"getChatInviteLinks\""))
+            .count()
+    };
+    assert_eq!(asks(&rig), 0, "never creator 0");
+    assert!(rig.driver.session.groups.invite_links.contains_key(&13));
+    rig.ingest(
+        r#"{"@type":"updateOption","name":"my_id","value":{"@type":"optionValueInteger","value":"777"}}"#,
+    );
+    assert_eq!(asks(&rig), 2);
+    for raw in rig.recorder.snapshot() {
+        if raw.contains("\"getChatInviteLinks\"") {
+            assert!(raw.contains("\"creator_user_id\":777"), "{raw}");
+        }
+    }
 }

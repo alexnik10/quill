@@ -977,7 +977,7 @@ fn g2_welcome_fetch_error_marks_failed() {
 #[test]
 fn g2_create_forum_topic_answer_invalidates_topics() {
     // Slice G2: the `createForumTopic` answer (`forumTopicInfo`)
-    // drops the cached topic list so the UI refetches it.
+    // outdates the cached topic list so it is fetched again.
     let (mut session, sink) = session();
     let seq = AtomicU64::new(0);
     session.threads.forum_topics.insert(13, Vec::new());
@@ -991,13 +991,13 @@ fn g2_create_forum_topic_answer_invalidates_topics() {
             extra.0
         ),
     );
-    assert!(!session.threads.forum_topics.contains_key(&13));
+    assert!(session.threads.forum_topics.wants_fetch(13));
 }
 
 #[test]
-fn g2_forum_mutation_ok_drops_topic_cache() {
+fn g2_forum_mutation_ok_outdates_topic_cache() {
     // Slice G2: a confirmed forum-topic mutation (`ok`) drops the
-    // cached topic list so the UI refetches it.
+    // cached topic list so it is fetched again.
     let (mut session, sink) = session();
     let seq = AtomicU64::new(0);
     session.threads.forum_topics.insert(13, Vec::new());
@@ -1011,7 +1011,7 @@ fn g2_forum_mutation_ok_drops_topic_cache() {
         &sink,
         &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, extra.0),
     );
-    assert!(!session.threads.forum_topics.contains_key(&13));
+    assert!(session.threads.forum_topics.wants_fetch(13));
 }
 
 #[test]

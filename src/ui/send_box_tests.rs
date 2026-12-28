@@ -154,7 +154,7 @@ fn high_quality_is_offered_for_photos_over_1280_only(cx: &mut TestAppContext) {
     app.update_in(vcx, |app, _, _| {
         assert!(app.tray_has_large_photo());
         assert!(!app.composer_media_options().hd_photos);
-        app.update_pending_send(|send| send.hd_photos = true);
+        app.update_pending_send(|send| send.hd_photos = Some(true));
         assert!(app.composer_media_options().hd_photos);
         // Sent as files, the quality choice means nothing.
         app.update_pending_attachments(|tray| {

@@ -719,6 +719,11 @@ impl PlatformWindow for ZoomWindow {
     fn on_should_close(&self, callback: Box<dyn FnMut() -> bool>) {
         self.inner.on_should_close(callback)
     }
+    fn window_control_hit_point(&self) -> Option<Point<Pixels>> {
+        self.inner
+            .window_control_hit_point()
+            .map(|point| point_in(point, self.zoom()))
+    }
     fn on_hit_test_window_control(&self, callback: Box<dyn FnMut() -> Option<WindowControlArea>>) {
         self.inner.on_hit_test_window_control(callback)
     }

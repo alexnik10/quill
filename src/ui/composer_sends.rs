@@ -40,8 +40,10 @@ pub(crate) struct PendingSend {
     pub(super) self_destruct: Option<SelfDestructSend>,
     /// `show_caption_above_media` for photo/video sends.
     pub(super) caption_above: bool,
-    /// "High quality": photos keep up to 2560 px instead of 1280 px.
-    pub(super) hd_photos: bool,
+    /// "High quality" (photos keep up to 2560 px instead of 1280 px) as
+    /// chosen for this tray; `None` follows the stored choice
+    /// (`ChatPrefs::send_large_photos`).
+    pub(super) hd_photos: Option<bool>,
     /// MED1: the "group media" choice for this tray's 2+ files; `None`
     /// follows `media_prefs.default_grouping()`. It belongs to the tray, so
     /// a choice made for one chat does not group another chat's files.
@@ -103,6 +105,13 @@ pub(super) struct SendOnce {
     pub(super) silent: bool,
     pub(super) effect: i64,
     pub(in crate::ui) rewrite: RewritePolicy,
+    /// The box offered "HD" when Send was pressed, so this send's choice
+    /// is stored. A send that waits keeps it: by the time it goes, the
+    /// size of an edited photo may not be read yet.
+    pub(super) offered_hd: bool,
+    /// "Send when online" from the Send button's menu. The tray's
+    /// scheduling is not written, so a refused Send leaves it as it was.
+    pub(super) when_online: bool,
 }
 
 impl PendingSend {
@@ -110,7 +119,7 @@ impl PendingSend {
         attachments: Vec::new(),
         self_destruct: None,
         caption_above: false,
-        hd_photos: false,
+        hd_photos: None,
         group_media: None,
         paid_stars: 0,
         scheduling: ComposerScheduling::None,
@@ -129,7 +138,7 @@ impl PendingSend {
         self.attachments.clear();
         self.self_destruct = None;
         self.caption_above = false;
-        self.hd_photos = false;
+        self.hd_photos = None;
         self.group_media = None;
         self.paid_stars = 0;
     }
@@ -251,7 +260,7 @@ impl PendingSend {
         attachments.is_empty()
             && self_destruct.is_none()
             && !caption_above
-            && !hd_photos
+            && hd_photos.is_none()
             && group_media.is_none()
             && *paid_stars == 0
             && *scheduling == Self::EMPTY.scheduling

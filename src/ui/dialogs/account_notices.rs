@@ -9,6 +9,7 @@ use super::super::account_state::OpenNotice;
 use super::super::app::QuillApp;
 use super::super::shell::{DialogKind, QuillShell};
 use super::super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
@@ -372,6 +373,7 @@ impl QuillApp {
                         .text_sm()
                         .max_h(px(320.))
                         .overflow_y_scroll()
+                        .with_scrollbar()
                         .child(terms.text.clone()),
                 );
                 if min_age > 0 {

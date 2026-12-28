@@ -18,12 +18,12 @@
 use crate::{
     Action, AnyDrag, AnyElement, AnyTooltip, AnyView, App, BackGestureEvent, Bounds, ClickEvent,
     DispatchPhase, Display, Element, ElementId, Entity, EntityId, ExternalDragPayload,
-    ExternalDragPayloadSource, FileDropEvent, FocusHandle, Global, GlobalElementId, Hitbox,
+    ExternalDragPayloadSource, FileDropEvent, FocusHandle, FocusId, Global, GlobalElementId, Hitbox,
     HitboxBehavior, HitboxId, InspectorElementId, IsZero, KeyContext, KeyDownEvent, KeyUpEvent,
     KeyboardButton, KeyboardClickEvent, LayoutId, LongPressEvent, ModifiersChangedEvent,
     MouseButton, MouseClickEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
     MousePressureEvent, MouseUpEvent, OngoingScroll, Overflow, ParentElement, PinchEvent, Pixels,
-    Point, Render, ScrollEvent, SharedString, Size, Style, StyleRefinement, Styled, Task,
+    Point, PressHandle, PressRipple, Render, ScrollEvent, SharedString, Size, Style, StyleRefinement, Styled, Task,
     TooltipId, TouchPhase, Visibility, WheelGlider, Window, WindowControlArea, point, px, size,
     wheel_notch_glides,
 };
@@ -1443,7 +1443,21 @@ pub trait StatefulInteractiveElement: InteractiveElement {
     /// set unconditionally on the selected child — if the container isn't
     /// focused, the claim is ignored.
     fn aria_active_descendant(mut self) -> Self {
-        self.interactivity().report_active_descendant_focus = true;
+        self.interactivity().active_descendant_focus = Some(ActiveDescendantFocus::Ancestor);
+        self
+    }
+
+    /// Report this element as the focused node in the accessibility tree,
+    /// overriding the element that holds real keyboard focus — but only while
+    /// `owner` holds focus in the window.
+    ///
+    /// This supports composite widgets whose keyboard focus owner is not an
+    /// ancestor of the active option (for example, a combobox input whose
+    /// results list or popup is a sibling or deferred overlay). The element
+    /// must also have a [`role`][Self::role] (and an id) so it produces an
+    /// accessibility node; if `owner` is not focused, the claim is ignored.
+    fn aria_active_descendant_for(mut self, owner: &FocusHandle) -> Self {
+        self.interactivity().active_descendant_focus = Some(ActiveDescendantFocus::Owner(owner.id));
         self
     }
 
@@ -1646,6 +1660,26 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         Self: Sized,
     {
         self.interactivity().active_style = Some(Box::new(f(StyleRefinement::default())));
+        self
+    }
+
+    /// QUILL: a ripple in place of the active style, wherever motion is not
+    /// reduced (`press.rs`).
+    fn press_ripple(mut self, ripple: PressRipple) -> Self
+    where
+        Self: Sized,
+    {
+        self.interactivity().press_ripple = Some(ripple);
+        self
+    }
+
+    /// QUILL: tells `handle` about the presses on this element, for whoever
+    /// draws it a second time.
+    fn track_press(mut self, handle: &PressHandle) -> Self
+    where
+        Self: Sized,
+    {
+        self.interactivity().tracked_press = Some(handle.clone());
         self
     }
 
@@ -2271,6 +2305,14 @@ pub(crate) struct AriaProperties {
     pub(crate) column_count: Option<usize>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ActiveDescendantFocus {
+    /// Claim active descendant when an ancestor accessibility node is focused.
+    Ancestor,
+    /// Claim active descendant when this focus handle is focused in the window.
+    Owner(FocusId),
+}
+
 /// The interactivity struct. Powers all of the general-purpose
 /// interactivity in the `Div` element.
 #[derive(Default)]
@@ -2286,6 +2328,9 @@ pub struct Interactivity {
     pub(crate) content_size: Size<Pixels>,
     pub(crate) key_context: Option<KeyContext>,
     pub(crate) focusable: bool,
+    /// QUILL: see `press.rs`.
+    pub(crate) press_ripple: Option<PressRipple>,
+    pub(crate) tracked_press: Option<PressHandle>,
     pub(crate) tracked_focus_handle: Option<FocusHandle>,
     pub(crate) tracked_scroll_handle: Option<ScrollHandle>,
     pub(crate) scroll_anchor: Option<ScrollAnchor>,
@@ -2340,7 +2385,7 @@ pub struct Interactivity {
     pub(crate) a11y_action_listeners:
         Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
     pub(crate) a11y_synthetic_children: Option<Box<dyn FnOnce(&mut crate::A11ySubtreeBuilder)>>,
-    pub(crate) report_active_descendant_focus: bool,
+    pub(crate) active_descendant_focus: Option<ActiveDescendantFocus>,
     pub(crate) override_role: Option<accesskit::Role>,
     pub(crate) aria: AriaProperties,
 
@@ -2500,11 +2545,20 @@ impl Interactivity {
             }
         }
 
-        if self.report_active_descendant_focus && window.a11y.is_active() {
-            if let Some(global_id) = global_id {
-                window
-                    .a11y
-                    .set_active_descendant(global_id.accesskit_node_id());
+        if let Some(target) = self.active_descendant_focus
+            && window.a11y.is_active()
+            && let Some(global_id) = global_id
+        {
+            let node_id = global_id.accesskit_node_id();
+            match target {
+                ActiveDescendantFocus::Ancestor => {
+                    window.a11y.set_active_descendant(node_id);
+                }
+                ActiveDescendantFocus::Owner(owner) => {
+                    if owner.is_focused(window) {
+                        window.a11y.set_active_descendant_for_owner(node_id);
+                    }
+                }
             }
         }
         window.with_optional_element_state::<InteractiveElementState, _>(
@@ -2746,6 +2800,7 @@ impl Interactivity {
                 window.record_tooltip_tags(self.tooltip_id);
                 window.with_element_opacity(style.opacity, |window| {
                     style.paint(bounds, window, cx, |window: &mut Window, cx: &mut App| {
+                        self.paint_ripple(bounds, &style, element_state.as_mut(), window, cx);
                         window.with_text_style(style.text_style().cloned(), |window| {
                             window.with_content_mask(
                                 style.overflow_mask(bounds, window.rem_size()),
@@ -2845,6 +2900,88 @@ impl Interactivity {
                 ((), element_state)
             },
         );
+    }
+
+    /// QUILL: the press of an element that has a use for it.
+    fn press_of(&self, element_state: &mut InteractiveElementState) -> Option<PressHandle> {
+        if self.press_ripple.is_none() && self.tracked_press.is_none() {
+            return None;
+        }
+        if let Some(tracked) = &self.tracked_press {
+            element_state.press = Some(tracked.clone());
+        }
+        Some(element_state.press.get_or_insert_with(Default::default).clone())
+    }
+
+    /// QUILL: the wave of a press, over the background and under the content.
+    fn paint_ripple(
+        &self,
+        bounds: Bounds<Pixels>,
+        style: &Style,
+        element_state: Option<&mut InteractiveElementState>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(ripple) = self.press_ripple else {
+            return;
+        };
+        let Some(press) = element_state.and_then(|state| self.press_of(state)) else {
+            return;
+        };
+        if cx.reduce_motion() {
+            press.clear();
+            return;
+        }
+        // A press that became a drag is over.
+        if cx.has_active_drag() {
+            press.let_go(&ripple, cx);
+        }
+        let corners = style
+            .corner_radii
+            .to_pixels(window.rem_size())
+            .clamp_radii_for_quad_size(bounds.size);
+        if press.paint_wave(&ripple, bounds, corners, window, cx) {
+            window.request_animation_frame();
+        }
+    }
+
+    /// QUILL: what starts and ends a press. Registered last, so that it hears
+    /// of a press before a listener of the element can stop the event.
+    fn paint_press_listeners(
+        &self,
+        hitbox: &Hitbox,
+        element_state: &mut InteractiveElementState,
+        window: &mut Window,
+    ) {
+        let Some(press) = self.press_of(element_state) else {
+            return;
+        };
+        let ripple = self.press_ripple;
+        window.on_mouse_event({
+            let (press, hitbox) = (press.clone(), hitbox.clone());
+            move |event: &MouseDownEvent, phase, window, cx| {
+                if phase == DispatchPhase::Bubble
+                    && event.button == MouseButton::Left
+                    && !window.default_prevented()
+                    && hitbox.is_hovered(window)
+                {
+                    press.set_down(true);
+                    if ripple.is_some() && !cx.reduce_motion() {
+                        press.press(event.position - hitbox.origin, cx);
+                    }
+                    window.refresh();
+                }
+            }
+        });
+        window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
+            if phase == DispatchPhase::Capture && press.is_down() {
+                press.set_down(false);
+                if let Some(ripple) = ripple {
+                    press.let_go(&ripple, cx);
+                }
+                window.refresh();
+            }
+        });
     }
 
     #[cfg(debug_assertions)]
@@ -3263,6 +3400,8 @@ impl Interactivity {
                     window.on_key_event({
                         let click_listeners = click_listeners.clone();
                         let hitbox = hitbox.clone();
+                        // QUILL: a key's wave starts in the middle.
+                        let press = self.press_of(element_state).zip(self.press_ripple);
                         move |event: &KeyUpEvent, phase, window, cx| {
                             if phase.bubble() && !window.default_prevented() {
                                 let stroke = &event.keystroke;
@@ -3287,6 +3426,14 @@ impl Interactivity {
                                         button,
                                         bounds: hitbox.bounds,
                                     });
+                                    if let Some((press, ripple)) = &press
+                                        && !cx.reduce_motion()
+                                    {
+                                        let half = hitbox.bounds.size;
+                                        press.press(point(half.width / 2., half.height / 2.), cx);
+                                        press.let_go(ripple, cx);
+                                        window.refresh();
+                                    }
 
                                     for listener in &click_listeners {
                                         listener(&click_event, window, cx);
@@ -3504,6 +3651,8 @@ impl Interactivity {
                     }
                 });
             }
+
+            self.paint_press_listeners(hitbox, element_state, window);
         }
     }
 
@@ -3780,8 +3929,10 @@ impl Interactivity {
                 style.refine(&group.style)
             }
 
+            // QUILL: a ripple takes the active style's place.
             if let Some(active_style) = self.active_style.as_ref()
                 && clicked_state.element
+                && (self.press_ripple.is_none() || cx.reduce_motion())
             {
                 style.refine(active_style)
             }
@@ -3894,6 +4045,8 @@ pub struct InteractiveElementState {
     /// or visible tooltip is still hovered after the element has moved.
     tooltip_source_bounds: Option<Rc<Cell<Bounds<Pixels>>>>,
     long_press_tooltip_active: Option<Rc<Cell<bool>>>,
+    /// QUILL: the press, for an element with a ripple or a tracked press.
+    press: Option<PressHandle>,
 }
 
 /// Whether or not the element or a group that contains it is clicked by the mouse.

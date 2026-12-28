@@ -63,6 +63,8 @@ pub enum SettingsPayload {
         /// Slice S4: per-chat rows (`chat_limit` > 0).
         by_chat: Vec<StorageChatStats>,
     },
+    /// `storageStatisticsFast` — `getStorageStatisticsFast` response.
+    StorageStatisticsFast { files_size: i64 },
     /// Slice S4: `autoDownloadSettingsPresets` — the
     /// `getAutoDownloadSettingsPresets` response (schema 1.8.67, line
     /// 9862: `autoDownloadSettingsPresets low:autoDownloadSettings

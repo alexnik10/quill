@@ -11,6 +11,12 @@ shows every change. (The patch was first made on 0.3.8, vendored in `f55b3086`,
 and carried to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, to 0.3.15 in
 `docs/decisions/gpui-kit-0-12-0.md`, to 0.3.16 in `docs/decisions/gpui-kit-0-13-0.md`, and to the official `gpui` 0.3.0, which replaces `gpui-pre`, in `docs/decisions/gpui-kit-1-0-0.md`.)
 
+Window control hit test at the asked point (#1743): `WM_NCHITTEST` was answered
+from the last mouse position, so a touch or pen tap with no mouse move before
+it could be taken for a title bar press. `PlatformWindow::window_control_hit_point`
+gives the message's point, and `Window::window_control_area_at` decides for it.
+Not tried on a touch screen.
+
 0.3.0 note (`docs/decisions/gpui-kit-1-0-0.md`): Zed published GPUI as the
 official standalone `gpui` 0.3.0, which replaces the `gpui-pre` 0.3.16
 snapshot (same `gpui` library name; the split crates are now `gpui_util`,
@@ -1129,3 +1135,70 @@ calling `dispatch_mouse_event` on a `MouseDownEvent` (matching
 state update hit-test the live layout instead of the previous frame.
 `MouseMove`, `Scroll`, `MouseUp`, and dirtiness caused only by flipping
 `last_input_modality` do not flush.
+
+## A test window's control hit point
+
+Test support: `TestWindow::set_window_control_hit_point` sets what
+`window_control_hit_point` answers
+(`src/platform/test/window.rs`), so Quill can test that its interface zoom
+window forwards it (`src/ui/interface_zoom/tests.rs`).
+
+## Pictures in place of text (emoji sets)
+
+`src/text_system/pictures.rs` (new): an application global `TextPictures`
+gives, for a line of text, stretches to paint as pictures. `paint_line` and
+`paint_unordered_line` in `src/text_system/line.rs` skip those stretches'
+glyphs and paint the picture centred on the space the glyphs take (nothing in
+a fully transparent text colour, as a covered spoiler has), so layout,
+measuring, truncation, selection and the text are unchanged.
+`Window::without_text_pictures` (`src/window.rs`) turns it off for a subtree,
+and (with `test-support`) `Window::painted_images_at` lets tests see where a frame
+painted each image.
+Lines painted from a bare `LineLayout` (no text) are not touched.
+
+A picture is never wider than the room of the glyphs it replaces. Also in
+`line.rs`, with or without pictures: a colour emoji glyph is not painted in a
+fully transparent text colour (it takes no colour, so a covered spoiler showed
+it). With `test-support`, `Window::painted_emoji_at` lists the emoji glyphs a
+frame painted.
+
+## A ripple in place of the active style
+
+`src/elements/press.rs` (new): `StatefulInteractiveElement::press_ripple` has an element
+show a wave that starts at the pointer, is cut to the element's corners, and fades once the
+element is let go. From the keyboard it starts in the middle. The wave is one stage
+(`Wave`) in the element's state; the element asks for the next frame only while it moves,
+so a wave that is done, or one waiting under a held button, costs no frame. With reduced
+motion there is none and the active style is drawn as ever. `track_press` shares the press
+with another element that draws the same thing a second time.
+
+`src/elements/div.rs`: the two builders, `Interactivity::press_of`, `paint_ripple` and
+`paint_press_listeners`, and one more condition where the active style is applied. An
+element with neither builder takes the same path as before.
+
+## A released focus is told apart from a blur
+
+`Window::focus_was_released` (`src/window.rs`; `release_dropped_focus_handles`
+in `src/app.rs` marks the windows it blurs): nothing has the focus because the
+focused handle was released. Upstream blurs the window then, which a
+focus-lost listener cannot tell from a blur on purpose. Quill's keyboard
+home moves the keyboard after the first and leaves the second (issue 1765,
+`src/ui/keyboard_home.rs`; tests `src/ui/account_focus_tests.rs`).
+
+## `aria_active_descendant_for` for non-ancestor focus owners
+
+Added by the Quill project in 2026 so comboboxes whose options live in a sibling list or deferred overlay (such as
+the sidebar global search input and `#search-results`) can report an active
+descendant while keyboard focus stays on their dedicated owner handle:
+
+- `src/elements/div.rs`: `StatefulInteractiveElement::aria_active_descendant_for(&FocusHandle)`
+  and `Interactivity::active_descendant_focus: Option<ActiveDescendantFocus>`
+  (replacing `report_active_descendant_focus: bool`). During
+  `Interactivity::prepaint`, `ActiveDescendantFocus::Owner(FocusId)` checks
+  `owner.is_focused(window)` and calls `A11y::set_active_descendant_for_owner`.
+- `src/window/a11y.rs`: `A11y::set_active_descendant_for_owner` preserves the
+  `node_is_focused`, `has_node`, and single-claim-per-frame guards and records
+  `FocusClaim::ActiveDescendant` so `A11y::replay` keeps the claim across cached
+  view frames.
+
+Tests: `src/ui/search_ui/a11y_tests.rs`.

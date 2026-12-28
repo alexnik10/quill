@@ -166,9 +166,11 @@ pub fn linux_desktop_entry(exe: &std::path::Path) -> String {
         "[Desktop Entry]\nType=Application\nName=Quill\n\
          Comment=Unofficial Telegram desktop client\n\
          Exec={exec} %u\nIcon=quill\nTerminal=false\nStartupNotify=true\nStartupWMClass={wm_class}\n\
-         Categories=Network;Chat;\nMimeType={LINUX_SCHEME_MIME};\nActions=quit;\n\n\
+         Categories=Network;Chat;\nMimeType={LINUX_SCHEME_MIME};\nActions=classic;quit;\n\n\
+         [Desktop Action classic]\nName=Start with Classic\nExec={exec} {classic}\n\n\
          [Desktop Action quit]\nName=Quit Quill\nExec={exec} --quit\nIcon=application-exit\n",
         exec = crate::autostart::desktop_exec(exe),
+        classic = crate::style::start::CLASSIC_OPTION,
         wm_class = crate::desktop_app_id::DEFAULT,
     )
 }
@@ -1040,7 +1042,10 @@ mod tests {
         assert!(plain.contains("Exec=/opt/quill/quill %u\n"));
         assert!(plain.contains("MimeType=x-scheme-handler/tg;\n"));
         // tdesktop's desktop entry offers "Quit Telegram" (`-quit`).
-        assert!(plain.contains("Actions=quit;\n"));
+        assert!(plain.contains("Actions=classic;quit;\n"));
+        assert!(plain.contains(
+            "[Desktop Action classic]\nName=Start with Classic\nExec=/opt/quill/quill --start-classic\n"
+        ));
         assert!(
             plain
                 .contains("[Desktop Action quit]\nName=Quit Quill\nExec=/opt/quill/quill --quit\n")

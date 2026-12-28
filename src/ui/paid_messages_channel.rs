@@ -99,6 +99,7 @@ impl QuillApp {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.open_direct_messages(chat_id, cx);
             }))
+            .test_support()
             .into_any_element(),
         )
     }
@@ -302,6 +303,7 @@ impl QuillApp {
                     )
                     .child(
                         div()
+                            .min_w_0()
                             .text_sm()
                             .child(tr(keys::Q_MONEY_ALLOW_CHANNEL_MESSAGES)),
                     ),

@@ -55,17 +55,47 @@ pub(in crate::ui) fn chat_list_aux_row_role(row: Stateful<Div>, selecting: bool)
     }
 }
 
+/// Block roving tab navigation and keyboard activation while a hand-drawn
+/// overlay, viewer, menu, or Settings covers the sidebar. GPUI dispatches
+/// keybinding actions (`Escape` / `CancelSearch`, viewer `Left`/`Right`/`Space`,
+/// `Shift+F10`) before `dispatch_key_down_up_event`, so stopping propagation in
+/// Capture leaves overlay/viewer actions intact while blocking both
+/// `gpui_base::Tabs`'s Bubble `on_key_down` and `Div`'s `Enter`/`Space`
+/// keyboard click activation.
+pub(in crate::ui) fn block_tabs_key_under_overlay(
+    this: &mut QuillApp,
+    event: &KeyDownEvent,
+    window: &mut Window,
+    cx: &mut Context<QuillApp>,
+) {
+    if !event.keystroke.modifiers.modified()
+        && matches!(
+            event.keystroke.key.as_str(),
+            "left" | "right" | "up" | "down" | "home" | "end" | "enter" | "space"
+        )
+        && this.sidebar_overlay_blocked(window, cx)
+    {
+        window.prevent_default();
+        cx.stop_propagation();
+    }
+}
+
 impl QuillApp {
-    /// Focus `#chat-rows` when the chat list is active, falling back to the
-    /// outer sidebar root (`focus_sidebar`) on Contacts / Calls / Newsfeed /
-    /// Search / Auth.
+    /// Focus `#chat-rows` when the chat list is active, `search_ui.input` when
+    /// global search is open, falling back to the outer sidebar root
+    /// (`focus_sidebar`) on Contacts / Calls / Newsfeed / Auth.
     pub(in crate::ui) fn focus_chat_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pane_mode() == PaneMode::Ready
             && self.chat_list.tab == SidebarTab::Chats
             && !self.newsfeed.is_open()
-            && !self.search_is_open()
         {
-            window.focus(&self.chat_list.focus_chat_list, cx);
+            if self.search_is_open() {
+                self.search_ui
+                    .input
+                    .update(cx, |input, cx| input.focus(window, cx));
+            } else {
+                window.focus(&self.chat_list.focus_chat_list, cx);
+            }
         } else {
             window.focus(&self.focus_sidebar, cx);
         }

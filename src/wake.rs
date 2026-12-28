@@ -220,6 +220,9 @@ pub static CHROME: Signal = Signal::new();
 pub static PASSCODE: Signal = Signal::new();
 /// The "save power on low battery" switch changed.
 pub static BATTERY: Signal = Signal::new();
+/// A Quill window came to the front: a style file may have been edited
+/// meanwhile (`QUILL_STYLE_FILE`).
+pub static STYLE_FILE: Signal = Signal::new();
 /// A mini app's helper sent an event, or TDLib answered a mini-app call.
 pub static MINI_APPS: Signal = Signal::new();
 /// Agent access changed: a grant, a connection, or a prompt for the user
@@ -238,6 +241,7 @@ pub fn poke_on_activation() {
     BACKGROUND_UPDATES.poke();
     PASSCODE.poke();
     BATTERY.poke();
+    STYLE_FILE.poke();
     crate::icon_badge::invalidate_icon_badge();
 }
 

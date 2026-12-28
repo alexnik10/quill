@@ -7,6 +7,7 @@
 src/ui/anim_layer.rs CURRENT,UNDER_LAYER | set and restored around one slice's draw
 src/ui/anim_layer.rs PAINT_SEQ | a paint-order counter; only its order matters
 src/ui/chat_palette.rs ACTIVE,OUTGOING | set and restored around one chat's draw
+src/ui/message_text/bubble_ink.rs AROUND | set and restored around one message row's builder
 src/ui/selectable_text.rs VIEWPORT | set and restored around one history's paint
 src/ui/image_budget.rs SCOPE,SCOPED | set and restored around one slice's draw; SCOPED carries its window
 src/ui/agent_driver_shot.rs CAPTURING | set around the agent's filtered draw only
@@ -95,3 +96,7 @@ src/ui/vanish/painted.rs PAINTED | keyed by chat and message; a chat shows in on
 src/ui/story_editor/flow.rs NEXT | a process-wide counter that only makes rendered story file names unique; no window state
 src/ui/story_editor/paint.rs NEXT | a process-wide counter that only makes editor file names unique; no window state
 src/ui/reaction_strip.rs SERIAL | a process-wide counter that only tells one strip's play heads from another's; no window state
+src/ui/storage_holds.rs HELD | the cache files the process's video players have open, whichever window plays them; no window state
+src/ui/storage_holds.rs HANDED_OUT | the cache files handed to other apps, from any window, kept until Quill quits; no window state
+src/ui/appearance/style_file.rs EARLY | the chosen style read while Quill starts: a setting of the app, the same for every window
+src/ui/motion.rs LENGTH | the drawn style's motion.length; one style draws every window

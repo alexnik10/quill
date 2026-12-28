@@ -24,7 +24,7 @@ pub(in crate::ui) fn list_frame<E: Styled + FluentBuilder>(
     theme: &Theme,
     glass: Option<&LensStyle>,
 ) -> E {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => this
             .border_r_1()
             .border_color(theme.border)
@@ -41,7 +41,7 @@ pub(in crate::ui) fn panel_frame<E: Styled + FluentBuilder>(
     theme: &Theme,
     glass: Option<&LensStyle>,
 ) -> E {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => this
             .border_l_1()
             .border_color(theme.border)
@@ -61,13 +61,13 @@ pub(in crate::ui) fn rail_frame<E: Styled + FluentBuilder>(
     theme: &Theme,
     glass: Option<&LensStyle>,
 ) -> E {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => this
             .bg(theme.sidebar)
             .border_r_1()
             .border_color(theme.border),
         Look::Cards => {
-            let this = this.rounded_l(card_in(chrome.metrics, theme));
+            let this = this.rounded_l(card_in(&chrome.shape, theme));
             match (glass, card_edge(chrome, theme)) {
                 (Some(_), _) => this,
                 (None, Some(edge)) => this
@@ -85,7 +85,7 @@ pub(in crate::ui) fn rail_frame<E: Styled + FluentBuilder>(
 /// The chat list beside the folder rail: over cards its left corners are
 /// square, as the rail holds the card's left end.
 pub(in crate::ui) fn joined_to_rail<E: Styled>(this: E, chrome: &Chrome) -> E {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => this,
         Look::Cards => this.rounded_l(px(0.)),
     }
@@ -105,7 +105,7 @@ where
     S: Styled + ParentElement + FluentBuilder,
     E: Styled + FluentBuilder + IntoElement,
 {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => slot.child(
             column
                 .size_full()
@@ -114,7 +114,7 @@ where
                 .bg(theme.sidebar),
         ),
         Look::Cards => {
-            let gutter = px(chrome.metrics.gutter);
+            let gutter = px(chrome.shape.card_margin);
             slot.pl(gutter).py(gutter).child(card(
                 surface(column.size_full(), chrome, theme, glass),
                 chrome,
@@ -137,7 +137,7 @@ pub(in crate::ui) fn panel_header_rule<E: Styled + ParentElement>(
     chrome: &Chrome,
     theme: &Theme,
 ) -> E {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => this.border_b_1().border_color(theme.border),
         Look::Cards => this.relative().child(
             super::bars::card_divider(px(PANEL_INSET), theme)
@@ -152,7 +152,7 @@ pub(in crate::ui) fn panel_header_rule<E: Styled + ParentElement>(
 /// A side panel's tab strip: as it is in Classic; over cards inset from
 /// the card's edge, so its first tab and its underline do not touch it.
 pub(in crate::ui) fn panel_strip(strip: AnyElement, chrome: &Chrome) -> AnyElement {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => strip,
         Look::Cards => div().px(px(PANEL_INSET)).child(strip).into_any_element(),
     }
@@ -175,7 +175,7 @@ pub(in crate::ui) fn resize_handle<E: InteractiveElement>(
     chrome: &Chrome,
     theme: &Theme,
 ) -> E {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => {
             let line = theme.border;
             this.hover(move |style| style.bg(line))
@@ -187,10 +187,10 @@ pub(in crate::ui) fn resize_handle<E: InteractiveElement>(
 /// The settings window: Classic's page fill; in Floating no fill of its
 /// own, so the window's wallpaper shows in the gutter around its two cards.
 pub(in crate::ui) fn settings_frame<E: Styled>(this: E, chrome: &Chrome, theme: &Theme) -> E {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => this.bg(theme.background),
         Look::Cards => {
-            let gutter = px(chrome.metrics.gutter);
+            let gutter = px(chrome.shape.card_margin);
             this.p(gutter).gap(gutter)
         }
     }
@@ -199,7 +199,7 @@ pub(in crate::ui) fn settings_frame<E: Styled>(this: E, chrome: &Chrome, theme: 
 /// The settings list inside its card: no line at its edge, and clear on a
 /// glass card. Classic keeps the kit sidebar as it is.
 pub(in crate::ui) fn settings_list<E: Styled>(this: E, chrome: &Chrome, fill: Hsla) -> E {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => this,
         Look::Cards => this.border_r_0().border_l_0().bg(fill),
     }
@@ -213,7 +213,7 @@ pub(in crate::ui) fn page_card<E: Styled + FluentBuilder>(
     theme: &Theme,
     glass: Option<&LensStyle>,
 ) -> E {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => this,
         Look::Cards => card(surface(this, chrome, theme, glass), chrome, theme, glass),
     }
@@ -244,7 +244,7 @@ pub(super) fn surface<E: Styled + FluentBuilder>(
     theme: &Theme,
     glass: Option<&LensStyle>,
 ) -> E {
-    let this = this.rounded(card_in(chrome.metrics, theme));
+    let this = this.rounded(card_in(&chrome.shape, theme));
     match glass {
         Some(_) => this,
         None => this.bg(theme.sidebar).map(|this| match chrome.edge {
@@ -276,7 +276,7 @@ pub(super) const DARK_CARD_EDGE: Hsla = Hsla {
 
 /// The glass of a card, rounded as the card.
 fn lens_on<E: Styled>(this: E, chrome: &Chrome, theme: &Theme, lens: &LensStyle) -> E {
-    this.rounded(card_in(chrome.metrics, theme))
+    this.rounded(card_in(&chrome.shape, theme))
         .backdrop_glass(Some(*lens))
 }
 
@@ -290,12 +290,12 @@ pub(in crate::ui) fn card<E: Styled + FluentBuilder>(
     theme: &Theme,
     glass: Option<&LensStyle>,
 ) -> E {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => this,
         Look::Cards => card_clip(match glass {
             Some(lens) => lens_on(this, chrome, theme, lens),
             None => this
-                .rounded(card_in(chrome.metrics, theme))
+                .rounded(card_in(&chrome.shape, theme))
                 .when(chrome.elevation == Elevation::Shadowed, |this| {
                     this.shadow(card_shadow(theme))
                 }),
@@ -333,16 +333,19 @@ pub(in crate::ui) fn card_shadow(theme: &Theme) -> Vec<BoxShadow> {
 /// The surface the hidden column peeks in on: kit's sheet surface (the
 /// sidebar fill with the overlay shadow), or, where the slot inside draws
 /// the list card, a deeper shadow behind that card: the drawer stands over
-/// the chat, not beside it (Web K's sliding left column).
-pub(in crate::ui) fn peek_surface<E: Styled + ParentElement + FluentBuilder>(
-    this: E,
-    chrome: &Chrome,
-    theme: &Theme,
-) -> E {
-    match chrome.metrics.look {
-        Look::Lines => this.bg(theme.sidebar).shadow_xl(),
+/// the chat, not beside it (Web K's sliding left column). `blocks`: what
+/// is drawn occludes, and the card's margin does not.
+pub(in crate::ui) fn peek_surface<E>(this: E, chrome: &Chrome, theme: &Theme, blocks: bool) -> E
+where
+    E: Styled + ParentElement + FluentBuilder + InteractiveElement,
+{
+    match chrome.shape.at.look {
+        Look::Lines => this
+            .bg(theme.sidebar)
+            .shadow_xl()
+            .when(blocks, |this| this.occlude()),
         Look::Cards => {
-            let gutter = px(chrome.metrics.gutter);
+            let gutter = px(chrome.shape.card_margin);
             this.child(
                 div()
                     .absolute()
@@ -350,8 +353,9 @@ pub(in crate::ui) fn peek_surface<E: Styled + ParentElement + FluentBuilder>(
                     .bottom(gutter)
                     .left(gutter)
                     .right_0()
-                    .rounded(card_in(chrome.metrics, theme))
-                    .shadow(drawer_shadow(theme)),
+                    .rounded(card_in(&chrome.shape, theme))
+                    .shadow(drawer_shadow(theme))
+                    .when(blocks, |this| this.occlude()),
             )
         }
     }
@@ -373,7 +377,7 @@ fn drawer_shadow(theme: &Theme) -> Vec<BoxShadow> {
 /// slide: Floating's (Web K's dimmed chat behind the left column), none in
 /// Classic, whose sheet keeps its own shadow.
 pub(in crate::ui) fn drawer_scrim(chrome: &Chrome, shown: f32) -> Option<Hsla> {
-    match chrome.metrics.look {
+    match chrome.shape.at.look {
         Look::Lines => None,
         Look::Cards => Some(black().opacity(DRAWER_SCRIM * shown.clamp(0., 1.))),
     }
@@ -397,7 +401,7 @@ pub(in crate::ui) fn app_caption(label: AnyElement, strip: Look) -> AnyElement {
 /// strip, on a pill of the cards' fill or glass, so they read over any
 /// wallpaper. The update button beside them is a pill of its own and
 /// stays outside.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(in crate::ui) struct StripActions {
     chrome: Chrome,
     glass: Option<LensStyle>,
@@ -410,8 +414,8 @@ impl StripActions {
 
     /// The size of the strip's buttons for the density's `control` size
     /// ([`strip_action_fit`]).
-    pub(in crate::ui) fn button_size(self, control: Size) -> Size {
-        strip_action_fit(self.chrome.metrics.look, control).button
+    pub(in crate::ui) fn button_size(&self, control: Size) -> Size {
+        strip_action_fit(self.chrome.shape.at.look, control).button
     }
 
     pub(in crate::ui) fn frame<E: Styled + FluentBuilder>(
@@ -420,7 +424,7 @@ impl StripActions {
         control: Size,
         theme: &Theme,
     ) -> E {
-        match self.chrome.metrics.look {
+        match self.chrome.shape.at.look {
             Look::Lines => this,
             Look::Cards => {
                 let fit = strip_action_fit(Look::Cards, control);

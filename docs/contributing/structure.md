@@ -61,7 +61,7 @@ priority number. No change to `ui/shell.rs`. Details:
 
 ### Something that looks different in the Floating layout
 
-Never ask which layout is on. Read numbers from `chrome().metrics`, or
+Never ask which layout is on. Read numbers from `shape()`, or
 pass the element through a helper in `src/ui/chrome/` (`bars.rs` for the
 header and composer pills, `frames.rs` for cards, the drawer and the
 title strip, `menu_shape.rs` for menus, `list_parts.rs` for the chat

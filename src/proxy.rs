@@ -894,7 +894,7 @@ impl ProxyState {
         crate::calls::proxy::proxy_for_calls(use_for_calls, enabled.as_ref())
     }
 
-    /// Whether the connection strip should show the proxy shield: a proxy
+    /// Whether the connection pill should show the proxy shield: a proxy
     /// is enabled.
     pub fn shield(&self) -> bool {
         self.enabled().is_some()

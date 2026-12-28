@@ -330,6 +330,9 @@ impl QuillApp {
                 .w(px(full)),
             &chrome,
             cx.theme(),
+            // Held, it sits in a dismiss layer: a click in the card's
+            // margin is outside the drawer.
+            pointer == Peek::Held,
         )
         .child(self.sidebar_slot(cx));
         if pointer == Peek::Off {
@@ -356,7 +359,7 @@ impl QuillApp {
                         None => layer,
                     },
                 )
-                .content(surface)
+                .framed(surface)
                 .focus_trap("sidebar-drawer-layer", &self.frame.focus_drawer),
             );
         }

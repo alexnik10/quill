@@ -144,8 +144,9 @@ fn windows_utc_offset_at(unix: i64) -> i32 {
     use windows_sys::Win32::System::Time::{
         FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
     };
-    // FILETIME counts 100 ns ticks since 1601-01-01.
-    let ticks = (unix + 11_644_473_600).max(0) as u64 * 10_000_000;
+    let Some(ticks) = filetime_ticks(unix) else {
+        return 0;
+    };
     let utc_file = FILETIME {
         dwLowDateTime: ticks as u32,
         dwHighDateTime: (ticks >> 32) as u32,
@@ -164,8 +165,21 @@ fn windows_utc_offset_at(unix: i64) -> i32 {
         }
         let local_ticks =
             (u64::from(local_file.dwHighDateTime) << 32) | u64::from(local_file.dwLowDateTime);
-        ((local_ticks as i64 - ticks as i64) / 10_000_000) as i32
+        i64::try_from(local_ticks)
+            .ok()
+            .zip(i64::try_from(ticks).ok())
+            .and_then(|(local, utc)| local.checked_sub(utc))
+            .and_then(|ticks| i32::try_from(ticks / 10_000_000).ok())
+            .unwrap_or(0)
     }
+}
+
+/// `unix` as a Windows `FILETIME`: 100 ns ticks since 1601-01-01. `None`
+/// before then and past what 64 bits hold.
+#[cfg(any(windows, test))]
+fn filetime_ticks(unix: i64) -> Option<u64> {
+    let since_1601 = unix.checked_add(11_644_473_600)?;
+    u64::try_from(since_1601).ok()?.checked_mul(10_000_000)
 }
 
 pub fn now_unix() -> i64 {
@@ -440,6 +454,24 @@ pub fn list_audio_stamp(date: i32) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn filetime_ticks_refuses_what_it_cannot_hold() {
+        assert_eq!(super::filetime_ticks(i64::MIN), None);
+        assert_eq!(super::filetime_ticks(i64::MAX), None);
+        assert_eq!(super::filetime_ticks(-11_644_473_601), None);
+        assert_eq!(super::filetime_ticks(0), Some(116_444_736_000_000_000));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_offset_is_zero_for_times_it_cannot_represent() {
+        assert_eq!(super::windows_utc_offset_at(i64::MIN), 0);
+        assert_eq!(super::windows_utc_offset_at(i64::MAX), 0);
+        // A date in 2023: a real zone's offset.
+        let offset = super::windows_utc_offset_at(1_700_000_000);
+        assert!((-14 * 3600..=14 * 3600).contains(&offset), "{offset}");
+    }
+
     use super::*;
 
     #[test]

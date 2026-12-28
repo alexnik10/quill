@@ -278,7 +278,7 @@ pub(super) struct BarClicks {
 /// and, for replied-to or edited media, a small rounded thumbnail
 /// (`st::historyReplyPreview`) ahead of the text.
 #[allow(clippy::too_many_arguments)]
-fn composer_context_bar_rich(
+pub(super) fn composer_context_bar_rich(
     id: &'static str,
     icon: gpui_kit::assets::IconName,
     color: Hsla,
@@ -288,6 +288,7 @@ fn composer_context_bar_rich(
     trailing: Option<AnyElement>,
     close: Button,
     clicks: Option<BarClicks>,
+    height: Option<f32>,
     cx: &App,
 ) -> impl IntoElement {
     use quill::composer::{BarClick, bar_click_action};
@@ -358,11 +359,15 @@ fn composer_context_bar_rich(
         });
     div()
         .id(id)
+        .test_support()
         .flex()
         .items_center()
         .gap_3()
         .px_2()
-        .py_1()
+        .map(|this| match height {
+            Some(height) => this.h(px(height)),
+            None => this.py_1(),
+        })
         .child(target)
         .when_some(trailing, |this, trailing| this.child(trailing))
         .child(close)
@@ -390,142 +395,146 @@ impl QuillApp {
         // (`updateAttachmentMenuBots`, filtered like tdesktop's
         // `PeerMatchesTypes`).
         let attach_bots = self.attachment_menu_bots_for_open_chat();
-        Button::new("composer-attach")
-            .icon(IconName::Paperclip)
-            .ghost()
-            .tooltip(tr(keys::Q_CHAT_ATTACH))
-            .accessibility_label(tr(keys::Q_CHAT_ATTACH))
-            .on_click(|event, window, cx| {
-                if matches!(event, ClickEvent::Keyboard(_)) {
-                    window.dispatch_action(
-                        Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
-                        cx,
-                    );
-                }
-            })
-            .dropdown_menu(move |mut menu, window, cx| {
-                for (label, icon, as_files) in [
-                    (tr(keys::Q_CHAT_PHOTO_OR_VIDEO), IconName::Image, false),
-                    (tr(keys::Q_CHAT_FILE), IconName::File, true),
-                ] {
-                    let owner = owner.clone();
-                    menu = menu.item(PopupMenuItem::new(label).icon(icon).on_click(
-                        move |_, _, cx| {
+        crate::ui::chrome::bars::field_button(
+            Button::new("composer-attach"),
+            self.shape().composer_button(),
+        )
+        .icon(IconName::Paperclip)
+        .ghost()
+        .tooltip(tr(keys::Q_CHAT_ATTACH))
+        .accessibility_label(tr(keys::Q_CHAT_ATTACH))
+        .on_click(|event, window, cx| {
+            if matches!(event, ClickEvent::Keyboard(_)) {
+                window.dispatch_action(
+                    Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
+                    cx,
+                );
+            }
+        })
+        // Over the button: under it there is no room, and the menu came to
+        // stand on the button.
+        .dropdown_menu_with_anchor(Anchor::BottomLeft, move |mut menu, window, cx| {
+            for (label, icon, as_files) in [
+                (tr(keys::Q_CHAT_PHOTO_OR_VIDEO), IconName::Image, false),
+                (tr(keys::Q_CHAT_FILE), IconName::File, true),
+            ] {
+                let owner = owner.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(label)
+                        .icon(icon)
+                        .on_click(move |_, _, cx| {
                             let _ =
                                 owner.update(cx, |this, cx| this.pick_attachments(as_files, cx));
-                        },
-                    ));
-                }
-                // Telegram Desktop records round videos from the record
-                // button; this item starts one too, so it is easy to find.
-                let video_owner = owner.clone();
-                menu = menu.item(
-                    PopupMenuItem::new(tr(keys::IN_DLG_VIDEO_MESSAGE))
-                        .icon(IconName::Video)
-                        .on_click(move |_, _, cx| {
-                            let _ = video_owner
-                                .update(cx, |this, cx| this.start_video_note_recording(false, cx));
                         }),
                 );
-                let poll_owner = owner.clone();
-                let checklist_owner = owner.clone();
-                let gif_owner = owner.clone();
-                let contact_owner = owner.clone();
-                let location_owner = owner.clone();
-                let mut menu = menu.separator();
-                if checklists_allowed {
-                    menu = menu.item(
-                        PopupMenuItem::new(tr(keys::Q_CHAT_CHECKLIST))
-                            .icon(IconName::CircleCheck)
-                            .on_click(move |_, window, cx| {
-                                let _ = checklist_owner
-                                    .update(cx, |this, cx| this.open_checklist_dialog(window, cx));
-                            }),
-                    );
-                }
-                if let Some(allowed) = polls_allowed {
-                    menu = menu.item(
-                        PopupMenuItem::new(if allowed {
-                            tr(keys::POLLS_MENU_ITEM)
-                        } else {
-                            tr(keys::Q_CHAT_POLLS_ARE_RESTRICTED_HERE)
-                        })
-                        .icon(IconName::ChartBar)
-                        .disabled(!allowed)
+            }
+            // Telegram Desktop records round videos from the record
+            // button; this item starts one too, so it is easy to find.
+            let video_owner = owner.clone();
+            menu = menu.item(
+                PopupMenuItem::new(tr(keys::IN_DLG_VIDEO_MESSAGE))
+                    .icon(IconName::Video)
+                    .on_click(move |_, _, cx| {
+                        let _ = video_owner
+                            .update(cx, |this, cx| this.start_video_note_recording(false, cx));
+                    }),
+            );
+            let poll_owner = owner.clone();
+            let checklist_owner = owner.clone();
+            let gif_owner = owner.clone();
+            let contact_owner = owner.clone();
+            let location_owner = owner.clone();
+            let mut menu = menu.separator();
+            if checklists_allowed {
+                menu = menu.item(
+                    PopupMenuItem::new(tr(keys::Q_CHAT_CHECKLIST))
+                        .icon(IconName::CircleCheck)
                         .on_click(move |_, window, cx| {
-                            let _ =
-                                poll_owner.update(cx, |this, cx| this.open_poll_dialog(window, cx));
+                            let _ = checklist_owner
+                                .update(cx, |this, cx| this.open_checklist_dialog(window, cx));
                         }),
-                    );
+                );
+            }
+            if let Some(allowed) = polls_allowed {
+                menu = menu.item(
+                    PopupMenuItem::new(if allowed {
+                        tr(keys::POLLS_MENU_ITEM)
+                    } else {
+                        tr(keys::Q_CHAT_POLLS_ARE_RESTRICTED_HERE)
+                    })
+                    .icon(IconName::ChartBar)
+                    .disabled(!allowed)
+                    .on_click(move |_, window, cx| {
+                        let _ = poll_owner.update(cx, |this, cx| this.open_poll_dialog(window, cx));
+                    }),
+                );
+            }
+            menu.item(
+                PopupMenuItem::new(tr(keys::Q_CHAT_CONTACT))
+                    .icon(IconName::User)
+                    .on_click(move |_, window, cx| {
+                        let _ = contact_owner
+                            .update(cx, |this, cx| this.open_share_contact_panel(window, cx));
+                    }),
+            )
+            .item(
+                PopupMenuItem::new(tr(keys::LOCATION_TITLE))
+                    .icon(IconName::Map)
+                    .on_click(move |_, _, cx| {
+                        let _ = location_owner.update(cx, |this, cx| this.open_location_picker(cx));
+                    }),
+            )
+            .map(|mut menu| {
+                if attach_bots.is_empty() {
+                    return menu;
                 }
-                menu.item(
-                    PopupMenuItem::new(tr(keys::Q_CHAT_CONTACT))
-                        .icon(IconName::User)
-                        .on_click(move |_, window, cx| {
-                            let _ = contact_owner
-                                .update(cx, |this, cx| this.open_share_contact_panel(window, cx));
-                        }),
-                )
-                .item(
-                    PopupMenuItem::new(tr(keys::LOCATION_TITLE))
-                        .icon(IconName::Map)
-                        .on_click(move |_, _, cx| {
-                            let _ =
-                                location_owner.update(cx, |this, cx| this.open_location_picker(cx));
-                        }),
-                )
-                .map(|mut menu| {
-                    if attach_bots.is_empty() {
-                        return menu;
-                    }
-                    menu = menu.separator();
-                    for entry in attach_bots.iter().cloned() {
-                        let owner = owner.clone();
-                        let bot_id = entry.bot_id;
-                        let item = PopupMenuItem::new(entry.name);
-                        let item = match entry.icon_svg {
-                            Some(svg) => item.icon(Icon::default().data(&svg)),
-                            None => item.icon(IconName::Bot),
-                        };
-                        menu = menu.item(item.on_click(move |_, _, cx| {
-                            let _ = owner
-                                .update(cx, |this, cx| this.open_attachment_menu_bot(bot_id, cx));
-                        }));
-                    }
-                    menu
-                })
-                .submenu(tr(keys::SR_MESSAGE_COLUMN_DICE), window, cx, {
+                menu = menu.separator();
+                for entry in attach_bots.iter().cloned() {
                     let owner = owner.clone();
-                    let dice = dice.clone();
-                    move |mut sub, _, _| {
-                        for emoji in &dice {
-                            let owner = owner.clone();
-                            let rolled = emoji.clone();
-                            sub = sub.item(
-                                PopupMenuItem::new(tr_with(
-                                    keys::Q_CHAT_ROLL,
-                                    &[("emoji", &emoji.to_string())],
-                                ))
-                                .on_click(move |_, _, cx| {
-                                    let _ =
-                                        owner.update(cx, |this, cx| this.roll_dice(&rolled, cx));
-                                }),
-                            );
-                        }
-                        sub
-                    }
-                })
-                .item(
-                    PopupMenuItem::new(tr(keys::MEDIA_ANIMATION_TITLE))
-                        .icon(IconName::SquarePlay)
-                        .checked(gifs_open)
-                        .on_click(move |_, _, cx| {
-                            let _ = gif_owner.update(cx, |this, cx| {
-                                this.toggle_media_panel(super::media_panel::PanelTab::Gifs, cx)
-                            });
-                        }),
-                )
+                    let bot_id = entry.bot_id;
+                    let item = PopupMenuItem::new(entry.name);
+                    let item = match entry.icon_svg {
+                        Some(svg) => item.icon(Icon::default().data(&svg)),
+                        None => item.icon(IconName::Bot),
+                    };
+                    menu = menu.item(item.on_click(move |_, _, cx| {
+                        let _ =
+                            owner.update(cx, |this, cx| this.open_attachment_menu_bot(bot_id, cx));
+                    }));
+                }
+                menu
             })
+            .submenu(tr(keys::SR_MESSAGE_COLUMN_DICE), window, cx, {
+                let owner = owner.clone();
+                let dice = dice.clone();
+                move |mut sub, _, _| {
+                    for emoji in &dice {
+                        let owner = owner.clone();
+                        let rolled = emoji.clone();
+                        sub = sub.item(
+                            PopupMenuItem::new(tr_with(
+                                keys::Q_CHAT_ROLL,
+                                &[("emoji", &emoji.to_string())],
+                            ))
+                            .on_click(move |_, _, cx| {
+                                let _ = owner.update(cx, |this, cx| this.roll_dice(&rolled, cx));
+                            }),
+                        );
+                    }
+                    sub
+                }
+            })
+            .item(
+                PopupMenuItem::new(tr(keys::MEDIA_ANIMATION_TITLE))
+                    .icon(IconName::SquarePlay)
+                    .checked(gifs_open)
+                    .on_click(move |_, _, cx| {
+                        let _ = gif_owner.update(cx, |this, cx| {
+                            this.toggle_media_panel(super::media_panel::PanelTab::Gifs, cx)
+                        });
+                    }),
+            )
+        })
     }
 }
 
@@ -622,3 +631,7 @@ mod command_menu_view;
 mod send_sticker_pick;
 mod text_limit;
 pub(in crate::ui) use text_limit::TextLimitMemo;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod placement_tests;

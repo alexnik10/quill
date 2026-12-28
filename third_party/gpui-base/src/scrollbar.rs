@@ -913,6 +913,8 @@ pub struct Scrollbar {
     /// being dragged for some complex interactions for reducing CPU usage.
     max_fps: usize,
     styles: ScrollbarStyles,
+    /// QUILL: see [`Scrollbar::thumb_press_only`].
+    thumb_press_only: bool,
 }
 
 impl Scrollbar {
@@ -935,6 +937,7 @@ impl Scrollbar {
             horizontal_viewport_bounds: None,
             use_layout_bounds: false,
             styles: ScrollbarStyles::default(),
+            thumb_press_only: false,
         }
     }
 
@@ -948,6 +951,15 @@ impl Scrollbar {
     #[track_caller]
     pub fn vertical<H: ScrollbarHandle + Clone>(scroll_handle: &H) -> Self {
         Self::new(scroll_handle).axis(ScrollbarAxis::Vertical)
+    }
+
+    /// QUILL: only the thumb takes a press; the rest of the track passes it
+    /// to what is under it, and the arrow cursor is set over a shown thumb
+    /// only. For a bar laid over content that reaches its edge. Off by
+    /// default: a press on the track jumps there.
+    pub fn thumb_press_only(mut self, only: bool) -> Self {
+        self.thumb_press_only = only;
+        self
     }
 
     /// Set a specific element id, default is the [`Location::caller`].
@@ -1294,6 +1306,7 @@ pub struct PrepaintState {
 pub struct AxisPrepaintState {
     axis: Axis,
     bar_hitbox: Hitbox,
+    thumb_hitbox: Option<Hitbox>,
     bounds: Bounds<Pixels>,
     radius: Pixels,
     bg: Hsla,
@@ -1688,10 +1701,17 @@ impl Element for Scrollbar {
             let bar_hitbox = window.with_content_mask(Some(ContentMask::rect(bounds)), |window| {
                 window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal)
             });
+            // QUILL: where the arrow cursor goes on a thumb-only bar.
+            let thumb_hitbox = self.thumb_press_only.then(|| {
+                window.with_content_mask(Some(ContentMask::rect(bounds)), |window| {
+                    window.insert_hitbox(thumb_bounds, gpui::HitboxBehavior::Normal)
+                })
+            });
 
             states.push(AxisPrepaintState {
                 axis,
                 bar_hitbox,
+                thumb_hitbox,
                 bounds,
                 radius,
                 bg: bar_bg,
@@ -1758,7 +1778,15 @@ impl Element for Scrollbar {
                 let painted_border = state.border.opacity(visibility_opacity);
                 let painted_thumb_bg = state.thumb_bg.clone().opacity(visibility_opacity);
 
-                window.set_cursor_style(CursorStyle::default(), &state.bar_hitbox);
+                // QUILL: a thumb-only bar leaves the cursor to what is under
+                // the rest of its track.
+                match &state.thumb_hitbox {
+                    None => window.set_cursor_style(CursorStyle::default(), &state.bar_hitbox),
+                    Some(thumb) if is_visible => {
+                        window.set_cursor_style(CursorStyle::default(), thumb)
+                    }
+                    Some(_) => {}
+                }
 
                 let paint = |cx: &mut Window| {
                     cx.paint_quad(fill(painted_bounds, painted_track_bg));
@@ -1876,11 +1904,13 @@ impl Element for Scrollbar {
                         let bar_hitbox = state.bar_hitbox.clone();
                         let state = scrollbar_state.clone();
                         let scroll_handle = self.scroll_handle.clone();
+                        let thumb_only = self.thumb_press_only;
 
                         move |event: &MouseDownEvent, phase, window, cx| {
                             if phase.bubble()
                                 && event.button == MouseButton::Left
                                 && bar_hitbox.is_hovered(window)
+                                && (!thumb_only || thumb_bounds.contains(&event.position))
                             {
                                 cx.stop_propagation();
 

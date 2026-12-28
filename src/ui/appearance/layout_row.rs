@@ -1,21 +1,24 @@
 //! Appearance › Layout: the picker between Classic and Floating, shared by
-//! the Settings card and the onboarding card. The selection is
-//! `QuillApp::layout_choice`, and a click writes the pref through
-//! `set_appearance`, so the two cards and the pref cannot disagree
+//! the Settings card, which adds the imported styles (`style_rows.rs`), and
+//! the onboarding card. A click writes the pref through `set_appearance`, so
+//! the two cards and the pref cannot disagree
 //! (docs/decisions/floating-layout.md).
 
 use super::*;
 use crate::ui::chrome::miniature::miniature;
 use gpui_kit::component::radio::{Radio, RadioGroup};
-use quill::layout_style::{CLASSIC, ChromeMetrics, FLOATING, LayoutStyle};
+use quill::density::Density;
+use quill::layout_style::{LayoutStyle, Look};
 use quill::settings::WallpaperSource;
+use quill::style::{Shape, built_in};
+use std::sync::Arc;
 
 /// The two options, in the order they are shown.
-const OPTIONS: [LayoutStyle; 2] = [LayoutStyle::Classic, LayoutStyle::Floating];
+pub(super) const OPTIONS: [LayoutStyle; 2] = [LayoutStyle::Classic, LayoutStyle::Floating];
 
 /// The preview's size in a tile: Settings' tiles, and the onboarding
 /// card's larger ones, which carry the card.
-const PREVIEW: gpui_kit::Size<Pixels> = gpui_kit::Size {
+pub(super) const PREVIEW: gpui_kit::Size<Pixels> = gpui_kit::Size {
     width: px(160.),
     height: px(100.),
 };
@@ -30,18 +33,44 @@ const ABOUT_LINES: Pixels = px(32.);
 /// A tile's padding around the radio, the preview and the text.
 const TILE_PAD: Pixels = px(10.);
 
-fn option_text(style: LayoutStyle) -> (&'static str, &'static str, &'static ChromeMetrics) {
+/// What a tile of the picker stands for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum LayoutChoice {
+    Layout(LayoutStyle),
+    /// An imported style, by its name.
+    Style(String),
+}
+
+/// One tile of the picker.
+pub(super) struct LayoutTile {
+    pub(super) choice: LayoutChoice,
+    pub(super) selector: SharedString,
+    pub(super) name: SharedString,
+    pub(super) about: SharedString,
+    /// What its preview is drawn from; none for a file that cannot be used.
+    pub(super) shape: Option<Arc<Shape>>,
+}
+
+impl LayoutTile {
+    pub(super) fn built_in(style: LayoutStyle) -> Self {
+        let (about, look) = match style {
+            LayoutStyle::Classic => (tr(keys::Q_PREFS_LAYOUT_CLASSIC_ABOUT), Look::Lines),
+            LayoutStyle::Floating => (tr(keys::Q_PREFS_LAYOUT_FLOATING_ABOUT), Look::Cards),
+        };
+        Self {
+            choice: LayoutChoice::Layout(style),
+            selector: tile_selector(style).into(),
+            name: layout_name(style).into(),
+            about: about.into(),
+            shape: Some(built_in(look, Density::Standard).clone()),
+        }
+    }
+}
+
+pub(super) fn layout_name(style: LayoutStyle) -> &'static str {
     match style {
-        LayoutStyle::Classic => (
-            tr(keys::Q_PREFS_LAYOUT_CLASSIC),
-            tr(keys::Q_PREFS_LAYOUT_CLASSIC_ABOUT),
-            &CLASSIC,
-        ),
-        LayoutStyle::Floating => (
-            tr(keys::Q_PREFS_LAYOUT_FLOATING),
-            tr(keys::Q_PREFS_LAYOUT_FLOATING_ABOUT),
-            &FLOATING,
-        ),
+        LayoutStyle::Classic => tr(keys::Q_PREFS_LAYOUT_CLASSIC),
+        LayoutStyle::Floating => tr(keys::Q_PREFS_LAYOUT_FLOATING),
     }
 }
 
@@ -54,26 +83,59 @@ pub(in crate::ui) fn tile_selector(style: LayoutStyle) -> &'static str {
 }
 
 impl QuillApp {
-    /// The two tiles, each a radio, a `preview`-sized drawing, its name
-    /// and one line about it inside one outlined tile, as a radio group:
-    /// Tab reaches it, the arrows move the choice.
+    /// Classic and Floating, as the onboarding card shows them.
     pub(in crate::ui) fn layout_picker(
         &self,
         preview: gpui_kit::Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let chosen = self.layout_choice();
+        let chosen = LayoutChoice::Layout(self.layout_choice());
+        let tiles = OPTIONS.map(LayoutTile::built_in).into();
+        self.layout_tiles(preview, tiles, &chosen, cx)
+    }
+
+    /// The tiles, each a radio, a `preview`-sized drawing, its name
+    /// and one line about it inside one outlined tile, as a radio group:
+    /// Tab reaches it, the arrows move the choice.
+    pub(super) fn layout_tiles(
+        &self,
+        preview: gpui_kit::Size<Pixels>,
+        tiles: Vec<LayoutTile>,
+        chosen: &LayoutChoice,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme().clone();
-        let radios = OPTIONS.map(|style| {
-            let (name, about, metrics) = option_text(style);
-            let selected = style == chosen;
-            let ring = if selected {
+        let selected = tiles.iter().position(|tile| tile.choice == *chosen);
+        let choices: Vec<LayoutChoice> = tiles.iter().map(|tile| tile.choice.clone()).collect();
+        let radios = tiles.into_iter().map(|tile| {
+            let ring = if tile.choice == *chosen {
                 theme.primary
             } else {
                 theme.border
             };
-            Radio::new(tile_selector(style))
-                .accessibility_label(name)
+            let label = match &tile.choice {
+                LayoutChoice::Layout(_) => tile.name.clone(),
+                // Their line says what the preview shows a sighted person.
+                LayoutChoice::Style(_) => format!("{}. {}", tile.name, tile.about).into(),
+            };
+            let selector = tile.selector.to_string();
+            let picture = match &tile.shape {
+                Some(shape) => miniature(shape, preview, &theme),
+                None => div()
+                    .w(preview.width)
+                    .h(preview.height)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(theme.muted)
+                    .child(
+                        Icon::new(IconName::TriangleAlert)
+                            .large()
+                            .text_color(theme.muted_foreground),
+                    ),
+            };
+            Radio::new(tile.selector.clone())
+                .accessibility_label(label)
                 // The tile: the radio leads inside it, beside the preview.
                 .p(TILE_PAD)
                 .rounded(theme.radius_lg)
@@ -81,7 +143,7 @@ impl QuillApp {
                 .border_color(ring)
                 .child(
                     div()
-                        .debug_selector(move || tile_selector(style).into())
+                        .debug_selector(move || selector)
                         .flex()
                         .flex_col()
                         .gap_1()
@@ -92,30 +154,36 @@ impl QuillApp {
                                 .overflow_hidden()
                                 .border_1()
                                 .border_color(theme.border)
-                                .child(miniature(metrics, preview, &theme)),
+                                .child(picture),
                         )
-                        .child(div().pt_1().text_sm().font_medium().child(name))
+                        .child(
+                            div()
+                                .pt_1()
+                                .text_sm()
+                                .font_medium()
+                                .line_clamp(2)
+                                .text_ellipsis()
+                                .child(tile.name),
+                        )
                         .child(
                             div()
                                 // Two lines either way, so the tiles match.
                                 .min_h(ABOUT_LINES)
                                 .text_xs()
                                 .text_color(theme.muted_foreground)
-                                .child(about),
+                                .child(tile.about),
                         ),
                 )
         });
-        let selected = OPTIONS.iter().position(|style| *style == chosen);
         RadioGroup::horizontal("appearance-layout")
             // A centred parent would shrink the group to one tile's width.
             .w_full()
             .selected_index(selected)
             .children(radios)
-            .on_click(cx.listener(|this, &ix, _, cx| {
-                let Some(style) = OPTIONS.get(ix).copied() else {
-                    return;
-                };
-                this.set_appearance(cx, |appearance| appearance.layout = style);
+            .on_click(cx.listener(move |this, &ix, _, cx| match choices.get(ix) {
+                Some(LayoutChoice::Layout(layout)) => this.choose_layout(*layout, cx),
+                Some(LayoutChoice::Style(name)) => this.choose_style(name.clone(), cx),
+                None => {}
             }))
             .into_any_element()
     }
@@ -189,24 +257,6 @@ impl QuillApp {
                 )
                 .into_any_element(),
         )
-    }
-
-    /// The Settings card's Layout row.
-    pub(in crate::ui) fn appearance_layout_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let picker = self.layout_picker(PREVIEW, cx);
-        let section = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .font_semibold()
-                    .text_sm()
-                    .child(tr(keys::Q_PREFS_LAYOUT)),
-            )
-            .child(picker)
-            .children(self.layout_wallpaper_offer(false, cx));
-        self.setting_spot(&["appearance.layout"], section, cx)
     }
 }
 

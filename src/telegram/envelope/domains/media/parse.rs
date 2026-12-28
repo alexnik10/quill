@@ -30,6 +30,16 @@ pub(crate) fn parse_media_payload(
         "updateFile" => Ok(EnvelopePayload::Media(MediaPayload::UpdateFile(
             parse_file(value.get("file"))?,
         ))),
+        "updateFileGenerationStart" => Ok(EnvelopePayload::Media(
+            MediaPayload::UpdateFileGenerationStart {
+                generation_id: int64(value.get("generation_id")).ok_or(ParseError::MissingField)?,
+                conversion: value
+                    .get("conversion")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            },
+        )),
         // Slice media-downloads-pause: `updateFileDownload` (schema 1.8.67,
         // line 10795) — pause state / completion for a listed download.
         "updateFileDownload" => Ok(EnvelopePayload::Media(MediaPayload::UpdateFileDownload {

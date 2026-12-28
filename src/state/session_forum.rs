@@ -3,6 +3,23 @@ use super::*;
 use crate::wake::Signal;
 
 impl Session {
+    /// A topic change of ours was confirmed: the list is fetched again. A
+    /// deleted topic leaves at once.
+    pub(crate) fn forum_topics_changed(
+        &mut self,
+        chat_id: ChatId,
+        purpose: Option<RequestPurpose>,
+    ) {
+        if let Some(RequestPurpose::Threads(ThreadsPurpose::DeleteForumTopic { forum_topic_id })) =
+            purpose
+        {
+            self.threads
+                .forum_topics
+                .forget_topic(chat_id.0, forum_topic_id);
+        }
+        self.threads.forum_topics.outdate(chat_id.0);
+    }
+
     /// Phase 5.1: enter a forum topic's view. Returns the topic's cached
     /// info, if the chat's topic list is already loaded.
     pub fn select_topic(&mut self, chat_id: ChatId, forum_topic_id: i32) -> Option<ForumTopic> {
@@ -383,8 +400,6 @@ impl Session {
 
 /// Below this window width the topic column takes the chat list's place.
 pub const FORUM_COLUMN_COLLAPSE_BELOW: f32 = 1100.;
-/// Width of the topic column.
-pub const FORUM_COLUMN_WIDTH: f32 = 280.;
 
 /// Layout of the forum topic list next to the conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

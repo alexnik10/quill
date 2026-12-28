@@ -106,9 +106,15 @@ impl QuillApp {
                     label: tr(keys::Q_MISC_SEARCH_RESULTS).into(),
                     set_id: None,
                 });
-                push_grid(&mut rows, cells, EMOJI_COLS, false);
+                push_grid(&mut rows, cells, self.emoji_cells(), false);
             }
-            push_custom_packs(&mut rows, &mut sections, session, Some(&matching));
+            push_custom_packs(
+                self.emoji_cells(),
+                &mut rows,
+                &mut sections,
+                session,
+                Some(&matching),
+            );
             return (rows, sections);
         }
         let recent: Vec<i64> = emoji
@@ -134,7 +140,7 @@ impl QuillApp {
             icon: SectionIcon::Glyph(IconName::Clock),
             first_row: rows.len(),
         });
-        push_grid(&mut rows, cells, EMOJI_COLS, false);
+        push_grid(&mut rows, cells, self.emoji_cells(), false);
         let collectibles: Vec<PanelCell> = emoji
             .upgraded_gift_statuses()
             .iter()
@@ -152,9 +158,9 @@ impl QuillApp {
                 label,
                 set_id: None,
             });
-            push_grid(&mut rows, collectibles, EMOJI_COLS, false);
+            push_grid(&mut rows, collectibles, self.emoji_cells(), false);
         }
-        push_custom_packs(&mut rows, &mut sections, session, None);
+        push_custom_packs(self.emoji_cells(), &mut rows, &mut sections, session, None);
         (rows, sections)
     }
 

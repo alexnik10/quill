@@ -13,16 +13,25 @@ pub(in crate::ui) fn row_header(
     reply_header: Option<quill::state::ReplyHeader>,
     forward_header: Option<quill::state::ForwardHeader>,
     via_bot: Option<String>,
-    on_fill: bool,
+    look: &BubbleLook,
     session: Option<&Session>,
     files: &quill::state::FileMap,
     media_roots: &[PathBuf],
     cx: &mut Context<QuillApp>,
 ) -> Option<AnyElement> {
+    let on_fill = message.is_outgoing && !look.plain;
     let quote = reply_header.map(|header| {
         let thumb = QuillApp::reply_thumb_path(&header, files, media_roots);
         let pattern = QuillApp::reply_pattern_path(&header, session, files, media_roots);
-        reply_header_strip(message.id, header, thumb, pattern, on_fill, cx)
+        reply_header_strip(
+            message.id,
+            header,
+            thumb,
+            pattern,
+            on_fill,
+            &look.sizes.reply,
+            cx,
+        )
     });
     let has_forward = forward_header.is_some();
     let forward_strip = forward_header.map(|header| {
@@ -64,12 +73,13 @@ pub(in crate::ui) fn row_header(
 /// The time line of `message`: channel views and the author signature
 /// ride with the time ("Demo Admin · 👁 12.4K · 16:44"), with the
 /// message's effect badge and its forward drag.
-pub(super) fn row_footer_meta(
+pub(in crate::ui) fn row_footer_meta(
     message: &HistoryMessage,
     receipt: OutboxReceiptView,
     session: Option<&Session>,
     files: &quill::state::FileMap,
     media_roots: &[PathBuf],
+    sizes: &quill::style::BubbleSizes,
 ) -> FooterMeta {
     let views = message
         .interaction_info
@@ -82,6 +92,7 @@ pub(super) fn row_footer_meta(
         .clone()
         .filter(|_| message.forward_info.is_none());
     FooterMeta::of(message, receipt, views, signature)
+        .at_size(sizes.time)
         .with_effect(super::super::message_effect_badge::footer_effect(
             message,
             session,
@@ -110,13 +121,15 @@ pub(super) fn is_channel(session: Option<&Session>, chat_id: ChatId) -> bool {
 
 /// The bar under `message`: a channel post opens its comments, a group
 /// message its replies (tdesktop `paintCommentsButton`). Inside the open
-/// thread itself the bar would only point back at the view.
-pub(super) fn row_reply_bar(
-    message: &HistoryMessage,
+/// thread itself the bar would only point back at the view. Here is which
+/// one, with what it counts.
+pub(super) fn reply_bar_kind<'a>(
+    message: &'a HistoryMessage,
     session: Option<&Session>,
-    media_roots: &[PathBuf],
-    cx: &mut Context<QuillApp>,
-) -> Option<AnyElement> {
+) -> Option<(
+    super::super::threads::ReplyBarKind,
+    &'a quill::telegram::envelope::MessageReplyInfo,
+)> {
     let info = message
         .interaction_info
         .as_ref()
@@ -144,6 +157,16 @@ pub(super) fn row_reply_bar(
     } else {
         return None;
     };
+    Some((kind, info))
+}
+
+pub(super) fn row_reply_bar(
+    message: &HistoryMessage,
+    session: Option<&Session>,
+    media_roots: &[PathBuf],
+    cx: &mut Context<QuillApp>,
+) -> Option<AnyElement> {
+    let (kind, info) = reply_bar_kind(message, session)?;
     Some(super::super::threads::reply_bar(
         message.chat_id,
         message.id,

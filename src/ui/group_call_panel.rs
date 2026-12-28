@@ -19,6 +19,7 @@ use super::format_helpers::format_starts_in;
 use super::group_call_members_view::{GroupCallMembers, ROW_HEIGHT, RowsPlace};
 use super::nested_click::SwallowPress;
 use super::pressable::PressableDiv;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::tooltip::Tooltip;
@@ -229,6 +230,7 @@ impl QuillApp {
                 .aria_label(tr(keys::GROUP_CALL_INVITE))
                 .tab_index(0)
                 .h(px(INVITE_ROW_HEIGHT))
+                .flex_none()
                 .px(px(14.))
                 .flex()
                 .items_center()
@@ -260,7 +262,7 @@ impl QuillApp {
             .min_h_0()
             .mx(px(16.))
             .overflow_y_scroll()
-            .track_scroll(&self.group_call.panel_scroll)
+            .scrollbar_for(&self.group_call.panel_scroll)
             .flex()
             .flex_col()
             .gap(px(8.))
@@ -293,6 +295,7 @@ impl QuillApp {
                                         |this| this.opacity(0.5),
                                     )
                                     .h(px(40.))
+                                    .flex_none()
                                     .flex()
                                     .items_center()
                                     .justify_center()

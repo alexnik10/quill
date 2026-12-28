@@ -159,3 +159,47 @@ fn one_column_has_no_column_to_hide(cx: &mut TestAppContext) {
     assert!(!hidden_saved(&app, vcx));
     assert!(vcx.debug_bounds("sidebar-reveal-edge").is_none());
 }
+
+/// The card stands in from the window's edges: the margin around it is not
+/// the drawer (issue 1762's fault, on the drawer's layer).
+#[gpui_kit::test]
+fn a_click_in_the_margin_around_the_drawers_card_closes_it(cx: &mut TestAppContext) {
+    let _prefs = crate::ui::appearance::own_appearance_prefs("quill-drawer-margin");
+    let (app, mut vcx) = open(cx, 800.);
+    let vcx = &mut vcx;
+    app.update(vcx, |app, cx| {
+        app.set_appearance(cx, |a| {
+            a.layout = quill::layout_style::LayoutStyle::Floating
+        });
+    });
+    frames(vcx);
+    assert!(app.read_with(vcx, |app, _| app.shell_layout().drawer()));
+    let held = |vcx: &mut VisualTestContext| {
+        app.read_with(vcx, |app, _| app.frame.sidebar.pointer() == Peek::Held)
+    };
+    let corners: [fn(Bounds<Pixels>) -> gpui_kit::Point<Pixels>; 3] = [
+        |drawer| point(drawer.left() + px(2.), drawer.center().y),
+        |drawer| point(drawer.center().x, drawer.top() + px(2.)),
+        |drawer| point(drawer.center().x, drawer.bottom() - px(2.)),
+    ];
+    for margin in corners {
+        toggle(&app, vcx);
+        assert!(held(vcx));
+        let drawer = vcx.debug_bounds("sidebar-peek").expect("the drawer");
+        let card = vcx.debug_bounds("sidebar-card").expect("its card");
+        let at = margin(drawer);
+        assert!(!card.contains(&at), "{at:?} is beside {card:?}");
+
+        // On the card's own padding it stays.
+        vcx.simulate_click(
+            point(card.left() + px(2.), card.center().y),
+            Modifiers::default(),
+        );
+        frames(vcx);
+        assert!(held(vcx), "a click on the card");
+
+        vcx.simulate_click(at, Modifiers::default());
+        slide(&app, vcx);
+        assert!(!held(vcx), "a click at {at:?} closes it");
+    }
+}

@@ -8,13 +8,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
+mod thumbnail;
+pub use thumbnail::{
+    THUMBNAIL_LIMIT, THUMBNAIL_SIDE, write_video_note_thumbnail, write_video_thumbnail,
+};
+
 /// Dimensions and streaming hint for `inputVideo` (TDLib 1.8.67).
 ///
 /// tdesktop probes with ffmpeg before `documentAttributeVideo`. Duration, width,
 /// and height are required ints. `supports_streaming` is the sender hint levlam
-/// describes: a `moov` atom at the start or end of an MPEG-4 file. Thumbnail
-/// upload is skipped (`inputVideo.thumbnail` null); TDLib generates one for
-/// small clips.
+/// describes: a `moov` atom at the start or end of an MPEG-4 file. The
+/// thumbnail is made beside this (`write_video_thumbnail`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VideoProbe {
     pub duration: i32,
@@ -33,8 +37,8 @@ pub struct VideoNoteProbe {
     pub length: i32,
 }
 
-/// JPEG still for `inputVideoNote.thumbnail`. Width and height are the scaled
-/// frame (schema: usually not above 320). Missing `ffmpeg` skips the upload.
+/// JPEG still for `inputThumbnail` (round videos, videos and GIFs). Width and
+/// height are the scaled frame (schema: usually not above 320; 0 if unknown).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoNoteThumbnail {
     pub path: PathBuf,
@@ -61,48 +65,6 @@ pub fn probe_local_video_note(path: &Path) -> Result<VideoNoteProbe, String> {
     })
 }
 
-/// Parent of video-note thumbnail scratch: `{media_cache_base}/video-note-thumbs`,
-/// created 0700.
-fn video_note_thumbnail_dir() -> PathBuf {
-    crate::local_path::media_cache_base().join("video-note-thumbs")
-}
-
-/// First frame as JPEG, 240×240. `None` when ffmpeg is missing or the file
-/// cannot be read — the schema says pass null to skip thumbnail uploading.
-pub fn write_video_note_thumbnail(src: &Path) -> Option<VideoNoteThumbnail> {
-    // Same shared `{temp}/quill-media-cache` tree the viewer-cache sweep
-    // test deletes. Hold the lock for the whole write so a parallel sweep
-    // cannot remove the directory mid-ffmpeg or recreate it under the
-    // sweep test's absence check.
-    #[cfg(test)]
-    let _guard = crate::local_path::lock_shared_media_cache();
-    let dir = video_note_thumbnail_dir();
-    crate::local_path::secure_create_dir(&dir).ok()?;
-    let dest = dir.join(format!("{}.jpg", crate::scratch::unique_stamp()));
-    let mut command = crate::media_tools::command("ffmpeg");
-    command
-        .args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
-        .arg(src)
-        .args(["-frames:v", "1", "-vf", "scale=240:240", "-q:v", "5"])
-        .arg(&dest)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    let status =
-        crate::child_timeout::status_within(&mut command, crate::child_timeout::PROBE_LIMIT * 3)
-            .ok()?;
-    if !status.success() || !dest.is_file() {
-        let _ = std::fs::remove_file(&dest);
-        return None;
-    }
-    // Owner-only thumbnail (defense in depth; the 0700 parent is the barrier).
-    let _ = crate::local_path::restrict_file(&dest);
-    Some(VideoNoteThumbnail {
-        path: dest,
-        width: 240,
-        height: 240,
-    })
-}
-
 /// Read duration, width, and height from a user-picked local video.
 /// Prefers `ffprobe` (same ffmpeg family as playback). Stream duration is used
 /// when it is a number; `N/A` or a missing stream duration falls back to
@@ -115,10 +77,37 @@ pub fn probe_local_video(path: &Path) -> Result<VideoProbe, String> {
     if let Some(probe) = probe_with_ffprobe(path, supports_streaming) {
         return Ok(probe);
     }
+    if let Some(probe) = probe_with_decoder(path, supports_streaming) {
+        return Ok(probe);
+    }
     if let Some(probe) = probe_mp4_boxes(path, supports_streaming) {
         return Ok(probe);
     }
     Err(crate::lang::tr(crate::lang::keys::Q_OPS_VIDEO_COULD_NOT_READ).to_string())
+}
+
+/// The same three numbers from the shipped decoder, for a machine with no
+/// `ffprobe` (a Mac package carries the decoder library but no tools).
+pub(crate) fn probe_with_decoder(path: &Path, supports_streaming: bool) -> Option<VideoProbe> {
+    let path = path.to_path_buf();
+    let read = move || decoder_probe(&path, supports_streaming);
+    thumbnail::within(THUMBNAIL_LIMIT, read, |_| {}).flatten()
+}
+
+fn decoder_probe(path: &Path, supports_streaming: bool) -> Option<VideoProbe> {
+    if !crate::video_decode::available() {
+        return None;
+    }
+    // A box no real video exceeds: the pictures keep their own size.
+    let info = crate::video_decode::ThumbnailDecoder::open(path, 16_384, 16_384)
+        .ok()?
+        .info();
+    finish_probe(
+        info.duration?,
+        i64::from(info.width),
+        i64::from(info.height),
+        supports_streaming,
+    )
 }
 
 pub(crate) fn probe_with_ffprobe(path: &Path, supports_streaming: bool) -> Option<VideoProbe> {

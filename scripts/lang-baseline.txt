@@ -1,3 +1,2 @@
 # Hard-coded English strings per UI file (scripts/check-lang.py). May only shrink.
 1 src/ui/message_text/mod.rs
-2 src/ui/premium_ui/promo.rs

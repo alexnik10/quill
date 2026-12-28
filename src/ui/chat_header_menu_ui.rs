@@ -152,59 +152,59 @@ impl QuillApp {
             .iter()
             .map(|entry| self.header_menu_icon(entry_icon(*entry, muted, archived)))
             .collect::<Vec<_>>();
-        Button::new("chat-more-menu")
-            .icon(gpui_kit::assets::IconName::EllipsisVertical)
-            .ghost()
-            .accessibility_label(tr(keys::Q_CHAT_CHAT_ACTIONS))
-            .on_click(|event, window, cx| {
-                if matches!(event, ClickEvent::Keyboard(_)) {
-                    window.dispatch_action(
-                        Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
-                        cx,
-                    );
-                }
-            })
-            .dropdown_menu_with_anchor(anchor, move |mut menu, _, _| {
-                for (entry, icon) in entries.iter().zip(icons.iter().copied()) {
-                    let (label, action) =
-                        entry_label(*entry, muted, archived, view_toggle, is_secret);
-                    let owner = owner.clone();
-                    let entry = *entry;
-                    let item = PopupMenuItem::new(label);
-                    let item = match icon {
-                        Some(icon) => item.icon(icon),
-                        None => item,
-                    };
-                    let item = if matches!(entry, HeaderEntry::ExitChat(_)) {
-                        item.danger()
-                    } else {
-                        item
-                    };
-                    menu = menu.item(item.on_click(move |_, window, cx| {
-                        let _ = owner.update(cx, |this, cx| {
-                            let Some(chat_id) = chat_id else {
-                                return;
-                            };
-                            // Another chat opened (a notification, Alt+Down,
-                            // a link) or the account switched while the
-                            // popup was up: its entries are not for this one.
-                            if this.screen_epoch() != epoch
-                                || this.session().and_then(|s| s.open_chat_id()) != Some(chat_id)
-                            {
-                                return;
-                            }
-                            match action {
-                                Some(action) => this.navigate(action, window, cx),
-                                None => {
-                                    this.run_header_entry(entry, chat_id, discussion, window, cx)
-                                }
-                            }
-                        });
-                    }));
-                }
-                menu
-            })
-            .into_any_element()
+        crate::ui::chrome::bars::bar_button(
+            Button::new("chat-more-menu"),
+            self.shape().header_sizes().button,
+        )
+        .icon(gpui_kit::assets::IconName::EllipsisVertical)
+        .ghost()
+        .accessibility_label(tr(keys::Q_CHAT_CHAT_ACTIONS))
+        .on_click(|event, window, cx| {
+            if matches!(event, ClickEvent::Keyboard(_)) {
+                window.dispatch_action(
+                    Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
+                    cx,
+                );
+            }
+        })
+        .dropdown_menu_with_anchor(anchor, move |mut menu, _, _| {
+            for (entry, icon) in entries.iter().zip(icons.iter().copied()) {
+                let (label, action) = entry_label(*entry, muted, archived, view_toggle, is_secret);
+                let owner = owner.clone();
+                let entry = *entry;
+                let item = PopupMenuItem::new(label);
+                let item = match icon {
+                    Some(icon) => item.icon(icon),
+                    None => item,
+                };
+                let item = if matches!(entry, HeaderEntry::ExitChat(_)) {
+                    item.danger()
+                } else {
+                    item
+                };
+                menu = menu.item(item.on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        let Some(chat_id) = chat_id else {
+                            return;
+                        };
+                        // Another chat opened (a notification, Alt+Down,
+                        // a link) or the account switched while the
+                        // popup was up: its entries are not for this one.
+                        if this.screen_epoch() != epoch
+                            || this.session().and_then(|s| s.open_chat_id()) != Some(chat_id)
+                        {
+                            return;
+                        }
+                        match action {
+                            Some(action) => this.navigate(action, window, cx),
+                            None => this.run_header_entry(entry, chat_id, discussion, window, cx),
+                        }
+                    });
+                }));
+            }
+            menu
+        })
+        .into_any_element()
     }
 
     /// The entries that are not a plain `NavigationAction`.

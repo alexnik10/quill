@@ -353,7 +353,7 @@ impl Session {
     /// A download that appeared in the list, possibly started on another
     /// device: track it like one started here.
     pub(crate) fn apply_download_added(&mut self, download: ParsedFileDownload) {
-        self.remember_files(&download.files);
+        self.remember_message_files(&download.files);
         let id = download.file_id;
         if let Some(name) = download.name {
             self.sync.download_names.insert(id, name);

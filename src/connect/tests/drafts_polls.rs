@@ -642,7 +642,7 @@ fn driver_poll_draft_guards_and_request_shape() {
         ..Default::default()
     };
     // Invalid draft rejected before any request is built.
-    assert_invalid(driver.send_poll_draft(ChatId(7), &invalid, None));
+    assert_invalid(driver.send_poll_draft(ChatId(7), &invalid, None, None));
     // Admin-gated broadcast channel: `can_post()` is false.
     driver
             .ingest(
@@ -654,10 +654,15 @@ fn driver_poll_draft_guards_and_request_shape() {
                 .unwrap(),
             )
             .unwrap();
-    assert_invalid(driver.send_poll_draft(ChatId(13), &valid, None));
+    assert_invalid(driver.send_poll_draft(ChatId(13), &valid, None, None));
     // Valid draft: `sendMessage` + `inputMessagePoll`.
     let extra = driver
-        .send_poll_draft(ChatId(7), &valid, Some(SendReply::plain(MessageId(50))))
+        .send_poll_draft(
+            ChatId(7),
+            &valid,
+            Some(SendReply::plain(MessageId(50))),
+            None,
+        )
         .unwrap();
     let send_json = recorder.snapshot().last().cloned().expect("sendMessage");
     let v: Value = serde_json::from_str(&send_json).unwrap();
@@ -698,7 +703,7 @@ fn driver_quiz_draft_sends_quiz_type() {
     };
     assert!(quiz.validate().is_none());
     driver
-        .send_poll_draft(ChatId(7), &quiz, None)
+        .send_poll_draft(ChatId(7), &quiz, None, None)
         .expect("valid quiz draft sends");
     let send_json = recorder.snapshot().last().cloned().expect("sendMessage");
     let v: Value = serde_json::from_str(&send_json).unwrap();

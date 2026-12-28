@@ -210,6 +210,7 @@ mod tests {
     fn replacement(kind: EditMediaKind) -> EditMediaReplacement {
         EditMediaReplacement {
             probe: crate::composer::ReplacementProbe::NotNeeded,
+            thumbnail: None,
             preview: None,
             converted: None,
             read_by: None,

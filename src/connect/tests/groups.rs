@@ -284,7 +284,7 @@ fn driver_mutation_confirmed_refetches_dropped_cache() {
             .collect::<Vec<_>>()
     };
 
-    // Forum create confirmed: cache dropped, `getForumTopics` refetch.
+    // Forum create confirmed: `getForumTopics` refetch, the list kept.
     let extra = driver
         .create_forum_topic(ChatId(13), "news")
         .unwrap()
@@ -296,7 +296,7 @@ fn driver_mutation_confirmed_refetches_dropped_cache() {
             extra.0
         ),
     );
-    assert!(!driver.session.threads.forum_topics.contains_key(&13));
+    assert!(driver.session.threads.forum_topics.contains_key(&13));
     assert!(
         sent_types().iter().any(|t| t == "getForumTopics"),
         "forum list refetched after confirmed create"

@@ -50,7 +50,10 @@ fn sweeping_a_shared_media_page_allows_the_next_page_request() {
 fn sweeping_an_in_chat_search_page_clears_its_loading_flag() {
     let mut session = ready_session();
     let chat = ChatId(5);
-    session.search.chat_search.open_for(chat);
+    session
+        .search
+        .chat_search
+        .open_for(chat, crate::ids::TopicId::None);
     let request = session.request_chat_search(RequestPurpose::SearchChatMessagesMore, chat);
     session.search.chat_search.begin_more(MessageId(9), request);
 

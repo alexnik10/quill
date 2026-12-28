@@ -78,7 +78,11 @@
 "lng_manage_discussion_group" = "Discussion";
 "lng_manage_discussion_group_about" = "Select a group chat for discussion that will be displayed in your channel.";
 "lng_manage_discussion_group_add" = "Add a group";
+"lng_manage_discussion_group_link" = "Link group";
+"lng_manage_discussion_group_private" = "Anyone from the channel will be able to see messages in this group.";
+"lng_manage_discussion_group_sure" = "Do you want to make {group} the discussion board for {channel}?";
 "lng_manage_discussion_group_unlink" = "Unlink group";
+"lng_manage_discussion_group_warning" = "\"Chat history for new members\" will be switched to **Visible**.";
 "lng_manage_group_title" = "Manage group";
 "lng_manage_history_visibility_hidden_about" = "New members won't see earlier messages.";
 "lng_manage_history_visibility_shown_about" = "New members will see messages that were sent before they joined.";
@@ -199,7 +203,6 @@
 "qll_people_admin_actions_need_a_live" = "admin actions need a live connection (demo)";
 "qll_people_admin_demoted" = "Admin demoted";
 "qll_people_admin_rights_updated" = "Admin rights updated";
-"qll_people_administrators" = "Administrators";
 "qll_people_administrators_need_a_live_connection" = "Administrators need a live connection (demo)";
 "qll_people_aggressive_anti_spam" = "Aggressive anti-spam";
 "qll_people_all" = "All";
@@ -537,7 +540,6 @@
 "qll_people_photo_update_requested" = "Photo update requested.";
 "qll_people_pick_a_chat_for_the" = "Pick a chat for the community";
 "qll_people_pick_a_date_and_time" = "Pick a date and time";
-"qll_people_pick_at_least_one_contact" = "Pick at least one contact to add";
 "qll_people_pinned_2" = " · pinned";
 "qll_people_pinning_needs_a_live_connection" = "Pinning needs a live connection (demo)";
 "qll_people_posting_as" = "Posting as {title}.";

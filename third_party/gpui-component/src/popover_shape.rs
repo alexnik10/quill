@@ -32,6 +32,8 @@ pub enum MenuEnter {
     FadeSlide,
     /// Scale from .8 and fade, through a snapshot.
     Pop,
+    /// There at once.
+    AtOnce,
 }
 
 /// The app's answer for a popover in that window: `Some` draws that

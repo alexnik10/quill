@@ -1,7 +1,7 @@
 use std::{rc::Rc, time::Duration};
 
 use crate::animation::{Lerp, ease_in_out_cubic};
-use crate::{ActiveTheme, Icon, IconName, Selectable, Sizable, Size, StyledExt, h_flex};
+use crate::{ActiveTheme, ElementExt as _, Icon, IconName, Selectable, Sizable, Size, StyledExt, h_flex};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, Background, ClickEvent, Edges, ElementId, Hsla,
@@ -50,6 +50,18 @@ impl FolderTabMetrics {
         }
     }
 }
+
+/// QUILL: sizes of a bar's tabs, in place of those of its variant and size.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TabMetrics {
+    /// Height of a tab; the variant's own when `None`.
+    pub height: Option<Pixels>,
+    pub text_size: Option<Pixels>,
+    pub text_weight: Option<gpui::FontWeight>,
+}
+
+/// QUILL: receives the window bounds of a tab's label.
+pub(super) type LabelBounds = Rc<dyn Fn(gpui::Bounds<Pixels>, &mut Window, &mut App)>;
 
 /// Tab variants.
 #[derive(Debug, Clone, Default, Copy, PartialEq, Eq, Hash)]
@@ -605,6 +617,10 @@ pub struct Tab {
     /// there rather than in a hover group, which would replace the caller's.
     pub(super) hovered: bool,
     pub(super) max_width: Option<Pixels>,
+    /// QUILL: sizes in place of the variant's ([`super::TabBar::metrics`]).
+    pub(super) metrics: Option<TabMetrics>,
+    /// QUILL: where the label was laid out.
+    pub(super) on_label_bounds: Option<LabelBounds>,
     pub(super) on_click: Option<Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>>,
 }
 
@@ -664,6 +680,8 @@ impl Default for Tab {
             variant: TabVariant::default(),
             size: Size::default(),
             max_width: None,
+            metrics: None,
+            on_label_bounds: None,
             on_click: None,
         }
     }
@@ -839,7 +857,7 @@ impl Sizable for Tab {
 }
 
 impl RenderOnce for Tab {
-    fn render(mut self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let corners = self.caller_corners();
         // Segmented marks the selected tab with its inner box, so a caller's
         // radius rounds that box too.
@@ -905,6 +923,16 @@ impl RenderOnce for Tab {
         let inner_margins = self.variant.inner_margins(self.size);
         let inner_height = self.variant.inner_height(self.size);
         let height = self.variant.height(self.size);
+        // QUILL: a bar's own height goes to the room for the label.
+        let metrics_own = self.metrics.unwrap_or_default();
+        let (inner_height, height) = match metrics_own.height {
+            Some(own) => {
+                let own = rems(own / window.rem_size());
+                (rems((inner_height.0 + own.0 - height.0).max(0.)), own)
+            }
+            None => (inner_height, height),
+        };
+        let on_label_bounds = self.on_label_bounds.take();
         let aria_label = self.a11y_label();
         let folder = self.variant == TabVariant::Folder;
         let metrics = FolderTabMetrics::new(self.size, cx);
@@ -1001,6 +1029,11 @@ impl RenderOnce for Tab {
                                 .min_w_0()
                                 .whitespace_nowrap()
                                 .text_ellipsis()
+                                .when_some(on_label_bounds, |this, report| {
+                                    this.on_prepaint(move |bounds, window, cx| {
+                                        report(bounds, window, cx)
+                                    })
+                                })
                                 .child(label),
                         ),
                         (Some(label), None) => this.child(label),
@@ -1091,6 +1124,10 @@ impl RenderOnce for Tab {
                 Size::XSmall => this.text_xs(),
                 Size::Large => this.text_base(),
                 _ => this.text_sm(),
+            })
+            .when_some(metrics_own.text_size, |this, size| this.text_size(size))
+            .when_some(metrics_own.text_weight, |this, weight| {
+                this.font_weight(weight)
             })
             .rounded(radius)
             .refine_style(&corners)

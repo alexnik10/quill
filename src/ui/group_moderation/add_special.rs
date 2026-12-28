@@ -8,6 +8,7 @@ use super::super::app::QuillApp;
 use super::super::dialogs::{AddSpecialDialog, SpecialStage};
 use super::super::pressable::action_row;
 use super::super::shell::{DialogKind, QuillShell};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
@@ -256,7 +257,7 @@ impl QuillApp {
             .gap_0p5()
             .max_h(px(320.))
             .overflow_y_scroll()
-            .track_scroll(&state.scroll)
+            .scrollbar_for(&state.scroll)
             .on_scroll(cx.listener(|this, _, _, cx| this.add_special_load_more(cx)));
         let message =
             |text: &'static str| div().px_2().py_2().text_sm().text_color(muted).child(text);

@@ -35,6 +35,7 @@ impl QuillApp {
     /// A press on Play downloads `file_id` as the user's, taking over an
     /// automatic download that fetches it (`ConnectDriver::download_file_to_play`).
     pub(super) fn request_play_download(&mut self, file_id: FileId, cx: &mut Context<Self>) {
+        self.drop_missing_original(file_id);
         if let Some(live) = self.live.as_mut() {
             match live.driver.download_file_to_play(file_id) {
                 Ok(Some(_)) => self.set_note(StatusNote::silent(tr(keys::Q_OPS_DOWNLOADING))),
@@ -67,6 +68,8 @@ impl QuillApp {
         if file_id.0 == 0 {
             return;
         }
+        // A file you sent whose original is gone is downloaded again.
+        self.drop_missing_original(file_id);
         if let Some((chat_id, message_id)) = sponsored {
             self.click_sponsored_message(chat_id, message_id, true, cx);
         }
@@ -132,10 +135,36 @@ impl QuillApp {
             // and files that may reveal the IP address.
             Some(path) => self.open_file_guarded(path, cx),
             None => {
-                self.set_note(StatusNote::error(tr(keys::Q_OPS_COULD_NOT_OPEN_THE_FILE)));
-                cx.notify();
+                if !self.download_missing_file(file_id, cx) {
+                    self.set_note(StatusNote::error(tr(keys::Q_OPS_COULD_NOT_OPEN_THE_FILE)));
+                    cx.notify();
+                }
             }
         }
+    }
+
+    /// A click on a file with no local copy left loads it. `false` when
+    /// there is nothing to download it from.
+    fn download_missing_file(&mut self, file_id: FileId, cx: &mut Context<Self>) -> bool {
+        let loads = self
+            .session()
+            .and_then(|session| session.file(file_id))
+            .is_some_and(|file| file.needs_download());
+        if loads {
+            self.request_media_download(file_id, None, cx);
+        }
+        loads
+    }
+
+    /// Before a click uses `file_id`: forget the original of a file you sent
+    /// when it was moved or deleted (`Session::drop_missing_original`).
+    pub(super) fn drop_missing_original(&mut self, file_id: FileId) -> bool {
+        let session = self
+            .live
+            .as_mut()
+            .map(|live| &mut live.driver.session)
+            .or(self.demo_session.as_deref_mut());
+        session.is_some_and(|session| session.drop_missing_original(file_id))
     }
 
     /// MED3: reveal a downloaded file in the file manager
@@ -145,7 +174,11 @@ impl QuillApp {
         let failure = tr(keys::Q_OPS_COULD_NOT_REVEAL_THE_FILE);
         match path {
             Some(path) => self.reveal_in_folder_or(&path, failure, cx),
-            None => self.report_failed_open(OsOpen::Answered(false), failure, cx),
+            None => {
+                if !self.download_missing_file(file_id, cx) {
+                    self.report_failed_open(OsOpen::Answered(false), failure, cx);
+                }
+            }
         }
     }
 
@@ -163,7 +196,11 @@ impl QuillApp {
         let failure = tr(keys::Q_OPS_COULD_NOT_PREVIEW_THE_FILE);
         match path {
             Some(path) => self.preview_file(&path, failure, window, cx),
-            None => self.report_failed_open(OsOpen::Answered(false), failure, cx),
+            None => {
+                if !self.download_missing_file(file_id, cx) {
+                    self.report_failed_open(OsOpen::Answered(false), failure, cx);
+                }
+            }
         }
     }
 

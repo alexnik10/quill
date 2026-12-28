@@ -1,5 +1,6 @@
 // Modified by the Quill project (2026) from gpui-pre 0.3.10 (Apache-2.0):
 // `ShapedLine` keeps one decoration run inline. See third_party/gpui/QUILL-CHANGES.md.
+use super::LinePictures;
 use crate::{
     App, Bounds, DevicePixels, Half, Hsla, LineLayout, Pixels, Point, RenderGlyphParams, Result,
     SharedString, StrikethroughStyle, TextAlign, UnderlineStyle, Window, WrapBoundary,
@@ -138,7 +139,7 @@ impl ShapedLine {
         align: TextAlign,
         align_width: Option<Pixels>,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
         mut paint_underline: impl FnMut(
             Range<usize>,
             Point<Pixels>,
@@ -155,6 +156,7 @@ impl ShapedLine {
             align_width,
             &self.decoration_runs,
             &[],
+            LinePictures::of(&self.text, window, cx),
             window,
             &mut paint_underline,
         )
@@ -409,6 +411,7 @@ impl LineLayout {
             align_width,
             decoration_runs,
             &[],
+            None,
             window,
             &mut |_, origin, width, style, window| window.paint_underline(origin, width, style),
         )
@@ -470,7 +473,7 @@ impl WrappedLine {
         align: TextAlign,
         bounds: Option<Bounds<Pixels>>,
         window: &mut Window,
-        _cx: &mut App,
+        cx: &mut App,
     ) -> Result<()> {
         let align_width = match bounds {
             Some(bounds) => Some(bounds.size.width),
@@ -485,6 +488,7 @@ impl WrappedLine {
             align_width,
             &self.decoration_runs,
             &self.wrap_boundaries,
+            LinePictures::of(&self.text, window, cx),
             window,
             &mut |_, origin, width, style, window| window.paint_underline(origin, width, style),
         )?;
@@ -533,6 +537,8 @@ fn paint_line(
     align_width: Option<Pixels>,
     decoration_runs: &[DecorationRun],
     wrap_boundaries: &[WrapBoundary],
+    // QUILL: stretches painted as pictures (super::pictures).
+    mut pictures: Option<LinePictures>,
     window: &mut Window,
     paint_underline: &mut dyn FnMut(
         Range<usize>,
@@ -554,6 +560,7 @@ fn paint_line(
                     align,
                     align_width,
                     decoration_runs,
+                    pictures.as_mut(),
                     window,
                     paint_underline,
                 );
@@ -570,6 +577,7 @@ fn paint_line(
                     align,
                     align_width,
                     decoration_runs,
+                    pictures.as_mut(),
                     window,
                     paint_underline,
                 )?;
@@ -605,6 +613,9 @@ fn paint_line(
         let mut anchor_position = px(0.);
         let mut max_glyph_size = size(px(0.), px(0.));
         let mut first_glyph_x = origin.x;
+        if let Some(pictures) = pictures.as_mut() {
+            pictures.measure(layout);
+        }
         for (run_ix, run) in layout.runs.iter().enumerate() {
             max_glyph_size = text_system.bounding_box(run.font_id, layout.font_size).size;
 
@@ -768,13 +779,30 @@ fn paint_line(
                 let content_mask = window.content_mask();
                 if max_glyph_bounds.intersects(&content_mask.bounds) {
                     let vertical_offset = point(px(0.0), glyph.position.y);
-                    if glyph.is_emoji {
-                        window.paint_emoji(
-                            glyph_origin + baseline_offset + vertical_offset,
-                            run.font_id,
-                            glyph.id,
+                    if let Some(pictures) = pictures.as_mut()
+                        && pictures.take(
+                            glyph,
+                            color,
                             layout.font_size,
-                        )?;
+                            glyph_origin,
+                            line_height,
+                            window,
+                        )?
+                    {
+                        continue;
+                    }
+                    if glyph.is_emoji {
+                        // QUILL: a colour glyph takes no text colour, so in
+                        // fully transparent text (a covered spoiler) it is
+                        // not painted at all.
+                        if color.a > 0. {
+                            window.paint_emoji(
+                                glyph_origin + baseline_offset + vertical_offset,
+                                run.font_id,
+                                glyph.id,
+                                layout.font_size,
+                            )?;
+                        }
                     } else {
                         window.paint_glyph(
                             glyph_origin + baseline_offset + vertical_offset,
@@ -1023,6 +1051,7 @@ fn paint_unordered_line(
     align: TextAlign,
     align_width: Option<Pixels>,
     decoration_runs: &[DecorationRun],
+    mut pictures: Option<&mut LinePictures>,
     window: &mut Window,
     paint_underline: &mut dyn FnMut(
         Range<usize>,
@@ -1045,6 +1074,9 @@ fn paint_unordered_line(
     let plan = super::DecorationPlan::new(layout, decoration_runs);
     let text_system = window.text_system().clone();
     let content_mask = window.content_mask();
+    if let Some(pictures) = pictures.as_mut() {
+        pictures.measure(layout);
+    }
     for planned in &plan.glyphs {
         let Some(run) = layout.runs.get(planned.run) else {
             continue;
@@ -1065,13 +1097,28 @@ fn paint_unordered_line(
             continue;
         }
         let vertical_offset = point(px(0.0), glyph.position.y);
-        if glyph.is_emoji {
-            window.paint_emoji(
-                glyph_origin + baseline_offset + vertical_offset,
-                run.font_id,
-                glyph.id,
+        if let Some(pictures) = pictures.as_mut()
+            && pictures.take(
+                glyph,
+                color,
                 layout.font_size,
-            )?;
+                glyph_origin,
+                line_height,
+                window,
+            )?
+        {
+            continue;
+        }
+        if glyph.is_emoji {
+            // QUILL: as in `paint_line`, nothing in fully transparent text.
+            if color.a > 0. {
+                window.paint_emoji(
+                    glyph_origin + baseline_offset + vertical_offset,
+                    run.font_id,
+                    glyph.id,
+                    layout.font_size,
+                )?;
+            }
         } else {
             window.paint_glyph(
                 glyph_origin + baseline_offset + vertical_offset,
@@ -1454,6 +1501,7 @@ mod tests {
                     Some(px(16.)),
                     &wrapped.decoration_runs,
                     &wrapped.wrap_boundaries,
+                    None,
                     window,
                     &mut |range, origin, width, style, window| {
                         strokes.push((range, origin, width, *style));

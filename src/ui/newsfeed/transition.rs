@@ -103,7 +103,7 @@ impl ViewModeTransition {
             from,
             to,
             started: now,
-            duration: VIEW_MODE_TRANSITION_DURATION.mul_f32(scale),
+            duration: crate::ui::motion::short(VIEW_MODE_TRANSITION_DURATION).mul_f32(scale),
             from_heights,
             anchor,
         }

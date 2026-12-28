@@ -34,7 +34,13 @@ impl QuillApp {
             .zip(self.session())
             .is_some_and(|(edit, session)| session.edit_target_gone(edit));
         if edit_gone {
-            self.clear_edit(window, cx);
+            // The delete asked from this edit took the message: that is
+            // the edit done, not cancelled.
+            if self.chat_ui.edit_deleting().is_some() {
+                self.finish_edit_restore_draft(window, cx);
+            } else {
+                self.clear_edit(window, cx);
+            }
         }
         self.cancel_gone_reply(cx);
         edit_gone

@@ -5,6 +5,7 @@ use super::app::QuillApp;
 use super::shell::{DialogKind, QuillShell};
 use super::*;
 use crate::ui::dialogs::welcome::WelcomeEdit;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
@@ -384,7 +385,8 @@ impl QuillApp {
                             .flex_col()
                             .gap_2()
                             .max_h(px(300.))
-                            .overflow_y_scroll();
+                            .overflow_y_scroll()
+                            .with_scrollbar();
                         for message in &messages {
                             list =
                                 list.child(this.welcome_message_row(chat_id, message, editing, cx));

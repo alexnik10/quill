@@ -36,6 +36,7 @@ pub(in crate::ui) use views::VIEW_LAYER;
 
 use super::actions::{CancelSearch, OpenChatSearch, OpenSearch};
 use super::app::QuillApp;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
@@ -166,6 +167,10 @@ impl QuillApp {
             Page::Language => self.leave_language_settings(),
             Page::System => quill::link_handler::read_now(),
             Page::Calls => self.fetch_call_settings(),
+            Page::Chats => {
+                self.settings.quick_reactions.forget_pointer();
+                self.retry_reaction_art();
+            }
             Page::Appearance => {
                 self.retry_failed_wallpapers();
                 self.ask_for_wallpapers(cx);
@@ -207,6 +212,7 @@ impl QuillApp {
             Page::Privacy => self.leave_privacy(),
             Page::Notifications => self.leave_notification_settings(),
             Page::Language => self.leave_language_settings(),
+            Page::Chats => self.settings.quick_reactions.forget_pointer(),
             Page::Devices => self.leave_devices(),
             Page::DataStorage => self.leave_data_storage(),
             Page::AgentAccess => self.leave_agent_page(),
@@ -359,46 +365,46 @@ impl QuillApp {
         let chrome = self.chrome();
         let glass = self.card_glass(cx);
         let frame = div().flex_1().min_w_0().h_full();
-        crate::ui::chrome::frames::page_card(frame, &chrome, cx.theme(), glass.as_ref()).child(
-            div()
-                .id(SharedString::from(format!("settings-page-{}", page.id())))
-                .debug_selector(move || format!("settings-page-{}", page.id()))
-                .track_scroll(self.settings_scroll(page))
-                .size_full()
-                .overflow_y_scroll()
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_6()
-                        .w_full()
-                        .max_w(px(PAGE_WIDTH))
-                        .mx_auto()
-                        .px_6()
-                        .py_6()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .when(back, |this| {
-                                    this.child(
-                                        Button::new("settings-page-back")
-                                            .icon(IconName::ArrowLeft)
-                                            .ghost()
-                                            .accessibility_label(quill::lang::tr(
-                                                quill::lang::keys::Q_CHAT_BACK,
-                                            ))
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.settings_back(narrow, cx);
-                                            })),
-                                    )
-                                })
-                                .child(div().text_xl().font_semibold().child(title)),
-                        )
-                        .child(body),
-                ),
-        )
+        let area = div()
+            .id(SharedString::from(format!("settings-page-{}", page.id())))
+            .debug_selector(move || format!("settings-page-{}", page.id()))
+            .size_full()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_6()
+                    .w_full()
+                    .max_w(px(PAGE_WIDTH))
+                    .mx_auto()
+                    .px_6()
+                    .py_6()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .when(back, |this| {
+                                this.child(
+                                    Button::new("settings-page-back")
+                                        .icon(IconName::ArrowLeft)
+                                        .ghost()
+                                        .accessibility_label(quill::lang::tr(
+                                            quill::lang::keys::Q_CHAT_BACK,
+                                        ))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.settings_back(narrow, cx);
+                                        })),
+                                )
+                            })
+                            .child(div().text_xl().font_semibold().child(title)),
+                    )
+                    .child(body),
+            );
+        let scroll = self.settings_scroll(page);
+        crate::ui::chrome::frames::page_card(frame, &chrome, cx.theme(), glass.as_ref())
+            .child(area.scrollbar_for(scroll))
     }
 }
 
@@ -444,6 +450,15 @@ crate::ui::screenshot_demo::register_demos![
     ),
     crate::ui::screenshot_demo::DemoSpec::chat_list("ready-settings-appearance")
         .setup(|app, _, cx| app.demo_settings(Page::Appearance, cx)),
+    // Styles from files, landed on Layout (`appearance/style_rows.rs`).
+    crate::ui::screenshot_demo::DemoSpec::chat_list("ready-settings-styles").setup(|app, _, cx| {
+        crate::ui::appearance::demo_styles(app, cx);
+        app.demo_settings(Page::Appearance, cx);
+        app.settings.arrival = Some(Arrival::new(
+            "appearance.layout",
+            cx.background_executor().now(),
+        ));
+    }),
     // App icon with a custom picture chosen, landed on its row.
     crate::ui::screenshot_demo::DemoSpec::chat_list("ready-settings-app-icon-custom").setup(
         |app, _, cx| {
@@ -572,3 +587,8 @@ mod close_tests;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod newsfeed_link_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "scrollbar_tests.rs"]
+mod scrollbar_tests;

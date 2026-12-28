@@ -354,6 +354,7 @@ impl<S: JsonSender> ConnectDriver<S> {
             return Err(ConnectSendError::InvalidRequest);
         }
         self.session.open_saved_sublist(topic_id);
+        self.narrow_chat_search();
         let _ = self.load_saved_tags(topic_id);
         self.fetch_saved_sublist_history()
     }

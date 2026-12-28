@@ -346,15 +346,9 @@ impl QuillApp {
             paint,
             height: px(frame.height),
             width: frame.width.map(px),
-            wrap: super::history::bubble_width::content_for_outer(
-                super::history::bubble_width::message_width_limit(
-                    cx,
-                    &message.content,
-                    look.font,
-                    look.plain,
-                )
-                .map_or(room.outer(), |width| f32::from(width) as i32),
-                look.plain,
+            wrap: room.content(
+                super::history::bubble_width::message_width_limit(cx, &message.content, look)
+                    .map_or(room.outer(), |width| f32::from(width) as i32),
             ),
         })
     }

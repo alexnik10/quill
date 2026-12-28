@@ -243,6 +243,7 @@
 "qll_media_edit_name" = "Изменить название";
 "qll_media_edit_story" = "Изменить историю";
 "qll_media_emoji" = "Эмодзи";
+"qll_media_emoji_pack" = "Набор эмодзи";
 "qll_media_emoji_packs" = "Наборы эмодзи";
 "qll_media_emoji_set" = "Набор эмодзи";
 "qll_media_emoji_stickers_and_gifs" = "Эмодзи, стикеры и GIF";

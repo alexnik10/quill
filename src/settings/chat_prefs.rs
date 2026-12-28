@@ -139,6 +139,10 @@ pub struct ChatPrefs {
     /// or full post cards (`Expanded`).
     #[serde(default)]
     pub newsfeed_view_mode: NewsfeedViewMode,
+    /// The send box's "HD" (tdesktop `sendLargePhotos`): the choice of the
+    /// last send that offered it, for every later one.
+    #[serde(default)]
+    pub send_large_photos: bool,
 }
 
 impl Default for ChatPrefs {
@@ -161,6 +165,7 @@ impl Default for ChatPrefs {
             show_newsfeed: true,
             newsfeed_hide_hint_shown: false,
             newsfeed_view_mode: NewsfeedViewMode::default(),
+            send_large_photos: false,
         }
     }
 }

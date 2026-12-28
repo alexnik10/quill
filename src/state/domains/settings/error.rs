@@ -129,6 +129,11 @@ impl Session {
                     sessions_error_line("change the block list", err),
                 );
             }
+            Some(RequestPurpose::StorageCleanup) => {
+                if let Some(pending) = pending {
+                    self.settings.cleanup_failed(pending.id);
+                }
+            }
             // Phase S2: a failed `getStorageStatistics` clears the
             // in-flight flag so the overlay shows "No storage data
             // yet." instead of spinning forever.

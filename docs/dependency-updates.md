@@ -110,6 +110,12 @@ the `=` pinned crates. Updates there are deliberate and visually verified.
   `scripts/build-tgcalls.sh` to the ones tdesktop's `dev` uses, check that
   Quill's patches in `native/quill-calls/patches` still apply, and run the
   quill-calls workflow (docs/decisions/tgcalls-engine.md).
+- **zbus 5** (`third_party/zbus`, RUSTSEC-2026-0724): no 5.x release has the fix, so
+  zbus 5.19.0 is vendored with it (`third_party/zbus/QUILL-CHANGES.md`). Drop the copy and
+  its `[patch.crates-io]` entry when ksni, accesskit_unix, atspi, ashpd 0.13 and Quill are on
+  zbus 6, or when a fixed 5.x is out; the `gpui-kit` watch lists a newer 5.x under "Vendored
+  crates". `cargo deny` does not match vendored copies with advisories, so read new `zbus`
+  advisories by hand while it is here. `cargo test --lib dbus_header` tests the copy in use.
 - **Rust toolchain**: `rust-toolchain.toml`, the `toolchain:` lines in `.github/workflows/*.yml`,
   `docs/build.md` and the README. The MSRV (`rust-version` in every Cargo.toml) follows the
   pin. Read the release notes for std APIs, lints and Cargo features worth adopting, fix new

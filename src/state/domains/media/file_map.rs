@@ -41,7 +41,16 @@ pub struct FileMap {
     /// `clock` before which [`Self::evict`] does not scan again after a
     /// pass that could not free enough (held files fill the map).
     retry_at: u64,
+    /// The picture of a video just sent, by the sent video's file id: the
+    /// server's thumbnail is a new file that still has to download, and the
+    /// bubble keeps drawing this one until it has.
+    sent_pictures: Vec<(i32, String)>,
+    /// Files this session saw going up.
+    seen_uploading: std::collections::HashSet<i32>,
 }
+
+/// Sent pictures kept; older ones have their server thumbnail by now.
+const SENT_PICTURES: usize = 64;
 
 /// Writes to wait after an eviction pass that fell short.
 const EVICT_RETRY_AFTER: u64 = 512;
@@ -60,7 +69,38 @@ impl FileMap {
             paths_revision: self.paths_revision,
             quiet_updates: self.quiet_updates,
             retry_at: self.retry_at,
+            sent_pictures: self.sent_pictures.clone(),
+            seen_uploading: self.seen_uploading.clone(),
         }
+    }
+
+    /// Keep `path`, the picture the video `file` went out with.
+    pub(crate) fn keep_sent_picture(&mut self, file: i32, path: &str) {
+        self.sent_pictures.retain(|(id, _)| *id != file);
+        if self.sent_pictures.len() >= SENT_PICTURES {
+            self.sent_pictures.remove(0);
+        }
+        self.sent_pictures.push((file, path.to_string()));
+    }
+
+    /// The picture the video `file` went out with, if it was sent from here.
+    pub fn sent_picture(&self, file: i32) -> Option<&str> {
+        self.sent_pictures
+            .iter()
+            .find(|(id, _)| *id == file)
+            .map(|(_, path)| path.as_str())
+    }
+
+    /// Whether `file` went up from here, as against being on the server
+    /// already (sent again, or sent by id).
+    pub fn was_uploading(&self, file: i32) -> bool {
+        self.seen_uploading.contains(&file)
+    }
+
+    /// The send of `file` ended, confirmed or failed: sending it again
+    /// uploads nothing and shows no ring.
+    pub(crate) fn forget_upload(&mut self, file: i32) {
+        self.seen_uploading.remove(&file);
     }
 
     /// The file, marking it used.
@@ -96,6 +136,9 @@ impl FileMap {
     pub fn insert(&mut self, file: ParsedFile) {
         self.clock = self.clock.wrapping_add(1);
         let id = file.id.0;
+        if file.local.is_uploading() {
+            self.seen_uploading.insert(id);
+        }
         let before = self.entries.get(&id).map(|entry| &entry.file);
         if before.and_then(ParsedFile::usable_path) != file.usable_path() {
             self.paths_revision = self.paths_revision.wrapping_add(1);
@@ -123,6 +166,8 @@ impl FileMap {
     }
 
     pub fn clear(&mut self) {
+        self.sent_pictures.clear();
+        self.seen_uploading.clear();
         self.entries.clear();
     }
 

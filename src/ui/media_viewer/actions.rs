@@ -115,14 +115,15 @@ impl QuillApp {
         let rgba = crate::ui::image_decode::decode_file(path, DecodeSize::FULL).ok()?;
         let (mut pixels, width, height) =
             orient_rgba(rgba.as_raw(), rgba.width(), rgba.height(), orientation);
-        // GPUI's sprites are BGRA.
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            pixel.swap(0, 2);
-        }
+        let see_through = crate::ui::image_budget::to_bgra(&mut pixels);
         let rotated = image::RgbaImage::from_raw(width, height, pixels)?;
-        Some(Arc::new(RenderImage::new(SmallVec::from_buf([
-            image::Frame::new(rotated),
-        ]))))
+        let image = Arc::new(RenderImage::new(SmallVec::from_buf([image::Frame::new(
+            rotated,
+        )])));
+        if see_through {
+            crate::ui::image_budget::note_see_through(image.id);
+        }
+        Some(image)
     }
 
     /// MED1: share the viewer media — opens the forward picker with the
@@ -157,6 +158,10 @@ impl QuillApp {
         };
         if self.viewer_is_timed() || self.refuse_protected_copy(item.chat_id, cx) {
             return;
+        }
+        self.drop_missing_original(item.download_file_id);
+        if let Some(play) = item.play_file_id {
+            self.drop_missing_original(play);
         }
         let no_files = quill::state::FileMap::default();
         let files = self.session().map_or(&no_files, |s| &s.media.files);

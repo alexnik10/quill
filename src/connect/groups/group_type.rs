@@ -290,10 +290,15 @@ impl<S: JsonSender> ConnectDriver<S> {
         // The edits were queued for a chat that now has no id to send them
         // to (the answer named none): say so, as for a failed send, instead
         // of dropping them after the box closed as saved.
-        let saved = self
-            .session
-            .upgraded_chat_for(edit.old)
-            .is_some_and(|new| self.save_group_type(new, &edit.kind, &edit.info).is_ok());
+        let saved = self.session.upgraded_chat_for(edit.old).is_some_and(|new| {
+            match self.save_group_type(new, &edit.kind, &edit.info) {
+                Ok(sent) => {
+                    self.session.groups.sent_after_upgrade.extend(sent);
+                    true
+                }
+                Err(_) => false,
+            }
+        });
         if !saved {
             self.session.chats_state.chat_action_error.push(
                 crate::lang::tr(crate::lang::keys::Q_GROUP_UPGRADED_LINK_NOT_SAVED).to_string(),

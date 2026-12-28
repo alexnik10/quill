@@ -312,7 +312,7 @@ impl QuillApp {
                 .id("earn-programs-list")
                 .max_h(px(420.))
                 .overflow_y_scroll()
-                .track_scroll(&this.earn.box_scroll)
+                .scrollbar_for(&this.earn.box_scroll)
                 .flex()
                 .flex_col();
             // tdesktop `setupAddForBot`: a bot without a program of its

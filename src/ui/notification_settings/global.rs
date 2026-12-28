@@ -117,6 +117,7 @@ impl QuillApp {
             .gap_2()
             .child(
                 div()
+                    .min_w_0()
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child(label.to_owned()),
@@ -226,7 +227,7 @@ impl QuillApp {
             .rounded_md()
             .border_1()
             .border_color(cx.theme().border)
-            .child(div().font_semibold().text_sm().child(label))
+            .child(div().min_w_0().font_semibold().text_sm().child(label))
             .child(
                 Switch::new("attention-toggle")
                     .checked(on)
@@ -278,6 +279,7 @@ impl QuillApp {
                         .gap_2()
                         .child(
                             div()
+                                .min_w_0()
                                 .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(tr(keys::SETTINGS_EVENTS_JOINED)),
@@ -342,6 +344,7 @@ impl QuillApp {
             .border_color(cx.theme().border)
             .child(
                 div()
+                    .min_w_0()
                     .font_semibold()
                     .text_sm()
                     .child(tr(keys::SETTINGS_DESKTOP_NOTIFY)),
@@ -380,6 +383,7 @@ impl QuillApp {
                     .gap_2()
                     .child(
                         div()
+                            .min_w_0()
                             .font_semibold()
                             .text_sm()
                             .child(tr(keys::Q_PREFS_IN_APP_SOUNDS)),

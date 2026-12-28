@@ -168,13 +168,27 @@ def crate_latest(name: str) -> str:
     return data.get("max_stable_version") or data["max_version"]
 
 
+def newest_beside(versions: list, held: str) -> str:
+    """The newest stable release that is not of the `held` major or a later one."""
+    stable = [v["num"] for v in versions if not v["yanked"] and re.fullmatch(r"[0-9.]+", v["num"])]
+    return max((n for n in stable if vtuple(n) < vtuple(held)), key=vtuple, default="0")
+
+
+def vendored_latest(name: str) -> str:
+    """What a vendored crate is compared with: a held one only with its own major."""
+    if name not in HELD_MAJORS:
+        return crate_latest(name)
+    time.sleep(CRATES_DELAY)
+    return newest_beside(get_json(f"{CRATES}/{name}")["versions"], HELD_MAJORS[name][0])
+
+
 def src_gpui_kit():
     pinned = kit_pin(read("Cargo.toml"))
     latest = crate_latest("gpui-kit")
     kit_newer = vtuple(latest) > vtuple(pinned)
     behind = []
     for name, ours in vendored_versions().items():
-        theirs = crate_latest(name)
+        theirs = vendored_latest(name)
         if vtuple(theirs) > vtuple(ours):
             behind.append((name, ours, theirs))
     if not kit_newer and not behind:

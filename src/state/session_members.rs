@@ -2,6 +2,20 @@
 use super::*;
 use crate::telegram::envelope::ChatAvailableReactions;
 
+impl From<crate::telegram::envelope::ChatAdminRights> for AdminRights {
+    fn from(rights: crate::telegram::envelope::ChatAdminRights) -> Self {
+        Self {
+            post_messages: Some(rights.can_post_messages),
+            invite_users: Some(rights.can_invite_users),
+            change_info: Some(rights.can_change_info),
+            send_welcome_messages: Some(rights.can_send_welcome_messages),
+            promote_members: Some(rights.can_promote_members),
+            restrict_members: Some(rights.can_restrict_members),
+            pin_messages: Some(rights.can_pin_messages),
+        }
+    }
+}
+
 impl Session {
     /// Whether the current user has Telegram Premium (`user.is_premium`,
     /// schema 1.8.67 line 2403) — gates `premiumFeatureRichMessages`
@@ -229,10 +243,8 @@ impl Session {
     /// TDLib has loaded, including a public channel opened from search or a
     /// `t.me` link that is not in the chat list. `getChatMember(me)` can fail
     /// for such a non-member, so the bar must not depend on it alone.
-    /// Adopt the supergroup status for every channel chat of `supergroup_id`:
-    /// an unresolved chat takes any status; an already-resolved non-admin chat
-    /// follows join/leave. Admin rights stay with `getChatMember`, so an
-    /// administrator status never overwrites a resolved chat.
+    /// Adopt the supergroup status for every channel chat of `supergroup_id`,
+    /// with an administrator's rights.
     pub(crate) fn adopt_supergroup_status(&mut self, supergroup_id: i64) {
         let Some(status) = self
             .groups
@@ -245,23 +257,34 @@ impl Session {
         if status == ChannelMemberStatus::Unknown {
             return;
         }
+        let rights = self
+            .groups
+            .supergroup_own_rights
+            .get(&supergroup_id)
+            .copied();
+        let restriction = self
+            .groups
+            .supergroup_own_restriction
+            .get(&supergroup_id)
+            .copied();
         let Some(chat) = self.supergroup_chat_mut(supergroup_id) else {
             return;
         };
         let chat_id = chat.id;
-        match chat.member_status() {
-            None => {
-                chat.adopt_status_only(status);
-            }
-            Some(
-                ChannelMemberStatus::Left
-                | ChannelMemberStatus::Member
-                | ChannelMemberStatus::Banned
-                | ChannelMemberStatus::Restricted,
-            ) if !status.is_admin() => {
-                chat.adopt_status_only(status);
-            }
-            _ => {}
+        // TDLib's supergroup status is the viewer's current standing: a
+        // promotion, a demotion, a handover and a changed right all land here.
+        let first_status = chat.member_status().is_none();
+        chat.adopt_status_only(status);
+        if status == ChannelMemberStatus::Administrator
+            && let Some(rights) = rights
+        {
+            chat.record_own_member(status, AdminRights::from(rights), None);
+        }
+        // A change carries the new limits; the same restricted status can
+        // too. The first status a chat learns leaves them to the own-member
+        // probe.
+        if !first_status && status == ChannelMemberStatus::Restricted && restriction.is_some() {
+            chat.record_own_member(status, AdminRights::default(), restriction);
         }
         self.drop_similar_strip_if_not_member(chat_id);
     }
@@ -296,15 +319,10 @@ impl Session {
         if let Some(chat) = self.chats.get_mut(&chat_id.0) {
             // The status and the rights that belong to it land together, so
             // rights of an old status never outlive it.
-            let rights = AdminRights {
-                post_messages: member.admin_can_post_messages(),
-                invite_users: member.admin_can_invite_users(),
-                change_info: member.admin_rights().map(|r| r.can_change_info),
-                send_welcome_messages: member.admin_rights().map(|r| r.can_send_welcome_messages),
-                promote_members: member.admin_rights().map(|r| r.can_promote_members),
-                restrict_members: member.admin_rights().map(|r| r.can_restrict_members),
-                pin_messages: member.admin_rights().map(|r| r.can_pin_messages),
-            };
+            let rights = member
+                .admin_rights()
+                .map(AdminRights::from)
+                .unwrap_or_default();
             chat.record_own_member(member.status(), rights, member.restriction());
         }
         self.drop_similar_strip_if_not_member(chat_id);

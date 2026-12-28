@@ -1,5 +1,6 @@
 //! In-chat search state: the bar's surface, its results and its pages.
 use super::*;
+use crate::ids::TopicId;
 
 /// In-chat search (tdesktop `searchInChat` / ComposeSearch): `searchChatMessages`.
 /// What survives closing the bar (the jump a hit starts, the quiet window of
@@ -58,10 +59,22 @@ impl From<ChatSearchPhase> for SearchStateView {
     }
 }
 
+/// Results that are not on screen arrive selected but unvisited: the first
+/// press of "older" or "newer" goes to that hit instead of past it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HitVisit {
+    Unvisited,
+    Visited,
+}
+
 /// An open in-chat search.
 #[derive(Debug, Clone)]
 pub struct OpenChatSearch {
     pub chat_id: ChatId,
+    /// The conversation inside the chat it was opened in (a forum topic, a
+    /// thread, a sublist): every request names it, so results, counter and
+    /// the up and down buttons are of it alone. `None`: the whole chat.
+    pub topic: TopicId,
     pub query: String,
     pub phase: ChatSearchPhase,
     pub hits: Vec<SearchMessageHit>,
@@ -70,6 +83,8 @@ pub struct OpenChatSearch {
     /// flight or failed.
     pub paging: ChatSearchPaging,
     pub selected: Option<usize>,
+    /// Whether the view has been moved to the selected hit.
+    pub visit: HitVisit,
     /// "From: member" (`sender_id` of `searchChatMessages`).
     pub sender: Option<MessageSender>,
     /// The media tab (`filter` of `searchChatMessages`).
@@ -92,15 +107,17 @@ pub enum ChatSearchList {
 }
 
 impl OpenChatSearch {
-    fn new(chat_id: ChatId) -> Self {
+    fn new(chat_id: ChatId, topic: TopicId) -> Self {
         Self {
             chat_id,
+            topic,
             query: String::new(),
             phase: ChatSearchPhase::Idle,
             hits: Vec::new(),
             total_count: 0,
             paging: ChatSearchPaging::End,
             selected: None,
+            visit: HitVisit::Unvisited,
             sender: None,
             media: crate::search_filters::SearchMediaKind::All,
             from_picker: None,
@@ -470,14 +487,27 @@ impl ChatSearchState {
         open.paging = next_paging;
     }
 
-    /// Open the bar on `chat_id`: a fresh search, unless it already is.
-    pub fn open_for(&mut self, chat_id: ChatId) {
-        if self.chat_id() == Some(chat_id) {
+    /// Open the bar on `topic` of `chat_id`: a fresh search, unless it
+    /// already is.
+    pub fn open_for(&mut self, chat_id: ChatId, topic: TopicId) {
+        if self.chat_id() == Some(chat_id) && self.topic() == topic {
             return;
         }
-        self.surface = ChatSearchSurface::Open(Box::new(OpenChatSearch::new(chat_id)));
+        self.surface = ChatSearchSurface::Open(Box::new(OpenChatSearch::new(chat_id, topic)));
         self.typed.cancel();
         self.jump = ChatSearchJump::None;
+    }
+
+    /// The topic the open search is of ([`TopicId::None`]: the whole chat).
+    pub fn topic(&self) -> TopicId {
+        self.open().map_or(TopicId::None, |open| open.topic)
+    }
+
+    /// Search `topic` from here on, keeping what was typed and chosen.
+    pub(crate) fn narrow_to(&mut self, topic: TopicId) {
+        if let Some(open) = self.open_mut() {
+            open.topic = topic;
+        }
     }
 
     pub fn close(&mut self) {
@@ -587,6 +617,7 @@ impl ChatSearchState {
         open.total_count = total_count;
         open.paging = paging;
         open.selected = if open.hits.is_empty() { None } else { Some(0) };
+        open.visit = HitVisit::Unvisited;
         open.phase = if !open.hits.is_empty() {
             ChatSearchPhase::Ready
         } else if error {
@@ -605,6 +636,9 @@ impl ChatSearchState {
     pub fn select_newer(&mut self) -> Option<MessageId> {
         let open = self.open_mut()?;
         let index = open.selected?;
+        if open.visit == HitVisit::Unvisited {
+            return open.hits.get(index).map(|hit| hit.message_id);
+        }
         if index == 0 {
             return None;
         }
@@ -616,6 +650,9 @@ impl ChatSearchState {
     pub fn select_older(&mut self) -> Option<MessageId> {
         let open = self.open_mut()?;
         let index = open.selected?;
+        if open.visit == HitVisit::Unvisited {
+            return open.hits.get(index).map(|hit| hit.message_id);
+        }
         if index + 1 >= open.hits.len() {
             return None;
         }
@@ -635,6 +672,8 @@ impl ChatSearchState {
             return false;
         };
         open.selected = Some(index);
+        // Every jump to a hit comes through here.
+        open.visit = HitVisit::Visited;
         true
     }
 

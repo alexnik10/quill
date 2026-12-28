@@ -11,7 +11,8 @@ use crate::ui::shell::QuillShell;
 use gpui_kit::component::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
-use quill::density::{COMPACT, Density, STANDARD};
+use quill::density::Density;
+use quill::style::classic;
 
 fn frames(vcx: &mut VisualTestContext) {
     vcx.run_until_parked();
@@ -52,7 +53,7 @@ fn absent(vcx: &mut VisualTestContext, id: (&'static str, u64)) -> bool {
 }
 
 /// Topic 3 has three unread messages and the longest name.
-fn assert_row_layout(vcx: &mut VisualTestContext, metrics: &quill::density::DensityMetrics) {
+fn assert_row_layout(vcx: &mut VisualTestContext, metrics: &quill::style::Shape) {
     let row = shown(vcx, ("forum-topic-row", 3));
     let next = shown(vcx, ("forum-topic-row", 2));
     let name = shown(vcx, ("forum-topic-name", 3));
@@ -61,17 +62,21 @@ fn assert_row_layout(vcx: &mut VisualTestContext, metrics: &quill::density::Dens
     let badge = shown(vcx, ("forum-topic-unread", 3));
 
     // One chat row tall, stacked down the topic column.
-    assert_eq!(row.size.height, px(metrics.row_base));
+    assert_eq!(row.size.height, px(metrics.topic_row_height));
     assert!(next.origin.y >= row.bottom());
     // The icon is the chat photo's size, and the name starts after it.
-    assert!(name.origin.x >= row.origin.x + px(metrics.row_inset + metrics.avatar));
+    assert!(
+        name.origin.x >= row.origin.x + px(metrics.chat_row_side_padding + metrics.topic_row_photo)
+    );
     // The name truncates before the timestamp, which holds the right edge.
     assert!(name.right() <= stamp.origin.x + px(1.));
-    assert!(stamp.right() > row.right() - px(metrics.row_inset + 12.));
+    assert!(stamp.right() > row.right() - px(metrics.chat_row_side_padding + 12.));
     // The preview is the second line; the badge trails it on that line,
     // under the timestamp, inside the row.
-    assert!(preview.origin.y >= name.bottom());
-    assert!(badge.origin.y >= name.bottom());
+    // The name's box may have room for deep letters around its line.
+    let name_end = name.center().y + px(metrics.chat_sizes().name_line() / 2.);
+    assert!(preview.origin.y >= name_end);
+    assert!(badge.origin.y >= name_end);
     assert!(badge.left() >= preview.right());
     assert!((badge.right() - stamp.right()).abs() <= px(1.));
     assert!(badge.top() >= row.top() && badge.bottom() <= row.bottom());
@@ -81,13 +86,13 @@ fn assert_row_layout(vcx: &mut VisualTestContext, metrics: &quill::density::Dens
 fn topic_rows_take_the_chat_row_shape_at_each_density(cx: &mut TestAppContext) {
     let _prefs = crate::ui::appearance::own_appearance_prefs("quill-density-forum-topics");
     let (app, mut vcx) = open(cx);
-    assert_row_layout(&mut vcx, &STANDARD);
+    assert_row_layout(&mut vcx, classic(Density::Standard));
 
     app.update(&mut vcx, |app, cx| {
         app.set_appearance(cx, |appearance| appearance.density = Density::Compact);
     });
     frames(&mut vcx);
-    assert_row_layout(&mut vcx, &COMPACT);
+    assert_row_layout(&mut vcx, classic(Density::Compact));
 }
 
 #[gpui_kit::test]

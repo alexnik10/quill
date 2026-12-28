@@ -29,6 +29,7 @@ pub(in crate::ui) fn thumbed_document_chip(
     origin: DocOrigin,
     room: crate::ui::history::bubble_width::BubbleRoom,
     can_preview: bool,
+    upload: Option<UploadUi>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let file_id = doc.file_id;
@@ -38,7 +39,9 @@ pub(in crate::ui) fn thumbed_document_chip(
     let failed_now = !ready && !downloading_now && downloading.is_failed(file_id.0);
     let progress = file.and_then(|f| f.download_progress());
     let size = file.map(|f| f.display_size()).unwrap_or(0);
-    let status = if downloading_now {
+    let status = if let Some(upload) = upload {
+        upload_status(upload.view)
+    } else if downloading_now {
         let done = file.map(|f| f.local.downloaded_size()).unwrap_or(0);
         match (done > 0, size > 0) {
             (true, true) => format!("{} of {}", format_bytes(done), format_bytes(size)),
@@ -111,8 +114,12 @@ pub(in crate::ui) fn thumbed_document_chip(
     };
     // tdesktop draws the disc over the picture until the file is loaded
     // (`historyFileThumbDownload` / `historyFileThumbCancel` on
-    // `msgDateImgBg`).
-    let disc = (!ready).then(|| {
+    // `msgDateImgBg`), and while it goes up.
+    let upload_disc = upload.map(|upload| {
+        let fill = gpui_kit::black().opacity(0.45);
+        row_disc(row_id, upload, fill, gpui_kit::white(), cx)
+    });
+    let disc = (!ready && upload.is_none()).then(|| {
         let icon = if downloading_now {
             gpui_kit::assets::IconName::X
         } else if failed_now {
@@ -169,6 +176,7 @@ pub(in crate::ui) fn thumbed_document_chip(
         .pressable(cx.theme())
         .children(picture)
         .children(disc)
+        .children(upload_disc)
         .on_click(cx.listener(move |this, _, _, cx| open(this, cx)));
     let link_color = super::bubble_accent(outgoing, cx);
     let (min_width, max_width) = crate::ui::history::bubble_width::file_row_bounds(room);

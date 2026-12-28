@@ -61,7 +61,13 @@ impl QuillApp {
                     ),
                     _ => None,
                 };
-                crate::ui::chat_row::title_badge_element(badge, glyph, cx)
+                crate::ui::chat_row::title_badge_element(
+                    badge,
+                    glyph,
+                    None,
+                    crate::ui::status_emoji::STATUS_SIZE,
+                    cx,
+                )
             })
             .collect()
     }

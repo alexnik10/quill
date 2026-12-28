@@ -900,7 +900,7 @@ fn video_read(frame: Option<quill::scratch::TempFile>) -> crate::ui::composer::e
         height: 48,
         supports_streaming: true,
     };
-    crate::ui::composer::edit_picture::Read::Video(Ok(probe), frame)
+    crate::ui::composer::edit_picture::Read::Video(Ok(probe), frame, None)
 }
 
 #[gpui_kit::test]
@@ -1208,4 +1208,25 @@ fn a_reply_does_not_drop_a_waiting_save(cx: &mut gpui_kit::TestAppContext) {
     assert!(!editing(&mut chat));
     chat.act(|_, _, _| {});
     assert_eq!(edits.read(&mut chat).len(), 1);
+}
+
+/// A replacement photo is prepared with the send box's stored "HD".
+#[gpui_kit::test]
+fn a_replacement_follows_the_stored_hd_choice(cx: &mut gpui_kit::TestAppContext) {
+    let _prefs = crate::ui::appearance::own_appearance_prefs("edit-hd");
+    let mut chat = editing_photo(cx, "");
+    let mut edits = Edits::default();
+    let picked = file_named(
+        "large-hd.png",
+        &picture_bytes(2000, 1000, image::ImageFormat::Png),
+    );
+    chat.act(move |app, _, cx| {
+        app.set_chat_prefs(cx, |prefs| prefs.send_large_photos = true);
+        app.set_edit_replacement(&picked, cx);
+    });
+    chat.keys("enter");
+    let sent = edits.read(&mut chat).to_vec();
+    assert_eq!(sent.len(), 1);
+    let size = image::image_dimensions(sent_path(&sent[0])).expect("a picture");
+    assert_eq!(size, (2000, 1000), "under 2560, so it is not scaled down");
 }

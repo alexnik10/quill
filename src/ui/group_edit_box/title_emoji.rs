@@ -12,12 +12,10 @@ use gpui_kit::*;
 use quill::lang::{keys, tr};
 
 impl QuillApp {
-    /// The emoji panel is open for the Edit box's name field. Only the
-    /// main window draws the box, so a chat window's panel is never its.
+    /// The emoji panel is open for the Edit box's name field. The panel is
+    /// the window's own, so only the window whose toggle opened it counts.
     pub(in crate::ui) fn group_title_emoji_active(&self) -> bool {
-        !self.windows.in_window()
-            && self.group_edit_box().is_some()
-            && self.pickers.media_panel.for_group_title()
+        self.group_edit_box().is_some() && self.pickers.media_panel.for_group_title()
     }
 
     pub(in crate::ui) fn toggle_group_title_emoji(&mut self, cx: &mut Context<Self>) {

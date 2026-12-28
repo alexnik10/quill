@@ -323,3 +323,15 @@ fn the_chat_picker_fingerprint_follows_a_rename(cx: &mut TestAppContext) {
         );
     });
 }
+
+/// The setup prompt is longer than its box, and says so (issue 1768).
+#[gpui_kit::test]
+fn the_setup_text_has_a_scrollbar(cx: &mut TestAppContext) {
+    use crate::ui::scroll_bar::tests::{drag_scrolls, show_bars};
+    let _guard = quill::locks::lock_or_recover(&TEST_LOCK);
+    let (app, _shell, mut vcx) = open_page(cx);
+    let vcx = &mut vcx;
+    show_bars(vcx);
+    bring_into_view(&app, vcx, "agent-copy-setup-prompt");
+    drag_scrolls(vcx, "agent-setup-prompt", "the setup text");
+}

@@ -7,7 +7,6 @@
 use super::app::QuillApp;
 use super::history_state::ScrollGoal;
 use super::message_text::kit_avatar_element;
-use super::nested_click::SwallowPress;
 use super::*;
 use crate::ui::chrome::bars::BarLine;
 use crate::ui::history_state::ScrollAim;
@@ -40,6 +39,15 @@ pub(super) enum ReplyBarKind {
 
 /// Size of the commenter avatars in the bar.
 const BAR_AVATAR: f32 = 20.;
+
+/// Where leaving a thread ends, when it was opened in the same chat.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AfterLeaving {
+    /// On the post the thread was opened from.
+    ShowPost,
+    /// Where the chat was: the post is deleted.
+    Stay,
+}
 
 /// The bar at the bottom of a bubble that opens the thread: commenter
 /// avatars (or a comment icon), "N comments" / "Leave a comment" /
@@ -128,6 +136,19 @@ impl QuillApp {
         &mut self,
         chat_id: ChatId,
         message_id: MessageId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_thread_view_at(chat_id, message_id, None, window, cx);
+    }
+
+    /// [`Self::open_thread_view`], landing on the comment `linked` once the
+    /// thread shows (a link to a comment).
+    pub(super) fn open_thread_view_at(
+        &mut self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        linked: Option<MessageId>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -151,7 +172,7 @@ impl QuillApp {
             MoveTo::Elsewhere
         };
         if self.hold_move(to, cx, move |this, window, cx| {
-            this.open_thread_view(chat_id, message_id, window, cx)
+            this.open_thread_view_at(chat_id, message_id, linked, window, cx)
         }) {
             return;
         }
@@ -167,6 +188,14 @@ impl QuillApp {
                 .open_thread_for(chat_id, message_id, asker)
                 .is_ok()
         });
+        if let Some(thread) = self
+            .live
+            .as_mut()
+            .and_then(|live| live.driver.session.threads.thread.as_mut())
+            .filter(|thread| thread.origin_message_id == message_id)
+        {
+            thread.linked_message = linked;
+        }
         if opened == Some(false) {
             self.set_note(StatusNote::error(tr(keys::Q_OPS_COULD_NOT_OPEN_COMMENTS)));
         }
@@ -192,6 +221,16 @@ impl QuillApp {
     /// window): move to the thread's chat once TDLib resolved it, request
     /// the first page, and keep paging while "jump to root" is pending.
     pub(super) fn advance_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.session().is_some_and(|session| {
+            session
+                .threads
+                .thread
+                .as_ref()
+                .is_some_and(|thread| thread.status == ThreadStatus::RootGone)
+        }) {
+            self.leave_deleted_thread(window, cx);
+            return;
+        }
         let in_chat_window = self.windows.scope.is_some();
         let scope = self.windows.scope;
         let asker = self
@@ -273,6 +312,22 @@ impl QuillApp {
             }
             return;
         }
+        // A link to a comment lands on it once the thread has its page.
+        if asker_is_here
+            && let Some(comment) = live
+                .driver
+                .session
+                .threads
+                .thread
+                .as_mut()
+                .filter(|thread| thread.status.is_loaded())
+                .and_then(|thread| thread.linked_message.take())
+        {
+            self.jump_to_replied_message(comment, cx);
+        }
+        let Some(live) = self.live.as_mut() else {
+            return;
+        };
         // The reducer replaced the window (an own send while newer replies
         // were unloaded, or a jump that waited for a stale page): request
         // the newest page.
@@ -321,9 +376,36 @@ impl QuillApp {
         }
     }
 
+    /// The post was deleted: leave as tdesktop does. A comment typed for
+    /// it has nowhere to go, so it is copied and the person told.
+    fn leave_deleted_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A recording in the thread ends first; this runs again after it.
+        if self.leaves_recording(MoveTo::Elsewhere) {
+            return;
+        }
+        let typed = self.composer.read(cx).value().to_string();
+        let note = if typed.trim().is_empty() {
+            tr(keys::Q_OPS_POST_DELETED)
+        } else {
+            cx.write_to_clipboard(ClipboardItem::new_string(typed));
+            // Emptied so that leaving saves no draft to the dead thread.
+            self.composer
+                .update(cx, |input, cx| input.set_value("", window, cx));
+            tr(keys::Q_OPS_POST_DELETED_COMMENT_COPIED)
+        };
+        self.leave_thread(AfterLeaving::Stay, window, cx);
+        self.set_note(StatusNote::info(note));
+    }
+
     /// Back to where the thread was opened from.
     pub(super) fn leave_thread_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.hold_move(MoveTo::Elsewhere, cx, Self::leave_thread_view) {
+        self.leave_thread(AfterLeaving::ShowPost, window, cx);
+    }
+
+    fn leave_thread(&mut self, then: AfterLeaving, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hold_move(MoveTo::Elsewhere, cx, move |this, window, cx| {
+            this.leave_thread(then, window, cx)
+        }) {
             return;
         }
         self.chat_ui.info_card.close_thread();
@@ -363,7 +445,7 @@ impl QuillApp {
             // the view lands on the post the thread was opened from.
             None => {
                 self.restore_open_draft(window, cx);
-                if let Some(message_id) = origin {
+                if let Some(message_id) = origin.filter(|_| then == AfterLeaving::ShowPost) {
                     self.jump_to_replied_message(message_id, cx);
                 }
             }
@@ -427,12 +509,32 @@ impl QuillApp {
             }))
     }
 
-    /// The pinned bar under the header: the thread's root post. A click
-    /// scrolls to it.
+    /// Whether any part of the root post is in the list's view (as of the
+    /// last paint; the list asks for a redraw when its rows in view change).
+    fn thread_root_on_screen(&self, thread: &quill::state::ThreadView) -> bool {
+        let root_row = self.history.rows.iter().rposition(|row| {
+            [row.first_id(), row.last_id()]
+                .into_iter()
+                .flatten()
+                .any(|id| thread.is_root(id))
+        });
+        match (root_row, self.history.scroll_view_probe.get()) {
+            (Some(root), Some((first, _))) => first <= root,
+            // Loaded and not painted yet: do not flash the bar.
+            (Some(_), None) => true,
+            (None, _) => false,
+        }
+    }
+
+    /// The bar under the header with the thread's root post, while the post
+    /// is off screen (tdesktop's replies root view). A click scrolls to it.
     pub(super) fn thread_root_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let session = self.session()?;
         let thread = session.thread_for_chat(session.open_chat_id()?)?;
         let root = thread.root_message()?;
+        if self.thread_root_on_screen(thread) {
+            return None;
+        }
         let title = if thread.is_comments() {
             tr(keys::Q_OPS_ORIGINAL_POST)
         } else {
@@ -442,6 +544,7 @@ impl QuillApp {
         Some(
             div()
                 .id("thread-root-bar")
+                .debug_selector(|| "thread-root-bar".into())
                 .flex()
                 .items_center()
                 .gap_2()
@@ -472,20 +575,6 @@ impl QuillApp {
                                 &preview,
                             )),
                         )),
-                )
-                .child(div().flex_1())
-                .child(
-                    Button::new("thread-info-toggle")
-                        .icon(gpui_kit::assets::IconName::Info)
-                        .ghost()
-                        .tooltip(tr(keys::Q_OPS_THREAD_INFO))
-                        .accessibility_label(tr(keys::Q_OPS_THREAD_INFO))
-                        // Keep the root bar's own click (jump to the original) out of it.
-                        .swallow_press()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.chat_ui.info_card.toggle_thread();
-                            cx.notify();
-                        })),
                 )
                 .into_any_element(),
         )
@@ -605,6 +694,16 @@ fn thread_asker_is_here(
         ThreadAsker::Nobody => true,
         ThreadAsker::Main => scope.is_none(),
         ThreadAsker::ChatWindow(chat) => scope == Some(chat) || !window_open(chat),
+    }
+}
+
+/// The rows in view of a thread changed: its window is drawn again.
+pub(super) fn redraw_thread_view(app: &Option<WeakEntity<QuillApp>>, cx: &mut App) {
+    if let Some(app) = app.clone() {
+        // screen-scope: a redraw of the window.
+        cx.defer(move |cx| {
+            let _ = app.update(cx, |_, cx| cx.notify());
+        });
     }
 }
 

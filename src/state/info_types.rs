@@ -368,6 +368,9 @@ pub enum PollStatsFetch {
 /// is outstanding.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InviteLinkFetch {
+    /// Nothing asked yet: the request names the viewer as the links'
+    /// creator, and their id has not arrived (`updateOption my_id`).
+    NeedsOwnId,
     /// Asked as this request; an admin's page takes only its own answer.
     Loading(RequestId),
     Loaded(InviteLinkList),

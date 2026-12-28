@@ -268,6 +268,7 @@ impl QuillApp {
                         )
                         .child(
                             div()
+                                .min_w_0()
                                 .text_sm()
                                 .child(tr(keys::SETTINGS_THEME_SYSTEM_ACCENT_COLOR)),
                         ),

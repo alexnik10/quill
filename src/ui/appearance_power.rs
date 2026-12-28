@@ -4,6 +4,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::QuillApp;
+use super::open_sans;
 use super::settings_state::SystemAccent;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::IndexPath;
@@ -41,8 +42,11 @@ impl SelectItem for FontChoice {
 
     fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let face = match &self.family {
-            Some(family) => family.clone(),
-            None => SharedString::from(interface_font("", cx)),
+            Some(family) => {
+                open_sans::have(family, cx);
+                family.clone()
+            }
+            None => SharedString::from(interface_font("", "", cx)),
         };
         div()
             .min_w_0()
@@ -56,22 +60,37 @@ impl SelectItem for FontChoice {
     }
 }
 
-/// Installed font families, from the kit's list (enumerated once per run).
+/// Installed font families and the one Quill brings; the kit lists them once
+/// per run.
 fn installed_fonts(cx: &App) -> &'static [String] {
     static FONTS: OnceLock<Vec<String>> = OnceLock::new();
-    FONTS.get_or_init(|| quill::font_choice::choices(installed_font_names(cx).iter().cloned()))
+    FONTS.get_or_init(|| {
+        let shipped = open_sans::SHIPPED.then(|| open_sans::NAME.to_string());
+        let installed = installed_font_names(cx).iter().cloned();
+        quill::font_choice::choices(installed.chain(shipped))
+    })
 }
 
-/// The family to draw the interface in: the stored choice when it is still
-/// installed, else the platform default the theme started with.
-pub(super) fn interface_font(stored: &str, cx: &App) -> String {
+/// The family to draw the interface in: the stored choice, else the style's
+/// font, whichever is there first, else the platform default the theme started
+/// with.
+pub(super) fn interface_font(stored: &str, style: &str, cx: &mut App) -> String {
     static DEFAULT: OnceLock<String> = OnceLock::new();
     let default = DEFAULT.get_or_init(|| cx.global::<Theme>().font_family.to_string());
-    if stored.trim().is_empty() {
+    let named = [stored, style]
+        .into_iter()
+        .filter(|name| !name.trim().is_empty())
+        .find_map(|name| quill::font_choice::resolve(name, installed_fonts(cx)));
+    let Some(family) = named else {
         return default.clone();
-    }
-    quill::font_choice::resolve(stored, installed_fonts(cx))
-        .map_or_else(|| default.clone(), str::to_string)
+    };
+    open_sans::have(family, cx);
+    family.to_string()
+}
+
+/// Whether text can be drawn in the font a style names.
+pub(super) fn has_font(name: &str, cx: &App) -> bool {
+    quill::font_choice::resolve(name, installed_fonts(cx)).is_some()
 }
 
 /// The switch id for a power-saving flag.
@@ -379,7 +398,7 @@ impl QuillApp {
             .items_center()
             .justify_between()
             .gap_2()
-            .child(div().text_sm().child(tr(label)))
+            .child(div().min_w_0().text_sm().child(tr(label)))
             .child(
                 Switch::new(id)
                     .checked(checked)

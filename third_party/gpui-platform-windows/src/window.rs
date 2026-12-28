@@ -75,6 +75,8 @@ pub struct WindowsWindowState {
     pub last_reported_modifiers: Cell<Option<Modifiers>>,
     pub last_reported_capslock: Cell<Option<Capslock>>,
     pub hovered: Cell<bool>,
+    /// QUILL: the point of the `WM_NCHITTEST` being answered.
+    pub hit_test_point: Cell<Option<Point<Pixels>>>,
     pub last_visibility: Cell<Option<WindowVisibility>>,
     pub direct_manipulation: DirectManipulationHandler,
 
@@ -200,6 +202,7 @@ impl WindowsWindowState {
             last_reported_modifiers: Cell::new(last_reported_modifiers),
             last_reported_capslock: Cell::new(last_reported_capslock),
             hovered: Cell::new(hovered),
+            hit_test_point: Cell::new(None),
             last_visibility: Cell::new(None),
             renderer: RefCell::new(renderer),
             graphics: graphics.clone(),
@@ -765,6 +768,10 @@ impl Drop for WindowsWindow {
 }
 
 impl PlatformWindow for WindowsWindow {
+    fn window_control_hit_point(&self) -> Option<Point<Pixels>> {
+        self.state.hit_test_point.get()
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.state.bounds()
     }

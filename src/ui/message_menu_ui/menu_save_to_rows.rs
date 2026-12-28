@@ -134,8 +134,9 @@ impl QuillApp {
             },
         ));
         // `lng_context_save_music_about`, under a separator.
-        rows.push(menu_separator(4));
+        rows.push(menu_separator(self.menu_look(), 4));
         rows.push(info_row(
+            self.menu_look(),
             5,
             "menu-save-to-about",
             None,
@@ -224,6 +225,7 @@ impl QuillApp {
                 rows.push(self.read_date_row(audience_order, private_user, *read, &now, cx));
             } else if audience.viewers.is_loading() || audience.reactions.is_loading() {
                 rows.push(info_row(
+                    self.menu_look(),
                     audience_order,
                     "menu-seen-loading",
                     Some(IconName::Eye),
@@ -261,14 +263,8 @@ impl QuillApp {
                     audience_order,
                     div()
                         .id("menu-audience")
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .px_3()
-                        .py_1p5()
-                        .rounded_md()
+                        .small_menu_row(self.menu_look(), cx)
                         .cursor_pointer()
-                        .text_sm()
                         .text_color(text_menu())
                         .hover(|style| style.bg(row_hover))
                         .menu_key_target(row_key(audience_order), &self.frame.menu.items, cx)
@@ -308,6 +304,7 @@ impl QuillApp {
             if message.extras.edit_date > 0 {
                 let edited = quill::local_time::civil_local(i64::from(message.extras.edit_date));
                 rows.push(info_row(
+                    self.menu_look(),
                     date_order,
                     "menu-edited",
                     Some(IconName::Pencil),
@@ -316,6 +313,7 @@ impl QuillApp {
             } else {
                 let sent = quill::local_time::civil_local(i64::from(message.date));
                 rows.push(info_row(
+                    self.menu_look(),
                     date_order,
                     "menu-sent",
                     None,

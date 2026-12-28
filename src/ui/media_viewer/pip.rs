@@ -38,6 +38,13 @@ pub(in crate::ui) struct PipLink {
     stream: Option<crate::ui::viewer_parts::ActiveVideoStream>,
 }
 
+impl PipLink {
+    /// The viewer item whose clip it plays.
+    pub(in crate::ui) fn item(&self) -> &MediaViewerItem {
+        &self.item
+    }
+}
+
 impl QuillApp {
     /// Whether the viewer's clip may go to Picture-in-Picture: never one
     /// from a secret chat, whose window keeps it out of screen capture

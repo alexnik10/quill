@@ -637,7 +637,7 @@ impl Session {
         if !self.reply_waits_for(request, chat_id, message_id) {
             return;
         }
-        self.remember_files(&message.files);
+        self.remember_message_files(&message.files);
         self.messages.reply_targets.insert(
             (chat_id.0, message_id.0),
             ReplyTarget::Loaded(Box::new(history_message(message, false))),

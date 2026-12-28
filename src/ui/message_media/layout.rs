@@ -55,10 +55,11 @@ pub(in crate::ui) fn media_content_width(
     media: Pixels,
     footer_min: Pixels,
     width_max: i32,
+    sizes: &quill::style::BubbleSizes,
 ) -> Pixels {
-    use quill::bubble_layout::{DATE_IMG_DELTA, DATE_IMG_PADDING_X, PHOTO_BUBBLE_MIN_WIDTH};
+    use quill::bubble_layout::PHOTO_BUBBLE_MIN_WIDTH;
     let pill = if footer_min > px(0.) {
-        footer_min + px((2 * (DATE_IMG_DELTA + DATE_IMG_PADDING_X)) as f32)
+        footer_min + px(sizes.beside_time_on_picture(crate::ui::synthetic::MEDIA_PILL_CHROME))
     } else {
         px(0.)
     };
@@ -70,14 +71,19 @@ pub(in crate::ui) fn media_content_width(
 
 /// Outer bubble width for `content` width: a media-led bubble keeps only
 /// its 1 px border around the picture, a padded one adds the text padding
-/// (`px_3`) too, the plain look has neither.
-pub(in crate::ui) fn bubble_outer_width(content: Pixels, media_led: bool, plain: bool) -> Pixels {
+/// too, the plain look has neither.
+pub(in crate::ui) fn bubble_outer_width(
+    content: Pixels,
+    media_led: bool,
+    plain: bool,
+    sizes: &quill::style::BubbleSizes,
+) -> Pixels {
     if plain {
         content
     } else if media_led {
-        content + px(2.)
+        content + px(sizes.led_chrome())
     } else {
-        content + px(26.)
+        content + px(sizes.chrome())
     }
 }
 
@@ -291,20 +297,20 @@ impl MediaCorners {
 
     /// Corners for a tile in a message bubble. A `led` tile (photo, video
     /// or GIF with no header) fills the bubble's width, so its free edges
-    /// take the bubble's radius (the bubble's `radius_2xl` less its 1 px
-    /// border); `top_free`/`bottom_free` say whether the sender name, a
-    /// caption or other rows sit above or below it. Tiles that share the
-    /// bubble with a header, and the plain (bubble-less) look, keep the
-    /// small radius.
+    /// take the bubble's own corners inside its 1 px border, the small ones
+    /// too (Telegram Desktop `Media::adjustedBubbleRounding`);
+    /// `top_free`/`bottom_free` say whether the sender name, a caption or
+    /// other rows sit above or below it. Tiles that share the bubble with a
+    /// header, and the plain (bubble-less) look, keep the small radius.
     pub(in crate::ui) fn in_bubble(
         cx: &App,
         outgoing: bool,
-        plain: bool,
+        look: &crate::ui::synthetic::BubbleLook,
         led: bool,
         top_free: bool,
         bottom_free: bool,
     ) -> Self {
-        if plain {
+        if look.plain {
             return Self::small();
         }
         let behind = Hsla::from(if outgoing {
@@ -312,57 +318,48 @@ impl MediaCorners {
         } else {
             bg_bubble_incoming()
         });
-        let large = if led {
-            cx.theme().radius_2xl() - px(1.)
-        } else {
-            px(MEDIA_SMALL_RADIUS)
-        };
-        Self::edges(
-            large,
-            top_free,
-            top_free,
-            bottom_free,
-            bottom_free,
-            Some(behind),
-        )
+        let right = quill::chat_wide::has_right_layout(outgoing, look.wide);
+        Self::of_bubble(look.corners(right, cx), led, top_free, bottom_free, behind)
     }
 
-    /// Takes the bubble's own small corners (`synthetic::bubble_corners`):
-    /// the bottom corner on the avatar's side, and the top one there when
-    /// the bubble joins the one above. Only corners that sit on the bubble's
-    /// edge change, so the tile's outline follows the bubble's
-    /// (Telegram Desktop `Media::adjustedBubbleRounding`).
-    pub(in crate::ui) fn joined(self, right: bool, joined_above: bool) -> Self {
-        // Inside the bubble's 1 px border, as the large radius is.
-        let joined = px(crate::ui::synthetic::JOINED_RADIUS - 1.);
-        let cap = |own: Pixels, on: bool| {
-            if on && own > px(MEDIA_SMALL_RADIUS) {
-                joined
+    fn of_bubble(
+        bubble: Corners<Pixels>,
+        led: bool,
+        top_free: bool,
+        bottom_free: bool,
+        behind: Hsla,
+    ) -> Self {
+        let pick = |corner: Pixels, free: bool| {
+            if led && free {
+                px(quill::style::BubbleSizes::picture_corner(corner.into()))
             } else {
-                own
+                px(MEDIA_SMALL_RADIUS)
             }
         };
         Self {
-            tl: cap(self.tl, !right && joined_above),
-            tr: cap(self.tr, right && joined_above),
-            br: cap(self.br, right),
-            bl: cap(self.bl, !right),
-            behind: self.behind,
+            tl: pick(bubble.top_left, top_free),
+            tr: pick(bubble.top_right, top_free),
+            br: pick(bubble.bottom_right, bottom_free),
+            bl: pick(bubble.bottom_left, bottom_free),
+            behind: Some(behind),
         }
     }
 
-    /// Corners for media drawn without a bubble (`media_bubble`): the
-    /// bubble's radius everywhere, small only on the top corner that joins
-    /// the sender's bubble above (Telegram Desktop `countMessageRounding`;
-    /// such media skips the tail).
-    pub(in crate::ui) fn bare(cx: &App, right: bool, joined_above: bool) -> Self {
-        let joined = |side: bool| !(joined_above && side);
+    /// Corners for media drawn without a bubble (`BubbleLook::bare_corners`):
+    /// `large` everywhere, small only on the corners that join the sender's
+    /// bubbles above and below (Telegram Desktop `countMessageRounding`).
+    pub(in crate::ui) fn bare(
+        large: Pixels,
+        right: bool,
+        joined_above: bool,
+        joined_below: bool,
+    ) -> Self {
         Self::edges(
-            cx.theme().radius_2xl(),
-            joined(!right),
-            joined(right),
-            true,
-            true,
+            large,
+            right || !joined_above,
+            !right || !joined_above,
+            !right || !joined_below,
+            right || !joined_below,
             None,
         )
     }
@@ -414,6 +411,7 @@ mod tests {
 
     #[test]
     fn a_narrow_bubble_scales_the_picture_down_keeping_its_shape() {
+        let sizes = quill::style::BubbleSizes::built_in();
         // 1200x800 fills 430 wide in a wide history...
         assert_eq!(
             media_frame_for(MediaFrameKind::Photo, 1200, 800, 0, WIDE),
@@ -434,8 +432,8 @@ mod tests {
             px(250.)
         );
         // The bubble's floor and the time pill give way to the room too.
-        assert_eq!(media_content_width(px(150.), px(0.), 180), px(180.));
-        assert_eq!(media_content_width(px(250.), px(0.), 250), px(250.));
+        assert_eq!(media_content_width(px(150.), px(0.), 180, &sizes), px(180.));
+        assert_eq!(media_content_width(px(250.), px(0.), 250, &sizes), px(250.));
     }
 
     #[test]
@@ -472,41 +470,65 @@ mod tests {
 
     #[test]
     fn media_decides_the_bubble_width() {
+        let sizes = quill::style::BubbleSizes::built_in();
         // A wide photo is never widened by its caption or footer.
-        assert_eq!(media_content_width(px(360.), px(120.), WIDE), px(360.));
+        assert_eq!(
+            media_content_width(px(360.), px(120.), WIDE, &sizes),
+            px(360.)
+        );
         // Tiny media keeps `historyPhotoBubbleMinWidth` and room for the
         // time pill with its margins (`minWidthForMedia`).
-        assert_eq!(media_content_width(px(40.), px(0.), WIDE), px(200.));
-        assert_eq!(media_content_width(px(100.), px(200.), WIDE), px(224.));
+        assert_eq!(media_content_width(px(40.), px(0.), WIDE, &sizes), px(200.));
+        assert_eq!(
+            media_content_width(px(100.), px(200.), WIDE, &sizes),
+            px(224.)
+        );
     }
 
     #[test]
     fn outer_width_adds_only_the_bubble_chrome() {
-        assert_eq!(bubble_outer_width(px(360.), true, false), px(362.));
-        assert_eq!(bubble_outer_width(px(360.), false, false), px(386.));
-        assert_eq!(bubble_outer_width(px(360.), true, true), px(360.));
+        assert_eq!(
+            bubble_outer_width(
+                px(360.),
+                true,
+                false,
+                &quill::style::BubbleSizes::built_in()
+            ),
+            px(362.)
+        );
+        assert_eq!(
+            bubble_outer_width(
+                px(360.),
+                false,
+                false,
+                &quill::style::BubbleSizes::built_in()
+            ),
+            px(386.)
+        );
+        assert_eq!(
+            bubble_outer_width(px(360.), true, true, &quill::style::BubbleSizes::built_in()),
+            px(360.)
+        );
     }
 
-    /// A media-led tile keeps the bubble's outline: the bubble's small corners
-    /// on the avatar side, the large radius elsewhere, and corners inside the
-    /// bubble untouched.
+    /// A media-led tile keeps the bubble's outline: the bubble's corners
+    /// inside its line where it touches the bubble's edge, the small radius
+    /// against a caption or a header.
     #[test]
-    fn a_led_tile_takes_the_bubbles_small_corners() {
-        let large = px(17.);
-        let joined = px(crate::ui::synthetic::JOINED_RADIUS - 1.);
-        let all = super::MediaCorners::edges(large, true, true, true, true, None);
-        let incoming = all.joined(false, true);
-        assert_eq!(
-            (incoming.tl, incoming.tr, incoming.br, incoming.bl),
-            (joined, large, large, joined)
-        );
-        let outgoing = all.joined(true, false);
-        assert_eq!(
-            (outgoing.tl, outgoing.tr, outgoing.br, outgoing.bl),
-            (large, large, joined, large)
-        );
-        let under_caption =
-            super::MediaCorners::edges(large, true, true, false, false, None).joined(false, false);
-        assert_eq!(under_caption.bl, px(super::MEDIA_SMALL_RADIUS));
+    fn a_led_tile_takes_the_bubbles_corners() {
+        let small = px(super::MEDIA_SMALL_RADIUS);
+        let bubble = gpui_kit::Corners {
+            top_left: px(5.),
+            top_right: px(18.),
+            bottom_right: px(18.),
+            bottom_left: px(5.),
+        };
+        let tile = |led, top, bottom| {
+            let tile = super::MediaCorners::of_bubble(bubble, led, top, bottom, gpui_kit::white());
+            (tile.tl, tile.tr, tile.br, tile.bl)
+        };
+        assert_eq!(tile(true, true, true), (px(4.), px(17.), px(17.), px(4.)));
+        assert_eq!(tile(true, true, false), (px(4.), px(17.), small, small));
+        assert_eq!(tile(false, true, true), (small, small, small, small));
     }
 }

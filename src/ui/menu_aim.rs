@@ -116,7 +116,7 @@ impl QuillApp {
                     cx.notify();
                 }
             }),
-            self.look(),
+            self.menu_look(),
             cx,
         )
     }

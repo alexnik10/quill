@@ -1,6 +1,7 @@
 //! TDLib request builders, one domain per module.
 //! Pure code-motion split of the former `requests.rs`; all public paths unchanged.
 
+mod abort_edit;
 mod auth;
 mod backgrounds;
 mod boosts_usernames;
@@ -95,6 +96,7 @@ mod users;
 mod web_apps;
 mod widgets;
 
+pub use abort_edit::*;
 pub use auth::*;
 pub use backgrounds::*;
 pub use boosts_usernames::*;

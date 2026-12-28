@@ -257,7 +257,9 @@ impl QuillApp {
             chat: Some(thread.chat_id),
             scope: thread.thread_id,
             messages: Some(&thread.history.messages),
-            extra: hash_of(&thread.root_ids),
+            // Whether the start was reached decides if the post is listed;
+            // the last, empty page changes no message.
+            extra: hash_of((&thread.root_ids, thread.history.loaded_complete())),
             window_epoch: thread.history.window_epoch,
             unread_anchor: thread.unread_anchor,
             translated: None,

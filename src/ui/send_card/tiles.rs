@@ -11,6 +11,7 @@
 use super::layout::{MESSAGE_GAP, MOSAIC_WIDTH, TrayLayout, message_tiles};
 use crate::ui::app::QuillApp;
 use crate::ui::composer_sends::TrayItem;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu, PopupMenu, PopupMenuItem};
@@ -581,6 +582,7 @@ impl QuillApp {
                 .w_full()
                 .max_h(px(4. * (FILE_THUMB + 8.)))
                 .overflow_y_scroll()
+                .with_scrollbar()
                 .children(rows)
                 .into_any_element(),
         )

@@ -3,6 +3,7 @@ mod apply;
 mod disk_pauses;
 mod download_extras;
 mod downloads;
+mod edit_uploads;
 mod error;
 mod file_map;
 mod folder_saves;
@@ -14,6 +15,7 @@ pub use purpose::*;
 pub use disk_pauses::{DiskPauses, PauseKey};
 pub(crate) use download_extras::DownloadExtras;
 pub use downloads::*;
+pub use edit_uploads::*;
 pub use file_map::*;
 pub use folder_saves::{
     FolderSaveDue, FolderSaves, SaveTarget, forget_saved_documents, has_saved_documents,

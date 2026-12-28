@@ -8,8 +8,12 @@ fn roomy() -> Readings {
     }
 }
 
+fn shape(look: Look) -> Arc<Shape> {
+    crate::style::built_in(look, Density::Standard).clone()
+}
+
 fn floating(readings: Readings) -> Chrome {
-    resolve(Look::Cards, || readings)
+    resolve(shape(Look::Cards), || readings)
 }
 
 #[test]
@@ -38,14 +42,14 @@ fn lines_are_classic_whatever_the_readings() {
         asked.set(true);
         roomy()
     };
-    assert_eq!(resolve(Look::Lines, read), Chrome::CLASSIC);
+    assert_eq!(resolve(shape(Look::Lines), read), Chrome::default());
     assert!(!asked.get(), "lines read nothing");
 }
 
 #[test]
 fn floating_roomy_is_shadowed_without_an_edge() {
     let chrome = floating(roomy());
-    assert_eq!(chrome.metrics, &FLOATING);
+    assert_eq!(chrome.shape, shape(Look::Cards));
     assert_eq!(chrome.elevation, Elevation::Shadowed);
     assert_eq!(chrome.edge, Edge::None);
 }
@@ -57,8 +61,8 @@ fn high_contrast_is_flat_with_hairlines() {
         ..roomy()
     });
     assert_eq!(
-        (chrome.metrics, chrome.elevation, chrome.edge),
-        (&FLOATING, Elevation::Flat, Edge::Hairline)
+        (chrome.shape, chrome.elevation, chrome.edge),
+        (shape(Look::Cards), Elevation::Flat, Edge::Hairline)
     );
 }
 

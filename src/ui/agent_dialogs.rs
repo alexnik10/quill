@@ -8,6 +8,7 @@
 use super::agent_state::{AgentBox, AllChatsConsent, is_secret_chat_id};
 use super::app::QuillApp;
 use super::shell::{DialogKind, QuillShell};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::component::alert::Alert;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
@@ -214,8 +215,8 @@ impl QuillApp {
                                     .text_color(muted)
                                     .child(tr(super::agent_labels::confirm_preview_key(kind))),
                             )
-                            .child(
-                                div()
+                            .child({
+                                let preview_box = div()
                                     .id("agent-request-preview")
                                     .debug_selector(|| "agent-request-preview".to_string())
                                     .px_3()
@@ -229,8 +230,13 @@ impl QuillApp {
                                         preview
                                     } else {
                                         format!("\"{preview}\"")
-                                    }),
-                            ),
+                                    });
+                                if raw {
+                                    preview_box.with_scrollbar().into_any_element()
+                                } else {
+                                    preview_box.into_any_element()
+                                }
+                            }),
                     );
                 }
             }
@@ -268,6 +274,7 @@ impl QuillApp {
                                 .font_family(super::message_text::MONO_FONT)
                                 .max_h(px(240.))
                                 .overflow_y_scroll()
+                                .with_scrollbar()
                                 .child(clip(preview, 6000)),
                         ),
                 );

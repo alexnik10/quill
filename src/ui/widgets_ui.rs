@@ -144,7 +144,10 @@ impl QuillApp {
         views.sort_unstable();
         views.dedup();
         for view in views {
-            self.request_animation_tick_for(view, 60, cx);
+            // No view: the app draws it, behind the viewer.
+            if view.is_some() || !self.viewer_holds_still(cx) {
+                self.request_animation_tick_for(view, 60, cx);
+            }
         }
     }
 

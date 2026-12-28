@@ -10,6 +10,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::scroll_load::{load_due, loading_row, scrolled_near_end, watch_scroll};
 use crate::ui::shell::{DialogKind, QuillShell};
 use gpui_kit::component::button::*;
@@ -511,7 +512,7 @@ impl QuillApp {
                 .flex_col()
                 .max_h(px(360.))
                 .overflow_y_scroll()
-                .track_scroll(
+                .scrollbar_for(
                     &this
                         .admin
                         .community

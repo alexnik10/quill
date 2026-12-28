@@ -24,6 +24,11 @@ impl QuillApp {
         self.open_chat_id().map_or(0, |chat| chat.0 as u64)
     }
 
+    /// A bar's height before it was ever laid out: the style's, or `usual`.
+    fn composer_bar_guess(&self, usual: Pixels) -> Pixels {
+        self.shape().composer_bar_height.map_or(usual, px)
+    }
+
     /// Follows `state` on `presence` and asks for frames while it moves.
     fn follow_bar<T: Clone + PartialEq>(
         &self,
@@ -70,7 +75,7 @@ impl QuillApp {
             content,
             drawn.shown,
             self.frame.surfaces.edit_bar_size.height.clone(),
-            BAR_GUESS,
+            self.composer_bar_guess(BAR_GUESS),
             COLUMN_GAP,
             Attached::Bottom,
         ))
@@ -93,7 +98,7 @@ impl QuillApp {
             content,
             drawn.shown,
             self.frame.surfaces.reply_bar_size.height.clone(),
-            BAR_GUESS,
+            self.composer_bar_guess(BAR_GUESS),
             COLUMN_GAP,
             Attached::Bottom,
         ))
@@ -107,12 +112,15 @@ impl QuillApp {
             self.forward_bar_here().then_some(()),
             cx,
         )?;
-        let content = self.forward_bar(cx).into_any_element();
+        let content = match self.shape().composer_bar_height {
+            Some(height) => self.forward_line(height, cx),
+            None => self.forward_bar(cx).into_any_element(),
+        };
         Some(slide_open(
             content,
             drawn.shown,
             self.frame.surfaces.forward_bar_size.height.clone(),
-            FORWARD_BAR_GUESS,
+            self.composer_bar_guess(FORWARD_BAR_GUESS),
             COLUMN_GAP,
             Attached::Bottom,
         ))

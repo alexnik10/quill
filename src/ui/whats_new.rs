@@ -6,6 +6,7 @@
 use super::QuillApp;
 use super::frame_clock::follow_app;
 use super::window_frame::{FrameTitleBar, titlebar_hidden, window_decorations};
+use crate::ui::scroll_bar::scroll_bar;
 use gpui_kit::component::button::*;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
@@ -473,7 +474,14 @@ impl Render for WhatsNewView {
                     move |_, window, cx| close(&owner, window, cx)
                 }))
             })
-            .child(div().id("whats-new-scroll").flex_1().min_h_0().child(rows))
+            .child(
+                div()
+                    .id("whats-new-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .child(rows)
+                    .child(scroll_bar(&self.list)),
+            )
     }
 }
 

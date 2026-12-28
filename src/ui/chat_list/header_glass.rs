@@ -41,7 +41,7 @@ impl QuillApp {
         let Some(lens) = self.chat_list_bar_glass(cx) else {
             return header.child(body);
         };
-        let m = self.density();
+        let m = self.shape();
         // The glass reaches past the column's top and sides, where the
         // column clips it: only its lower edge shows, the line between the
         // bar and the body.
@@ -79,8 +79,8 @@ impl QuillApp {
             .w(self.list_width())
             .flex_none()
             .h_full()
-            .px(px(m.sidebar_inset_x))
-            .pb(px(m.sidebar_inset_y))
+            .px(px(m.sidebar_side_padding))
+            .pb(px(m.sidebar_bottom_padding))
             .map(|this| {
                 crate::ui::chrome::frames::list_frame(
                     this,

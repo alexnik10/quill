@@ -488,6 +488,7 @@ fn a_narrow_window_rewraps_the_bubbles_without_rebuilding_the_rows(cx: &mut Test
 
     resize(&app, vcx, 700., 800.);
     let narrow = width(&app, vcx);
+    let sizes = quill::style::BubbleSizes::built_in();
     assert!(narrow.get() < HistoryWidth::WIDE.get(), "{narrow:?}");
     let (row, bubble) = painted(204);
     assert!(
@@ -495,7 +496,7 @@ fn a_narrow_window_rewraps_the_bubbles_without_rebuilding_the_rows(cx: &mut Test
         "bubble {bubble} not under {wide_bubble}"
     );
     assert!(
-        bubble <= narrow.bubble_room(true, false) as f32,
+        bubble <= narrow.bubble_room(true, false, &sizes) as f32,
         "bubble {bubble} past its room in {narrow:?}"
     );
     assert!(row > wide_row, "row {row} not taller than {wide_row}");
@@ -503,7 +504,7 @@ fn a_narrow_window_rewraps_the_bubbles_without_rebuilding_the_rows(cx: &mut Test
     let photo = photo_width(vcx, "photo-205");
     assert!(photo < wide_photo, "photo {photo} not under {wide_photo}");
     assert!(
-        photo <= narrow.bubble_room(true, false) as f32,
+        photo <= narrow.bubble_room(true, false, &sizes) as f32,
         "photo {photo} past its room in {narrow:?}"
     );
     assert_eq!(counts(&app, vcx).0, built, "resizing rebuilds no rows");

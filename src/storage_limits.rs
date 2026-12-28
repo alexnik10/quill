@@ -2,7 +2,8 @@
 //! `Settings::LocalStorage`: "Total size limit" and "Clear files older
 //! than"). TDLib keeps the cache itself: the limits are the options its
 //! storage optimizer reads (`td/telegram/files/FileGcParameters.cpp`),
-//! and the optimizer only runs while `use_storage_optimizer` is on.
+//! and the optimizer only runs while `use_storage_optimizer` is on. It runs
+//! once a day at most, so Quill also cleans up itself (`storage_cleanup`).
 #![deny(clippy::indexing_slicing)]
 
 use crate::telegram::envelope::OptionValue;
@@ -11,9 +12,9 @@ const KIB: i64 = 1024;
 const MIB: i64 = 1024 * KIB;
 const DAY: i64 = 86_400;
 
-/// `storage_max_files_size` is in KiB; this reads as "no size limit"
-/// (`FileGcParameters` shifts it left by 10 bits).
-pub const UNLIMITED_KIB: i64 = 1 << 40;
+/// `storage_max_files_size` is in KiB; this reads as "no size limit". The
+/// largest value TDLib takes (`OptionManager::set_option` refuses more).
+pub const UNLIMITED_KIB: i64 = i32::MAX as i64;
 /// `storage_max_time_from_last_access` that reads as "never".
 pub const KEEP_FOREVER_SECS: i64 = 2_000_000_000;
 /// `storage_max_file_count` that reads as "no limit" (TDLib's default of

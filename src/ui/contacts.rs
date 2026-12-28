@@ -3,11 +3,13 @@
 
 use super::app::QuillApp;
 use super::chat_row::chat_avatar;
+use super::chat_row::{RowTextStyle, row_body, row_lines};
 use super::pressable::PressableDiv;
 use super::shell::{DialogKind, QuillShell};
 use super::*;
 use crate::ui::chat_list_state::SidebarTab;
 use crate::ui::dialogs::AddContactStage;
+use crate::ui::line_room::LineRoom;
 use crate::ui::status_note::StatusNote;
 use crate::ui::user_error::user_error_for;
 use gpui_kit::component::button::*;
@@ -17,6 +19,7 @@ use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::lang::{keys, tr, tr_with};
 use quill::state::{ContactRow, InfoPanelTarget};
+use quill::style::RowLines;
 
 impl QuillApp {
     /// kit Phase 2 (redo): import contacts hosted in a kit `Dialog` via
@@ -265,7 +268,7 @@ impl QuillApp {
         items: Vec<quill::contacts_index::ListItem>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        use quill::contacts_index::{HEADER_HEIGHT, ListItem, ROW_HEIGHT};
+        use quill::contacts_index::{HEADER_HEIGHT, ListItem, ROW_SPACE};
         let failed = self
             .session()
             .is_some_and(|s| s.users_state.contacts.error().is_some());
@@ -331,8 +334,7 @@ impl QuillApp {
                         .child(letter.to_string())
                         .into_any_element(),
                     ListItem::Contact(row) => div()
-                        .h(px(ROW_HEIGHT))
-                        .py(px(2.))
+                        .py(px(ROW_SPACE))
                         .child(self.contact_row(&row, cx))
                         .into_any_element(),
                 });
@@ -379,6 +381,8 @@ impl QuillApp {
     }
 
     pub(super) fn contact_row(&self, row: &ContactRow, cx: &mut Context<Self>) -> impl IntoElement {
+        let m = self.shape();
+        let sizes = m.contact_sizes();
         let user_id = row.user_id;
         let name = row.name.clone();
         let status = row.status_text.clone();
@@ -390,15 +394,22 @@ impl QuillApp {
             });
         let selected = self.session().and_then(|s| s.users_state.open_info_panel)
             == Some(InfoPanelTarget::User(user_id));
+        // A right-to-left name stays beside the photo: the text is as wide
+        // as it needs, also where its lines have fixed places.
+        let line = |text: Div| match m.chat_row_lines {
+            RowLines::Centred => text,
+            RowLines::Fixed => div().flex().child(text.min_w_0()),
+        };
         let online = self
             .session()
             .and_then(|s| s.user(user_id))
             .is_some_and(|user| !user.is_bot && user.status.is_online());
         div()
             .id(("contact-row", user_id as u64))
+            .test_support()
             .a11y_tag(quill::agent::ui_driver::redact::chat_tag(user_id))
-            .h_full()
-            .px_2()
+            .h(px(sizes.height))
+            .px(px(sizes.side_padding))
             .flex()
             .items_center()
             .rounded(self.list_row_corners(cx))
@@ -416,31 +427,28 @@ impl QuillApp {
                 this.open_user_panel(user_id, window, cx);
             }))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
+                row_body(&m, &sizes, px(sizes.height))
                     .child(super::chat_row::with_presence_dot(
-                        chat_avatar(&name, photo.as_deref(), CONTACT_AVATAR),
+                        chat_avatar(&name, photo.as_deref(), sizes.photo),
                         online,
-                        12.,
+                        sizes.online,
                         cx,
                     ))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .min_w_0()
-                            .child(
+                    .child(row_lines(
+                        &m,
+                        &sizes,
+                        [
+                            line(
                                 div()
-                                    .font_medium()
+                                    .row_text(sizes.name)
                                     .truncate()
+                                    .line_room(sizes.name.size, sizes.line)
                                     .child(super::bidi_line::name_line(name)),
-                            )
-                            .child(
+                            ),
+                            line(
                                 div()
-                                    .text_sm()
+                                    .row_text(sizes.preview)
+                                    .truncate()
                                     .text_color(if online {
                                         cx.theme().primary
                                     } else {
@@ -448,7 +456,8 @@ impl QuillApp {
                                     })
                                     .child(status),
                             ),
-                    ),
+                        ],
+                    )),
             )
     }
 
@@ -621,6 +630,3 @@ crate::ui::shell::register_dialogs! {
     )
     .close(|app, _, cx| app.close_add_contact_dialog(cx)),
 }
-
-/// tdesktop's `contactsPhotoSize`.
-const CONTACT_AVATAR: f32 = 42.;

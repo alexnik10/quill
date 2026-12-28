@@ -29,6 +29,7 @@ mod client {
         Failure::new(Exit::Token, "Agent CLI is unavailable in the web demo.")
     }
 }
+mod check_style;
 pub mod command;
 mod connect;
 mod describe;
@@ -104,7 +105,7 @@ pub enum Exit {
     WindowControlOff,
     /// Quill closed the connection or did not answer.
     Connection,
-    /// A local file could not be read or written, or holds edits that
+    /// A local file could not be read, used or written, or holds edits that
     /// --force would replace.
     LocalFile,
 }
@@ -175,7 +176,7 @@ impl Exit {
             }
             Exit::Connection => "Quill closed the connection or did not answer. Retry.",
             Exit::LocalFile => {
-                "A local file could not be read or written, or it has edits that only --force replaces."
+                "A local file could not be read, used or written, or it has edits that only --force replaces."
             }
         }
     }
@@ -254,6 +255,7 @@ fn dispatch(global: &Global, rest: &[String]) -> Result<Output, Failure> {
         _ if global.help => help_for(command).map(Output::Text),
         "describe" => Ok(Output::Json(describe::describe())),
         "guide" => Ok(Output::Text(crate::agent::guide::GUIDE.to_string())),
+        "check-style" => check_style::run(global, tail),
         "install-skill" => skill::run(global, tail),
         "install-command" => command::run(global, tail),
         "setup-prompt" => Ok(Output::Text(setup_prompt())),

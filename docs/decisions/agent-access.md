@@ -1608,7 +1608,7 @@ Exit codes:
 | 5 | token | This client could not authenticate: no token on disk, a token refused after one retry, no data folder, or another user's Quill. Each has its own message. |
 | 6 | window_control_off | A UI tool answered `policy::DRIVER_OFF`. |
 | 7 | connection | Quill closed the connection or did not answer. |
-| 8 | local_file | install-skill or connect could not write, or found user edits. |
+| 8 | local_file | install-skill or connect could not write, or found user edits; check-style could not use the file. |
 
 ### `install-skill` and the skill
 

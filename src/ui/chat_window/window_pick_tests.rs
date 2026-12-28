@@ -189,3 +189,39 @@ fn recent_hashtags_are_the_accounts_and_every_windows(cx: &mut TestAppContext) {
         "another account does not see them"
     );
 }
+
+/// "Edit group" in a chat window: the emoji button beside the name opens
+/// the panel there.
+#[gpui_kit::test]
+fn a_chat_windows_title_emoji_opens_its_panel(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    let h = new_app(cx);
+    let chat_window = open_chat_window(&h, cx);
+    let app = h.app.clone();
+    cx.update_window(chat_window, |_, window, cx| {
+        app.update(cx, |app, cx| {
+            app.in_window_scope(Some(OTHER), cx, |app, cx| {
+                app.open_group_edit_box(CHANNEL, window, cx);
+            });
+        });
+    })
+    .expect("the chat window");
+    cx.run_until_parked();
+    cx.update_window(chat_window, |_, window, cx| {
+        for _ in 0..2 {
+            window.render_frame(cx);
+        }
+        window.click("group-edit-title-emoji", cx);
+        window.render_frame(cx);
+    })
+    .expect("the chat window");
+    cx.run_until_parked();
+    assert!(
+        scoped(&h, Some(OTHER), cx, |app, _| app.group_title_emoji_active()),
+        "the panel opened for the name"
+    );
+    assert!(
+        !scoped(&h, None, cx, |app, _| app.group_title_emoji_active()),
+        "and not in the main window"
+    );
+}

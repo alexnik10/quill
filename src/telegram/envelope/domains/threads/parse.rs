@@ -1,5 +1,5 @@
 //! Parses TDLib objects for forum topics, comment threads and Saved Messages.
-use crate::ids::ChatId;
+use crate::ids::{ChatId, MessageId};
 use crate::telegram::envelope::*;
 use serde_json::Value;
 
@@ -66,6 +66,7 @@ pub(crate) fn parse_threads_payload(
                     .unwrap_or(0)
                     .sat_i32(),
                 topics: parsed,
+                next: parse_topic_cursor(value),
             }))
         }
         // Slice G2: `forumTopicInfo` — the `createForumTopic` answer
@@ -104,4 +105,16 @@ pub(crate) fn parse_threads_payload(
         _ => return Ok(None),
     };
     payload.map(Some)
+}
+
+/// `forumTopics.next_offset_*`; all zero names no next page.
+fn parse_topic_cursor(value: &Value) -> Option<TopicCursor> {
+    let date = int53_or_zero(value.get("next_offset_date")).sat_i32();
+    let message_id = int53_or_zero(value.get("next_offset_message_id"));
+    let topic_id = int53_or_zero(value.get("next_offset_forum_topic_id")).sat_i32();
+    (date != 0 || message_id != 0 || topic_id != 0).then_some(TopicCursor {
+        date,
+        message_id: MessageId(message_id),
+        topic_id,
+    })
 }

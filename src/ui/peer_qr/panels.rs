@@ -8,6 +8,8 @@ use super::super::app::QuillApp;
 use super::card::hsla;
 use super::surface::rgba;
 use super::view_model::QrView;
+use crate::ui::scroll_bar::BarredList;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
@@ -130,7 +132,7 @@ impl QuillApp {
         view: &QrView,
         width: f64,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> impl IntoElement + use<> {
         let circle = swatch_size(width);
         // A shown gift has its own backdrop: no circle is chosen.
         let chosen = self
@@ -153,6 +155,7 @@ impl QuillApp {
             .id("peer-qr-colors-grid")
             .size_full()
             .overflow_y_scroll()
+            .with_scrollbar()
             .p(at(PANEL_PADDING))
             .flex()
             .flex_wrap()
@@ -222,64 +225,67 @@ impl QuillApp {
             .map(|open| super::plain_picks(open.state.emoji()))
             .unwrap_or_default();
         let highlight = rgba(view.colors.control);
-        v_virtual_list(
-            cx.entity(),
-            "peer-qr-emoji-grid",
-            sizes,
-            move |_this: &mut QuillApp, range, _window, cx| {
-                range
-                    .map(|row| {
-                        let start = row * EMOJI_COLUMNS;
-                        let cells = emoji_list()
-                            .iter()
-                            .skip(start)
-                            .take(EMOJI_COLUMNS)
-                            .enumerate()
-                            .map(|(column, emoji)| {
-                                let emoji: &'static str = emoji;
-                                let index = (start + column) as u64;
-                                let selected = picked.iter().any(|pick| pick == emoji);
-                                let glyph =
-                                    super::super::emoji_sprites::glyph(emoji, at(cell * 0.7))
-                                        .unwrap_or_else(|| {
-                                            div()
-                                                .text_size(at(cell * 0.6))
-                                                .child(emoji)
-                                                .into_any_element()
-                                        });
-                                let face = div()
-                                    .size(at(cell))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_lg()
-                                    .when(selected, |face| face.bg(highlight))
-                                    .child(glyph);
-                                div()
-                                    .debug_selector(move || format!("peer-qr-emoji-{index}"))
-                                    .child(
-                                        Button::new(("peer-qr-emoji", index))
-                                            .ghost()
-                                            .p_0()
-                                            .size(at(cell))
-                                            .selected(selected)
-                                            .accessibility_label(emoji)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.qr_act(
-                                                    QrAction::ToggleEmoji(emoji.to_string()),
-                                                    cx,
-                                                );
-                                            }))
-                                            .child(face),
-                                    )
-                            });
-                        div().px(at(PANEL_PADDING)).flex().children(cells)
-                    })
-                    .collect::<Vec<_>>()
-            },
-        )
-        .pt(at(PANEL_PADDING))
-        .size_full()
+        BarredList {
+            id: "peer-qr-emoji-scroll",
+            list: v_virtual_list(
+                cx.entity(),
+                "peer-qr-emoji-grid",
+                sizes,
+                move |_this: &mut QuillApp, range, _window, cx| {
+                    range
+                        .map(|row| {
+                            let start = row * EMOJI_COLUMNS;
+                            let cells = emoji_list()
+                                .iter()
+                                .skip(start)
+                                .take(EMOJI_COLUMNS)
+                                .enumerate()
+                                .map(|(column, emoji)| {
+                                    let emoji: &'static str = emoji;
+                                    let index = (start + column) as u64;
+                                    let selected = picked.iter().any(|pick| pick == emoji);
+                                    let glyph =
+                                        super::super::emoji_sprites::glyph(emoji, at(cell * 0.7))
+                                            .unwrap_or_else(|| {
+                                                div()
+                                                    .text_size(at(cell * 0.6))
+                                                    .child(emoji)
+                                                    .into_any_element()
+                                            });
+                                    let face = div()
+                                        .size(at(cell))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded_lg()
+                                        .when(selected, |face| face.bg(highlight))
+                                        .child(glyph);
+                                    div()
+                                        .debug_selector(move || format!("peer-qr-emoji-{index}"))
+                                        .child(
+                                            Button::new(("peer-qr-emoji", index))
+                                                .ghost()
+                                                .p_0()
+                                                .size(at(cell))
+                                                .selected(selected)
+                                                .accessibility_label(emoji)
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.qr_act(
+                                                        QrAction::ToggleEmoji(emoji.to_string()),
+                                                        cx,
+                                                    );
+                                                }))
+                                                .child(face),
+                                        )
+                                });
+                            div().px(at(PANEL_PADDING)).flex().children(cells)
+                        })
+                        .collect::<Vec<_>>()
+                },
+            )
+            .pt(at(PANEL_PADDING))
+            .size_full(),
+        }
     }
 
     /// The pill under your own card while messages to you cost Stars.

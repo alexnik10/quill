@@ -464,10 +464,12 @@ impl QuillApp {
             }
             return;
         };
-        // MED1: the grouping override was consumed: the next tray of the
-        // slot follows the pref again.
-        self.composer_sends
-            .update(&origin.slot, |send| send.group_media = None);
+        // MED1: the grouping and "HD" overrides were consumed: the next
+        // tray of the slot follows the prefs again.
+        self.composer_sends.update(&origin.slot, |send| {
+            send.group_media = None;
+            send.hd_photos = None;
+        });
         self.chat_ui.hide_schedule_popup();
         self.chat_ui.set_reply(None);
         self.clear_suggest_bar_after_send(chat_id);

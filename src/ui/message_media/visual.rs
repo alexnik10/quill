@@ -29,6 +29,38 @@ pub(in crate::ui) fn photo_attachment(
     caption_width: i32,
     // The widest the bubble lets the picture be (`BubbleRoom::media`).
     width_max: i32,
+    // The send still going out (`upload`).
+    upload: Option<UploadUi>,
+    cx: &mut Context<QuillApp>,
+) -> AnyElement {
+    let picture = photo_picture(
+        row_id,
+        photo,
+        files,
+        downloading,
+        media_roots,
+        sponsored,
+        viewer,
+        corners,
+        caption_width,
+        width_max,
+        cx,
+    );
+    with_upload(row_id, picture, upload, cx)
+}
+
+#[allow(clippy::too_many_arguments)] // `photo_attachment` without the upload
+fn photo_picture(
+    row_id: u64,
+    photo: &quill::telegram::envelope::PhotoContent,
+    files: &quill::state::FileMap,
+    downloading: &quill::state::DownloadIntents,
+    media_roots: &[PathBuf],
+    sponsored: Option<(ChatId, i64)>,
+    viewer: Option<(ChatId, MessageId)>,
+    corners: MediaCorners,
+    caption_width: i32,
+    width_max: i32,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let open_id = photo.open_file_id().unwrap_or(FileId(0));
@@ -197,6 +229,82 @@ pub(in crate::ui) fn photo_attachment(
         .into_any_element()
 }
 
+/// The first of `ids` that is a picture on disk, under the media roots.
+pub(in crate::ui) fn still_path(
+    ids: &[FileId],
+    files: &quill::state::FileMap,
+    media_roots: &[PathBuf],
+) -> Option<PathBuf> {
+    ids.iter().filter(|id| id.0 != 0).find_map(|id| {
+        files
+            .get(&id.0)
+            .and_then(|file| file.usable_path())
+            .and_then(|path| sandboxed_display_path(path, media_roots))
+    })
+}
+
+/// The picture the clip `play_id` went out with, if it was sent from here.
+pub(in crate::ui) fn sent_picture(
+    play_id: FileId,
+    files: &quill::state::FileMap,
+    media_roots: &[PathBuf],
+) -> Option<PathBuf> {
+    files
+        .sent_picture(play_id.0)
+        .and_then(|path| sandboxed_display_path(path, media_roots))
+}
+
+/// `over` drawn on `under`, so that a picture still loading never leaves a
+/// hole.
+fn stacked<T>(
+    under: Option<T>,
+    over: Option<T>,
+    (frame_w, frame_h): (Pixels, Pixels),
+    still: impl Fn(T) -> AnyElement,
+) -> AnyElement {
+    match (under, over) {
+        (Some(under), Some(over)) => div()
+            .relative()
+            .w(frame_w)
+            .h(frame_h)
+            .child(still(under))
+            .child(div().absolute().top_0().left_0().child(still(over)))
+            .into_any_element(),
+        (Some(one), None) | (None, Some(one)) => still(one),
+        (None, None) => div().w(frame_w).h(frame_h).into_any_element(),
+    }
+}
+
+/// A tile with no picture: the message's tiny blurred preview when it has
+/// one, over a neutral fill.
+fn placeholder(
+    id: (&'static str, u64),
+    minithumbnail: Option<&quill::telegram::envelope::MiniThumbnail>,
+    (frame_w, frame_h): (Pixels, Pixels),
+    corners: MediaCorners,
+) -> Stateful<Div> {
+    let preview = minithumbnail
+        .filter(|mini| !mini.data.is_empty())
+        .map(|mini| {
+            img(crate::ui::mini_image::mini_image(mini))
+                .absolute()
+                .inset_0()
+                .size_full()
+                .map(|this| corners.round(this))
+                .object_fit(ObjectFit::Cover)
+        });
+    div()
+        .id(id)
+        .debug_selector(move || format!("media-placeholder-{}", id.1))
+        .relative()
+        .overflow_hidden()
+        .w(frame_w)
+        .h(frame_h)
+        .map(|this| corners.round(this))
+        .bg(fill_muted())
+        .children(preview)
+}
+
 pub(in crate::ui) fn animation_attachment(
     message_id: MessageId,
     animation: &quill::telegram::envelope::AnimationContent,
@@ -215,6 +323,7 @@ pub(in crate::ui) fn animation_attachment(
     // The caption's longest line (0 without one); see `media_frame_for`.
     caption_width: i32,
     width_max: i32,
+    upload: Option<UploadUi>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let row_id = message_id.0 as u64;
@@ -229,29 +338,33 @@ pub(in crate::ui) fn animation_attachment(
     let gif = gif.filter(|_| playing);
     // The GIF and the controls over it are drawn by the animation layer.
     let gif_live = gif.is_some() && !(animation.is_secret || animation.has_spoiler);
-    let visual = [thumb_id, play_id].into_iter().find_map(|id| {
-        if id.0 == 0 {
-            return None;
-        }
-        files
-            .get(&id.0)
-            .and_then(|file| file.usable_path())
-            .and_then(|path| sandboxed_display_path(path, media_roots))
-            .map(|path| {
-                crate::ui::image_budget::sized_media(
-                    &path,
-                    media_frame_for(
-                        MediaFrameKind::Gif,
-                        animation.width,
-                        animation.height,
-                        caption_width,
-                        width_max,
-                    ),
-                    Some((animation.width, animation.height)),
-                    crate::ui::image_budget::Fit::Cover,
-                )
-            })
-    });
+    // A still only: the clip itself is not a picture. A `.gif` file is one.
+    let still_ids = [
+        animation.still_thumb().unwrap_or(FileId(0)),
+        if animation.mime_type == "image/gif" {
+            play_id
+        } else {
+            FileId(0)
+        },
+    ];
+    let display = |path: PathBuf| {
+        crate::ui::image_budget::sized_media(
+            &path,
+            media_frame_for(
+                MediaFrameKind::Gif,
+                animation.width,
+                animation.height,
+                caption_width,
+                width_max,
+            ),
+            Some((animation.width, animation.height)),
+            crate::ui::image_budget::Fit::Cover,
+        )
+    };
+    let visual = still_path(&still_ids, files, media_roots).map(display);
+    // Under the server's thumbnail while it loads: the one the GIF went
+    // out with.
+    let sent = sent_picture(play_id, files, media_roots).map(display);
     let downloading_now = file_is_downloading(play_id, files, downloading)
         || file_is_downloading(thumb_id, files, downloading);
     let blocked = animation.is_secret || animation.has_spoiler;
@@ -276,7 +389,7 @@ pub(in crate::ui) fn animation_attachment(
                     .w(frame_w)
                     .h(frame_h)
                     .map(|this| corners.round(this))
-                    .bg(accent_strong())
+                    .bg(fill_muted())
                     .into_any_element()
             })
             .into_any_element()
@@ -284,7 +397,11 @@ pub(in crate::ui) fn animation_attachment(
     let picture = if let Some(inline) = inline {
         // The badge rides with the clip: an animation layer redraws both.
         // The still shows under it until the first picture.
-        let under = visual.filter(|_| !blocked).map(still);
+        let under = visual.or(sent).filter(|_| !blocked).map(still).or_else(|| {
+            let mini = animation.minithumbnail.as_ref().filter(|_| !blocked);
+            let tile = placeholder(("gif-ph", row_id), mini, (frame_w, frame_h), corners);
+            Some(tile.into_any_element())
+        });
         live_tile(inline, under, (frame_w, frame_h), move |frame| {
             div()
                 .relative()
@@ -335,7 +452,9 @@ pub(in crate::ui) fn animation_attachment(
         };
         let under = match gif.frame_now() {
             Some(frame) => draw(frame, DiscHover::Group),
-            None => visual.map_or_else(|| div().into_any_element(), still),
+            None => visual
+                .or(sent)
+                .map_or_else(|| div().into_any_element(), still),
         };
         let fps = gif.fps();
         crate::ui::anim_layer::hover_tile(under, fps, move |hovered| {
@@ -343,16 +462,16 @@ pub(in crate::ui) fn animation_attachment(
                 .map(|frame| draw(frame, DiscHover::Told(hovered)))
         })
         .into_any_element()
-    } else if !blocked && let Some(path) = visual {
-        still(path)
+    } else if !blocked && (visual.is_some() || sent.is_some()) {
+        stacked(sent, visual, (frame_w, frame_h), still)
     } else {
-        div()
-            .id(("gif-ph", row_id))
-            .w(frame_w)
-            .h(frame_h)
-            .map(|this| corners.round(this))
-            .bg(fill_muted())
-            .into_any_element()
+        placeholder(
+            ("gif-ph", row_id),
+            animation.minithumbnail.as_ref().filter(|_| !blocked),
+            (frame_w, frame_h),
+            corners,
+        )
+        .into_any_element()
     };
     let gif_disc = if !playing && file_is_downloading(play_id, files, downloading) {
         MediaDisc::Cancel(download_fraction(play_id, files))
@@ -389,7 +508,7 @@ pub(in crate::ui) fn animation_attachment(
                 .child(picture)
                 .when(!live && !gif_live, |this| this.child(gif_badge()))
                 // Autoplaying GIFs show no play control (Telegram Desktop).
-                .when(!blocked && !live, |this| {
+                .when(!blocked && !live && upload.is_none(), |this| {
                     this.child(
                         div()
                             .absolute()
@@ -454,6 +573,7 @@ pub(in crate::ui) fn video_attachment(
     // The caption's longest line (0 without one); see `media_frame_for`.
     caption_width: i32,
     width_max: i32,
+    upload: Option<UploadUi>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let row_id = message_id.0 as u64;
@@ -466,15 +586,15 @@ pub(in crate::ui) fn video_attachment(
         Some(Some(left)) => format_voice_duration(left.ceil() as i32),
         _ => format_voice_duration(video.duration),
     };
-    let visual = [thumb_id, play_id].into_iter().find_map(|id| {
-        if id.0 == 0 {
-            return None;
-        }
-        files
-            .get(&id.0)
-            .and_then(|file| file.usable_path())
-            .and_then(|path| sandboxed_display_path(path, media_roots))
-    });
+    // A still only: the video itself is not a picture.
+    let visual = still_path(
+        &[video.still_thumb().unwrap_or(FileId(0))],
+        files,
+        media_roots,
+    );
+    // Under the server's thumbnail while it loads: the one the video went
+    // out with.
+    let sent = sent_picture(play_id, files, media_roots);
     let downloading_now = file_is_downloading(play_id, files, downloading)
         || file_is_downloading(thumb_id, files, downloading);
     let blocked = video.is_secret || video.has_spoiler;
@@ -506,7 +626,7 @@ pub(in crate::ui) fn video_attachment(
                 .w(frame_w)
                 .h(frame_h)
                 .map(|this| corners.round(this))
-                .bg(success_bg())
+                .bg(fill_muted())
                 .into_any_element()
         })
         .into_any_element()
@@ -515,7 +635,16 @@ pub(in crate::ui) fn video_attachment(
         // The time left counts down with the clip: an animation layer
         // redraws the badge with it. The still shows under it until the
         // first picture.
-        let under = visual.clone().filter(|_| !blocked).map(still);
+        let under = visual
+            .clone()
+            .or(sent)
+            .filter(|_| !blocked)
+            .map(still)
+            .or_else(|| {
+                let mini = video.minithumbnail.as_ref().filter(|_| !blocked);
+                let tile = placeholder(("video-ph", row_id), mini, (frame_w, frame_h), corners);
+                Some(tile.into_any_element())
+            });
         live_tile(inline, under, (frame_w, frame_h), move |frame| {
             let left = match frame.remaining_secs {
                 Some(left) => format_voice_duration(left.ceil() as i32),
@@ -529,8 +658,8 @@ pub(in crate::ui) fn video_attachment(
                 .child(video_badge(left, true))
                 .into_any_element()
         })
-    } else if !blocked && let Some(path) = visual {
-        still(path)
+    } else if !blocked && (visual.is_some() || sent.is_some()) {
+        stacked(sent, visual, (frame_w, frame_h), still)
     } else {
         let secret_mobile_only = video.is_secret && video.file_id.0 == 0;
         let secret_viewable = video.is_secret && !video.has_spoiler && video.file_id.0 != 0;
@@ -541,32 +670,33 @@ pub(in crate::ui) fn video_attachment(
         } else {
             tr(keys::MEDIA_VIDEO).to_string()
         };
-        div()
-            .id(("video-ph", row_id))
-            .w(frame_w)
-            .h(frame_h)
-            .map(|this| corners.round(this))
-            .bg(fill_muted())
-            .flex()
-            .items_center()
-            .justify_center()
-            .px_3()
-            .when(blocked, |this| {
-                this.child(
-                    div()
-                        .text_xs()
-                        .text_center()
-                        .text_color(text_muted())
-                        .child(label),
-                )
-            })
-            .into_any_element()
+        placeholder(
+            ("video-ph", row_id),
+            video.minithumbnail.as_ref().filter(|_| !blocked),
+            (frame_w, frame_h),
+            corners,
+        )
+        .flex()
+        .items_center()
+        .justify_center()
+        .px_3()
+        .when(blocked, |this| {
+            this.child(
+                div()
+                    .text_xs()
+                    .text_center()
+                    .text_color(text_muted())
+                    .child(label),
+            )
+        })
+        .into_any_element()
     };
     let video_disc = if downloading_now {
         MediaDisc::Progress(download_fraction(play_id, files))
     } else {
         MediaDisc::Play
     };
+    let visual_layer = upload.map(|upload| upload_layer(row_id, upload, None, cx));
     div()
         .id(("video-row", row_id))
         .flex()
@@ -595,7 +725,8 @@ pub(in crate::ui) fn video_attachment(
                 .group(MEDIA_VISUAL_GROUP)
                 .child(picture)
                 .when(!live, |this| this.child(video_badge(duration, false)))
-                .when(!blocked && !live, |this| {
+                .children(visual_layer)
+                .when(!blocked && !live && upload.is_none(), |this| {
                     this.child(
                         div()
                             .absolute()

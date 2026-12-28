@@ -4,6 +4,7 @@ use super::*;
 use crate::ui::status_note::StatusNote;
 use quill::connect::ConnectSendError;
 use quill::lang::{keys, tr};
+use quill::style::SmallCorners;
 
 impl QuillApp {
     pub(in crate::ui) fn history_row_seek_bar(
@@ -21,6 +22,7 @@ impl QuillApp {
     pub(in crate::ui) fn render_history_row_body(
         &self,
         row: &HistoryRow,
+        joins: crate::ui::history_row::Joins,
         corner: crate::ui::history::CornerActions,
         can_preview: bool,
         cx: &mut Context<Self>,
@@ -34,7 +36,16 @@ impl QuillApp {
         let files = session.map_or(&no_files, |s| &s.media.files);
         let downloading = session.map_or(&no_ids, |s| &s.media.downloads);
         // Settings → Appearance: font size + bubble/plain style.
-        let look = self.bubble_look(cx);
+        let look = BubbleLook {
+            joined_below: joins.below,
+            ..self.bubble_look(cx)
+        };
+        // Where the lower corner is always small, the upper one keeps the rule
+        // it had there: `base`.
+        let joined_above = |base: bool| match look.sizes.small_corners {
+            SmallCorners::AlwaysBelow => base,
+            SmallCorners::WhereJoined => joins.above,
+        };
         match row {
             HistoryRow::Album {
                 album_id,
@@ -42,6 +53,10 @@ impl QuillApp {
                 chrome,
                 ..
             } => {
+                let look = BubbleLook {
+                    joined_above: joined_above(false),
+                    ..look
+                };
                 for message in messages {
                     self.tick_media_spoiler(message, cx);
                 }
@@ -66,7 +81,7 @@ impl QuillApp {
                         chrome.reply_header.clone(),
                         chrome.forward_header.clone(),
                         chrome.via_bot.clone(),
-                        first.is_outgoing && !look.plain,
+                        &look,
                         session,
                         files,
                         &shared.media_roots,
@@ -153,7 +168,7 @@ impl QuillApp {
                 let message = &inputs.message;
                 let chrome = &inputs.chrome;
                 let inline = self
-                    .inline_frame(message, cx)
+                    .inline_frame(message, Some(chrome), cx)
                     .map(|frame| self.with_speed_pill(frame, cx));
                 let animation_playing = self.gif_playing(message.chat_id, message.id);
                 let animation = animation_playing
@@ -177,11 +192,8 @@ impl QuillApp {
                 // A widget fills its bubble edge to edge, inside the
                 // border, as wide as the bubble gets (Telegram Desktop
                 // `HtmlWidget::countCurrentSize`).
-                let room = crate::ui::history::bubble_width::BubbleRoom::new(
-                    look.history,
-                    avatar.is_some(),
-                    look.plain,
-                );
+                let room =
+                    crate::ui::history::bubble_width::BubbleRoom::of(&look, avatar.is_some());
                 let led = chrome.reply_header.is_none()
                     && chrome.forward_header.is_none()
                     && chrome.via_bot.is_none();
@@ -245,7 +257,7 @@ impl QuillApp {
                     // Settings → Appearance: font size + bubble/plain style;
                     // grouping from the neighbouring rows.
                     BubbleLook {
-                        joined_above: inputs.joined_above,
+                        joined_above: joined_above(inputs.joined_above),
                         ..look
                     },
                     corner,
@@ -279,7 +291,7 @@ impl QuillApp {
                         row_chat, row_msg,
                     )))
                     .when(inputs.run_start, |this| {
-                        this.pt(px(self.density().sender_gap))
+                        this.pt(px(self.shape().message_run_gap))
                     })
                     // Jump target, forward selection and failed sends tint
                     // the whole row instead of outlining it: no border or

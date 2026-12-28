@@ -373,6 +373,45 @@ impl<S: JsonSender> ConnectDriver<S> {
         Ok(Some(extra))
     }
 
+    /// Link a basic group: TDLib links only supergroups, so it is upgraded
+    /// first and the new supergroup linked when that answers. Owner only;
+    /// the upgrade cannot be undone, so the caller has asked.
+    pub fn upgrade_and_link_discussion_group(
+        &mut self,
+        channel: ChatId,
+        group: ChatId,
+    ) -> Result<Option<RequestId>, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let allowed = matches!(
+            self.session.group_admin_controls(channel).discussion,
+            Some(crate::state::DiscussionControl::Channel { .. })
+        );
+        let basic = matches!(
+            self.session.chats.get(&group.0).map(|chat| &chat.kind),
+            Some(ChatKind::BasicGroup { .. })
+        );
+        if !allowed || !basic || !self.session.chat_is_owner(group) {
+            return Ok(None);
+        }
+        let followup = AdminFollowup::LinkAfterUpgrade {
+            old: group,
+            channel,
+        };
+        let out = |session: &crate::state::Session| {
+            session
+                .requests
+                .ids_for_chat(&[RequestPurpose::UpgradeBasicGroup], group)
+                .first()
+                .copied()
+        };
+        let already = out(&self.session);
+        let sent = self.upgrade_with(group, Some(followup))?;
+        // An upgrade already out takes this step too.
+        Ok(sent.or(already))
+    }
+
     fn send_discussion_link(
         &mut self,
         channel: ChatId,
@@ -489,7 +528,10 @@ impl<S: JsonSender> ConnectDriver<S> {
     /// After `apply`: run the step that was waiting. Steps whose chat is
     /// gone or no longer allowed leave a note instead of failing silently.
     fn run_admin_followup(&mut self, followup: AdminFollowup, ok: bool) {
-        let linking = matches!(followup, AdminFollowup::LinkAfterHistory { .. });
+        let linking = matches!(
+            followup,
+            AdminFollowup::LinkAfterHistory { .. } | AdminFollowup::LinkAfterUpgrade { .. }
+        );
         let result = match followup {
             // The history toggle may be a no-op or lack the right; the
             // link request reports the real error either way.
@@ -497,6 +539,14 @@ impl<S: JsonSender> ConnectDriver<S> {
                 .send_discussion_link(channel, group)
                 .map(|sent| sent.is_some()),
             _ if !ok => return,
+            AdminFollowup::LinkAfterUpgrade { old, channel } => {
+                match self.session.upgraded_chat_for(old) {
+                    Some(new) => self
+                        .link_discussion_group(channel, new)
+                        .map(|sent| sent.is_some()),
+                    None => Ok(false),
+                }
+            }
             AdminFollowup::EnableTopicsAfterUpgrade { old, tabs } => {
                 match self.session.upgraded_chat_for(old) {
                     Some(new) if self.session.chat_is_owner(new) => self
@@ -508,7 +558,14 @@ impl<S: JsonSender> ConnectDriver<S> {
             AdminFollowup::PermissionsAfterUpgrade { old, save } => {
                 match self.session.upgraded_chat_for(old) {
                     Some(new) => self.send_permissions_save(new, save).map(|sent| {
-                        matches!(sent, crate::permissions_box::PermissionsSent::Sent(_))
+                        use crate::permissions_box::PermissionsSent;
+                        match sent {
+                            PermissionsSent::Sent(ids) => {
+                                self.session.groups.sent_after_upgrade.extend(ids);
+                                true
+                            }
+                            _ => false,
+                        }
                     }),
                     None => Ok(false),
                 }

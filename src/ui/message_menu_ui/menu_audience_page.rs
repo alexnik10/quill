@@ -254,10 +254,7 @@ impl QuillApp {
                     10,
                     div()
                         .id("menu-audience-more")
-                        .px_3()
-                        .py_1p5()
-                        .rounded_md()
-                        .text_sm()
+                        .small_menu_row(self.menu_look(), cx)
                         .text_color(text_muted())
                         .when(!loading, |this| {
                             this.cursor_pointer().hover(|style| style.bg(hover))
@@ -284,6 +281,7 @@ impl QuillApp {
             }
         } else if tab_state.is_some_and(|state| state.is_loading()) {
             rows.push(info_row(
+                self.menu_look(),
                 10,
                 "menu-audience-tab-loading",
                 None,
@@ -293,6 +291,7 @@ impl QuillApp {
             // A tab that failed is asked again by its Retry (selecting it
             // again does the same).
             rows.push(info_row(
+                self.menu_look(),
                 10,
                 "menu-audience-tab-failed",
                 None,
@@ -335,6 +334,7 @@ impl QuillApp {
                 // Asking the message's properties again chains the lists
                 // they allow from the start.
                 rows.push(info_row(
+                    self.menu_look(),
                     10,
                     "menu-audience-failed",
                     None,
@@ -362,7 +362,13 @@ impl QuillApp {
             } else {
                 seen_label(SeenKind::Seen, 0)
             };
-            rows.push(info_row(10, "menu-audience-empty", None, text));
+            rows.push(info_row(
+                self.menu_look(),
+                10,
+                "menu-audience-empty",
+                None,
+                text,
+            ));
         }
         rows
     }

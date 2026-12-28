@@ -55,6 +55,83 @@ impl<S: JsonSender> ConnectDriver<S> {
         }
     }
 
+    /// Cancel the upload of a media edit, leaving the message as it is
+    /// (`telegram::requests::abort_edit_content`). Refused once the file is
+    /// up: TDLib may have sent the edit, and it can no longer be stopped.
+    pub fn cancel_media_edit(
+        &mut self,
+        chat_id: ChatId,
+        message_id: MessageId,
+    ) -> Result<RequestId, ConnectSendError> {
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let Some((held, kind, file)) = self
+            .session
+            .media
+            .edit_uploads
+            .of(chat_id, message_id, &self.session.requests)
+            .map(|held| (held.request, held.kind, held.file))
+        else {
+            return Err(ConnectSendError::InvalidRequest);
+        };
+        let gone_up = file.is_some_and(|file| {
+            matches!(
+                crate::upload_view::file_upload_view(file, &self.session.media.files),
+                None | Some(crate::upload_view::UploadView::Processing { .. })
+            )
+        });
+        if gone_up {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let extra = self
+            .session
+            .request(RequestPurpose::EditMessage, Some(chat_id));
+        let content = abort_edit_content(kind, extra);
+        let json = edit_message_media(extra, chat_id, message_id, content);
+        match self.sender.send_json(&json) {
+            Ok(()) => {
+                self.session.media.edit_uploads.cancelling(held);
+                Ok(extra)
+            }
+            Err(err) => {
+                self.session.requests.take(extra);
+                Err(err)
+            }
+        }
+    }
+
+    /// [`Self::delete_confirmed`] for the message an edit emptied. The
+    /// history window may have moved off it since the edit began; TDLib
+    /// still knows it, and refuses what may not be deleted.
+    pub fn delete_edited_message(
+        &mut self,
+        confirm: &DeleteConfirm,
+    ) -> Result<RequestId, ConnectSendError> {
+        if self
+            .session
+            .loaded_message(confirm.chat_id, confirm.message_id)
+            .is_some()
+        {
+            return self.delete_confirmed(confirm);
+        }
+        if !self.chats_path_active() {
+            return Err(ConnectSendError::InvalidRequest);
+        }
+        let revoke = confirm.revoke && confirm.can_revoke;
+        let extra = self
+            .session
+            .request(RequestPurpose::DeleteMessages, Some(confirm.chat_id));
+        let json = delete_messages(extra, confirm.chat_id, &[confirm.message_id], revoke);
+        match self.sender.send_json(&json) {
+            Ok(()) => Ok(extra),
+            Err(err) => {
+                self.session.requests.take(extra);
+                Err(err)
+            }
+        }
+    }
+
     /// Delete a selection of messages (Telegram Desktop's "Delete N" in
     /// selection mode) with one `deleteMessages`. Every message must be
     /// loaded and deletable; `revoke` (delete for everyone) is only honored

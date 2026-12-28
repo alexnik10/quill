@@ -5,6 +5,10 @@ has no density switch (it only scales the whole interface), so this is a
 Quill feature; Telegram Desktop is still the reference for the spacing it
 keeps.
 
+The table of sizes (`DensityMetrics`, `density()`) described here is part of
+the shared style object since [style-files.md](style-files.md); render sites
+read `shape()`.
+
 ## Shape
 
 - `AppearancePrefs::density: quill::density::Density` (`Standard` /
@@ -39,7 +43,7 @@ The search panel reads the same table, so Compact covers it too:
   Compact, as tall as the Small tabs above it.
 - Results (chats, messages, apps, channels, media) share one row:
   `search_photo`, `search_inset_y`, and the chat rows' `row_inset`,
-  `row_gap` and line height (`row_text_lines`). A compact result is as tall
+  `row_gap` and line height (`text_column`). A compact result is as tall
   as a compact chat row (`row_base`). `search_gap` spaces a section's rows;
   `sidebar_gap` spaces the sections. The headings' "Clear" and "Show more"
   and the community chips take the control size.

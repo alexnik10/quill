@@ -178,6 +178,9 @@ impl QuillApp {
     /// renders, and every slice replays.
     #[track_caller]
     pub(super) fn request_app_tick(&self, fps: u32, cx: &mut Context<Self>) {
+        if self.painted_behind_viewer(cx) {
+            return;
+        }
         let target = self.frame.tick_view.get().or(self.slices.app_only_id());
         self.request_animation_tick_for(target, fps, cx);
     }
@@ -195,6 +198,9 @@ impl QuillApp {
         fps: u32,
         cx: &mut Context<Self>,
     ) {
+        if self.painted_behind_viewer(cx) {
+            return;
+        }
         let target = self.frame.tick_view.get().or(self.slices.app_only_id());
         let unasked = with_cell(&self.frame.animation_targets, |targets| {
             !targets.contains(&target)
@@ -277,7 +283,7 @@ impl QuillApp {
         }
         // A tick for the whole app still comes, whichever window asks; it
         // redraws every window but a covered one (`tick_app`).
-        if target.is_some_and(|id| self.tick_hidden(id, cx)) {
+        if target.is_some_and(|id| self.tick_hidden(id, cx)) || self.tick_behind_viewer(cx) {
             return;
         }
         // Nor in a chat window the active window hides whole: it skips ticks
@@ -416,7 +422,8 @@ impl QuillApp {
     fn tick_hidden(&self, view: EntityId, cx: &App) -> bool {
         let now = cx.background_executor().now();
         (self.frame.main_covered.get() && self.slices.owns(view))
-            || (self.slices.under_viewer(view) && self.frame.viewer_cover.get().is_opaque_at(now))
+            || self.slices.under_viewer(view, now)
+            || self.windows.under_viewer(view, now)
     }
 
     /// The main window's display timing and that display's latest vsync,

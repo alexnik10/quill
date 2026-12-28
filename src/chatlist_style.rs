@@ -19,8 +19,10 @@
 //!   render unstyled and don't open from the list row.
 #![deny(clippy::indexing_slicing)]
 
+use crate::style::Shape;
 use crate::telegram::envelope::MessageContent;
 use crate::text::TextEntity;
+use std::sync::Arc;
 
 /// Chat-list preview lines: title + one preview line (current) or title
 /// + sender line + preview line.
@@ -35,16 +37,13 @@ pub fn clamp_preview_lines(n: u8) -> u8 {
 
 /// Row-level style inputs for the chat-list renderer, built from
 /// `AppearancePrefs` by the caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ChatListRowStyle {
     pub preview_lines: u8,
     pub media_icons: bool,
     pub rich_preview: bool,
-    pub density: crate::density::Density,
-    /// The layout's row sizes (Web K's in Floating).
-    pub rows: crate::layout_style::RowScale,
-    /// How the open chat's row is drawn.
-    pub selected: crate::layout_style::SelectedRow,
+    /// The sizes the row draws with.
+    pub shape: Arc<Shape>,
 }
 
 impl ChatListRowStyle {
@@ -52,22 +51,14 @@ impl ChatListRowStyle {
         preview_lines: u8,
         media_icons: bool,
         rich_preview: bool,
-        density: crate::density::Density,
-        metrics: &crate::layout_style::ChromeMetrics,
+        shape: Arc<Shape>,
     ) -> Self {
         Self {
             preview_lines: clamp_preview_lines(preview_lines),
             media_icons,
             rich_preview,
-            density,
-            rows: metrics.rows,
-            selected: metrics.look.selected_row(),
+            shape,
         }
-    }
-
-    /// The sizes the row draws with.
-    pub fn metrics(&self) -> &'static crate::density::DensityMetrics {
-        self.density.metrics_in(self.rows)
     }
 }
 
@@ -151,14 +142,10 @@ pub fn preview_sender_name(
 /// row, one more line per preview line past the second, and the folder-tag
 /// strip (Standard: 64px, 80px with three lines, +24px with tags). The row
 /// renderer enforces the same height.
-pub fn chat_row_height_px(
-    has_tags: bool,
-    preview_lines: u8,
-    metrics: &crate::density::DensityMetrics,
-) -> f32 {
+pub fn chat_row_height_px(has_tags: bool, preview_lines: u8, shape: &Shape) -> f32 {
     let extra_lines = (clamp_preview_lines(preview_lines) - PREVIEW_LINES_MIN) as f32;
-    let tags = if has_tags { metrics.row_tags } else { 0.0 };
-    metrics.row_base + extra_lines * metrics.row_line + tags
+    let tags = if has_tags { shape.chat_row_tags } else { 0.0 };
+    shape.chat_row_height + extra_lines * shape.chat_row_extra_line + tags
 }
 
 /// Clip entities to `max_bytes`, dropping degenerate ones (zero length

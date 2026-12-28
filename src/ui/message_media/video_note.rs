@@ -21,6 +21,7 @@ pub(in crate::ui) fn video_note_attachment(
     downloading: &quill::state::DownloadIntents,
     media_roots: &[PathBuf],
     mut inline: Option<crate::ui::inline_video::InlineFrame>,
+    upload: Option<UploadUi>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let row_id = message_id.0 as u64;
@@ -39,15 +40,9 @@ pub(in crate::ui) fn video_note_attachment(
     };
     let live = inline.is_some();
     let sounding = inline.as_ref().is_some_and(|inline| inline.sound);
-    let visual = [thumb_id, play_id].into_iter().find_map(|id| {
-        if id.0 == 0 {
-            return None;
-        }
-        files
-            .get(&id.0)
-            .and_then(|file| file.usable_path())
-            .and_then(|path| sandboxed_display_path(path, media_roots))
-    });
+    // A still only: the clip itself is not a picture.
+    let visual = super::visual::still_path(&[thumb_id], files, media_roots)
+        .or_else(|| super::visual::sent_picture(play_id, files, media_roots));
     let downloading_now = file_is_downloading(play_id, files, downloading)
         || file_is_downloading(thumb_id, files, downloading);
     let blocked = note.is_secret;
@@ -178,7 +173,7 @@ pub(in crate::ui) fn video_note_attachment(
                     this.child(unseen_ring(ring_color))
                 })
                 // A looping round video shows no play control.
-                .when(!blocked && !live, |this| {
+                .when(!blocked && !live && upload.is_none(), |this| {
                     this.child(
                         div()
                             .absolute()
@@ -189,6 +184,7 @@ pub(in crate::ui) fn video_note_attachment(
                             .child(media_disc(("video-note-disc", row_id), disc)),
                     )
                 })
+                .children(upload.map(|upload| upload_layer(row_id, upload, None, cx)))
                 .when(!layered, |this| {
                     this.child(
                         note_duration_badge(duration, unseen)

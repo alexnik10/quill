@@ -8,9 +8,10 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::composer_sends::{SendSlot, TrayItem};
+use super::composer_sends::{SendOnce, SendSlot, TrayItem};
 use super::send_box_state::PhotoSize;
 use super::send_box_thumbnails::GIVE_UP_AFTER;
+use super::send_card::Quality;
 use super::shell::{DialogKind, QuillShell};
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
@@ -99,11 +100,43 @@ impl QuillApp {
         }
     }
 
+    /// "HD" for the open tray: its own choice, else the stored one.
+    pub(super) fn tray_hd_photos(&self) -> bool {
+        self.pending_send()
+            .hd_photos
+            .unwrap_or(self.chat_prefs.send_large_photos)
+    }
+
+    /// The box shows "HD" among its choices, and the photos are not going
+    /// as files.
+    pub(super) fn hd_on_offer(&self) -> bool {
+        self.send_card_quality().is_some_and(|(current, offered)| {
+            current != Quality::File && offered.contains(&Quality::Hd)
+        })
+    }
+
+    /// A send is confirmed: what the box shows now is what goes, whatever
+    /// another send stores while its files are prepared, and when the box
+    /// offered "HD" it is the choice from now on (tdesktop
+    /// `SendFilesBox::saveSendWaySettings`).
+    pub(super) fn keep_send_quality(&mut self, once: SendOnce, cx: &mut Context<Self>) {
+        if self.pending_attachments().is_empty()
+            || ComposerAttachment::sends_as_files(self.pending_attachments())
+        {
+            return;
+        }
+        let hd = self.tray_hd_photos();
+        self.update_pending_send(|send| send.hd_photos = Some(hd));
+        if (once.offered_hd || self.hd_on_offer()) && self.chat_prefs.send_large_photos != hd {
+            self.set_chat_prefs(cx, |prefs| prefs.send_large_photos = hd);
+        }
+    }
+
     /// Send-box choices for the snapshot of the next send.
     pub(super) fn composer_media_options(&self) -> MediaSendOptions {
         let as_files = ComposerAttachment::sends_as_files(self.pending_attachments());
         MediaSendOptions {
-            hd_photos: self.pending_send().hd_photos && !as_files,
+            hd_photos: self.tray_hd_photos() && !as_files,
             paid_stars: self.paid_stars_in_effect(),
         }
     }

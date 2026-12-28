@@ -44,6 +44,10 @@ pub(super) fn chat_row_label(input: &ChatRowInput<'_>) -> String {
         title_badge: input.title_badge,
         muted: input.muted,
         preview_sender: input.preview_sender.as_deref(),
+        caption: input
+            .album
+            .as_ref()
+            .and_then(|album| album.caption.as_ref()),
         forum: input.forum.as_ref().map(|line| &line.forum),
         promotion: input.promotion.as_ref(),
         date_audio: date_audio.as_deref(),

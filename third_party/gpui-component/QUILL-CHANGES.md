@@ -510,3 +510,58 @@ Changed by the Quill project in 2026 (`src/tab/tab_bar.rs`):
   scrolling on right-clicks (covered by `src/ui/folder_tabs_tests.rs`).
 
 Re-apply when re-vendoring.
+
+## The focus line starts from the field's own line
+
+Changed by the Quill project in 2026 (`src/input/input.rs`): with `focus_shown`
+the line of a field turns into the focus colour from the `border_color` the
+caller gave it, not always from the theme's `input`. A field without a line at
+rest then has none when the focus begins to show either.
+
+Re-apply when re-vendoring.
+
+## A part outside a `Bubble`'s surface
+
+Changed by the Quill project in 2026 (`src/bubble.rs`): `Bubble::outside` takes
+one element drawn beside the bubble's surface and not clipped by it. Quill draws
+a bubble's tail there.
+
+Re-apply when re-vendoring.
+
+## Tabs with sizes of their own
+
+Changed by the Quill project in 2026 (`src/tab/tab.rs`, `src/tab/tab_bar.rs`):
+`TabBar::metrics` gives the tabs a height, a text size and a weight in place of the
+variant's, and `TabBar::underline_style` gives the underline a height, a corner, and
+the width of the label instead of the whole tab. Without them a bar is drawn as
+before. A tab's bounds are now measured after its content, so the label's are known.
+
+Re-apply when re-vendoring.
+
+## Sizes of the kit's parts from the app
+
+Changed by the Quill project in 2026: `Theme::shape` (`src/theme/part_shape.rs`) holds
+sizes and corners an app may give the kit's parts. Every field is empty by default and then
+changes nothing. Read by:
+
+- `src/button/button.rs`: the corner of every button with the theme's own; height, space
+  beside the text and size of the text at `Size::Medium`; the weight of the text.
+- `src/button/foot.rs` (new) and `src/dialog/dialog.rs`: a dialog wraps its footer, and
+  with `FooterButtons::Words` the buttons built in it are words without a fill.
+- `src/input/input.rs`, `src/input/number_input.rs`, `src/select.rs`, `src/combobox.rs`:
+  corner, height and space beside the text of a field with one line at `Size::Medium`.
+- `src/switch.rs`, `src/checkbox.rs`, `src/radio.rs`, `src/slider.rs`: the sizes of the
+  marks at `Size::Medium`. A mark higher than its label's line moves the label down.
+- `src/dialog/dialog.rs`, `src/dialog/title.rs`: corner, padding and title.
+- `src/tooltip.rs`: corner, paddings and size of the text.
+- `src/theme/mod.rs`: the thumb of the scrollbar in the Base projection.
+- `src/menu/popup_menu.rs`: corner, padding and rows of a menu. A separator reaches to the
+  menu's edges whatever its padding, and a submenu lines up with its row.
+- `src/avatar/avatar.rs`: the line around a picture may be left out.
+- `src/button/button.rs`, `src/menu/menu_item.rs`: with `PressShape::Ripple` a press shows a
+  wave (`gpui::PressRipple`) in place of the pressed fill.
+- `src/popover.rs`, `src/popover_shape.rs`: how a list of choices opens
+  (`MenuEnter::AtOnce` is new) and, with `src/theme/motion.rs` (`MotionTokens::scaled`),
+  how long the kit's movements take.
+
+Re-apply when re-vendoring.

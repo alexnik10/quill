@@ -195,7 +195,12 @@ impl QuillApp {
                     .items_center()
                     .justify_between()
                     .gap_3()
-                    .child(div().text_sm().child(tr(keys::COMMUNITY_SHOW_AS_ONE)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_sm()
+                            .child(tr(keys::COMMUNITY_SHOW_AS_ONE)),
+                    )
                     .child(
                         Switch::new(("community-show-as-one", community_id as u64))
                             .checked(collapsed)

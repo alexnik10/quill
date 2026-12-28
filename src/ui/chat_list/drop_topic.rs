@@ -343,10 +343,20 @@ impl QuillApp {
             };
             let choices = this.drop_topic_choices(cx);
             let mut list = div().id("drop-topic-list").flex().flex_col().gap_1();
+            let chat_id = this.chat_list.drop_topic.as_ref().map(|w| w.chat_id);
+            // A search matches the topics held: while pages are still to
+            // come, "nothing found" is not yet known.
+            let more = chat_id.zip(this.session()).is_some_and(|(chat_id, s)| {
+                matches!(
+                    s.threads.forum_topics.more(chat_id.0),
+                    quill::state::MoreTopics::Ready { .. }
+                        | quill::state::MoreTopics::Loading { .. }
+                )
+            });
             if choices.is_empty() {
                 let text = if this.drop_topic_failed() {
                     tr(keys::Q_CHATLIST_TOPICS_COULD_NOT_LOAD)
-                } else if this.drop_topic_loaded() {
+                } else if this.drop_topic_loaded() && !more {
                     tr(keys::TOPICS_NOT_FOUND)
                 } else {
                     tr(keys::CONTACTS_LOADING)
@@ -375,6 +385,9 @@ impl QuillApp {
                     row = row.icon(gpui_kit::assets::IconName::Lock);
                 }
                 list = list.child(row);
+            }
+            if let Some(chat_id) = chat_id {
+                list = list.children(this.forum_topics_tail(chat_id, gpui_kit::Axis::Vertical, cx));
             }
             let body = div()
                 .flex()

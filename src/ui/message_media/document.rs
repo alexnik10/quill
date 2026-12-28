@@ -144,6 +144,7 @@ pub(in crate::ui) fn document_chip(
     // padding to leave out; a narrow history narrows them.
     room: crate::ui::history::bubble_width::BubbleRoom,
     can_preview: bool,
+    upload: Option<UploadUi>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     if doc.thumbnail.is_some() {
@@ -158,6 +159,7 @@ pub(in crate::ui) fn document_chip(
             origin,
             room,
             can_preview,
+            upload,
             cx,
         );
     }
@@ -171,7 +173,9 @@ pub(in crate::ui) fn document_chip(
     let size = file.map(|f| f.display_size()).unwrap_or(0);
     let size_label = format_bytes(size);
     let kind = document_kind_label(&doc.file_name, &doc.mime_type);
-    let meta = if downloading_now {
+    let meta = if let Some(upload) = upload {
+        upload_status(upload.view)
+    } else if downloading_now {
         let done = file.map(|f| f.local.downloaded_size()).unwrap_or(0);
         let mut text = match (done > 0, size_label.is_empty()) {
             (true, false) => format!("{} of {}", format_bytes(done), size_label),
@@ -223,7 +227,7 @@ pub(in crate::ui) fn document_chip(
             this.request_document_download(file_id, origin, cx);
         }
     };
-    let disc = div()
+    let file_disc = div()
         .id(("doc-disc", row_id))
         .relative()
         .size(px(44.))
@@ -251,6 +255,10 @@ pub(in crate::ui) fn document_chip(
         })
         .child(Icon::new(disc_icon).size(px(20.)).text_color(disc_fg))
         .on_click(cx.listener(move |this, _, _, cx| primary_action(this, cx)));
+    let disc = match upload {
+        Some(upload) => row_disc(row_id, upload, disc_bg, disc_fg, cx),
+        None => file_disc.into_any_element(),
+    };
     let link_color = (!outgoing).then_some(cx.theme().primary);
     let link = |id: (&'static str, u64), label: &'static str| {
         div()

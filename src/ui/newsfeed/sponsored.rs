@@ -289,8 +289,8 @@ impl QuillApp {
         }
 
         let mut right_side = div().flex().items_center().gap_1p5().flex_none();
-        let m = self.density();
-        let thumb_side = px((m.avatar + 12.).clamp(44., 56.));
+        let m = self.shape();
+        let thumb_side = px((m.chat_row_photo + 12.).clamp(44., 56.));
         if let Some(ref preview) = media {
             let media_url = url.clone();
             right_side = right_side.child(
@@ -321,10 +321,10 @@ impl QuillApp {
             .child(self.build_sponsored_menu_button(message, cx));
 
         let row_selector = format!("newsfeed-ad-collapsed-{ad_id}");
-        let pad_x = px(m.row_inset.max(10.));
+        let pad_x = px(m.chat_row_side_padding.max(10.));
         let pad_y = px(lerp(
-            (m.row_inset * 0.75).max(8.),
-            m.row_inset.max(10.),
+            (m.chat_row_side_padding * 0.75).max(8.),
+            m.chat_row_side_padding.max(10.),
             expansion,
         ));
         let card_bg = if self.card_glass(cx).is_some() {
@@ -431,11 +431,11 @@ impl QuillApp {
             .child(self.build_sponsored_menu_button(message, cx));
 
         let card_selector = format!("newsfeed-ad-expanded-{ad_id}");
-        let m = self.density();
-        let pad_x = px(m.row_inset.max(10.));
+        let m = self.shape();
+        let pad_x = px(m.chat_row_side_padding.max(10.));
         let pad_y = px(lerp(
-            (m.row_inset * 0.75).max(8.),
-            m.row_inset.max(10.),
+            (m.chat_row_side_padding * 0.75).max(8.),
+            m.chat_row_side_padding.max(10.),
             expansion,
         ));
         let card_bg = if self.card_glass(cx).is_some() {
@@ -449,7 +449,7 @@ impl QuillApp {
             .test_support()
             .flex()
             .flex_col()
-            .gap(px(m.row_gap.max(8.)))
+            .gap(px(m.chat_row_gap.max(8.)))
             .px(pad_x)
             .py(pad_y)
             .rounded_lg()

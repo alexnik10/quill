@@ -11,6 +11,7 @@ use super::mini_image::mini_image;
 use super::scroll_load::watch_scroll;
 use super::shared_media_grid_state::PageKey;
 use super::shared_media_upkeep::has_last_row;
+use crate::ui::scroll_bar::scroll_bar;
 use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::*;
 use gpui_kit::gpui::Size as ItemSize;
@@ -68,7 +69,8 @@ impl QuillApp {
         .min_h_0()
         .w_full();
         let key = PageKey::of(session.media.shared_media.chat_id(), state);
-        if let Some(handle) = self.shared_media_grid.scroll(tab, key) {
+        let handle = self.shared_media_grid.scroll(tab, key);
+        if let Some(handle) = handle {
             list = list.track_scroll(handle);
         }
         div()
@@ -78,6 +80,7 @@ impl QuillApp {
             .flex_col()
             .children(self.shared_media_date_bar(tab, cx))
             .child(list)
+            .children(handle.map(scroll_bar))
             .on_scroll(watch_scroll(cx, Self::shared_media_upkeep))
             .into_any_element()
     }

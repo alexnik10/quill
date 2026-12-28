@@ -195,7 +195,7 @@ impl Session {
             return;
         };
         for message in &messages {
-            self.remember_files(&message.files);
+            self.remember_message_files(&message.files);
             self.note_unread_reactions(message);
         }
         let empty = messages.is_empty();

@@ -759,7 +759,9 @@ impl RenderOnce for Dialog {
         let base_size = window.text_style().font_size;
         let rem_size = window.rem_size();
 
-        let mut paddings = Edges::all(px(16.));
+        // QUILL: the app's own space around a dialog (`PartShape`).
+        let shape = cx.theme().shape.dialog;
+        let mut paddings = Edges::all(shape.padding.unwrap_or(px(16.)));
         if let Some(pl) = self.style.padding.left {
             paddings.left = pl.to_pixels(base_size, rem_size);
         }
@@ -781,8 +783,10 @@ impl RenderOnce for Dialog {
             .rposition(|dialog| !dialog.closing);
         let is_topmost = !closing && topmost == Some(layer_ix);
         // QUILL: the app's popover shape may give dialogs another radius.
-        let dialog_radius = crate::popover_shape::popover_shape(window, cx)
-            .map_or(cx.theme().radius_lg, |shape| shape.dialog_radius);
+        let dialog_radius = shape.corner.unwrap_or_else(|| {
+            crate::popover_shape::popover_shape(window, cx)
+                .map_or(cx.theme().radius_lg, |shape| shape.dialog_radius)
+        });
         let surface_wrap = self.surface_wrap.take();
         let wrap_surface = move |surface: AnyElement| match surface_wrap {
             Some(wrap) => wrap(surface),
@@ -951,7 +955,8 @@ impl RenderOnce for Dialog {
                                                 div()
                                                     .pl(paddings.left)
                                                     .pr(paddings.right)
-                                                    .child(footer),
+                                                    // QUILL: its buttons may be words.
+                                                    .child(crate::button::dialog_foot(footer)),
                                             )
                                         })
                                         .children(self.props.close_button.then(|| {

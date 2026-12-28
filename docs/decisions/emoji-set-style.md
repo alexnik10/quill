@@ -77,6 +77,8 @@ Where sprites show, in this order of implementation:
 3. Titles in dialogs, toasts and settings stay system glyphs (tdesktop
    replaces them too; low value, documented).
 
+(2 and 3 were the first build. Both ended with #1758, see "Every other text".)
+
 ## Design for Quill
 
 ### Core (`src/emoji_sets_style/`, lib crate; each file < 1000 lines)
@@ -164,7 +166,6 @@ upload is Idan's step).
 - JoyPixels omitted (license); set names follow the art ("Noto" rather
   than "Android").
 - Packs come from Quill's GitHub release, not Telegram's channel.
-- Composer, dialog titles and toasts keep system emoji.
 - "Install from file…" in the box (Quill-only): installs either an official
   pack zip (identified by SHA-256, for machines that can't reach GitHub
   releases) or any user-supplied sprite-pack zip into a local `Custom` slot
@@ -228,12 +229,50 @@ Users can build and load their own sprite packs through Settings → Chats →
   ©, ®, ™, ↔, ❤…) stay text unless U+FE0F follows them.
 - Covered: message text and captions (with big emoji), reply strips, the
   chat-list preview line and titles, reaction chips, the reaction picker
-  and quick-reaction strip, and the emoji panel. The composer, dialog
-  titles, toasts and the send-effect strip keep system glyphs (documented
-  deviation). On Windows the system glyphs include flags from Quill's flag
+  and quick-reaction strip, and the emoji panel. Everything else is covered
+  at paint time (next section). On Windows the system glyphs include flags from Quill's flag
   font (`windows-flags.md`).
 - Packs are stored zips (WebP is already compressed), so the `zip` crate
   is used without compression features.
+
+## Every other text (#1758)
+
+The field, header, pinned bar, folder names, dialogs, toasts and the rest
+draw through GPUI's shaped lines, so the set is put in there, once, instead
+of in each view. GPUI (vendored) asks the app's `TextPictures` for every
+line it paints, skips the glyphs of those emoji and paints the picture
+centred on the room the glyphs take
+(`third_party/gpui/src/text_system/pictures.rs`).
+
+- Shaping is untouched: widths, row heights, wrapping, truncation,
+  direction, hit testing, the caret, selection, clipboard, undo, input
+  methods, drafts, what is sent and screen readers are as with the system
+  set. The kit input needed no change. Right-to-left lines get the set too.
+- A side effect: around an emoji the field and these labels keep the system
+  font's advance, a little wider than the em a sent message gives it. The
+  picture is the same size (1.1 em).
+- With the system set the global is not installed, so nothing changes.
+- A sheet still loading leaves the system glyph, and its arrival redraws.
+- `emoji_sprites::system_emoji` keeps a subtree on the system font (the set
+  picker's own previews).
+- Message text, the chat list, reactions and the panel still draw their own
+  pictures as before. Where they keep the characters, this step draws the set
+  too: emoji in code and code blocks, and right-to-left names.
+- A picture is never wider than the room its glyphs take, so a narrow text
+  glyph (©️ in some fonts) gets a smaller one.
+- In fully transparent text (a covered spoiler) no emoji is painted, with any
+  set: colour glyphs take no text colour, so the system set showed them too.
+
+Not covered:
+
+- What the system draws: notifications, native menus, window and taskbar
+  titles.
+- Pictures and files Quill writes. This includes the story editor's text,
+  also while editing, since it is rasterized with cosmic-text.
+- Message widgets, which have their own HTML renderer and rasterizer.
+- Text painted from a bare `LineLayout` or with `paint_glyph` (no such use
+  in Quill today; the kit's unused `Shimmer` is one).
+- Characters that are text by default, without U+FE0F, stay text.
 
 ## How verified
 

@@ -1,6 +1,9 @@
 //! Path sandbox: display only under allowed roots; send only via explicit user pick.
 #![deny(clippy::indexing_slicing)]
 
+mod own_originals;
+pub(crate) use own_originals::{allow_own_original, forget_own_original};
+
 use crate::locks::{LockExt, RwLockExt};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -10,6 +13,7 @@ use std::sync::{LazyLock, Mutex, RwLock};
 /// Canonicalize `candidate` and return it only if it is an existing file under an allowed root.
 ///
 /// Roots may be directories (`tdlib_files`, demo fixtures) or an explicit file allowlist.
+/// The originals of files you sent are allowed too (`own_originals`).
 /// Symlinks that resolve outside a root are rejected.
 ///
 /// Renders ask for every visible image's path each frame, so verdicts are
@@ -35,7 +39,11 @@ pub fn sandboxed_display_path(candidate: &str, allowed_roots: &[PathBuf]) -> Opt
     // for the long TTL: scrolling the chat list asks for thousands of
     // paths and each fresh check is a realpath walk. Anything else (a
     // symlink, a miss) is re-checked after a second.
-    let ttl = if verdict.is_some() && is_plain_file(Path::new(candidate)) {
+    let ttl = if verdict.is_some()
+        && is_plain_file(Path::new(candidate))
+        // An original can be replaced by a link at any time.
+        && !own_originals::is_listed(candidate)
+    {
         VERDICT_TTL_PLAIN
     } else {
         VERDICT_TTL
@@ -170,6 +178,9 @@ fn sandboxed_display_path_uncached(candidate: &str, allowed_roots: &[PathBuf]) -
 #[cfg(not(target_arch = "wasm32"))]
 fn sandboxed_display_path_uncached(candidate: &str, allowed_roots: &[PathBuf]) -> Option<PathBuf> {
     let file = canonical_file(Path::new(candidate))?;
+    if own_originals::is_own_original(candidate, &file) {
+        return Some(file);
+    }
     for root in allowed_roots {
         let Some(root_canon) = canonical_root(root) else {
             continue;

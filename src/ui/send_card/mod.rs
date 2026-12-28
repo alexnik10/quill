@@ -20,6 +20,7 @@ mod video_preview;
 #[cfg(feature = "demo-capture")]
 mod tests;
 
+pub(in crate::ui) use options::Quality;
 pub(crate) use video_preview::VideoPreview;
 pub(in crate::ui) use video_preview::discard as discard_preview;
 pub(in crate::ui) use video_preview::read_preview;

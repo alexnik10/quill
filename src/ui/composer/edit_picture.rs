@@ -19,8 +19,13 @@ use std::path::Path;
 /// nobody takes the answer.
 #[derive(Debug)]
 pub(in crate::ui) enum Read {
-    /// The probe, and the first frame for the preview.
-    Video(Result<quill::video::VideoProbe, String>, Option<TempFile>),
+    /// The probe, the first frame for the preview and the picture that goes
+    /// out with the video.
+    Video(
+        Result<quill::video::VideoProbe, String>,
+        Option<TempFile>,
+        Option<quill::video::VideoNoteThumbnail>,
+    ),
     /// The picture goes out as it is.
     Picture,
     /// It goes out as this copy.
@@ -56,18 +61,19 @@ pub(super) fn mark_files_sent(edit: &ComposerEdit) {
     }
 }
 
-fn read_file(path: &Path, kind: EditMediaKind) -> Read {
+fn read_file(path: &Path, kind: EditMediaKind, hd: bool) -> Read {
     if kind != EditMediaKind::Video {
-        return read_picture(path);
+        return read_picture(path, hd);
     }
     let frame = crate::ui::send_card::read_preview(path).frame;
     Read::Video(
         quill::video::probe_local_video(path),
         frame.map(|frame| TempFile::new(frame.path)),
+        quill::video::write_video_thumbnail(path, 0),
     )
 }
 
-fn read_picture(path: &Path) -> Read {
+fn read_picture(path: &Path, hd: bool) -> Read {
     let converted = match check_photo(path) {
         MediaCheck::AsIs => None,
         MediaCheck::Jpeg(jpeg) => Some(jpeg),
@@ -80,8 +86,9 @@ fn read_picture(path: &Path) -> Read {
         }
     };
     let source = converted.as_ref().map_or(path, TempFile::path);
-    // Edits send at the default quality, as a send does with "High Quality" off.
-    let Ok(scaled) = quill::composer::scaled_photo_for_send(source, false) else {
+    // The stored "HD" choice holds for a replacement too (tdesktop
+    // `EditCaptionBox` starts from `sendLargePhotos`).
+    let Ok(scaled) = quill::composer::scaled_photo_for_send(source, hd) else {
         return Read::Unreadable;
     };
     match converted {
@@ -100,11 +107,12 @@ fn apply_read(
     read: Read,
 ) -> Result<(), String> {
     match read {
-        Read::Video(Ok(probe), frame) => {
+        Read::Video(Ok(probe), frame, thumbnail) => {
+            replacement.thumbnail = thumbnail;
             replacement.preview = frame.map(|file| UnsentFile::new(file.claim()));
             replacement.probe = ReplacementProbe::Ready(probe);
         }
-        Read::Video(Err(reason), _) => return Err(reason),
+        Read::Video(Err(reason), _, _) => return Err(reason),
         Read::Picture => {
             replacement.probe = ReplacementProbe::Picture(replacement.path.clone());
         }
@@ -141,9 +149,10 @@ impl QuillApp {
         else {
             return;
         };
+        let hd = self.chat_prefs.send_large_photos;
         let worker = cx.background_executor().spawn({
             let path = path.clone();
-            async move { read_file(&path, kind) }
+            async move { read_file(&path, kind, hd) }
         });
         let token = RenderToken::new();
         let task = self.spawn_scoped(cx, {
@@ -279,9 +288,10 @@ impl QuillApp {
         kind: EditMediaKind,
         cx: &mut Context<Self>,
     ) {
+        let hd = self.chat_prefs.send_large_photos;
         let worker = cx
             .background_executor()
-            .spawn(async move { read_file(&path, kind) });
+            .spawn(async move { read_file(&path, kind, hd) });
         let token = RenderToken::new();
         let name = token.clone();
         let asked = account.clone();

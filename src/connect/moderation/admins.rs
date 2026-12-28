@@ -3,9 +3,10 @@ use super::*;
 use crate::state::send_failed_line;
 
 impl<S: JsonSender> ConnectDriver<S> {
-    /// Phase D3b: `getChatAdministrators` (TDLib 1.8.67,
-    /// `schema/td_api.tl:13632`). Only the owner or admins with
-    /// `can_promote_members` may call it (TDLib errors otherwise).
+    /// Phase D3b: the chat's administrators. TDLib answers any member of a
+    /// group, and only an administrator of a broadcast channel
+    /// (`DialogParticipantManager::reload_dialog_administrators`); changing
+    /// the list is what needs `can_promote_members`.
     /// Idempotent: a cached `Loaded` result is kept until an explicit
     /// refresh or a membership change clears it, and no second request
     /// goes out while one is in flight. Returns `Ok(None)` when nothing
@@ -22,10 +23,6 @@ impl<S: JsonSender> ConnectDriver<S> {
                 );
             }
             return Err(ConnectSendError::InvalidRequest);
-        }
-        if !self.session.chat_can_manage_admins(chat_id) {
-            self.session.groups.drop_stale_admin_list(chat_id.0);
-            return Ok(None);
         }
         // The list says whether a request is out for it: a `Stale` list is
         // asked even while an older request (dropped by the change) is on
@@ -50,10 +47,24 @@ impl<S: JsonSender> ConnectDriver<S> {
             .groups
             .admin_lists
             .insert(chat_id.0, AdminListFetch::Loading(extra));
-        if let Err(err) = self
-            .sender
-            .send_json(&get_chat_administrators(extra, chat_id.0))
-        {
+        // `getChatAdministrators` answers from memory once TDLib knows the
+        // list (perhaps one saved by an earlier run) and only then reloads;
+        // a supergroup's or channel's members request asks the server.
+        let supergroup = match self.session.chats.get(&chat_id.0).map(|chat| &chat.kind) {
+            Some(ChatKind::Supergroup { supergroup_id, .. }) => Some(*supergroup_id),
+            _ => None,
+        };
+        let request = match supergroup {
+            Some(supergroup_id) => get_supergroup_members(
+                extra,
+                supergroup_id,
+                &supergroup_members_filter_administrators_json(),
+                0,
+                200,
+            ),
+            None => get_chat_administrators(extra, chat_id.0),
+        };
+        if let Err(err) = self.sender.send_json(&request) {
             self.session.requests.take(extra);
             self.session.groups.admin_lists.insert(
                 chat_id.0,
@@ -72,10 +83,6 @@ impl<S: JsonSender> ConnectDriver<S> {
     ) -> Result<Option<RequestId>, ConnectSendError> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
-        }
-        if !self.session.chat_can_manage_admins(chat_id) {
-            self.session.groups.admin_lists.remove(&chat_id.0);
-            return Ok(None);
         }
         // A request still in flight asked before the refresh: this one
         // replaces it rather than leaving the list unasked.

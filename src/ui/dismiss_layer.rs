@@ -11,7 +11,10 @@
 //! covers the window and occludes, so nothing behind it is reached. Its
 //! content is added through [`DismissLayer::content`] or
 //! [`DismissLayer::anchored`], which make the content occlude too, so a
-//! click on the content never reaches the backdrop. Only a click whose press
+//! click on the content never reaches the backdrop. Content that does not
+//! fill its own box ([`DismissLayer::anchored_stack`],
+//! [`DismissLayer::framed`]) occludes only where it is drawn, so the rest
+//! of the box is outside. Only a click whose press
 //! and release both land outside every content element dismisses it, as a
 //! click outside a tdesktop layer or popup does.
 //! `scripts/check-click-through.py` rejects hand-built layers of this kind.
@@ -101,18 +104,60 @@ impl DismissLayer {
         self
     }
 
+    /// Content whose box is larger than what it draws (a card standing in
+    /// from the window's edges). The box itself takes nothing, so a click
+    /// in its margin dismisses: the caller occludes the drawn surface.
+    pub(super) fn framed(mut self, content: impl IntoElement) -> Self {
+        self.children.push(content.into_any_element());
+        self
+    }
+
     /// Content at `position` in the window, kept 8 px inside its edges
     /// (menus and popups). Wrapped in an occluding box of its own size.
     /// In Floating it pops in from the corner at `position`
     /// (`chrome::menu_pop`).
     pub(super) fn anchored(
-        mut self,
+        self,
         position: Point<Pixels>,
         content: impl IntoElement,
         look: quill::layout_style::Look,
         cx: &App,
     ) -> Self {
         let content = div().occlude().child(content).into_any_element();
+        self.place(position, content, look, cx)
+    }
+
+    /// As [`Self::anchored`], for a popup of several surfaces one above
+    /// another (the reaction strip over the message menu): each occludes by
+    /// itself, so the gap between them and the room beside a narrower one
+    /// are outside, and a click there dismisses.
+    pub(super) fn anchored_stack<E>(
+        self,
+        position: Point<Pixels>,
+        surfaces: impl IntoIterator<Item = E>,
+        look: quill::layout_style::Look,
+        cx: &App,
+    ) -> Self
+    where
+        E: InteractiveElement + IntoElement,
+    {
+        let stack = div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap_1()
+            .children(surfaces.into_iter().map(InteractiveElement::occlude))
+            .into_any_element();
+        self.place(position, stack, look, cx)
+    }
+
+    fn place(
+        mut self,
+        position: Point<Pixels>,
+        content: AnyElement,
+        look: quill::layout_style::Look,
+        cx: &App,
+    ) -> Self {
         self.children.push(
             anchored()
                 .position(position)
@@ -276,7 +321,9 @@ mod tests {
                         layer.anchored(
                             point(px(100.), px(100.)),
                             panel,
-                            quill::layout_style::CLASSIC.look,
+                            quill::style::classic(quill::density::Density::Standard)
+                                .at
+                                .look,
                             cx,
                         )
                     } else {
@@ -433,6 +480,111 @@ mod tests {
                 assert!(probe.open, "a dialog ignores a right press ({anchored})");
                 assert_eq!(probe.behind_right_presses, 0);
             });
+        }
+    }
+
+    /// A wide surface at 100,100 (200x100) over a narrow one (100x40),
+    /// stacked in a menu layer: beside the narrow one and between them is
+    /// outside.
+    struct Stack {
+        probe: Probe,
+        surface_clicks: u32,
+    }
+
+    impl Render for Stack {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let surface = |id: &'static str, w: f32, h: f32| {
+                div()
+                    .id(id)
+                    .w(px(w))
+                    .h(px(h))
+                    .on_click(cx.listener(|this: &mut Self, _, _, _| this.surface_clicks += 1))
+            };
+            let surfaces = [surface("wide", 200., 100.), surface("narrow", 100., 40.)];
+            let dismiss = cx.listener(|this: &mut Self, _: &ClickEvent, _, cx| {
+                this.probe.open = false;
+                cx.notify();
+            });
+            div()
+                .size_full()
+                .child(
+                    div()
+                        .id("behind")
+                        .size_full()
+                        .on_click(cx.listener(|this, _, _, _| this.probe.behind_clicks += 1))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(|this, _, _, _| this.probe.behind_right_presses += 1),
+                        )
+                        .on_scroll(cx.listener(|this, _, _, _| this.probe.behind_scrolls += 1))
+                        .on_hover(cx.listener(|this, hovered: &bool, _, _| {
+                            this.probe.behind_hovered |= *hovered;
+                        })),
+                )
+                .when(self.probe.open, |root| {
+                    let look = quill::style::classic(quill::density::Density::Standard)
+                        .at
+                        .look;
+                    root.child(DismissLayer::menu("layer", dismiss).anchored_stack(
+                        point(px(100.), px(100.)),
+                        surfaces,
+                        look,
+                        cx,
+                    ))
+                })
+        }
+    }
+
+    #[gpui_kit::test]
+    fn beside_and_between_stacked_surfaces_is_outside(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (view, vcx) = cx.add_window_view(|_, _| Stack {
+            probe: Probe {
+                open: true,
+                ..Probe::default()
+            },
+            surface_clicks: 0,
+        });
+        vcx.simulate_resize(size(px(400.), px(300.)));
+        vcx.run_until_parked();
+        let (beside, between) = (point(px(250.), px(220.)), point(px(130.), px(202.)));
+        for at in [beside, between] {
+            for button in [MouseButton::Left, MouseButton::Right] {
+                view.update(vcx, |stack, cx| {
+                    stack.probe = Probe {
+                        open: true,
+                        ..Probe::default()
+                    };
+                    cx.notify();
+                });
+                vcx.run_until_parked();
+                vcx.simulate_mouse_move(at, None, Modifiers::default());
+                vcx.simulate_event(ScrollEvent {
+                    position: at,
+                    delta: ScrollDelta::Pixels(point(px(0.), px(-40.))),
+                    modifiers: Modifiers::default(),
+                    touch_phase: TouchPhase::Moved,
+                    source: ScrollSource::Pointer,
+                });
+                view.read_with(vcx, |stack, _| {
+                    assert!(stack.probe.open);
+                    assert!(!stack.probe.behind_hovered, "no hover at {at:?}");
+                    assert_eq!(stack.probe.behind_scrolls, 0, "no scroll at {at:?}");
+                });
+                vcx.simulate_mouse_down(at, button, Modifiers::default());
+                vcx.simulate_mouse_up(at, button, Modifiers::default());
+                vcx.run_until_parked();
+                view.read_with(vcx, |stack, _| {
+                    assert!(!stack.probe.open, "{button:?} at {at:?} closes it");
+                    assert_eq!(stack.probe.behind_clicks, 0);
+                    assert_eq!(
+                        stack.probe.behind_right_presses,
+                        u32::from(button == MouseButton::Right),
+                        "only a right press goes on"
+                    );
+                    assert_eq!(stack.surface_clicks, 0);
+                });
+            }
         }
     }
 }

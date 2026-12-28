@@ -1,6 +1,7 @@
 //! Methods moved out of `chat_row.rs` to keep files under 1000 lines.
 
 use super::*;
+use crate::ui::chat_list::pictures::ListForm;
 use crate::ui::chat_list_keys::ListRow;
 use std::rc::Rc;
 
@@ -12,18 +13,25 @@ pub(in crate::ui) struct FolderTagContext {
     pub(in crate::ui) names: Vec<(i32, String, i32)>,
     /// Tags are on (`are_folder_tags_enabled`).
     pub(in crate::ui) show: bool,
+    /// Whether the rows are pictures only, decided with the item list too.
+    pub(in crate::ui) form: ListForm,
 }
 
 impl QuillApp {
     /// The folder chip names plus whether tags are on.
     pub(in crate::ui) fn folder_tag_context(&self) -> Rc<FolderTagContext> {
-        Rc::new(
-            self.session()
-                .map_or_else(Default::default, |s| FolderTagContext {
-                    names: quill::folder_limits::tag_names(&s.chat_list.chat_folders),
-                    show: s.chat_list.are_folder_tags_enabled,
-                }),
-        )
+        let form = match self.list_is_pictures() {
+            true => ListForm::Pictures,
+            false => ListForm::Full,
+        };
+        let context = self
+            .session()
+            .map_or_else(Default::default, |s| FolderTagContext {
+                names: quill::folder_limits::tag_names(&s.chat_list.chat_folders),
+                show: s.chat_list.are_folder_tags_enabled,
+                form,
+            });
+        Rc::new(FolderTagContext { form, ..context })
     }
 
     /// kit Phase 3: resolve one virtualized chat-list item to its element.
@@ -168,7 +176,7 @@ impl QuillApp {
                     &chat.kind,
                     selected,
                     saved,
-                    self.row_density().avatar,
+                    self.shape().chat_row_photo,
                     cx,
                 );
                 // Swipe action for this row (none while selecting).
@@ -181,6 +189,13 @@ impl QuillApp {
                     let now = quill::clock::Instant::now();
                     (view.offset(chat.id.0, now), view.lift(chat.id.0, now))
                 });
+                let shape = self.shape();
+                let album = match shape.chat_row_album {
+                    quill::style::AlbumLine::One => None,
+                    quill::style::AlbumLine::Three => {
+                        self.session().and_then(|s| s.last_album(chat))
+                    }
+                };
                 let row = session_chat_row(
                     ChatRowInput {
                         corners: self.list_row_corners(cx),
@@ -206,8 +221,7 @@ impl QuillApp {
                             }),
                             self.appearance.chat_list_media_icons,
                             self.appearance.chat_list_rich_preview,
-                            self.appearance.density,
-                            self.chrome_metrics(),
+                            shape,
                         ),
                         height,
                         saved,
@@ -215,7 +229,11 @@ impl QuillApp {
                         is_bot,
                         muted: !saved && self.session().is_some_and(|s| s.effective_muted(chat)),
                         preview_sender: self.session().and_then(|s| s.chat_preview_sender(chat)),
-                        preview_emoji: self.preview_emoji_images(chat, cx),
+                        preview_emoji: match album.as_ref().and_then(|a| a.caption.as_ref()) {
+                            Some((_, style)) => self.sidebar_emoji_images(&style.entities, cx),
+                            None => self.preview_emoji_images(chat, cx),
+                        },
+                        album,
                         kind_icon: match chat.kind {
                             ChatKind::BasicGroup { .. }
                             | ChatKind::Supergroup {
@@ -236,6 +254,7 @@ impl QuillApp {
                         }),
                         muted_fg,
                         rest_fill: self.row_fill_under_menu(chat.id, cx),
+                        form: folder_tags.form,
                     },
                     cx,
                 );
@@ -245,7 +264,10 @@ impl QuillApp {
                 let row = self.chat_swipe_wrap(row, id, swipe_label, height, cx);
                 let row = self.drop_row_wrap(row, id, cx);
                 match pin_drag {
-                    Some((dy, lift)) => super::pin_lift::pin_drag_row(row, dy, lift, height, cx),
+                    Some((dy, lift)) => {
+                        let corners = self.row_overlay_corners(cx);
+                        super::pin_lift::pin_drag_row(row, dy, lift, height, corners, cx)
+                    }
                     None => row,
                 }
             }

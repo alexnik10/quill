@@ -28,7 +28,7 @@ impl Session {
                     )
                 {
                     for message in &messages {
-                        self.remember_files(&message.files);
+                        self.remember_message_files(&message.files);
                     }
                     let hits = messages.iter().map(SearchMessageHit::from_parsed).collect();
                     self.search
@@ -39,7 +39,7 @@ impl Session {
                     && pending.map(|p| p.purpose) == Some(RequestPurpose::SearchMessagesMore)
                 {
                     for message in &messages {
-                        self.remember_files(&message.files);
+                        self.remember_message_files(&message.files);
                     }
                     let hits = messages.iter().map(SearchMessageHit::from_parsed).collect();
                     self.search.search.append_page(hits, next_offset.clone());
@@ -53,7 +53,7 @@ impl Session {
                     && pending.purpose == RequestPurpose::SearchCallMessages
                 {
                     for message in &messages {
-                        self.remember_files(&message.files);
+                        self.remember_message_files(&message.files);
                     }
                     self.calls.recent_calls.page_answered(
                         pending.id,
@@ -63,7 +63,7 @@ impl Session {
                     && pending.map(|p| p.purpose) == Some(RequestPurpose::SearchSecretMessages)
                 {
                     for message in &messages {
-                        self.remember_files(&message.files);
+                        self.remember_message_files(&message.files);
                     }
                     let hits = messages.iter().map(SearchMessageHit::from_parsed).collect();
                     self.search.chat_search.accept_secret_hits(
@@ -77,7 +77,7 @@ impl Session {
                     && pending.purpose == RequestPurpose::SearchSecretMessagesMore
                 {
                     for message in &messages {
-                        self.remember_files(&message.files);
+                        self.remember_message_files(&message.files);
                     }
                     let hits = messages.iter().map(SearchMessageHit::from_parsed).collect();
                     self.search.chat_search.append_secret_hits(
@@ -99,7 +99,7 @@ impl Session {
                     && pending.map(|p| p.purpose) == Some(RequestPurpose::SearchPublicPosts)
                 {
                     for message in &messages {
-                        self.remember_files(&message.files);
+                        self.remember_message_files(&message.files);
                     }
                     let hits = messages.iter().map(SearchMessageHit::from_parsed).collect();
                     self.search.search.set_first_page_offset(next_offset);
@@ -109,7 +109,7 @@ impl Session {
                     && pending.map(|p| p.purpose) == Some(RequestPurpose::SearchPublicPostsMore)
                 {
                     for message in &messages {
-                        self.remember_files(&message.files);
+                        self.remember_message_files(&message.files);
                     }
                     let hits = messages.iter().map(SearchMessageHit::from_parsed).collect();
                     self.search.search.append_page(hits, next_offset);

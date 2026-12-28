@@ -8,6 +8,7 @@
 use super::QuillApp;
 use crate::ui::chat_row::chat_avatar;
 use crate::ui::pressable::PressableDiv;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::popover::Popover;
@@ -136,6 +137,7 @@ impl QuillApp {
                         .items_center()
                         .gap_3()
                         .h(px(52.))
+                        .flex_none()
                         .px_2()
                         .rounded_md()
                         .role(gpui_kit::Role::MenuItemRadio)
@@ -165,6 +167,7 @@ impl QuillApp {
                     .w(px(MENU_WIDTH))
                     .max_h(px(360.))
                     .overflow_y_scroll()
+                    .with_scrollbar()
                     .flex()
                     .flex_col()
                     .children(rows)

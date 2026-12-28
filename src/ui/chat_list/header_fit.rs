@@ -10,7 +10,7 @@ use super::*;
 use crate::ui::chat_list_state::SidebarTab;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::tooltip::Tooltip;
-use quill::density::DensityMetrics;
+use quill::style::Shape;
 
 /// Gap between header children (`gap_1`).
 const HEADER_GAP: f32 = 4.;
@@ -21,23 +21,18 @@ const TAB_CHAR_WIDTH: f32 = 7.;
 /// Width the labelled tab strip needs for these (translated) labels. Tabs grow
 /// from their natural width, so the estimate is the sum over all of them; language
 /// packs with longer words push the icon-only breakpoint up.
-pub(super) fn labelled_tabs_width(labels: &[&str], m: &DensityMetrics) -> f32 {
+pub(super) fn labelled_tabs_width(labels: &[&str], m: &Shape) -> f32 {
     labels
         .iter()
-        .map(|label| label.chars().count() as f32 * TAB_CHAR_WIDTH + m.tab_padding)
+        .map(|label| label.chars().count() as f32 * TAB_CHAR_WIDTH + m.controls.tab_padding())
         .sum()
 }
 
 /// Whether the tab strip must show icons instead of labels. The sidebar's
 /// insets and the header's icon buttons come from the density.
-fn tabs_icon_only(
-    sidebar_width: f32,
-    side_buttons: usize,
-    labelled_width: f32,
-    m: &DensityMetrics,
-) -> bool {
-    let side = side_buttons as f32 * (m.icon_button + HEADER_GAP);
-    sidebar_width - 2. * m.sidebar_inset_x - side < labelled_width
+fn tabs_icon_only(sidebar_width: f32, side_buttons: usize, labelled_width: f32, m: &Shape) -> bool {
+    let side = side_buttons as f32 * (m.controls.icon_button() + HEADER_GAP);
+    sidebar_width - 2. * m.sidebar_side_padding - side < labelled_width
 }
 
 impl QuillApp {
@@ -47,20 +42,20 @@ impl QuillApp {
         let lock = ready && self.account.passcode.enabled;
         let proxy = self.proxy_shield_button(cx);
         let side_buttons = usize::from(ready) + usize::from(lock) + usize::from(proxy.is_some());
-        let m = self.density();
+        let m = self.shape();
         let labelled_width = labelled_tabs_width(
             &[
                 tr(keys::RECENT_CHATS),
                 tr(keys::MENU_CONTACTS),
                 tr(keys::MENU_CALLS),
             ],
-            m,
+            &m,
         );
         let icon_only = tabs_icon_only(
             f32::from(self.list_width()),
             side_buttons,
             labelled_width,
-            m,
+            &m,
         );
         div()
             .flex()
@@ -128,7 +123,7 @@ impl QuillApp {
             .selection_fill(crate::ui::glass::recipes::selection_fill(
                 &cx.theme().colors,
             ));
-        crate::ui::chrome::list_parts::segmented_tabs(bar, self.chrome_metrics(), cx.theme())
+        crate::ui::chrome::list_parts::segmented_tabs(bar, &self.shape(), cx.theme())
             .with_size(self.control_size())
             .selected_index(selected)
             .child(tab(0, IconName::MessageCircle, tr(keys::RECENT_CHATS)))
@@ -150,26 +145,32 @@ impl QuillApp {
 #[cfg(test)]
 mod tests {
     use super::{labelled_tabs_width, tabs_icon_only};
-    use quill::density::{COMPACT, DensityMetrics, STANDARD};
+    use quill::density::Density;
     use quill::settings::{MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH};
+    use quill::style::{Shape, classic};
 
-    const S: &DensityMetrics = &STANDARD;
-    const C: &DensityMetrics = &COMPACT;
+    fn standard() -> &'static Shape {
+        classic(Density::Standard)
+    }
+
+    fn compact() -> &'static Shape {
+        classic(Density::Compact)
+    }
 
     /// "Chats", "Contacts", "Calls".
-    fn english(m: &DensityMetrics) -> f32 {
+    fn english(m: &Shape) -> f32 {
         labelled_tabs_width(&["Chats", "Contacts", "Calls"], m)
     }
 
     #[test]
     fn english_labels_need_228_or_216_in_small_tabs() {
-        assert_eq!(english(S), 228.);
-        assert_eq!(english(C), 216.);
+        assert_eq!(english(standard()), 228.);
+        assert_eq!(english(compact()), 216.);
     }
 
     #[test]
     fn minimum_width_with_every_side_button_uses_icons() {
-        for m in [S, C] {
+        for m in [standard(), compact()] {
             assert!(tabs_icon_only(MIN_SIDEBAR_WIDTH, 3, english(m), m));
             assert!(tabs_icon_only(MIN_SIDEBAR_WIDTH, 1, english(m), m));
         }
@@ -177,7 +178,7 @@ mod tests {
 
     #[test]
     fn wide_sidebar_keeps_labels_even_with_every_side_button() {
-        for m in [S, C] {
+        for m in [standard(), compact()] {
             assert!(!tabs_icon_only(MAX_SIDEBAR_WIDTH, 3, english(m), m));
         }
     }
@@ -185,26 +186,31 @@ mod tests {
     #[test]
     fn one_button_breakpoint_is_pinned() {
         // 24 padding + 36 for the menu button + 228 of labels.
-        assert!(tabs_icon_only(240., 1, english(S), S));
-        assert!(tabs_icon_only(287., 1, english(S), S));
-        assert!(!tabs_icon_only(288., 1, english(S), S));
+        assert!(tabs_icon_only(240., 1, english(standard()), standard()));
+        assert!(tabs_icon_only(287., 1, english(standard()), standard()));
+        assert!(!tabs_icon_only(288., 1, english(standard()), standard()));
         // 16 padding + 28 for the Small menu button + 216 of Small tabs.
-        assert!(tabs_icon_only(259., 1, english(C), C));
-        assert!(!tabs_icon_only(260., 1, english(C), C));
+        assert!(tabs_icon_only(259., 1, english(compact()), compact()));
+        assert!(!tabs_icon_only(260., 1, english(compact()), compact()));
     }
 
     #[test]
     fn longer_translations_push_the_breakpoint_up() {
-        let german = labelled_tabs_width(&["Unterhaltungen", "Kontakte", "Anrufliste"], S);
-        assert!(german > english(S));
-        assert!(!tabs_icon_only(288., 1, english(S), S));
-        assert!(tabs_icon_only(288., 1, german, S));
-        assert!(!tabs_icon_only(288. + (german - english(S)), 1, german, S));
+        let german = labelled_tabs_width(&["Unterhaltungen", "Kontakte", "Anrufliste"], standard());
+        assert!(german > english(standard()));
+        assert!(!tabs_icon_only(288., 1, english(standard()), standard()));
+        assert!(tabs_icon_only(288., 1, german, standard()));
+        assert!(!tabs_icon_only(
+            288. + (german - english(standard())),
+            1,
+            german,
+            standard()
+        ));
     }
 
     #[test]
     fn more_side_buttons_never_make_labels_fit_again() {
-        for m in [S, C] {
+        for m in [standard(), compact()] {
             let mut width = MIN_SIDEBAR_WIDTH;
             while width <= MAX_SIDEBAR_WIDTH {
                 for buttons in 0..3 {
@@ -222,7 +228,7 @@ mod tests {
 
     #[test]
     fn widening_never_hides_labels_again() {
-        for m in [S, C] {
+        for m in [standard(), compact()] {
             let mut was_labelled = false;
             let mut width = MIN_SIDEBAR_WIDTH;
             while width <= MAX_SIDEBAR_WIDTH {

@@ -663,7 +663,6 @@
 "qll_misc_voice_message" = "voice message";
 "qll_misc_voice_note_mode" = "voice note mode";
 "qll_misc_voice_recording_cancelled" = "Voice recording cancelled";
-"qll_misc_waiting_for_network" = "Waiting for network…";
 "qll_misc_waiting_for_telegram_to_link" = "Waiting for Telegram to link the device…";
 "qll_misc_wallpaper" = "Wallpaper";
 "qll_misc_wallpaper_will_be_removed" = "Wallpaper will be removed";

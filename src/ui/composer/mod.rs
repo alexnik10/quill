@@ -69,6 +69,11 @@ impl QuillApp {
                 // An agent driving the window never sends from here: the
                 // message goes through the agent write path.
                 if quill::agent::ui_driver::guard::injecting() {
+                    // The agent path sends at once: it can't wait.
+                    if once.when_online {
+                        quill::agent::ui_driver::guard::refuse_if_injecting("schedule a message");
+                        return;
+                    }
                     self.agent_route_send(text, cx);
                     return;
                 }
@@ -98,7 +103,16 @@ impl QuillApp {
                 // A photo's edit is still rendering: the Send waits for it,
                 // so the unedited file never goes out.
                 if self.tray_renders_an_edit() {
-                    self.update_pending_send(|send| send.hold_send(text, once));
+                    // It goes later, with the quality the box shows now.
+                    let hd = self.tray_hd_photos();
+                    let once = crate::ui::composer_sends::SendOnce {
+                        offered_hd: once.offered_hd || self.hd_on_offer(),
+                        ..once
+                    };
+                    self.update_pending_send(|send| {
+                        send.hd_photos = Some(hd);
+                        send.hold_send(text, once)
+                    });
                     self.set_note(StatusNote::silent(tr(keys::Q_OPS_PREPARING_THE_FILES)));
                     cx.notify();
                     return;
@@ -204,7 +218,8 @@ impl QuillApp {
                     let mut snaps = Vec::new();
                     // A repeating message is sent alone (tdesktop limits the
                     // batch to one item with a repeat period).
-                    let repeating = self.pending_send().scheduling.repeat_period() != 0;
+                    let repeating =
+                        self.composer_send_options(once).scheduling.repeat_period() != 0;
                     if attachments.len() >= 2 && grouped && !repeating {
                         // One message per run of one album type, in tray
                         // order (tdesktop `GroupRanges`); paid media is one
@@ -352,6 +367,7 @@ impl QuillApp {
                     let Some(slot) = self.send_slot() else {
                         return;
                     };
+                    self.keep_send_quality(once, cx);
                     let mut origin = super::send_prep::SendOrigin::new(
                         slot,
                         chat_id,
@@ -484,7 +500,7 @@ impl QuillApp {
         if !premium {
             let parsed = blocks.into_iter().map(std::sync::Arc::new).collect();
             match quill::rich::RichDraft::from_parsed(parsed) {
-                Some(rich) => self.refuse_rich_send(&rich, window, cx),
+                Some(rich) => self.refuse_rich_send(&rich, once, window, cx),
                 None => {
                     self.set_note(StatusNote::info(tr(
                         keys::Q_CHAT_RICH_MESSAGES_REQUIRE_TELEGRAM_PREMIUM,
@@ -833,6 +849,7 @@ mod mention_menu;
 pub(super) use command_menu::CommandMenu;
 mod copy_inline_text;
 pub(in crate::ui) mod edit_picture;
+mod empty_edit_delete;
 mod field_placeholder;
 mod scheduled_load;
 pub(in crate::ui) mod send_bot_command;
@@ -854,3 +871,6 @@ mod edit_format_tests;
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 mod edit_picture_tests;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod empty_edit_delete_tests;

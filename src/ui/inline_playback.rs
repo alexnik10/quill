@@ -303,19 +303,23 @@ impl QuillApp {
             let chat = session.open_chat_id()?;
             session.loaded_message(chat, message_id)
         });
+        let mut rows = self.history.rows.iter();
+        let chrome = rows
+            .find(|row| row.message(message_id).is_some())
+            .map(|row| row.chrome());
         let (width, height, caption) = match message {
             Some(message) => match &message.content {
                 MessageContent::Animation(animation) => (
                     animation.width,
                     animation.height,
-                    self.inline_caption_width(message, cx),
+                    self.inline_caption_width(message, chrome, cx),
                 ),
                 MessageContent::Document(doc) => {
                     doc.thumbnail.as_ref().map_or((0, 0, 0), |thumb| {
                         (
                             thumb.width,
                             thumb.height,
-                            self.inline_caption_width(message, cx),
+                            self.inline_caption_width(message, chrome, cx),
                         )
                     })
                 }

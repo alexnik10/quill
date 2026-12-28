@@ -5,6 +5,8 @@
 use super::super::app::QuillApp;
 use super::super::bg_canvas;
 use super::super::message_text::rich_block_element;
+use crate::ui::scroll_bar::ScrollBarred as _;
+use crate::ui::scroll_bar::scroll_bar;
 use gpui_kit::*;
 use quill::ids::{ChatId, MessageId};
 use quill::rich::{MarkupBlocks, PreviewBlocks, RichBlock};
@@ -139,14 +141,21 @@ impl QuillApp {
                 div().pb_1().children(row.ok().flatten()).into_any_element()
             })
             .size_full();
-            return Some(frame.h(PREVIEW_HEIGHT).child(rows).into_any_element());
+            return Some(
+                frame
+                    .h(PREVIEW_HEIGHT)
+                    .child(rows)
+                    .child(scroll_bar(&preview.list))
+                    .into_any_element(),
+            );
         }
         let mut column = frame
             .flex()
             .flex_col()
             .gap_1()
             .max_h(PREVIEW_HEIGHT)
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         for (index, block) in blocks.iter().enumerate() {
             if let Some(child) = self.rich_preview_block(index, block, font, cx) {
                 column = column.child(child);

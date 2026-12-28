@@ -248,6 +248,11 @@ pub(crate) fn parse_settings_payload(
                 },
             ))
         }
+        "storageStatisticsFast" => Ok(EnvelopePayload::Settings(
+            SettingsPayload::StorageStatisticsFast {
+                files_size: int53_or_zero(value.get("files_size")),
+            },
+        )),
         // Slice S4: `autoDownloadSettingsPresets` — the
         // `getAutoDownloadSettingsPresets` response (schema 1.8.67, line
         // 9862). Missing low/medium/high is a malformed answer, not a

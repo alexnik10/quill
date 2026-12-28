@@ -50,7 +50,7 @@ pub(in crate::ui) fn file_album_history_row(
     let Some(first) = messages.first() else {
         return div().into_any_element();
     };
-    let room = bubble_width::BubbleRoom::new(look.history, sender_avatar.is_some(), look.plain);
+    let room = bubble_width::BubbleRoom::of(&look, sender_avatar.is_some());
     let mut stack = div()
         .id(("file-album", album_id as u64))
         .debug_selector(move || format!("file-album-{album_id}"))
@@ -76,6 +76,7 @@ pub(in crate::ui) fn file_album_history_row(
                 room,
                 can_preview
                     && !session.is_some_and(|s| s.chat_has_protected_content(message.chat_id)),
+                upload_ui(message, session),
                 cx,
             )),
             (MessageContent::Audio(audio), Some(seek_bar)) => Some(audio_row(
@@ -86,6 +87,7 @@ pub(in crate::ui) fn file_album_history_row(
                 media_roots,
                 seek_bar,
                 room,
+                upload_ui(message, session),
                 cx,
             )),
             _ => None,
@@ -153,7 +155,7 @@ pub(in crate::ui) fn file_album_history_row(
     }
     chrome.sender_status = sender_status;
     // Reactions close the bubble and carry its time.
-    let footer_meta = row_footer_meta(first, receipt, session, files, media_roots);
+    let footer_meta = row_footer_meta(first, receipt, session, files, media_roots, &look.sizes);
     chrome.footer = message_footer_meta(&footer_meta);
     let chip_row = album_reactions_owner(messages).and_then(|owner| {
         message_reactions_row(
@@ -183,5 +185,6 @@ pub(in crate::ui) fn file_album_history_row(
         Some(stack.into_any_element()),
         header,
         look,
+        cx,
     )
 }

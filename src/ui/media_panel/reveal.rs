@@ -11,7 +11,7 @@
 //! (`startOpacityAnimation`).
 #![deny(clippy::indexing_slicing)]
 
-use super::{PANEL_HEIGHT, PANEL_WIDTH};
+use super::PANEL_HEIGHT;
 use crate::ui::app::QuillApp;
 use crate::ui::surface_reveal::{self, MeasureSize};
 use gpui_kit::*;
@@ -77,7 +77,7 @@ impl QuillApp {
                 px(guess)
             }
         };
-        let width = full(size.width.get(), PANEL_WIDTH);
+        let width = full(size.width.get(), self.media_panel_width());
         let height = full(size.height.get(), PANEL_HEIGHT);
         let (w, h, opacity) = opening(drawn.shown);
         Some(

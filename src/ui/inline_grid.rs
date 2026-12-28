@@ -8,6 +8,7 @@ use super::QuillApp;
 use super::inline_mode::{InlineView, inline_view};
 use super::inline_players::Panel;
 use super::pressable::PressableDiv;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::theme::ActiveTheme;
 use gpui_kit::component::*;
@@ -227,7 +228,7 @@ impl QuillApp {
                 .id("inline-results-scroll")
                 .max_h(px(viewport as f32))
                 .overflow_y_scroll()
-                .track_scroll(&self.composer_ui.inline_scroll)
+                .scrollbar_for(&self.composer_ui.inline_scroll)
                 .on_scroll(cx.listener(|this, _, _, cx| {
                     this.load_more_inline_results_if_needed(cx);
                 }))

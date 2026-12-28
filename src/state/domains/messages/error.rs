@@ -1,5 +1,6 @@
 //! Failed requests for history, sending, editing, reactions, polls, translation and message menus.
 use crate::state::*;
+use crate::telegram::requests::ABORT_ERROR;
 
 /// TDLib's answer to an edit that changes nothing.
 const MESSAGE_NOT_MODIFIED: &str = "MESSAGE_NOT_MODIFIED";
@@ -207,10 +208,17 @@ impl Session {
             // Said here only when no edit bar waits for the answer: the one
             // that does says it in its own window. An edit that changed nothing has what it asked for.
             Some(RequestPurpose::EditMessage) => {
+                self.forget_edit_upload(pending);
                 if err.server_type.as_deref() == Some(MESSAGE_NOT_MODIFIED) {
                     if let Some(p) = pending {
                         self.acks.count_as_done(p.id);
                     }
+                } else if err.server_type.as_deref() == Some(ABORT_ERROR)
+                    || (err.server_type.is_none()
+                        && pending.is_some_and(|p| self.media.edit_uploads.is_cancelling(p.id)))
+                {
+                    // A cancelled upload: the refused edit that cancels, and
+                    // the edit TDLib canceled for it.
                 } else if !pending.is_some_and(|p| self.acks.is_waited(p.id)) {
                     self.messages.save_failed_note.push(format!(
                         "{}: {}",

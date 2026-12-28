@@ -8,6 +8,7 @@
 use super::super::app::QuillApp;
 use super::card::hsla;
 use super::view_model::QrView;
+use crate::ui::scroll_bar::scroll_bar;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::spinner::Spinner;
@@ -209,10 +210,12 @@ impl QuillApp {
             },
         )
         .size_full();
-        match scroll {
-            Some(scroll) => grid.track_scroll(&scroll),
-            None => grid,
-        }
+        div().size_full().map(|this| match scroll {
+            Some(scroll) => this
+                .child(grid.track_scroll(&scroll))
+                .child(scroll_bar(&scroll)),
+            None => this.child(grid),
+        })
     }
 
     /// One tile: the gift's backdrop as a rounded radial gradient, the

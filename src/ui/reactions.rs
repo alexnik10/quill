@@ -104,6 +104,7 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         self.close_message_menus_of_other_windows(cx);
+        self.retry_reaction_art();
         let (link, item) = self.take_right_press(menu.position);
         // The whole message when the press was over no task or option.
         let item = item.unwrap_or_default();
@@ -283,12 +284,17 @@ impl QuillApp {
         // Telegram Desktop offers custom emoji to Premium accounts only
         // (`reactions_settings_box.cpp`: `premium || !id.custom()`).
         let premium = session.is_some_and(|s| s.my_is_premium());
+        let (shown, place) = self.quick_reaction_place(cx.entity_id());
+        let cells = &self.settings.quick_reactions;
+        let ring = super::pressable::focus_ring(cx.theme());
         let mut strip = div()
+            .relative()
             .flex()
             .flex_wrap()
             .gap_1()
             .px_2()
-            .debug_selector(|| "quick-reaction-strip".into());
+            .debug_selector(|| "quick-reaction-strip".into())
+            .child(place);
         if let Some(choice @ ReactionChoice::CustomEmoji(_)) = current.as_ref().filter(|_| premium)
         {
             strip = strip.child(
@@ -308,9 +314,26 @@ impl QuillApp {
             let selected = current == Some(ReactionChoice::Emoji(emoji.clone()));
             let glyph = emoji_presentation(&emoji);
             let pick = emoji.clone();
+            let text = super::emoji_sprites::glyph(&glyph, super::emoji_sprites::edge_for(px(20.)))
+                .unwrap_or_else(|| {
+                    super::reaction_picture::color_emoji(div())
+                        .child(glyph.clone())
+                        .into_any_element()
+                });
+            let view = cells.view(ix, shown);
+            let picture = self.selector_reaction_picture(&emoji, 26., view, None, text, cx);
+            let handle = cells.handle(ix, cx);
+            let ring = ring.clone();
             strip = strip.child(
                 div()
                     .id(("quick-reaction", ix as u64))
+                    .debug_selector(move || format!("quick-reaction-{ix}"))
+                    .when_some(handle, |this, handle| this.track_focus(&handle))
+                    .focus_visible(move |style| style.shadow(vec![ring]))
+                    .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                        this.settings.quick_reactions.hover(ix, *over);
+                        cx.notify();
+                    }))
                     .size(px(34.))
                     .flex()
                     .items_center()
@@ -325,13 +348,7 @@ impl QuillApp {
                         keys::Q_MISC_QUICK_REACTION,
                         &[("glyph", &glyph.to_string())],
                     ))
-                    .child(
-                        super::emoji_sprites::glyph(
-                            &glyph,
-                            super::emoji_sprites::edge_for(px(20.)),
-                        )
-                        .unwrap_or_else(|| glyph.clone().into_any_element()),
-                    )
+                    .child(picture)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_default_reaction(ReactionChoice::Emoji(pick.clone()), cx);
                     })),
@@ -547,7 +564,7 @@ impl QuillApp {
                     super::emoji_sprites::edge_for(px(size)),
                 ) {
                     Some(sprite) => sprite,
-                    None => div()
+                    None => super::reaction_picture::color_emoji(div())
                         .text_size(px(size))
                         .line_height(px(size + 4.))
                         .child(emoji_presentation(emoji))
@@ -608,3 +625,8 @@ mod reaction_strip_state_tests;
 #[cfg(feature = "demo-capture")]
 #[path = "quick_reaction_tests.rs"]
 mod quick_reaction_tests;
+
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "reaction_view_tests.rs"]
+mod reaction_view_tests;

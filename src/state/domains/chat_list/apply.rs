@@ -95,7 +95,7 @@ impl Session {
             } => {
                 match &last_message {
                     LastMessageUpdate::Message(message) => {
-                        self.remember_files(&message.files);
+                        self.remember_message_files(&message.files);
                         self.set_chat_last_message(chat_id, Some(message));
                     }
                     LastMessageUpdate::Cleared => self.set_chat_last_message(chat_id, None),

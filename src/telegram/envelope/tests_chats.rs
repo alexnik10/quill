@@ -171,6 +171,7 @@ fn forum_topics_parse_keeps_needed_fields() {
         EnvelopePayload::Threads(ThreadsPayload::ForumTopics {
             total_count,
             topics,
+            next: _,
         }) => {
             assert_eq!(total_count, 2);
             assert_eq!(topics.len(), 2);

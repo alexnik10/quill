@@ -11,6 +11,7 @@ mod chat_list;
 mod code_highlight;
 mod common_groups;
 pub(in crate::ui) mod composer;
+mod connection;
 mod derived_state;
 mod dice;
 mod direct_messages;

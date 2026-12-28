@@ -8,6 +8,7 @@
 
 use super::app::QuillApp;
 use super::chat_look_ui::LookChange;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::component::button::*;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
@@ -163,7 +164,8 @@ impl QuillApp {
             .flex_col()
             .gap_1()
             .max_h(px(160.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         for (id, label) in std::iter::once((0, tr(keys::Q_MISC_NO_PACK).to_string())).chain(sets) {
             choices = choices.child(
                 Button::new(format!("chat-appearance-pack-{id}"))

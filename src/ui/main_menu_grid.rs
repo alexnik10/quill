@@ -76,6 +76,8 @@ fn icon(entry: Entry) -> IconName {
         Entry::MyProfile => IconName::CircleUser,
         Entry::MyStories => IconName::CircleDashed,
         Entry::EmojiStatus => IconName::Sparkles,
+        Entry::Contacts => IconName::Users,
+        Entry::Calls => IconName::Phone,
         Entry::NewGroup => IconName::UserPlus,
         Entry::NewChannel => IconName::RadioTower,
         Entry::Communities => IconName::Network,
@@ -95,6 +97,8 @@ fn action(entry: Entry) -> NavigationAction {
         Entry::MyProfile => NavigationAction::MyProfile,
         Entry::MyStories => NavigationAction::MyStories,
         Entry::EmojiStatus => NavigationAction::EmojiStatus,
+        Entry::Contacts => NavigationAction::Contacts,
+        Entry::Calls => NavigationAction::Calls,
         Entry::NewGroup => NavigationAction::Group,
         Entry::NewChannel => NavigationAction::Channel,
         Entry::Communities => NavigationAction::Communities,
@@ -115,6 +119,8 @@ impl QuillApp {
             Entry::MyProfile => tr(keys::MENU_MY_PROFILE),
             Entry::MyStories => tr(keys::MENU_MY_STORIES),
             Entry::EmojiStatus => self.emoji_status_menu_label(),
+            Entry::Contacts => tr(keys::MENU_CONTACTS),
+            Entry::Calls => tr(keys::MENU_CALLS),
             Entry::NewGroup => tr(keys::CREATE_GROUP_TITLE),
             Entry::NewChannel => tr(keys::CREATE_CHANNEL_TITLE),
             Entry::Communities => tr(keys::Q_NAVIGATION_COMMUNITIES),
@@ -136,7 +142,7 @@ impl QuillApp {
             self.appearance.archive_in_main_menu,
         );
         let query = self.main_menu.filter.read(cx).value().to_string();
-        entries(archive_in_menu)
+        entries(archive_in_menu, self.list_is_pictures())
             .into_iter()
             .filter(|e| matches_filter(self.main_menu_label(*e), &query))
             .collect()
@@ -274,7 +280,7 @@ impl QuillApp {
             }))
             .child(
                 Input::new(&self.main_menu.filter)
-                    .prefix(IconName::Search)
+                    .prefix(Icon::new(IconName::Search))
                     .cleanable(true),
             )
             .child(body)
@@ -370,7 +376,7 @@ impl QuillApp {
                     .size(rems(1.))
                     .text_color(theme.muted_foreground),
             )
-            .child(div().flex_1().text_sm().child(label))
+            .child(div().min_w_0().flex_1().text_sm().child(label))
             .child(
                 Switch::new("main-menu-night-switch")
                     .checked(self.night_mode_on())

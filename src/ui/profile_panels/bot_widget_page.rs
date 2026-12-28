@@ -12,6 +12,7 @@
 
 use crate::ui::app::QuillApp;
 use crate::ui::profile_modal::MODAL_WIDTH;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::shell_layout::INFO_PANEL_WIDTH;
 use crate::ui::widget_bubble::{
     cursor_style, fallback_card, frame_scale, stopped_pill, widget_input_layer,
@@ -698,6 +699,7 @@ impl QuillApp {
                             .min_w_0()
                             .w_full()
                             .overflow_y_scroll()
+                            .with_scrollbar()
                             .child(canvas_el),
                     ),
             );

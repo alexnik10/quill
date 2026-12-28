@@ -12,7 +12,7 @@ use crate::{StyleSized as _, ThemeStyled as _};
 use gpui::{
     AnyElement, App, Axis, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
     SharedString, StatefulInteractiveElement, StyleRefinement, Styled, Window, div,
-    prelude::FluentBuilder, relative, rems,
+    prelude::FluentBuilder, px, relative, rems,
 };
 use gpui_base::{LogicalStyledExt as _, Radio as BaseRadio, RadioGroup as BaseRadioGroup};
 
@@ -185,8 +185,13 @@ impl RenderOnce for Radio {
             // A custom size sets no text size, so keep its previous gap.
             Size::Size(_) => (1., 1.),
         };
+        // QUILL: the app's own size (`PartShape`), and the label moved down
+        // beside a mark higher than its line.
+        let own = cx.theme().shape.radio_size.filter(|_| self.size == Size::Medium);
+        let indicator_rem = own.map_or(indicator_rem, |size| size / px(16.));
         let indicator_size = rems(indicator_rem);
         let indicator_offset = rems(((label_rem * 1.25 - indicator_rem) * 0.5).max(0.));
+        let label_offset = own.map(|_| rems(((indicator_rem - label_rem * 1.25) * 0.5).max(0.)));
         let focus_handle = window
             .use_keyed_state(self.id.clone(), cx, |_, cx| cx.focus_handle())
             .read(cx)
@@ -256,6 +261,7 @@ impl RenderOnce for Radio {
                     .child(checkbox_check_icon(
                         self.id,
                         self.size,
+                        own,
                         checked.then_some(IconName::Check),
                         disabled,
                         window,
@@ -266,6 +272,7 @@ impl RenderOnce for Radio {
                 this.child(
                     v_flex()
                         .w_full()
+                        .when_some(label_offset, |this, down| this.mt(down))
                         .line_height(relative(1.25))
                         .gap_1()
                         .when_some(self.label, |this, label| {

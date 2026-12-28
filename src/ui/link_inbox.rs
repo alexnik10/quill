@@ -33,7 +33,10 @@ pub fn install_link_inbox(
         async move |cx| {
             answer_wakes(cx, &quill::wake::LINKS, &quill::single_instance::UI, |cx| {
                 let alive = view
-                    .update(cx, |this, _| {
+                    .update(cx, |this, cx| {
+                        if quill::style::start::take_running_ask() {
+                            this.start_with_classic(cx);
+                        }
                         if this.pending_deep_link.is_none()
                             && let Some(link) = quill::deep_link_inbox::pop_link()
                         {

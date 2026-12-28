@@ -566,7 +566,8 @@ impl<S: JsonSender> ConnectDriver<S> {
     }
 
     /// "Cancel Upload": TDLib stops sending a message that is still being
-    /// sent when it is deleted. Only a pending media message qualifies.
+    /// sent when it is deleted (tdesktop `cancelUploadLayer`). Only a
+    /// pending media message qualifies, scheduled ones included.
     pub fn cancel_upload(
         &mut self,
         chat_id: ChatId,
@@ -575,13 +576,19 @@ impl<S: JsonSender> ConnectDriver<S> {
         if !self.chats_path_active() {
             return Err(ConnectSendError::InvalidRequest);
         }
-        let uploading = self
+        let content = self
             .session
             .loaded_message(chat_id, message_id)
-            .is_some_and(|m| {
-                m.pending() && crate::message_menu::media_target(&m.content).is_some()
+            .map(|m| &m.content)
+            .or_else(|| {
+                self.session
+                    .scheduled_in(chat_id)
+                    .find(|m| m.id == message_id)
+                    .map(|m| &m.content)
             });
-        if !uploading {
+        if !self.session.upload_cancellable(chat_id, message_id)
+            || content.is_none_or(|c| !crate::upload_view::can_cancel_send(c))
+        {
             return Err(ConnectSendError::InvalidRequest);
         }
         let extra = self

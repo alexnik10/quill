@@ -63,6 +63,25 @@ pub(crate) const CHECK_LANE: f32 = 41.;
 /// Height guessed for a revealed row before its real height was painted.
 pub(crate) const REVEAL_HEIGHT_GUESS: f32 = 56.;
 
+thread_local! {
+    /// How long short movements take, against the lengths above: the style's
+    /// `motion.length`. One style draws all windows, on this one thread.
+    static LENGTH: Cell<f32> = const { Cell::new(1.) };
+}
+
+/// `motion.length` of the style that is drawn.
+pub(in crate::ui) fn set_length(length: f32) {
+    LENGTH.with(|held| held.set(length));
+}
+
+/// A short movement usually `usual` long, as long as the style has it.
+pub(crate) fn short(usual: Duration) -> Duration {
+    match LENGTH.with(Cell::get) {
+        1. => usual,
+        length => usual.mul_f32(length),
+    }
+}
+
 /// `elapsed / total`, clamped to `0..=1`.
 pub(crate) fn progress(elapsed: Duration, total: Duration) -> f32 {
     if total.is_zero() {
@@ -215,6 +234,7 @@ impl ScalarMotion {
         if (self.target() - to).abs() < 1e-5 {
             return;
         }
+        let full_duration = short(full_duration);
         let current = self.value_at(now);
         if (to - current).abs() < 1e-4 {
             *self = Self::Settled(to);
@@ -315,7 +335,7 @@ impl RevealMotion {
         } else {
             Self::Revealing {
                 started: now,
-                duration,
+                duration: short(duration),
                 curve,
                 direction,
             }
@@ -478,12 +498,12 @@ impl PulseMotion {
 /// after `height` px of new rows arrived: the rows start fully hidden below
 /// the bottom edge and rise into place (`revealItemsCallback`).
 pub(crate) fn reveal_shift(elapsed: Duration, height: f32) -> f32 {
-    height * (1. - ease_out_circ(progress(elapsed, REVEAL_DURATION)))
+    height * (1. - ease_out_circ(progress(elapsed, short(REVEAL_DURATION))))
 }
 
 /// Whether a reveal started `elapsed` ago still moves.
 pub(crate) fn reveal_active(elapsed: Duration) -> bool {
-    elapsed < REVEAL_DURATION
+    elapsed < short(REVEAL_DURATION)
 }
 
 /// Debugging aid: `QUILL_MOTION_HOLD_MS=40` freezes every motion at that
@@ -576,7 +596,7 @@ impl Glide {
         // "Interface animations" off in Battery and animations: snap.
         let animate = animate && !interface_animations_off();
         self.duration = if animate {
-            full.mul_f32((to - from).abs().clamp(0., 1.))
+            short(full).mul_f32((to - from).abs().clamp(0., 1.))
         } else {
             Duration::ZERO
         };

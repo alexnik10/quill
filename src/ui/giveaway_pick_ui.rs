@@ -221,7 +221,12 @@ impl QuillApp {
                     .items_center()
                     .justify_between()
                     .pt_3()
-                    .child(div().text_sm().child(tr(keys::GIVEAWAY_SHOW_WINNERS)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .text_sm()
+                            .child(tr(keys::GIVEAWAY_SHOW_WINNERS)),
+                    )
                     .child(
                         Switch::new("giveaway-show-winners")
                             .checked(draft.has_public_winners)

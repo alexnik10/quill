@@ -15,13 +15,23 @@ use gpui_kit::*;
 use quill::lang::{keys, tr};
 use quill::layout_style::Look;
 
+/// State for the title bar's search button.
+#[derive(Clone, Copy)]
+pub(super) struct TitleBarSearch {
+    pub(super) open: bool,
+    /// Only put the title-bar button in the Tab order when search is closed and
+    /// the sidebar's own search field is hidden; otherwise `#sidebar-search-field`
+    /// and its adjacent `search-clear` already own keyboard access.
+    pub(super) tab_stop: bool,
+}
+
 /// `control` sizes the bar's buttons with the density
 /// (`QuillApp::control_size`); the bar's own height follows it through the
 /// kit theme (`Theme::title_bar_height`).
 pub(super) fn main_title_bar(
     mode: PaneMode,
     control: Size,
-    search_open: bool,
+    search: TitleBarSearch,
     update: Option<AnyElement>,
     menu_bar: Option<Entity<AppMenuBar>>,
     strip: Look,
@@ -62,12 +72,7 @@ pub(super) fn main_title_bar(
                 .children(update)
                 .when(mode == PaneMode::Ready || show_cycle, |row| {
                     row.child(strip_buttons(
-                        mode,
-                        search_open,
-                        show_cycle,
-                        actions,
-                        control,
-                        cx,
+                        mode, search, show_cycle, actions, control, cx,
                     ))
                 }),
         )
@@ -104,7 +109,7 @@ pub(super) fn menu_bar_peek_strip(
 /// (`frames::strip_action_fit`).
 fn strip_buttons(
     mode: PaneMode,
-    search_open: bool,
+    search: TitleBarSearch,
     show_cycle: bool,
     actions: super::chrome::frames::StripActions,
     control: Size,
@@ -123,20 +128,21 @@ fn strip_buttons(
             cx.theme(),
         )
         .when(mode == PaneMode::Ready, |this| {
-            let label = if search_open {
+            let label = if search.open {
                 tr(keys::Q_MISC_CLOSE_SEARCH)
             } else {
                 tr(keys::Q_MISC_SEARCH)
             };
             this.child(
                 Button::new("search")
-                    .icon(if search_open {
+                    .icon(if search.open {
                         IconName::X
                     } else {
                         IconName::Search
                     })
                     .ghost()
                     .with_size(button)
+                    .tab_stop(search.tab_stop)
                     .tooltip(label)
                     .accessibility_label(label)
                     .on_click(cx.listener(|this, _, window, cx| {

@@ -736,3 +736,20 @@ fn channel_owner_sees_switch_off_ads_once_full_info_is_in() {
     full_info(&mut session, &seq, &sink, admin, "");
     assert!(!session.group_admin_controls(ChatId(22)).switch_off_ads);
 }
+
+/// A save's requests are remembered so that a refusal is told; an answer
+/// that went through forgets them.
+#[test]
+fn an_answered_request_after_an_upgrade_is_forgotten() {
+    let (mut session, sink) = session();
+    let seq = AtomicU64::new(0);
+    let extra = session.request(RequestPurpose::SetChatPermissions, Some(ChatId(13)));
+    session.groups.sent_after_upgrade.insert(extra);
+    apply_json(
+        &mut session,
+        &seq,
+        &sink,
+        &format!(r#"{{"@type":"ok","@extra":"{}"}}"#, extra.0),
+    );
+    assert!(session.groups.sent_after_upgrade.is_empty());
+}

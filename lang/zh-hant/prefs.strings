@@ -98,8 +98,12 @@
 "qll_prefs_glass_effects_about" = "選單、分頁和浮動按鈕會透出霧化的背景。用浮動版面時，卡片也會變成玻璃，捲動起來比較吃顯示效能。";
 "qll_prefs_glass_experimental" = "實驗性";
 "qll_prefs_glass_paused_transparency" = "開了「減少透明度」時會暫停。";
-"qll_prefs_glass_paused_transparency_windows" = "關掉透明效果時會暫停。";
+"qll_prefs_glass_paused_transparency_windows" = "由於 Windows 設定中的透明效果已關閉，已暫停。";
+"qll_prefs_glass_paused_transparency_macos" = "由於 macOS 系統設定中開啟了「減少透明度」，已暫停。";
 "qll_prefs_glass_paused_contrast" = "高對比模式時會暫停。";
+"qll_prefs_glass_paused_contrast_windows" = "由於 Windows 設定中開啟了對比佈景主題，已暫停。";
+"qll_prefs_glass_paused_contrast_macos" = "由於 macOS 系統設定中開啟了「增加對比」，已暫停。";
+"qll_prefs_glass_paused_contrast_system" = "由於系統設定中開啟了高對比，已暫停。";
 "qll_prefs_glass_paused_power" = "為了省電會暫停。";
 "qll_prefs_glass_unavailable" = "這張顯示卡的驅動程式不支援。";
 "qll_prefs_glassiness" = "玻璃程度";
@@ -488,7 +492,7 @@
 "qll_prefs_run" = "執行";
 "qll_prefs_s" = "{title}（{max} 秒）";
 "qll_prefs_save_media" = "儲存媒體";
-"qll_prefs_scales_the_whole_interface_applied" = "縮放整個介面，馬上生效。";
+"qll_prefs_scales_the_whole_interface_applied" = "縮放整個介面，馬上生效。100% 已經跟隨系統的顯示縮放。";
 "qll_prefs_schedule" = "預約";
 "qll_prefs_scheduled_messages" = "預約的訊息";
 "qll_prefs_screenshot_demo_qr_sign_in" = "截圖示範 — 用通行金鑰連結掃 QR 登入（驗證是注入的，不會連上真的 Telegram）";

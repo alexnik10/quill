@@ -52,6 +52,7 @@ src/ui/passcode/lock_gate.rs::intercept_keys_unlocked | refuses | the app's key 
 
 # Not the lock's.
 src/ui/chat_window/view.rs::open_chat_window | - | a chat window draws the lock screen itself (`render_locked`, with its own `LockField`), as tdesktop locks every window
+src/ui/keybindings/mod.rs::bind_keys | - | the account chord's handler does nothing: it only keeps the key from being typed (issue 1765)
 src/ui/startup_failure/device_loss.rs::reopen_main_window | - | the main window, which draws the lock screen
 src/main.rs::open_main_window_async | - | the main window, which draws the lock screen
 src/main.rs::run_screenshot_demo | - | screenshot demo only
@@ -75,7 +76,7 @@ src/composer/media_options.rs::scaled_photo_for_send | - | converts a photo bein
 src/sticker_video.rs::encode_sticker | - | encodes a sticker the user made: no device, no window
 src/video/mod.rs::extract_frames | - | reads frames from a video file: no device, no window
 src/video/mod.rs::probe_with_ffprobe | - | ffprobe on a video file: no device, no window
-src/video/mod.rs::write_video_note_thumbnail | - | a recorded round video's thumbnail: no device, no window
+src/video/thumbnail.rs::ffmpeg_frame | - | the picture of a video being sent or recorded: no device, no window
 src/video_edit.rs::probe_source | - | ffprobe on a video being edited: no device, no window
 src/video_edit.rs::run_h264 | - | encodes an edited video: no device, no window
 src/story_music.rs::probe_story_music | - | ffprobe on music picked for a story: no device, no window
@@ -85,6 +86,7 @@ src/video_encoder.rs::quiet_command_for | - | builds an ffmpeg command for the c
 src/media_tools.rs::command | - | builds an ffmpeg or ffprobe command for the conversions above
 src/media_tools.rs::runs | - | checks that a media tool runs
 src/child_timeout.rs::stdout_within | - | runs a short probe command and reads its output
+src/ui/glass/probe.rs::helper_says | - | reads one system accessibility setting (`defaults`, `gsettings`): no device, no window
 src/platform.rs::os_open_now | - | every open goes through src/ui/os_open.rs (clippy.toml disallows the raw opens elsewhere), whose opens refuse while locked, listed above
 src/platform.rs::reveal_now | - | as os_open_now
 src/link_handler.rs::run_xdg_mime | - | registers Quill as the tg: link handler on Linux at startup
@@ -136,3 +138,4 @@ src/ui/notifications/mod.rs::poll_live -> resume_play_intent | runs-locked | sta
 src/ui/notifications/mod.rs::poll_live -> restart_live_connection | runs-locked | a remote log out under the lock: the old client closes, and the new connection waits for the unlock (`connect_waits_for_unlock`)
 src/ui/notifications/mod.rs::poll_live -> set_note | runs-locked | the status note of an answer (a failed send, a lost connection), as `connection.set_note` did before round 15; it opens and starts nothing, and the lock screen draws no toast over the chats
 src/agent/cli/command.rs::run_script | - | installs the quill command link through osascript from Settings > Agent access or `quill agent install-command`; it shows no account data, and Settings is closed while locked
+src/ui/notifications/mod.rs::poll_live -> files_in_use | runs-locked | reads which cache files are open so the storage cleanup leaves them; it shows and starts nothing

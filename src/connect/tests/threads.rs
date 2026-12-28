@@ -105,8 +105,9 @@ fn comments_thread_open_load_send_and_close() {
     );
     let history = requests_of(&recorder, "getMessageThreadHistory");
     assert_eq!(history.len(), 1);
-    assert_eq!(history[0]["chat_id"], 13);
-    assert_eq!(history[0]["message_id"], 101);
+    // Asked of the thread root where the replies live (`thread_start.rs`).
+    assert_eq!(history[0]["chat_id"], 14);
+    assert_eq!(history[0]["message_id"], 501);
     assert_eq!(history[0]["from_message_id"], 502);
     assert_eq!(history[0]["offset"], -25);
     assert_eq!(history[0]["limit"], 50);

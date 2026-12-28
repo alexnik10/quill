@@ -380,6 +380,13 @@ impl QuillApp {
                 .handle
                 .is_some_and(|main| cx.active_window() == Some(main)),
         );
+        // Before the drain: a scan it brings in is followed by the removal
+        // in the same pass.
+        let files_in_use = self
+            .live
+            .as_ref()
+            .is_some_and(|live| live.driver.storage_cleanup_wants_files())
+            .then(|| self.files_in_use());
         let Some(live) = self.live.as_mut() else {
             self.clear_device_qr();
             return false;
@@ -460,6 +467,9 @@ impl QuillApp {
             );
             progressed = true;
             need = RedrawNeed::Now;
+        }
+        if let Some(files) = files_in_use {
+            live.driver.set_files_in_use(files);
         }
         // The driver's timed work (`quill::connect::ticks`).
         let ticks = live.driver.poll_ticks(

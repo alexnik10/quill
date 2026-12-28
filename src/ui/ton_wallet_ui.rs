@@ -13,6 +13,7 @@
 
 use super::app::QuillApp;
 use super::entity_links::LinkPopup;
+use super::menu_surface::{MenuLook, MenuRowShape as _};
 use super::message_media::{MediaCorners, spoiler_surface};
 use super::message_text::MONO_FONT;
 use super::wallet_notice::notice_button;
@@ -211,6 +212,7 @@ impl QuillApp {
 
 /// The "View in Explorer" row of the TON address menu.
 pub(super) fn explorer_menu_row(
+    menu: MenuLook,
     id: &'static str,
     address: String,
     on_open: impl Fn(&mut QuillApp) + 'static,
@@ -220,14 +222,8 @@ pub(super) fn explorer_menu_row(
     let row_hover = cx.theme().accent;
     let row = div()
         .id(id)
-        .flex()
-        .items_center()
-        .gap_3()
-        .px_3()
-        .py_1p5()
-        .rounded_md()
+        .small_menu_row(menu, cx)
         .cursor_pointer()
-        .text_sm()
         .text_color(text_menu())
         .hover(|style| style.bg(row_hover))
         .role(gpui_kit::Role::MenuItem)
@@ -251,6 +247,7 @@ pub(super) fn explorer_menu_row(
 
 /// The "Send Money" row of a TON address menu; it opens the shared notice.
 pub(super) fn send_money_menu_row(
+    menu: MenuLook,
     id: &'static str,
     on_open: impl Fn(&mut QuillApp) + 'static,
     key_target: Option<(&super::context_menu_keys::ContextMenuItems, u32)>,
@@ -260,14 +257,8 @@ pub(super) fn send_money_menu_row(
     let label = tr(keys::WALLET_PROFILE_SEND_MONEY);
     let row = div()
         .id(id)
-        .flex()
-        .items_center()
-        .gap_3()
-        .px_3()
-        .py_1p5()
-        .rounded_md()
+        .small_menu_row(menu, cx)
         .cursor_pointer()
-        .text_sm()
         .text_color(text_menu())
         .hover(|style| style.bg(row_hover))
         .role(gpui_kit::Role::MenuItem)

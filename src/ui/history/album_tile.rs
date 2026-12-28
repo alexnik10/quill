@@ -6,8 +6,8 @@
 //! downloads and plays the item.
 
 use super::super::message_media::{
-    MediaCorners, MediaDisc, download_fraction, fading_spoiler, file_is_downloading, media_disc,
-    photo_display_path, spoiler_cover, video_badge,
+    MediaCorners, MediaDisc, UploadUi, download_fraction, fading_spoiler, file_is_downloading,
+    media_disc, photo_display_path, sent_picture, spoiler_cover, upload_layer, video_badge,
 };
 use super::super::spoiler_fx::MediaCover;
 use super::*;
@@ -37,6 +37,8 @@ pub(in crate::ui) fn album_tile(
     // A history album's tile: where presses find it, and whether it is
     // selected on its own (`album_select`).
     select: Option<TileSelect>,
+    // The tile's own send, still going out.
+    upload: Option<UploadUi>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let row_id = (message.id.0 as u64)
@@ -70,8 +72,10 @@ pub(in crate::ui) fn album_tile(
                 downloading,
                 size,
                 corners,
+                upload.is_some(),
                 cx,
             ))
+            .children(upload.map(|upload| upload_layer(row_id, upload, Some(size.1), cx)))
             .into_any_element()
     } else {
         let media = plain_tile(
@@ -82,6 +86,7 @@ pub(in crate::ui) fn album_tile(
             files,
             downloading,
             media_roots,
+            upload.is_some(),
         );
         let media = match cover {
             Some(MediaCover::Fading(opacity)) => {
@@ -96,6 +101,7 @@ pub(in crate::ui) fn album_tile(
                         downloading,
                         size,
                         corners,
+                        upload.is_some(),
                         cx,
                     )
                 });
@@ -112,6 +118,7 @@ pub(in crate::ui) fn album_tile(
                 this.open_media_viewer_at(chat_id, message_id, item_offset, cx);
             }))
             .child(media)
+            .children(upload.map(|upload| upload_layer(row_id, upload, Some(size.1), cx)))
             .into_any_element()
     };
     // A press on a tile that moves picks up that one message (`GroupPart`),
@@ -177,6 +184,7 @@ fn plain_tile(
     files: &quill::state::FileMap,
     downloading: &quill::state::DownloadIntents,
     media_roots: &[PathBuf],
+    uploading: bool,
 ) -> AnyElement {
     let local_path = |ids: &[FileId]| {
         ids.iter().filter(|id| id.0 != 0).find_map(|id| {
@@ -205,14 +213,15 @@ fn plain_tile(
         }
         MessageContent::Video(video) => {
             let play_id = video.play_file_id().unwrap_or(FileId(0));
-            let thumb_id = video.thumb_file_id().unwrap_or(FileId(0));
+            let thumb_id = video.still_thumb().unwrap_or(FileId(0));
             let disc = if file_is_downloading(play_id, files, downloading) {
                 MediaDisc::Progress(download_fraction(play_id, files))
             } else {
                 MediaDisc::Play
             };
             (
-                local_path(&[thumb_id, play_id]),
+                // A still only: the video itself is not a picture.
+                local_path(&[thumb_id]),
                 Some((video.width, video.height)),
                 video.minithumbnail.as_ref(),
                 Some(disc),
@@ -221,25 +230,33 @@ fn plain_tile(
         }
         _ => return div().into_any_element(),
     };
-    let picture = path.map(|path| {
+    // Under the server's thumbnail while it loads (and until it has
+    // downloaded): the one the video went out with.
+    let sent = match &message.content {
+        MessageContent::Video(video) => sent_picture(video.file_id, files, media_roots),
+        _ => None,
+    };
+    let still = |path: PathBuf, id: &'static str| {
         img(super::super::image_budget::sized_media(
             &path,
             (w, h),
             dims,
             super::super::image_budget::Fit::Cover,
         ))
-        .id(("album-picture", row_id))
+        .id((id, row_id))
         .absolute()
         .inset_0()
         .w(w)
         .h(h)
         .map(|this| corners.round(this))
         .object_fit(ObjectFit::Cover)
-    });
+    };
+    let under = sent.map(|path| still(path, "album-sent-picture"));
+    let picture = path.map(|path| still(path, "album-picture"));
     // The inline preview, soft like a blur, until the picture is local.
     let preview = minithumbnail
         .filter(|mini| !mini.data.is_empty())
-        .filter(|_| picture.is_none())
+        .filter(|_| picture.is_none() && under.is_none())
         .map(|mini| {
             img(super::super::mini_image::mini_image(mini))
                 .absolute()
@@ -255,9 +272,10 @@ fn plain_tile(
         .map(|this| corners.round(this))
         .bg(fill_muted())
         .children(preview)
+        .children(under)
         .children(picture)
         .children(duration.map(|duration| video_badge(duration, false)))
-        .children(disc.map(|disc| {
+        .children(disc.filter(|_| !uploading).map(|disc| {
             div()
                 .absolute()
                 .inset_0()

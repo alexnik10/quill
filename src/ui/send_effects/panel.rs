@@ -8,6 +8,7 @@
 use super::super::app::QuillApp;
 use super::strip::Motion;
 use super::{SendMenu, tracker};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::*;
 use gpui_kit::{TestSupportExt, *};
@@ -170,6 +171,7 @@ impl QuillApp {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
+            .with_scrollbar()
             .px(px(STRIP_SKIP))
             .pb(px(STRIP_SKIP))
             .flex()

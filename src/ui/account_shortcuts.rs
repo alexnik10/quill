@@ -7,7 +7,7 @@ use super::app::QuillApp;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::ids::AccountKey;
-use quill::settings::{AccountRecord, active_account, list_accounts, safe_app_root};
+use quill::settings::{AccountRecord, active_account, list_accounts};
 
 /// The account a switch shortcut for `index` goes to: the `index`th of
 /// `accounts`, unless it is the one on screen or there is none.
@@ -53,9 +53,9 @@ impl QuillApp {
         true
     }
 
-    /// Switch to the `index`th account. `false` (the key goes on to the
-    /// focused field) when nothing switched: a box, viewer, active menu bar,
-    /// or the lock is up, there is no such account, or it is already on screen.
+    /// Switch to the `index`th account. `false` when nothing switched: a box,
+    /// viewer, active menu bar, or the lock is up, there is no such account,
+    /// or it is already on screen. The key is the shortcut's either way.
     pub(super) fn show_account_by_key(
         &mut self,
         index: usize,
@@ -65,7 +65,7 @@ impl QuillApp {
         if self.account_shortcut_blocked(window, cx) {
             return false;
         }
-        let Some(root) = safe_app_root() else {
+        let Some(root) = self.accounts_root() else {
             return false;
         };
         let on_screen = self
@@ -112,3 +112,9 @@ mod tests {
         assert_eq!(account_shortcut_target(&accounts, Some(&primary), 5), None);
     }
 }
+
+/// The keyboard after a switch, in the real window.
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "account_focus_tests.rs"]
+mod focus_tests;

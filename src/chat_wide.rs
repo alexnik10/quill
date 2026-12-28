@@ -24,7 +24,7 @@
 //! The composer is not affected.
 #![deny(clippy::indexing_slicing)]
 
-use crate::bubble_layout::{MSG_MARGIN, MSG_MAX_WIDTH, MSG_PHOTO_SKIP};
+use crate::bubble_layout::{MSG_MARGIN_LEFT, MSG_MAX_WIDTH, MSG_PHOTO_SKIP};
 use crate::telegram::envelope::ChatKind;
 
 /// `adaptiveChatWideWidth`: from this history width on the chat layout is
@@ -34,7 +34,7 @@ pub const ADAPTIVE_CHAT_WIDE_WIDTH: f32 = 880.;
 /// `HistoryView::WideChatWidth()`: `msgMaxWidth + 2 * msgPhotoSkip +
 /// 2 * msgMargin.left()`, the column the wide layout centres service
 /// messages and dates in.
-pub const WIDE_CHAT_WIDTH: f32 = (MSG_MAX_WIDTH + 2 * MSG_PHOTO_SKIP + 2 * MSG_MARGIN.left) as f32;
+pub const WIDE_CHAT_WIDTH: f32 = (MSG_MAX_WIDTH + 2 * MSG_PHOTO_SKIP + 2 * MSG_MARGIN_LEFT) as f32;
 
 /// `Window::Adaptive::ChatLayout`, from the history's width
 /// (`HistoryWidget::recountChatWidth`).
@@ -95,6 +95,9 @@ pub fn shows_sender_photo(kind: &ChatKind, outgoing: bool, wide: bool) -> bool {
 pub const MSG_SELECTION_CHECK_SIZE: f32 = 22.;
 pub const MSG_SELECTION_OFFSET: f32 = 34.;
 
+/// Before the selection check (`msgPadding.left`).
+const CHECK_GAP: f32 = 11.;
+
 /// Where the wide layout puts the selection check's column, from the
 /// history's left edge (`Message::draw`): right of the message's widest
 /// bubble and its photo, never past the history.
@@ -102,7 +105,7 @@ pub fn selection_right(bubble_width_limit: f32, history_width: f32) -> f32 {
     (bubble_width_limit
         + MSG_PHOTO_SKIP as f32
         + MSG_SELECTION_OFFSET
-        + crate::bubble_layout::MSG_PADDING.left as f32
+        + CHECK_GAP
         + MSG_SELECTION_CHECK_SIZE)
         .min(history_width)
 }

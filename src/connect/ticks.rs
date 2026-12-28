@@ -63,6 +63,8 @@ impl<S: JsonSender> ConnectDriver<S> {
         outcome.progress(self.active_stories_tick(now));
         outcome.progress(self.chat_list_tick(now));
         outcome.progress(self.reaction_notice_tick(now));
+        // The storage limits, for every account.
+        outcome.progress(self.storage_cleanup_tick(now));
         // Communities' full infos: their notification settings decide the
         // mute of chats that keep the default, in the background too.
         outcome.progress(self.sync_community_full_infos().unwrap_or(false));

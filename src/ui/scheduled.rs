@@ -8,13 +8,15 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::composer_sends::SendSlot;
+use super::composer_sends::{SendOnce, SendSlot};
 use super::danger_dark;
 use super::message_text::format_unix_date_time;
 use super::scheduled_box::ScheduledLoad;
 use super::shell::DialogKind;
 use super::shell::QuillShell;
 use super::wall_clock::WallClock;
+use crate::ui::message_media::upload_status;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::calendar::Matcher;
@@ -35,6 +37,7 @@ use quill::schedule::{
 use quill::telegram::envelope::{
     MessageSchedulingState, MessageSendState, ParsedMessage, effective_content,
 };
+use quill::upload_view::{file_upload_view, upload_file_id};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -93,12 +96,19 @@ pub(super) enum ScheduleTarget {
     RescheduleSelected,
     /// The share box's destinations (`forwardMessages` scheduling state).
     Share,
+    /// The poll box's poll, sent when the time is confirmed.
+    Poll,
 }
 
 impl ScheduleTarget {
     /// The time goes to the composer's next send.
     pub(super) fn is_composer(self) -> bool {
         matches!(self, Self::Composer | Self::ComposerThenSend { .. })
+    }
+
+    /// The picker is a step inside its box, not the popup over the composer.
+    pub(super) fn in_box(self) -> bool {
+        matches!(self, Self::Share | Self::Poll)
     }
 }
 
@@ -251,6 +261,20 @@ impl QuillApp {
             .is_some_and(|chat| session.chat_takes_send_when_online(chat))
     }
 
+    /// "Send when online" from the Send button's menu: what is in the
+    /// composer goes now, scheduled for when the other person is online.
+    pub(super) fn send_when_online(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The person may have hidden their last seen since the menu opened.
+        if !self.can_send_when_online() {
+            return;
+        }
+        let once = SendOnce {
+            when_online: true,
+            ..SendOnce::default()
+        };
+        self.submit_from_send_button(once, window, cx);
+    }
+
     /// Opens the picker above the composer at the target's current time
     /// (or ten minutes from now).
     pub(super) fn open_schedule_picker(
@@ -260,7 +284,9 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) {
         // The shortcut and the effects menu end here too.
-        if target.is_composer() && !self.open_chat_takes_scheduled() {
+        if (target.is_composer() || target == ScheduleTarget::Poll)
+            && !self.open_chat_takes_scheduled()
+        {
             return;
         }
         let now = WallClock::of(cx).now();
@@ -271,7 +297,9 @@ impl QuillApp {
                     _ => None,
                 }
             }
-            ScheduleTarget::Share | ScheduleTarget::RescheduleSelected => None,
+            ScheduleTarget::Share | ScheduleTarget::Poll | ScheduleTarget::RescheduleSelected => {
+                None
+            }
             ScheduleTarget::Reschedule(id) => self.session().and_then(|s| {
                 s.scheduled_in(s.open_chat_id()?)
                     .find(|m| m.id == id)
@@ -429,6 +457,15 @@ impl QuillApp {
                 }
                 self.resume_scheduled_dialog(cx);
             }
+            ScheduleTarget::Poll => {
+                let options = self
+                    .open_chat_id()
+                    .map(|chat| quill::composer::SendOptions {
+                        scheduling,
+                        ..self.send_options_to(chat)
+                    });
+                self.submit_poll_dialog_with(options, window, cx);
+            }
             ScheduleTarget::Share => {
                 self.submit_share(
                     quill::share_box::ShareSend::Scheduled(scheduling),
@@ -569,15 +606,18 @@ impl QuillApp {
             ScheduleKind::Schedule => tr(keys::SCHEDULED_MESSAGES),
         };
         Some(
-            Button::new("composer-scheduled")
-                .icon(gpui_kit::assets::IconName::CalendarClock)
-                .ghost()
-                .tooltip(title)
-                .accessibility_label(title)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.open_scheduled_dialog(cx);
-                }))
-                .into_any_element(),
+            crate::ui::chrome::bars::field_button(
+                Button::new("composer-scheduled"),
+                self.shape().composer_button(),
+            )
+            .icon(gpui_kit::assets::IconName::CalendarClock)
+            .ghost()
+            .tooltip(title)
+            .accessibility_label(title)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.open_scheduled_dialog(cx);
+            }))
+            .into_any_element(),
         )
     }
 
@@ -807,7 +847,8 @@ impl QuillApp {
             .flex_col()
             .gap_1()
             .max_h(px(360.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         if messages.is_empty() {
             list = list.child(
                 div()
@@ -820,6 +861,13 @@ impl QuillApp {
             let id = message.id;
             let preview = effective_content(&message.content, message.ephemeral.as_ref()).preview();
             let label = scheduled_message_label(&message, kind);
+            // A file still going up shows how far it is; Delete cancels it.
+            let uploading = (message.send_state == MessageSendState::Pending)
+                .then(|| upload_file_id(&message.content))
+                .flatten()
+                .zip(self.session())
+                .and_then(|(file, session)| file_upload_view(file, &session.media.files))
+                .map(upload_status);
             // M1: scheduled sends are the user's own — editing routes
             // through the same composer edit flow with `scheduled: true`
             // so `edit_snapshot` validates against the scheduled list.
@@ -908,7 +956,19 @@ impl QuillApp {
                                             .text_xs()
                                             .text_color(cx.theme().muted_foreground)
                                             .child(label),
-                                    ),
+                                    )
+                                    .children(uploading.map(|status| {
+                                        div()
+                                            .debug_selector(move || {
+                                                format!("scheduled-upload-{}", id.0)
+                                            })
+                                            .text_xs()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(format!(
+                                                "{} {status}",
+                                                tr(keys::Q_CHAT_UPLOADING)
+                                            ))
+                                    })),
                             ),
                     )
                     .child(actions),

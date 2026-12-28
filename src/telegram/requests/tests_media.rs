@@ -499,6 +499,7 @@ fn edit_message_media_wraps_each_replacement_kind() {
     use crate::composer::{EditMediaKind, EditMediaReplacement};
     let rep = |kind, spoiler| EditMediaReplacement {
         probe: crate::composer::ReplacementProbe::NotNeeded,
+        thumbnail: None,
         preview: None,
         converted: None,
         read_by: None,
@@ -549,6 +550,7 @@ fn edit_media_caption_position_and_spoiler_only_on_photo_video() {
     use crate::composer::{EditMediaKind, EditMediaReplacement};
     let rep = |kind| EditMediaReplacement {
         probe: crate::composer::ReplacementProbe::NotNeeded,
+        thumbnail: None,
         preview: None,
         converted: None,
         read_by: None,

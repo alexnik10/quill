@@ -299,5 +299,13 @@ pub(in crate::ui) fn longest_line_width(
     longest_with_extra(&lines, false, last_line_extra)
 }
 
+/// The exact width of one line of plain `text` in the theme's font.
+pub(in crate::ui) fn one_line_width(cx: &App, text: &str, font_size: Pixels) -> f32 {
+    let mut measurer = Measurer::new(cx, font_size);
+    text.chars()
+        .map(|c| measurer.advance(Face::default(), c))
+        .sum()
+}
+
 #[cfg(test)]
 mod tests;

@@ -11,14 +11,14 @@ use crate::state::{ForwardFlight, RequestPurpose, WindowEdge};
 use crate::telegram::envelope::ChatKind;
 use crate::telegram::requests::{
     AnimationSend, SendReply, StickerSend, VideoNoteSend, VideoNoteThumbnailSend, VideoSend,
-    VoiceNoteSend, compose_rich_message_with_ai, compose_text_with_ai, create_rich_message_with_ai,
-    delete_messages, edit_media_content, edit_message_caption, edit_message_media,
-    edit_message_scheduling_state, edit_message_text, fix_rich_message_with_ai, fix_text_with_ai,
-    forward_messages_to_topic, get_chat_scheduled_messages, get_full_rich_message,
-    input_message_document, input_message_photo, input_message_video, open_message_content,
-    recognize_speech, resend_messages, send_animation, send_document, send_local_animation,
-    send_message_album, send_photo, send_rich_message, send_sticker, send_text, send_video,
-    send_video_note, send_voice_note,
+    VoiceNoteSend, abort_edit_content, compose_rich_message_with_ai, compose_text_with_ai,
+    create_rich_message_with_ai, delete_messages, edit_media_content, edit_message_caption,
+    edit_message_media, edit_message_scheduling_state, edit_message_text, fix_rich_message_with_ai,
+    fix_text_with_ai, forward_messages_to_topic, get_chat_scheduled_messages,
+    get_full_rich_message, input_message_document, input_message_photo, input_message_video,
+    open_message_content, recognize_speech, resend_messages, send_animation, send_document,
+    send_local_animation, send_message_album, send_photo, send_rich_message, send_sticker,
+    send_text, send_video, send_video_note, send_voice_note,
 };
 use crate::voice::VoiceDraft;
 
@@ -427,17 +427,20 @@ impl<S: JsonSender> ConnectDriver<S> {
                         )
                     }
                     // A GIF keeps its caption as an animation.
-                    AttachmentKind::Video if att.extras.is_gif() => send_local_animation(
-                        extra,
-                        chat_id,
-                        topic_id,
-                        path,
-                        &media_options::local_animation(att, snapshot),
-                        caption,
-                        snapshot.caption_above_media,
-                        reply_to,
-                        is_secret,
-                    ),
+                    AttachmentKind::Video if att.extras.is_gif() => {
+                        let json = send_local_animation(
+                            extra,
+                            chat_id,
+                            topic_id,
+                            path,
+                            &media_options::local_animation(att, snapshot),
+                            caption,
+                            snapshot.caption_above_media,
+                            reply_to,
+                            is_secret,
+                        );
+                        self.with_animation_thumbnail_json(att, snapshot, json)
+                    }
                     AttachmentKind::Video => {
                         let probe = video_probe.ok_or_else(|| {
                             self.session.requests.take(extra);
@@ -460,7 +463,7 @@ impl<S: JsonSender> ConnectDriver<S> {
                             reply_to,
                             is_secret,
                         );
-                        self.with_video_options_json(chat_id, att, json)
+                        self.with_video_options_json(chat_id, att, snapshot, json)
                     }
                     AttachmentKind::VideoNote => {
                         let note = video_note.ok_or_else(|| {

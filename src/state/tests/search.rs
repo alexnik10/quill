@@ -1267,7 +1267,7 @@ fn the_in_chat_search_bar_is_replaced_whole_on_close_and_on_another_chat() {
     let (mut session, _sink) = session();
     let search = &mut session.search.chat_search;
     assert_eq!(search.status(), SearchStateView::Closed);
-    search.open_for(ChatId(1));
+    search.open_for(ChatId(1), crate::ids::TopicId::None);
     search.set_sender(Some(MessageSender::User { user_id: 5 }));
     search.set_media(crate::search_filters::SearchMediaKind::Files);
     search.set_from_picker(Some(FromPicker::default()));
@@ -1275,10 +1275,10 @@ fn the_in_chat_search_bar_is_replaced_whole_on_close_and_on_another_chat() {
     search.accept_hits(Vec::new(), 0, MessageId(0), false);
     assert_eq!(search.status(), SearchStateView::Empty);
     // The same chat again is not a new search.
-    search.open_for(ChatId(1));
+    search.open_for(ChatId(1), crate::ids::TopicId::None);
     assert_eq!(search.query(), "cats");
     // Another chat starts a fresh one.
-    search.open_for(ChatId(2));
+    search.open_for(ChatId(2), crate::ids::TopicId::None);
     assert_eq!(search.chat_id(), Some(ChatId(2)));
     assert_eq!(search.status(), SearchStateView::Idle);
     assert!(search.sender().is_none() && search.from_picker().is_none());

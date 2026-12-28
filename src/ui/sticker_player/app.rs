@@ -655,7 +655,7 @@ impl QuillApp {
         (emoji, icon)
     }
 
-    fn sidebar_emoji_images(
+    pub(in crate::ui) fn sidebar_emoji_images(
         &self,
         entities: &[quill::text::TextEntity],
         cx: &mut Context<QuillApp>,

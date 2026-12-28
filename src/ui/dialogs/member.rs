@@ -1,4 +1,6 @@
+use super::super::admin_state::TypingSearch;
 use super::super::app::QuillApp;
+use super::super::group_search::SearchBox;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::*;
 use quill::ids::ChatId;
@@ -44,6 +46,8 @@ pub struct MemberDialog {
     pub(crate) is_basic_group: bool,
     pub(crate) tab: MemberTab,
     pub(crate) search_input: Entity<TextareaState>,
+    /// Typing in `search_input` searches once it pauses.
+    pub(crate) typing: TypingSearch,
     /// The query the list was last asked for (Search, a tab change). The
     /// list shows that query's results while the field is edited, never
     /// "Loading" for a query nothing was sent for.
@@ -78,6 +82,7 @@ impl MemberDialog {
             chat_id,
             is_basic_group,
             tab: MemberTab::All,
+            typing: QuillApp::typing_search(&search_input, SearchBox::Members, window, cx),
             search_input,
             searched: String::new(),
             add_open: false,

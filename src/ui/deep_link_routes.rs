@@ -314,7 +314,9 @@ impl QuillApp {
                     self.begin_media_seek(chat_id, MessageId(*message_id), *seconds, cx);
                 }
                 if let Some(thread) = thread_id {
-                    self.open_thread_view(chat_id, MessageId(*thread), window, cx);
+                    let comment =
+                        (*message_id > 0 && message_id != thread).then_some(MessageId(*message_id));
+                    self.open_thread_view_at(chat_id, MessageId(*thread), comment, window, cx);
                 }
             }
             _ => {}

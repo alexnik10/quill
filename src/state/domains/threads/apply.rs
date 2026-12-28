@@ -33,11 +33,12 @@ impl Session {
                     self.apply_saved_tags(topic_id, tags, pending.map(|p| p.id));
                 }
             }
-            // Phase 5.1: `getForumTopics` response — cache the first page
-            // against the requesting chat.
+            // Phase 5.1: `getForumTopics` response — a page of the
+            // requesting chat's topics.
             ThreadsPayload::ForumTopics {
-                total_count: _,
+                total_count,
                 topics,
+                next,
             } => {
                 if pending.map(|p| p.purpose) == Some(RequestPurpose::GetForumTopics)
                     && let Some(chat_id) = pending.and_then(|p| p.chat_id)
@@ -52,18 +53,24 @@ impl Session {
                             topic,
                         );
                     }
-                    self.threads
-                        .forum_topics
-                        .answered(chat_id.0, pending.map(|p| p.id), topics);
+                    self.threads.forum_topics.answered(
+                        chat_id.0,
+                        pending.map(|p| p.id),
+                        ForumTopicsPage {
+                            topics,
+                            total: total_count,
+                            next,
+                        },
+                    );
                 }
             }
             // Slice G2: `createForumTopic` answers `forumTopicInfo` —
             // drop the cached topic list so the UI refetches it.
             ThreadsPayload::ForumTopic { chat_id, info } => match pending.map(|p| p.purpose) {
                 Some(RequestPurpose::CreateForumTopic) => {
-                    // The chat list's row asks for the list again: it
-                    // would read "Loading..." for good otherwise.
-                    self.threads.forum_topics.remove(&chat_id);
+                    // The driver asks for the list again; what is held
+                    // stays on screen until it answers.
+                    self.threads.forum_topics.outdate(chat_id);
                 }
                 // The new thread joins the tabs now, so the view can open
                 // it before any refetch.

@@ -152,6 +152,7 @@ fn help_comes_from_the_registry() {
         "describe",
         "guide",
         "install-skill",
+        "check-style",
         "connect",
         "setup-prompt",
     ] {

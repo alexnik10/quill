@@ -371,7 +371,12 @@ impl QuillApp {
                         cx.notify();
                     })),
             )
-            .child(div().text_sm().child(tr(keys::EXPORT_OPTION_ONLY_MY)));
+            .child(
+                div()
+                    .min_w_0()
+                    .text_sm()
+                    .child(tr(keys::EXPORT_OPTION_ONLY_MY)),
+            );
         let folder = div()
             .flex()
             .items_center()

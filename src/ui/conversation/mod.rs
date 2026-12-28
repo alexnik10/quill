@@ -8,6 +8,7 @@ use super::history::{album_history_row, history_skeleton, session_history_row};
 use super::history_state::ReportedVisible;
 use super::synthetic::BubbleLook;
 use super::*;
+use crate::ui::chrome::bars::{bar_button, header_height};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::Textarea;
@@ -275,6 +276,12 @@ impl QuillApp {
         };
         let identity = self.conversation_identity(
             header_view::HeaderIdentity {
+                photo: actions
+                    .filter(|_| thread_header.is_none() && saved_header.is_none())
+                    .and_then(|(chat_id, _, _, _)| {
+                        let chat_id = self.direct_messages_channel().unwrap_or(chat_id);
+                        self.header_photo(chat_id, &title_text)
+                    }),
                 title: title_text,
                 verify_icon,
                 badges,
@@ -283,16 +290,19 @@ impl QuillApp {
                 status_accent,
                 status_indicator,
                 info_target,
+                connection: self.header_connection(),
             },
             cx,
         );
         let can_call = private_user.is_some_and(|user_id| {
             session.is_some_and(|s| Self::can_start_secret_chat_with(s, user_id))
         });
+        let sizes = self.shape().header_sizes();
         let header = div()
             .id("conversation-header")
-            .px(px(self.density().header_inset_x))
-            .py(px(self.density().header_inset_y))
+            .debug_selector(|| "conversation-header".into())
+            .px(px(sizes.side))
+            .map(|this| header_height(this, &sizes))
             .map(|this| self.header_frame(this, cx))
             .flex()
             .items_center()
@@ -306,20 +316,25 @@ impl QuillApp {
                     .items_center()
                     .gap_1()
                     .min_w_0()
-                    .children(self.sidebar_toggle_button(cx))
+                    .children(
+                        self.sidebar_toggle_button(cx)
+                            .map(|button| bar_button(button, sizes.button)),
+                    )
                     .when(thread_header.is_some(), |this| {
-                        this.child(self.thread_back_button(cx))
+                        this.child(bar_button(self.thread_back_button(cx), sizes.button))
                     })
                     .when(saved_header.is_some(), |this| {
-                        this.child(self.saved_back_button(cx))
+                        this.child(bar_button(self.saved_back_button(cx), sizes.button))
                     })
                     .when(thread_header.is_none() && saved_header.is_none(), |this| {
                         this.children(
                             self.direct_messages_back_button(cx)
-                                .map(IntoElement::into_any_element)
+                                .map(|button| bar_button(button, sizes.button).into_any_element())
                                 .or_else(|| self.newsfeed_return_button(cx))
                                 .or_else(|| {
-                                    self.chat_back_button(cx).map(IntoElement::into_any_element)
+                                    self.chat_back_button(cx).map(|button| {
+                                        bar_button(button, sizes.button).into_any_element()
+                                    })
                                 }),
                         )
                     })
@@ -396,7 +411,7 @@ fn unread_divider(
     wide: bool,
     a11y_focused: bool,
     probe: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
-    metrics: &quill::layout_style::ChromeMetrics,
+    metrics: &quill::style::Shape,
     cx: &App,
 ) -> impl IntoElement {
     let text = tr(keys::UNREAD_BAR_SOME);
@@ -423,7 +438,7 @@ fn unread_divider(
     super::chrome::history_parts::unread_mark(
         row,
         text.into(),
-        |label| super::chat_wide_ui::wide_column(wide, label),
+        |label| super::chat_wide_ui::wide_column(wide, metrics.message_side_margin, label),
         ink,
         metrics,
     )
@@ -592,6 +607,11 @@ mod bottom_align_tests;
 #[path = "thread_root_jump_tests.rs"]
 mod thread_root_jump_tests;
 
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+#[path = "thread_open_tests.rs"]
+mod thread_open_tests;
+
 impl QuillApp {
     /// A note in place of a topic's history: Classic's placeholder, or a
     /// service bubble over cards (`chrome::history_parts::pane_note`).
@@ -607,13 +627,13 @@ impl QuillApp {
             pill: super::chat_palette::service_bg(theme.secondary),
             text: theme.secondary_foreground,
         };
-        let metrics = self.chrome_metrics();
+        let metrics = self.shape();
         super::chrome::history_parts::pane_note(
             || crate::ui::app::pane_placeholder(title, body, cx).into_any_element(),
             title.into(),
             body.into(),
             &ink,
-            metrics,
+            &metrics,
         )
     }
 }

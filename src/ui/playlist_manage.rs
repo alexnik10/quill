@@ -437,7 +437,7 @@ impl QuillApp {
                 div()
                     .h(px(1.))
                     .mx_3()
-                    .my_1()
+                    .my(px(self.menu_look().sizes.divider_gap))
                     .bg(border())
                     .into_any_element(),
             );
@@ -525,9 +525,7 @@ impl QuillApp {
             .flex()
             .flex_col()
             .min_w(px(200.))
-            .px_1()
-            .py_1()
-            .menu_surface(self.look(), cx)
+            .menu_panel(self.menu_look(), cx)
             .children(rows);
         DismissLayer::menu(
             "playlist-menu-overlay",

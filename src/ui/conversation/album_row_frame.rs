@@ -26,13 +26,9 @@ impl QuillApp {
         look: &BubbleLook,
         cx: &App,
     ) -> f32 {
-        let limit = crate::ui::history::bubble_width::message_width_limit(
-            cx,
-            &message.content,
-            look.font,
-            look.plain,
-        )
-        .map_or(quill::bubble_layout::MSG_MAX_WIDTH as f32, f32::from);
+        let limit =
+            crate::ui::history::bubble_width::message_width_limit(cx, &message.content, look)
+                .map_or(quill::bubble_layout::MSG_MAX_WIDTH as f32, f32::from);
         let width = self
             .history
             .viewport

@@ -12,6 +12,7 @@ pub(super) fn pin_drag_row(
     dy: f32,
     lift: f32,
     height: Pixels,
+    corners: Pixels,
     cx: &App,
 ) -> AnyElement {
     if lift <= 0. {
@@ -29,7 +30,7 @@ pub(super) fn pin_drag_row(
     let slot = div()
         .absolute()
         .inset_0()
-        .rounded_md()
+        .rounded(corners)
         .border_1()
         .border_dashed()
         .border_color(theme.primary.opacity(0.6 * lift))
@@ -47,7 +48,7 @@ pub(super) fn pin_drag_row(
         .right_0()
         .top(px(dy))
         .h(height)
-        .rounded_md()
+        .rounded(corners)
         .border_1()
         .border_color(theme.border.opacity(lift))
         .bg(theme.sidebar)

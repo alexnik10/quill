@@ -24,7 +24,6 @@
 "qll_people_admin_actions_need_a_live" = "Для действий администратора нужно подключение (демо)";
 "qll_people_admin_demoted" = "Администратор разжалован";
 "qll_people_admin_rights_updated" = "Права администратора обновлены";
-"qll_people_administrators" = "Администраторы";
 "qll_people_administrators_need_a_live_connection" = "Для администраторов нужно подключение (демо)";
 "qll_people_aggressive_anti_spam" = "Агрессивный антиспам";
 "qll_people_all" = "Все";
@@ -363,7 +362,6 @@
 "qll_people_photo_update_requested" = "Запрос на обновление фото отправлен.";
 "qll_people_pick_a_chat_for_the" = "Выберите чат для сообщества";
 "qll_people_pick_a_date_and_time" = "Выберите дату и время";
-"qll_people_pick_at_least_one_contact" = "Выберите хотя бы один контакт для добавления";
 "qll_people_pinned_2" = " · закреплено";
 "qll_people_pinning_needs_a_live_connection" = "Для закрепления нужно подключение (демо)";
 "qll_people_posting_as" = "Публикация от имени {title}.";

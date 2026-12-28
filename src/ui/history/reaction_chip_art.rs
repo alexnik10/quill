@@ -198,6 +198,62 @@ pub(super) fn burst(name: String, view: StickerView, playing: Option<Playing>) -
 }
 
 impl QuillApp {
+    /// A Saved Messages tag's reaction, as the chip under a message rests:
+    /// the first frame of `center_animation`, or of `select_animation` at
+    /// half its side (tdesktop `Reactions::resolveReactionImageFor`, which
+    /// `SearchTags` draws). The emoji stands in until then.
+    pub(in crate::ui) fn saved_tag_picture(
+        &self,
+        emoji: &str,
+        cx: &mut Context<QuillApp>,
+    ) -> AnyElement {
+        let art = self
+            .session()
+            .and_then(|s| s.stickers.reaction_art.stickers(emoji));
+        if art.is_none() {
+            self.ask_for_reaction_art(emoji, cx);
+        }
+        let picture = art
+            .and_then(|stickers| {
+                let center = stickers.center.as_ref().map(|item| (item, CENTER_SIDE));
+                center
+                    .or_else(|| stickers.select.as_ref().map(|item| (item, SELECT_SIDE)))
+                    .map(|(item, side)| (item.file_id, item.format, side))
+            })
+            .and_then(|(file, format, side)| {
+                let head = HeadId::of(Part::Chrome, ("saved-tag", emoji));
+                let ask = ViewAsk::sticker(file, format, head, FIRST_FRAME, side);
+                Some((self.reaction_still(ask, cx)?, side))
+            });
+        let kind = if picture.is_some() { "still" } else { "glyph" };
+        let selector = format!("saved-tag-picture-{kind}-{emoji}");
+        let cell = div()
+            .debug_selector(move || selector)
+            .flex_none()
+            .relative()
+            .size(px(GLYPH_BOX))
+            .flex()
+            .items_center()
+            .justify_center();
+        match picture {
+            Some((picture, side)) => {
+                let inset = px((GLYPH_BOX - side) / 2.);
+                cell.child(
+                    img(ImageSource::Render(picture))
+                        .absolute()
+                        .top(inset)
+                        .left(inset)
+                        .size(px(side)),
+                )
+            }
+            None => cell.child(
+                crate::ui::reaction_picture::color_emoji(div())
+                    .child(crate::ui::reactions::emoji_presentation(emoji)),
+            ),
+        }
+        .into_any_element()
+    }
+
     pub(in crate::ui) fn reaction_chip_art(
         &self,
         message: &HistoryMessage,

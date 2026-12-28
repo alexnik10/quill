@@ -129,7 +129,7 @@ impl QuillApp {
                 } else if !text.trim().is_empty()
                     || !self.pending_attachments().is_empty()
                     || self.forward_bar_here()
-                    || self.editing_caption()
+                    || self.chat_ui.is_editing()
                 {
                     let markup = self.composer_markup(cx);
                     self.submit_composer(

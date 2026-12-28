@@ -10,6 +10,7 @@ use super::premium_ui::sticker_tile;
 use super::pressable::{PressableDiv, action_row};
 use super::scroll_load::watch_scroll;
 use super::shared_media_grid_state::PageKey;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{A11yDisabledExt, Scrollbar, ScrollbarAxis};
@@ -174,7 +175,7 @@ impl QuillApp {
             .id(("shared-media-items", tab.index() as u64))
             .flex_1()
             .overflow_y_scroll()
-            .when_some(scroll, |body, scroll| body.track_scroll(scroll))
+            .scrollbar_maybe(scroll)
             .flex()
             .flex_wrap()
             .content_start()
@@ -389,6 +390,7 @@ impl QuillApp {
             .id("playlist-tracks")
             .flex_1()
             .overflow_y_scroll()
+            .with_scrollbar()
             .py_1();
         if let Some(playlist) = playlist {
             for (index, track) in playlist.tracks().iter().enumerate() {

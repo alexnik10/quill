@@ -221,3 +221,49 @@ fn a_goal_for_another_thread_ends_without_scrolling(cx: &mut TestAppContext) {
         .update(&mut sim.vcx, |app, _| app.history.aim.goal().is_some());
     assert!(!pending, "the goal ended");
 }
+
+impl Sim {
+    fn drawn(&mut self, selector: &'static str) -> bool {
+        self.frames();
+        self.vcx.debug_bounds(selector).is_some()
+    }
+
+    fn has(&mut self, id: &'static str) -> bool {
+        self.frames();
+        self.vcx.update(|window, _| window.try_find(id).is_some())
+    }
+}
+
+/// tdesktop draws "Original post" only while the post is off screen
+/// (`ChatWidget::updatePinnedVisibility`).
+#[gpui_kit::test]
+fn the_original_post_bar_shows_only_while_the_post_is_off_screen(cx: &mut TestAppContext) {
+    let mut sim = Sim::new(cx);
+    assert!(sim.drawn("thread-root-bar"), "not loaded yet");
+    sim.page(ROOT..=530);
+    assert!(sim.drawn("thread-root-bar"), "far above the view");
+    sim.app
+        .update(&mut sim.vcx, |app, cx| app.jump_to_thread_root(cx));
+    sim.frames();
+    assert!(!sim.drawn("thread-root-bar"), "the post is on screen");
+    assert!(sim.has("thread-info-toggle"), "thread info stays in reach");
+    sim.wheel(-20_000.);
+    assert!(sim.drawn("thread-root-bar"), "scrolled past it again");
+}
+
+/// Telegram Desktop shows no pinned-message bar over a comment thread
+/// (`subscribeToPinnedMessages` only for a chat or a forum topic).
+#[gpui_kit::test]
+fn a_comment_thread_has_no_pinned_bar(cx: &mut TestAppContext) {
+    let mut sim = Sim::new(cx);
+    let pinned = reply(540).replace(
+        r#""is_outgoing":false"#,
+        r#""is_outgoing":false,"is_pinned":true"#,
+    );
+    sim.apply(&[format!(
+        r#"{{"@type":"updateNewMessage","message":{pinned}}}"#
+    )]);
+    let pins = sim.session(|s| s.pinned_list(DISCUSSION).len());
+    assert_eq!(pins, 1, "the group has a pinned message");
+    assert!(!sim.has("pinned-bar-close"));
+}

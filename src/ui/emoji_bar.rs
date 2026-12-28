@@ -307,7 +307,7 @@ impl QuillApp {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(menu_row_radius(self.look(), cx))
+            .rounded(menu_row_radius(self.menu_look(), cx))
             .text_size(px(22.))
             .role(gpui_kit::Role::ListBoxOption)
             .aria_label(if item.name.is_empty() {
@@ -347,7 +347,7 @@ impl QuillApp {
             .flex()
             .items_center()
             .justify_center()
-            .rounded(menu_row_radius(self.look(), cx))
+            .rounded(menu_row_radius(self.menu_look(), cx))
             .cursor_pointer()
             .role(gpui_kit::Role::Button)
             .aria_label(label)
@@ -462,7 +462,7 @@ impl QuillApp {
             .gap_1()
             .p_1()
             .w_full()
-            .rounded(menu_radius(self.look(), cx))
+            .rounded(menu_radius(self.menu_look(), cx))
             .border_1()
             .glass_or(GlassRole::Panel, cx, |this| {
                 this.border_color(theme.border)

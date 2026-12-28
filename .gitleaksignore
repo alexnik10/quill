@@ -2,3 +2,7 @@
 # test fixture, flagged as generic-api-key. The line was renamed in a later commit;
 # this pins the earlier commit so the PR scan passes without rewriting history.
 0f0e2a31b42233aa1b7e443e5f15407d82b8b4b8:src/invite_link_form/tests.rs:generic-api-key:258
+# Reviewed false positive: the virtual key range VK_NUMPAD0..VK_NUMPAD9 in a
+# test loop, flagged as generic-api-key for its variable name `vkey`. The line
+# was renamed in a later commit; this pins the earlier commit, as above.
+72f0a0b1a6622d9952353ebae3ea6404782bb31f:third_party/gpui-platform-windows/src/events.rs:generic-api-key:2214

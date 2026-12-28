@@ -252,7 +252,7 @@ impl Session {
         {
             return;
         }
-        self.remember_files(&message.files);
+        self.remember_message_files(&message.files);
         self.messages.composer_reply_fetch.insert(
             (chat_id.0, message_id.0),
             ComposerReplyFetch::Loaded(Box::new(history_message(message, false))),

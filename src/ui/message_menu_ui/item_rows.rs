@@ -207,7 +207,7 @@ impl QuillApp {
                 }
             };
             if let Some(name) = name {
-                rows.push(menu_separator(6));
+                rows.push(menu_separator(self.menu_look(), 6));
                 rows.push(menu_row(
                     7,
                     IconName::User,
@@ -227,6 +227,7 @@ impl QuillApp {
                     let now = quill::local_time::civil_local(quill::local_time::now_unix());
                     let date = quill::local_time::civil_local(i64::from(option.addition_date));
                     rows.push(info_row(
+                        self.menu_look(),
                         8,
                         "menu-option-added-date",
                         None,
@@ -308,6 +309,7 @@ impl QuillApp {
             .filter(|a| a.chat_id == chat_id && a.message_id == message_id)?;
         match &audience.author {
             Audience::Loading { .. } => Some(info_row(
+                self.menu_look(),
                 order::SENT + 2,
                 "menu-author-loading",
                 Some(IconName::User),

@@ -65,6 +65,9 @@ pub struct PreparedFile {
     pub note: Option<PreparedNote>,
     /// A video sent alone as a GIF.
     pub animation: Option<AnimationSize>,
+    /// The picture that goes with a video or GIF (`inputThumbnail`). `None`
+    /// when no frame could be decoded: the message goes without one.
+    pub thumbnail: Option<VideoNoteThumbnail>,
 }
 
 /// The prepared files of one snapshot, by the path the user picked.
@@ -134,6 +137,22 @@ impl PreparedMedia {
     }
 }
 
+/// A GIF's size and length: from `external` (`ffprobe`), else from the
+/// shipped decoder, so a machine without the tool still sends them.
+fn animation_size(
+    path: &Path,
+    external: impl FnOnce(&Path) -> Option<VideoProbe>,
+) -> AnimationSize {
+    external(path)
+        .or_else(|| crate::video::probe_with_decoder(path, false))
+        .map(|probe| AnimationSize {
+            duration: probe.duration,
+            width: probe.width,
+            height: probe.height,
+        })
+        .unwrap_or_default()
+}
+
 fn prepare_file(
     attachment: &ComposerAttachment,
     media: MediaSendOptions,
@@ -146,20 +165,19 @@ fn prepare_file(
                 Some(send_path_scaled(attachment, media)?.ok_or(PrepareError::Unreadable)?);
         }
         AttachmentKind::Video if alone && attachment.extras.is_gif() => {
-            file.animation = Some(
-                crate::video::probe_with_ffprobe(&attachment.path, false)
-                    .map(|probe| AnimationSize {
-                        duration: probe.duration,
-                        width: probe.width,
-                        height: probe.height,
-                    })
-                    .unwrap_or_default(),
-            );
+            file.animation = Some(animation_size(&attachment.path, |path| {
+                crate::video::probe_with_ffprobe(path, false)
+            }));
+            file.thumbnail = crate::video::write_video_thumbnail(&attachment.path, 0);
         }
         AttachmentKind::Video => {
             file.video = Some(
                 crate::video::probe_local_video(&attachment.path)
                     .map_err(|_| PrepareError::Video)?,
+            );
+            file.thumbnail = crate::video::write_video_thumbnail(
+                &attachment.path,
+                attachment.extras.start_timestamp(),
             );
         }
         AttachmentKind::VideoNote => {
@@ -267,6 +285,20 @@ mod tests {
         assert_eq!(
             PreparedMedia::prepare(&snap, started),
             Err(PrepareError::TimedOut)
+        );
+    }
+
+    #[test]
+    fn a_gif_is_measured_without_ffprobe() {
+        if !crate::video_decode::available() {
+            return;
+        }
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip-h264-aac.mp4");
+        // As on a machine with no `ffprobe`.
+        let size = animation_size(&clip, |_| None);
+        assert!(
+            size.width > 0 && size.height > 0 && size.duration > 0,
+            "{size:?}"
         );
     }
 

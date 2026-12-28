@@ -4,13 +4,33 @@
 //! as a stuck focus ring.
 #![deny(clippy::indexing_slicing)]
 
+use crate::ui::app::QuillApp;
+use crate::ui::chrome::list_parts;
 use crate::ui::chrome::menu_shape::menu_shape_in;
 use crate::ui::glass::{GlassRole, GlassSurface as _};
+use crate::ui::pressable::{PRESSED, ripple};
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::popover_shape::concentric_radius;
 use gpui_kit::*;
 use quill::layout_style::Look;
+use quill::style::{Corner, MenuSizes};
+
+/// What a window's menus are drawn in: its look, and its style's sizes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MenuLook {
+    pub(crate) look: Look,
+    pub(crate) sizes: MenuSizes,
+}
+
+impl QuillApp {
+    pub(crate) fn menu_look(&self) -> MenuLook {
+        MenuLook {
+            look: self.look(),
+            sizes: self.shape().menu_sizes(),
+        }
+    }
+}
 
 pub(crate) trait MenuSurface: Styled + Sized {
     /// Rounded popover surface with the theme's border and a shadow, or
@@ -18,15 +38,15 @@ pub(crate) trait MenuSurface: Styled + Sized {
     /// clear hairline where the border was, so rows sit where they do on
     /// the solid surface.
     ///
-    /// In Floating it takes Web K's shape instead (`chrome::menu_shape`):
-    /// the corner radius and shadow, rows clipped to the corners.
-    fn menu_surface(self, look: Look, cx: &App) -> Self {
+    /// In Floating it takes Web K's shape (`chrome::menu_shape`): the shadow
+    /// and rows clipped to the corners. The corners are the style's.
+    fn menu_surface(self, menu: MenuLook, cx: &App) -> Self {
         let theme = cx.theme();
-        let shape = menu_shape_in(look, cx);
-        let this = match &shape {
-            Some(shape) => self.rounded(shape.radius).clip_rounded(),
-            None => self.rounded(menu_radius(look, cx)),
-        };
+        let shape = menu_shape_in(menu.look, cx);
+        // Rows whose corners do not fit the menu's are cut by them.
+        let clips = shape.is_some() || menu.sizes.row_corner != Corner::Auto;
+        let this = self.rounded(menu_radius(menu, cx));
+        let this = if clips { this.clip_rounded() } else { this };
         this.border_1()
             .text_color(theme.popover_foreground)
             .glass_or(GlassRole::Menu, cx, |this| match shape {
@@ -40,38 +60,76 @@ pub(crate) trait MenuSurface: Styled + Sized {
                     .shadow_lg(),
             })
     }
+
+    /// A panel of menu rows: the surface with the space around its rows.
+    fn menu_panel(self, menu: MenuLook, cx: &App) -> Self {
+        self.px(px(menu.sizes.side))
+            .py(px(menu.sizes.vertical))
+            .menu_surface(menu, cx)
+    }
 }
 
 impl<E: Styled> MenuSurface for E {}
 
-/// The corner radius of a menu in a window with this look: Web K's in
-/// Floating, the theme's in Classic.
-pub(crate) fn menu_radius(look: Look, cx: &App) -> Pixels {
-    menu_shape_in(look, cx).map_or(cx.theme().radius, |shape| shape.radius)
-}
-
-/// The corner radius of a row in a menu: concentric with the menu's
-/// corners, `PANEL_INSET` inside them.
-pub(crate) fn menu_row_radius(look: Look, cx: &App) -> Pixels {
-    concentric_radius(menu_radius(look, cx), px(PANEL_INSET))
-}
-
-pub(super) trait MenuRowCorners: Styled + Sized {
-    /// A menu row's corners, concentric with the menu drawing it (the
-    /// window notes its look before any row draws).
-    fn menu_row_corners(
-        self,
-        items: &crate::ui::context_menu_keys::ContextMenuItems,
-        cx: &App,
-    ) -> Self {
-        match items.look() {
-            Some(look) => self.rounded(menu_row_radius(look, cx)),
-            None => self,
-        }
+/// The corner radius of a menu (`menu.corner`).
+pub(crate) fn menu_radius(menu: MenuLook, cx: &App) -> Pixels {
+    match menu.sizes.corner {
+        Corner::Round => px(ROUND_MENU),
+        corner => list_parts::corner(corner, cx.theme()),
     }
 }
 
-impl<E: Styled> MenuRowCorners for E {}
+/// `round` for a menu, which has no one height to be half of.
+const ROUND_MENU: f32 = 24.;
+
+/// The corner radius of a row in a menu (`menu.row.corner`): its own, or
+/// concentric with the menu's corners inside them.
+pub(crate) fn menu_row_radius(menu: MenuLook, cx: &App) -> Pixels {
+    match menu.sizes.row_corner {
+        Corner::Auto => {
+            let (side, vertical) = menu.sizes.inset();
+            concentric_radius(menu_radius(menu, cx), px(side.min(vertical)))
+        }
+        corner => list_parts::corner(corner, cx.theme()),
+    }
+}
+
+pub(crate) trait MenuRowShape: Styled + Sized {
+    /// The box of a menu row: its height, corners and text, the icon and the
+    /// text at the style's places. Its first child is an icon of 16.
+    fn menu_row_shape(self, menu: MenuLook, cx: &App) -> Self {
+        let sizes = menu.sizes;
+        let row = self
+            .flex()
+            .items_center()
+            .gap(px(sizes.row_gap()))
+            .menu_row_paddings(menu)
+            .rounded(menu_row_radius(menu, cx))
+            .text_size(px(sizes.text));
+        match sizes.row_height {
+            Some(height) => row.min_h(px(height)),
+            None => row,
+        }
+    }
+
+    /// [`Self::menu_row_shape`] for rows whose fill has the small corner of 6
+    /// where the style names none.
+    fn small_menu_row(self, menu: MenuLook, cx: &App) -> Self {
+        let row = self.menu_row_shape(menu, cx);
+        match menu.sizes.row_corner {
+            Corner::Auto => row.rounded_md(),
+            _ => row,
+        }
+    }
+
+    /// The paddings of a menu row, for a line that is not a row to click.
+    fn menu_row_paddings(self, menu: MenuLook) -> Self {
+        self.px(px(menu.sizes.row_side()))
+            .py(px(menu.sizes.row_vertical()))
+    }
+}
+
+impl<E: Styled> MenuRowShape for E {}
 
 pub(crate) trait RowHighlight: InteractiveElement + Styled + Sized {
     /// The row is lit (keyboard or selection): a glass highlight while
@@ -84,11 +142,16 @@ pub(crate) trait RowHighlight: InteractiveElement + Styled + Sized {
     }
 
     /// The pointer lights the row: a glass highlight while glass effects
-    /// are on, `fill` otherwise.
-    fn hover_highlight(self, fill: Hsla, cx: &App) -> Self {
+    /// are on, `fill` otherwise. A press shows what the style has for it.
+    fn hover_highlight(self, fill: Hsla, cx: &App) -> Self
+    where
+        Self: StatefulInteractiveElement,
+    {
+        let theme = cx.theme();
+        let this = ripple(self, theme, theme.foreground.opacity(PRESSED));
         match crate::ui::glass::lens(GlassRole::Highlight, cx) {
-            Some(lens) => self.hover(move |style| style.backdrop_glass(Some(lens))),
-            None => self.hover(move |style| style.bg(fill)),
+            Some(lens) => this.hover(move |style| style.backdrop_glass(Some(lens))),
+            None => this.hover(move |style| style.bg(fill)),
         }
     }
 }
@@ -97,11 +160,6 @@ impl<E: InteractiveElement + Styled> RowHighlight for E {}
 
 /// Width of a context menu panel and of the submenu beside it.
 pub(crate) const MENU_WIDTH: f32 = 240.;
-/// A menu panel's inner padding, which a submenu's top rows level with.
-pub(crate) const PANEL_PADDING: f32 = 4.;
-/// From a menu panel's outer edge to its rows: the hairline border and the
-/// padding.
-const PANEL_INSET: f32 = PANEL_PADDING + 1.;
 /// A submenu draws over its parent menu, which is not deferred.
 const SUBMENU_PRIORITY: usize = 1;
 
@@ -123,20 +181,18 @@ pub(crate) fn submenu_panel(
     rows: Vec<AnyElement>,
     on_bounds: impl FnOnce(Bounds<Pixels>) + 'static,
     on_pointer: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,
-    look: Look,
+    menu: MenuLook,
     cx: &App,
 ) -> AnyElement {
     // The parent menu's outer left and right edges, relative to the row,
-    // which sits `PANEL_INSET` inside them.
-    let parent_menu = Bounds::new(
-        point(px(-PANEL_INSET), px(0.)),
-        size(px(MENU_WIDTH), px(0.)),
-    );
+    // which sits this far inside them.
+    let (side, vertical) = menu.sizes.inset();
+    let parent_menu = Bounds::new(point(px(-side), px(0.)), size(px(MENU_WIDTH), px(0.)));
     let panel = anchored()
         .position_mode(AnchoredPositionMode::Local)
         .attach(parent_menu, Anchor::TopRight)
         .anchor(Anchor::TopLeft)
-        .offset(point(px(0.), px(-PANEL_INSET)))
+        .offset(point(px(0.), px(-vertical)))
         .snap_to_window_with_margin(px(8.))
         .child(
             div()
@@ -146,8 +202,7 @@ pub(crate) fn submenu_panel(
                 .flex()
                 .flex_col()
                 .w(px(MENU_WIDTH))
-                .p_1()
-                .menu_surface(look, cx)
+                .menu_panel(menu, cx)
                 .on_mouse_move(on_pointer)
                 .children(rows)
                 .on_prepaint(move |bounds, _, _| on_bounds(bounds)),

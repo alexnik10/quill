@@ -13,6 +13,7 @@ use super::shell::{DialogKind, QuillShell};
 use super::*;
 use crate::ui::dismiss_layer::DismissLayer;
 use crate::ui::menu_surface::MenuSurface;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use crate::ui::user_error::user_error_for;
 use gpui_kit::assets::IconName;
@@ -257,9 +258,7 @@ impl QuillApp {
             .flex()
             .flex_col()
             .min_w(px(200.))
-            .px_1()
-            .py_1()
-            .menu_surface(self.look(), cx)
+            .menu_panel(self.menu_look(), cx)
             .children(rows);
         DismissLayer::menu(
             "folder-tab-menu-overlay",
@@ -580,7 +579,8 @@ impl QuillApp {
                 .flex_col()
                 .gap_1()
                 .max_h(px(240.))
-                .overflow_y_scroll();
+                .overflow_y_scroll()
+                .with_scrollbar();
             for chat_id in chats {
                 let checked = state.selected.contains(&chat_id);
                 list = list.child(

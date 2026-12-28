@@ -7,7 +7,8 @@ use crate::composer::{
     session_allows_cover, session_allows_paid_media,
 };
 use crate::telegram::requests::{
-    LocalAnimation, PaidMediaItem, input_message_paid_media, send_paid_media, with_video_options,
+    LocalAnimation, PaidMediaItem, input_message_paid_media, send_paid_media, with_thumbnail,
+    with_video_options,
 };
 use crate::video::VideoProbe;
 
@@ -65,6 +66,22 @@ pub(super) fn video_note(
     })
 }
 
+/// The picture made in the background for this file, on `content`.
+pub(super) fn with_prepared_thumbnail(
+    content: serde_json::Value,
+    media: &str,
+    attachment: &ComposerAttachment,
+    snapshot: &ComposerSnapshot,
+) -> serde_json::Value {
+    match snapshot
+        .prepared_file(&attachment.path)
+        .and_then(|file| file.thumbnail.as_ref())
+    {
+        Some(thumbnail) => with_thumbnail(content, media, thumbnail),
+        None => content,
+    }
+}
+
 /// The cover picked for a video, when the chat takes covers.
 fn cover_path(
     session: &crate::state::Session,
@@ -107,19 +124,22 @@ pub(super) fn local_animation(
 }
 
 impl<S: JsonSender> ConnectDriver<S> {
-    /// Put the video's cover and start frame on a built `inputMessageVideo`.
+    /// Put the video's picture, cover and start frame on a built
+    /// `inputMessageVideo`.
     pub(super) fn with_attachment_video_options(
         &self,
         chat_id: ChatId,
         attachment: &ComposerAttachment,
+        snapshot: &ComposerSnapshot,
         content: serde_json::Value,
     ) -> serde_json::Value {
         let cover = cover_path(&self.session, chat_id, attachment);
-        with_video_options(
+        let content = with_video_options(
             content,
             cover.as_deref(),
             attachment.extras.start_timestamp(),
-        )
+        );
+        with_prepared_thumbnail(content, "video", attachment, snapshot)
     }
 
     /// [`Self::with_attachment_video_options`] for a built `sendMessage`.
@@ -127,6 +147,7 @@ impl<S: JsonSender> ConnectDriver<S> {
         &self,
         chat_id: ChatId,
         attachment: &ComposerAttachment,
+        snapshot: &ComposerSnapshot,
         json: String,
     ) -> String {
         match serde_json::from_str::<serde_json::Value>(&json) {
@@ -135,7 +156,29 @@ impl<S: JsonSender> ConnectDriver<S> {
                     .get_mut("input_message_content")
                     .map(serde_json::Value::take)
                     .unwrap_or_default();
-                let content = self.with_attachment_video_options(chat_id, attachment, content);
+                let content =
+                    self.with_attachment_video_options(chat_id, attachment, snapshot, content);
+                crate::json_access::set(&mut value, "input_message_content", content);
+                value.to_string()
+            }
+            Err(_) => json,
+        }
+    }
+
+    /// The GIF's picture on a built `sendMessage`.
+    pub(super) fn with_animation_thumbnail_json(
+        &self,
+        attachment: &ComposerAttachment,
+        snapshot: &ComposerSnapshot,
+        json: String,
+    ) -> String {
+        match serde_json::from_str::<serde_json::Value>(&json) {
+            Ok(mut value) => {
+                let content = value
+                    .get_mut("input_message_content")
+                    .map(serde_json::Value::take)
+                    .unwrap_or_default();
+                let content = with_prepared_thumbnail(content, "animation", attachment, snapshot);
                 crate::json_access::set(&mut value, "input_message_content", content);
                 value.to_string()
             }
@@ -194,6 +237,9 @@ impl<S: JsonSender> ConnectDriver<S> {
                     supports_streaming: probe.supports_streaming,
                     cover: cover.as_deref(),
                     start_timestamp: attachment.extras.start_timestamp(),
+                    thumbnail: snapshot
+                        .prepared_file(&attachment.path)
+                        .and_then(|file| file.thumbnail.as_ref()),
                 },
                 None => PaidMediaItem::Photo { path },
             })

@@ -436,6 +436,33 @@ fn the_reply_icon_shows_beside_the_sliding_row(cx: &mut TestAppContext) {
     );
 }
 
+/// A message in the middle of the view: the reply bar opening under the
+/// history does not push its row out of the window.
+fn a_middle_message(
+    app: &Entity<QuillApp>,
+    cx: &mut VisualTestContext,
+) -> (MessageId, Point<Pixels>) {
+    app.read_with(cx, |app, _| {
+        let middle = app.history.viewport.get().expect("painted").full.center();
+        let hits = app.history.hit_rows.borrow();
+        hits.iter()
+            .filter(|(_, bounds)| bounds.top() <= middle.y && middle.y < bounds.bottom())
+            .find_map(|(index, bounds)| {
+                let message = app.history.rows.get(*index)?.first_message()?;
+                Some((message.id, bounds.center()))
+            })
+            .expect("a message in the middle")
+    })
+}
+
+/// Lets `ms` pass on the executor's clock, with the frames asked for in it
+/// and none besides.
+fn pass(cx: &mut VisualTestContext, ms: u64) {
+    cx.executor()
+        .advance_clock(std::time::Duration::from_millis(ms));
+    cx.run_until_parked();
+}
+
 /// A long history scrolls, so the kit's bounce takes its scroll events in
 /// the capture phase and stops them there, the end of the gesture included.
 /// The swipe listener sits under the list to hear that end and let go.
@@ -446,8 +473,35 @@ fn a_left_swipe_replies_in_a_history_that_scrolls(cx: &mut TestAppContext) {
     let vcx = &mut vcx;
     vcx.update(|window, _| window.activate_window());
     demo_chat::select(&app, vcx, demo_chat::A);
-    let (message, at) = a_message(&app, vcx);
+    let (message, at) = a_middle_message(&app, vcx);
     swipe(vcx, at, -300.);
     assert_eq!(replying_to(&app, vcx), Some(message));
-    assert!(vcx.debug_bounds("swipe-reply-row").is_none(), "let go");
+    // Let go, the row springs back on the executor's clock.
+    assert!(!history_pulling(&app, vcx), "let go");
+    assert!(vcx.debug_bounds("swipe-reply-row").is_some(), "on its way");
+    pass(vcx, quill::chat_swipe::SLIDE_MS + 50);
+    assert!(vcx.debug_bounds("swipe-reply-row").is_none(), "back");
+}
+
+/// Nothing animates behind another app, so a row is put back at once when
+/// the window loses the focus, held or already springing back.
+#[gpui_kit::test]
+fn losing_focus_leaves_no_row_pulled(cx: &mut TestAppContext) {
+    use crate::ui::history::demo_chat;
+    let (app, mut vcx) = demo_chat::open(cx, 120);
+    let vcx = &mut vcx;
+    demo_chat::select(&app, vcx, demo_chat::A);
+    for held in [true, false] {
+        vcx.update(|window, _| window.activate_window());
+        frames(vcx);
+        let (_, at) = a_middle_message(&app, vcx);
+        drag(vcx, at, -300.);
+        if !held {
+            wheel(vcx, at, TouchPhase::Ended, 0., 0.);
+        }
+        assert!(vcx.debug_bounds("swipe-reply-row").is_some(), "{held}");
+        vcx.deactivate_window();
+        pass(vcx, 1_000);
+        assert!(vcx.debug_bounds("swipe-reply-row").is_none(), "{held}");
+    }
 }

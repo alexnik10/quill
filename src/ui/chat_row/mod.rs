@@ -3,12 +3,12 @@
 
 use super::app::{PaneMode, QuillApp};
 use super::message_text::kit_avatar_element;
-use super::pressable::PressableDiv;
+use super::pressable::{PRESSED, PressableDiv, ripple};
 use super::userpic_videos::UserpicFrame;
 use super::*;
+use crate::ui::line_room::LineRoom;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::badge::Badge;
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -19,6 +19,7 @@ use quill::lang::{keys, tr};
 use quill::local_path::sandboxed_display_path;
 use quill::peer_badge::TitleBadge;
 use quill::state::{ChatSummary, RowStatusIcon, Session, SidebarLine};
+use quill::style::{LabelColor, RowLines, Shown};
 use quill::telegram::envelope::{
     ChatKind, EphemeralMessageContent, MessageContent, effective_content,
 };
@@ -101,38 +102,6 @@ impl ChatListItem {
     }
 }
 
-/// kit Phase 9: a loading placeholder row for the chat list — a kit
-/// `Skeleton` avatar circle plus two skeleton text lines, in the shape and
-/// sizes of the two-line chat row it stands for.
-pub(super) fn chat_list_skeleton_row(
-    index: usize,
-    m: &quill::density::DensityMetrics,
-) -> impl IntoElement {
-    div()
-        .id(("chat-list-skeleton", index))
-        .flex()
-        .items_center()
-        .gap(px(m.row_gap))
-        .px(px(m.row_inset))
-        .h(px(m.row_base))
-        .child(Skeleton::new().size(px(m.avatar)).rounded_full())
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1p5()
-                .flex_1()
-                .child(Skeleton::new().w(px(110.)).h(px(12.)).rounded_sm())
-                .child(
-                    Skeleton::new()
-                        .w(px(190.))
-                        .h(px(10.))
-                        .rounded_sm()
-                        .secondary(),
-                ),
-        )
-}
-
 /// Section caption above the chat list, shown only where it adds
 /// information the list itself doesn't (search mode, connecting).
 pub(super) fn chat_list_caption(mode: PaneMode, session: Option<&Session>) -> Option<SharedString> {
@@ -145,39 +114,6 @@ pub(super) fn chat_list_caption(mode: PaneMode, session: Option<&Session>) -> Op
             None
         }
     }
-}
-
-pub(super) fn static_chat_row(
-    title: &'static str,
-    preview: &'static str,
-    selected: bool,
-    cx: &mut Context<QuillApp>,
-) -> impl IntoElement {
-    div()
-        .id(title)
-        .w_full()
-        .px_2()
-        .py_2()
-        .rounded_md()
-        .role(Role::Button)
-        .aria_label(title)
-        .aria_selected(selected)
-        .bg(if selected {
-            cx.theme().primary.opacity(0.25)
-        } else {
-            cx.theme().sidebar
-        })
-        .child(div().text_sm().font_medium().child(title))
-        .child(
-            div()
-                .text_xs()
-                .text_color(if selected {
-                    selected_secondary_fg(cx.theme().foreground)
-                } else {
-                    cx.theme().muted_foreground
-                })
-                .child(preview),
-        )
 }
 
 /// Phase 6: circular initials avatar (contact rows, info panels) shown
@@ -288,26 +224,13 @@ pub(super) fn chat_row_has_tags(
 pub(super) fn chat_row_height(
     has_tags: bool,
     preview_lines: u8,
-    m: &quill::density::DensityMetrics,
+    m: &quill::style::Shape,
 ) -> Pixels {
     px(quill::chatlist_style::chat_row_height_px(
         has_tags,
         preview_lines,
         m,
     ))
-}
-
-/// A list row's text column, title over preview, at the density's line
-/// height and gap (the row heights fit them). Chat, archive and community
-/// rows share it.
-pub(super) fn row_text_lines(m: &quill::density::DensityMetrics) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(m.row_lines_gap))
-        .when_some(m.line_height, |lines, line| lines.line_height(px(line)))
-        .min_w_0()
-        .flex_1()
 }
 
 pub(super) fn session_chat_row(
@@ -338,6 +261,7 @@ pub(super) fn session_chat_row(
         muted,
         preview_sender,
         preview_emoji,
+        album,
         kind_icon,
         forum,
         story_ring,
@@ -347,6 +271,7 @@ pub(super) fn session_chat_row(
         rest_fill,
         corners,
         glass,
+        form,
     } = input;
     let id = chat.id;
     // The open row's colours: Classic's tint, the solid accent row, or on
@@ -355,7 +280,7 @@ pub(super) fn session_chat_row(
         Some(_) => RowInk::on_glass(selected, rest_fill, muted_fg, cx.theme()),
         None => RowInk::of(
             selected,
-            row_style.selected,
+            row_style.shape.chat_row_open_fill,
             rest_fill,
             muted_fg,
             cx.theme(),
@@ -389,11 +314,22 @@ pub(super) fn session_chat_row(
         .as_ref()
         .is_some_and(|badge| badge.preview.is_some());
     let activity = chat.peer_activity().filter(|_| !announced);
+    let m = &row_style.shape;
     // Slice chatlist-list-style: the icon/entities describe
     // `last_preview` only — draft/typing/activity lines render unstyled.
     // (When the shown text equals `last_preview` the entities describe
     // it even if the text arrived via the draft path.)
     let from_last = draft.is_none() && preview == chat.last_preview();
+    let album = album.filter(|_| from_last);
+    let caption = album.as_ref().and_then(|album| album.caption.as_ref());
+    let (preview, last_style) = match caption {
+        Some((text, style)) => (text.clone(), style),
+        None => (preview, chat.last_preview_style()),
+    };
+    let is_label = m.chat_row_label_color == LabelColor::Accent
+        && from_last
+        && caption.is_none()
+        && quill::chat_row_a11y::preview_is_label(chat);
     // A sender prefix and a right-to-left preview are one line of text, whose direction
     // comes from the first strong character (a Latin name: left-to-right).
     let combine_prefix = preview_sender.is_some()
@@ -402,7 +338,7 @@ pub(super) fn session_chat_row(
         && chat.last_preview_thumb().is_none()
         && quill::text::has_rtl_text(&preview);
     let icon: Option<&str> = if row_style.media_icons && from_last {
-        chat.last_preview_style().icon
+        last_style.icon
     } else {
         None
     };
@@ -412,10 +348,9 @@ pub(super) fn session_chat_row(
     let entities: &[TextEntity] = if !from_last {
         &[]
     } else if row_style.rich_preview {
-        &chat.last_preview_style().entities
+        &last_style.entities
     } else {
-        custom_only = chat
-            .last_preview_style()
+        custom_only = last_style
             .entities
             .iter()
             .filter(|e| matches!(e.kind, quill::text::TextEntityKind::CustomEmoji { .. }))
@@ -456,6 +391,7 @@ pub(super) fn session_chat_row(
         has_reactions,
         has_mentions,
         fx.badge,
+        m,
         cx,
     )
     .into_any_element();
@@ -467,20 +403,67 @@ pub(super) fn session_chat_row(
     // kit Phase 3: tag chips via the shared helper — the row height
     // (declared to the `VirtualList`) is derived from the same list.
     let tags = chat_row_tags(chat, folders, show_tags, viewing_folder);
-    let m = row_style.metrics();
-    let avatar_size = m.avatar;
+    let sizes = m.chat_sizes();
+    let avatar_size = sizes.photo;
+    let on_fill = ink.badges.on_fill();
+    let thumb = sizes.preview_line().min(18.);
+    let body_height = match tags.is_empty() {
+        true => height,
+        false => height - px(m.chat_row_tags),
+    };
+    let face = with_presence_dot_scaled(
+        with_call_badge(
+            match story_ring {
+                Some(ring) => super::story_ring::with_story_ring(
+                    |size| {
+                        if saved {
+                            saved_messages_avatar(size)
+                        } else {
+                            UserpicFrame::over(
+                                video.as_ref(),
+                                chat_avatar(&title, photo_path, size).into_any_element(),
+                                size,
+                            )
+                        }
+                    },
+                    ring,
+                    avatar_size,
+                    muted_fg,
+                    on_fill,
+                ),
+                None if saved => saved_messages_avatar(avatar_size),
+                None => UserpicFrame::over(
+                    video.as_ref(),
+                    chat_avatar(&title, photo_path, avatar_size).into_any_element(),
+                    avatar_size,
+                ),
+            },
+            quill::peer_badge::shows_call_badge(chat.video_chat.as_ref()),
+            m,
+            ink.ring,
+            cx,
+        ),
+        fx.online,
+        sizes.online,
+        ink.ring,
+        cx,
+    )
+    .into_any_element();
+    let pinned = chat.is_pinned_in(archived);
+    // The narrow list names its pictures on hover.
+    let name_tip = (form == ListForm::Pictures).then(|| SharedString::from(title.clone()));
     div()
         .id(("chat-row", id.0 as u64))
         .a11y_tag(quill::agent::ui_driver::redact::chat_tag(id.0))
         .w_full()
-        .px(px(m.row_inset))
+        .px(px(m.chat_row_side_padding))
         .map(|row| a11y::chat_row_role_and_state(row, selecting, selected, checked))
         .aria_label(row_label)
         // kit Phase 3: fixed height (`chat_row_height`) — the `VirtualList`
         // positions rows from declared sizes, so the row enforces the same
         // height and centers its content. Title and preview truncate to one
         // line each, so content can never overflow it; the heights fit the
-        // density's line height (`DensityMetrics::line_height`).
+        // density's line height (`Shape::chat_row_line_height`).
         .h(height)
         .flex()
         .flex_col()
@@ -497,6 +480,11 @@ pub(super) fn session_chat_row(
         .when_some(ink.open_hover, |this, (hover, pressed)| {
             this.hover(move |s| s.bg(hover))
                 .active(move |s| s.bg(pressed))
+                .map(|this| ripple(this, cx.theme(), pressed))
+        })
+        // A click opens the chat, and its row keeps the wave to the end.
+        .when(selected && ink.open_hover.is_none(), |this| {
+            ripple(this, cx.theme(), cx.theme().foreground.opacity(PRESSED))
         })
         .bg(ink.fill)
         .when_some(ink.title, |this, title| this.text_color(title))
@@ -561,53 +549,49 @@ pub(super) fn session_chat_row(
                 this.message_ui.menu.cancel_press();
             }),
         )
+        .when_some(name_tip, named)
+        .map(|this| match form {
+            ListForm::Pictures => this.child(picture_cell(
+                face,
+                row_badges::picture_marks(
+                    row_badges::PictureCounts {
+                        id: ("unread-pill", id.0 as u64).into(),
+                        unread: unread_indicator,
+                        muted: badge_muted,
+                        reactions: has_reactions,
+                        mentions: has_mentions,
+                        pin: pinned.then_some(muted_fg),
+                        // What the online dot or the call mark takes of
+                        // the bottom.
+                        taken: match quill::peer_badge::shows_call_badge(chat.video_chat.as_ref())
+                        {
+                            true => m.call_mark(),
+                            false if fx.online > 0. => sizes.online,
+                            false => 0.,
+                        },
+                        scale: fx.badge,
+                    },
+                    ink.badges,
+                    avatar_size,
+                    m,
+                    cx,
+                ),
+                // The row's own fill, over the list's where it lets through.
+                cx.theme().sidebar.blend(ink.fill),
+                avatar_size,
+            )),
+            ListForm::Full => this
         .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(m.row_gap))
+            row_body(m, &sizes, body_height)
                 // Parity slice: circular chat photo or colored initials for
                 // every chat-list row / chat type.
                 // Slice CL3: the select-mode check circle precedes the
                 // avatar while multi-select is active.
-                .when(selecting, |this| this.child(select_check(id, checked)))
-                .child(with_presence_dot_scaled(
-                    with_call_badge(
-                    match story_ring {
-                        Some(ring) => super::story_ring::with_story_ring(
-                            |size| {
-                                if saved {
-                                    saved_messages_avatar(size)
-                                } else {
-                                    UserpicFrame::over(
-                                        video.as_ref(),
-                                        chat_avatar(&title, photo_path, size).into_any_element(),
-                                        size,
-                                    )
-                                }
-                            },
-                            ring,
-                            avatar_size,
-                            muted_fg,
-                        ),
-                        None if saved => saved_messages_avatar(avatar_size),
-                        None => UserpicFrame::over(
-                            video.as_ref(),
-                            chat_avatar(&title, photo_path, avatar_size).into_any_element(),
-                            avatar_size,
-                        ),
-                    },
-                    quill::peer_badge::shows_call_badge(chat.video_chat.as_ref()),
-                    cx,
-                    ),
-                    fx.online,
-                    13.,
-                    ink.ring,
-                    cx,
-                ))
+                .when(selecting, |this| this.child(select_check(id, checked, ink.badges)))
+                .child(face)
                 .child(
-                    row_text_lines(m)
-                        .child(
+                    row_lines(m, &sizes, [
+                        Some(
                             div()
                                 .flex()
                                 .items_center()
@@ -619,13 +603,16 @@ pub(super) fn session_chat_row(
                                         .gap_1()
                                         .min_w_0()
                                         .flex_1()
+                                        // Marks never run into the time.
+                                        .overflow_hidden()
+                                        .line_room(sizes.name.size, sizes.line)
                                         // Phase B1: lock for secret chats (E2E).
                                         .when(
                                             matches!(chat.kind, ChatKind::Secret { .. }),
                                             |this| {
                                                 this.child(row_glyph(
                                                     IconName::Lock,
-                                                    success().into(),
+                                                    on_fill.unwrap_or(success().into()),
                                                 ))
                                             },
                                         )
@@ -637,12 +624,14 @@ pub(super) fn session_chat_row(
                                         })
                                         .child(
                                             div()
-                                                .text_sm()
-                                                .font_semibold()
+                                                .id(("row-name", id.0 as u64))
+                                                .test_support()
+                                                .row_text(sizes.name)
                                                 .min_w_0()
                                                 .truncate()
+                                                .line_room(sizes.name.size, sizes.line)
                                                 .child(
-                                                    super::emoji_sprites::one_line(&title, px(14.))
+                                                    super::emoji_sprites::one_line(&title, px(sizes.name.size))
                                                         .unwrap_or_else(|| {
                                                             super::bidi_line::one_line_plain(title)
                                                                 .into_any_element()
@@ -653,64 +642,71 @@ pub(super) fn session_chat_row(
                                             this.child(title_badge_element(
                                                 badge,
                                                 badge_emoji,
+                                                on_fill,
+                                                m.chat_row_name_emoji,
                                                 cx,
                                             ))
                                         })
-                                        .when(muted, |this| {
-                                            this.child(row_glyph(
-                                                IconName::BellOff,
-                                                muted_fg,
-                                            ))
+                                        .when(muted && m.chat_row_muted_bell == Shown::Shown, |this| {
+                                            this.child(
+                                                div()
+                                                    .debug_selector(move || format!("row-bell-{}", id.0))
+                                                    .flex_none()
+                                                    .child(row_glyph(IconName::BellOff, muted_fg)),
+                                            )
                                         })
                                         .when(chat.is_forum_chat(), |this| {
-                                            this.child(forum_badge(id, cx))
+                                            this.child(forum_badge(id, sizes.time, on_fill, cx))
                                         }),
                                 )
                                 .when_some(stamp, |this, (status, stamp)| {
                                     this.child(
                                         div()
+                                            .id(("row-time", id.0 as u64))
+                                            .test_support()
                                             .flex()
                                             .flex_none()
                                             .items_center()
                                             .gap_0p5()
-                                            .text_xs()
+                                            .row_text(sizes.time)
                                             .text_color(muted_fg)
                                             .when(status != RowStatusIcon::None, |this| {
-                                                this.child(row_status_mark(status, cx))
+                                                this.child(row_status_mark(status, ink.badges, cx))
                                             })
                                             .child(stamp),
                                     )
                                 }),
-                        )
-                        .when_some(forum.as_ref(), |this, forum| {
-                            this.child(topic_titles::forum_topics_line(
+                        ),
+                        forum.as_ref().map(|forum| {
+                            topic_titles::forum_topics_line(
                                 id,
                                 forum,
+                                sizes.preview,
+                                ink.title,
                                 selected,
                                 selecting,
                                 muted_fg,
                                 forum_badges,
                                 cx,
-                            ))
-                        })
-                        .when(forum.is_none() && row_style.preview_lines >= 3, |this| {
+                            )
+                        }),
+                        (forum.is_none() && row_style.preview_lines >= 3).then(|| {
                             // Slice chatlist-list-style: the third line
                             // names the sender ("You" / author signature /
                             // chat title).
-                            this.child(
                                 div()
-                                    .text_xs()
+                                    .text_size(px(sizes.preview.size))
                                     .font_semibold()
                                     .truncate()
+                                    .line_room(sizes.preview.size, sizes.line)
                                     .text_color(muted_fg)
                                     .child(if announced {
                                         String::new()
                                     } else {
                                         chat.last_preview_sender().to_string()
-                                    }),
-                            )
-                        })
-                        .child(
+                                    })
+                        }),
+                        Some(
                             div()
                                 .flex()
                                 .items_center()
@@ -725,7 +721,12 @@ pub(super) fn session_chat_row(
                                         .when_some(
                                             draft.filter(|_| activity.is_none()),
                                             |this, reply| {
-                                                this.child(draft_prefix(reply, preview.is_empty()))
+                                                this.child(draft_prefix(
+                                                    reply,
+                                                    preview.is_empty(),
+                                                    sizes.preview,
+                                                    on_fill,
+                                                ))
                                             },
                                         )
                                         .when_some(
@@ -737,7 +738,7 @@ pub(super) fn session_chat_row(
                                                 this.child(
                                                     div()
                                                         .flex_none()
-                                                        .text_xs()
+                                                        .row_text(sizes.preview)
                                                         .text_color(ink.sender)
                                                         // Drawn on its own, so a Hebrew name keeps its colon
                                                         // on the reading side (isolated, as tdesktop's WrapRtl).
@@ -745,28 +746,13 @@ pub(super) fn session_chat_row(
                                                 )
                                             },
                                         )
-                                        .when_some(
-                                            chat.last_preview_thumb()
-                                                .cloned()
-                                                .filter(|_| from_last),
-                                            |this, mini| {
-                                                this.child(
-                                                    img(super::image_budget::sized_image(
-                                                        super::image_budget::SizedSource::Mini(
-                                                            mini,
-                                                        ),
-                                                        px(18.),
-                                                    ))
-                                                    .id(("preview-thumb", id.0 as u64))
-                                                    .size(px(18.))
-                                                    .aspect_square()
-                                                    .flex_none()
-                                                    .mr_1()
-                                                    .rounded_sm()
-                                                    .object_fit(ObjectFit::Cover),
-                                                )
-                                            },
-                                        )
+                                        .children(match &album {
+                                            Some(album) => album_pictures::pictures(id, &album.pictures, thumb),
+                                            None => chat
+                                                .last_preview_thumb()
+                                                .filter(|_| from_last)
+                                                .map(|mini| album_pictures::picture(id, 0, mini, thumb)),
+                                        })
                                         .child(match activity {
                                             // Typing / recording / uploading replaces
                                             // the preview, in the accent color.
@@ -775,7 +761,7 @@ pub(super) fn session_chat_row(
                                                 .flex_1()
                                                 .flex()
                                                 .items_center()
-                                                .text_xs()
+                                                .row_text(sizes.preview)
                                                 .text_color(ink.activity)
                                                 .child(
                                                     super::activity_indicator::activity_indicator(
@@ -784,14 +770,17 @@ pub(super) fn session_chat_row(
                                                         format!("row-activity-{}", id.0).into(),
                                                     ),
                                                 )
-                                                .child(div().min_w_0().truncate().child(
+                                                .child(div().min_w_0().truncate().line_room(sizes.preview.size, sizes.line).child(
                                                     quill::display_text::filtered(&line.text)
                                                         .into_owned(),
                                                 ))
                                                 .into_any_element(),
                                             None => div()
+                                                .id(("row-preview", id.0 as u64))
+                                                .test_support()
                                                 .min_w_0()
                                                 .flex_1()
+                                                .row_text(sizes.preview)
                                                 .child(
                                                     super::chatlist_style::chat_list_preview_line_layered(
                                                         icon,
@@ -806,7 +795,9 @@ pub(super) fn session_chat_row(
                                                                     .map(|sender| format!("{sender}: "))
                                                             })
                                                             .flatten(),
-                                                        muted_fg,
+                                                        (sizes.preview.size, sizes.line),
+                                                        on_fill.unwrap_or(accent().into()),
+                                                        ink.preview(is_label),
                                                     ),
                                                 )
                                                 .into_any_element(),
@@ -826,13 +817,18 @@ pub(super) fn session_chat_row(
                                 })
                                 .children(plain_badges),
                         ),
+                    ].into_iter().flatten()),
                 ),
         )
         .when(!tags.is_empty(), |this| {
             // kit Phase 3: the tag strip has a fixed height so tagged rows
             // stay exactly `chat_row_height` tall; extra chips clip.
             this.child(
-                div().pt_1().child(
+                div().pt_1().map(|strip| match m.chat_row_lines {
+                    RowLines::Centred => strip,
+                    // All of its height, so nothing above it moves.
+                    RowLines::Fixed => strip.flex_none().h(px(m.chat_row_tags)),
+                }).child(
                     div()
                         .flex()
                         .flex_row()
@@ -842,10 +838,11 @@ pub(super) fn session_chat_row(
                         .overflow_hidden()
                         .children(
                             tags.into_iter()
-                                .map(|tag| super::folder_extras::tag_chip(tag.text, tag.color_id)),
+                                .map(|tag| row_badges::row_tag(tag, ink.badges)),
                         ),
                 ),
             )
+        }),
         })
         // Slice CL2: pin-drag reorder — dropping a pinned chat onto
         // another pinned row moves it to that row's slot (TGX
@@ -885,76 +882,25 @@ impl Render for PinnedChatDrag {
     }
 }
 
-/// An avatar with a green "online" dot at its bottom-right, ringed in the
-/// sidebar color (chat list and contacts).
-pub(super) fn with_presence_dot(
-    avatar: impl IntoElement,
-    online: bool,
-    dot: f32,
-    cx: &App,
-) -> impl IntoElement {
-    with_presence_dot_scaled(
-        avatar,
-        if online { 1. } else { 0. },
-        dot,
-        cx.theme().sidebar,
-        cx,
-    )
-}
-
-/// [`with_presence_dot`] with the dot at `scale` (0 hidden, 1 full): the
-/// 150 ms grow / shrink Telegram Desktop plays when a user goes online or
-/// offline. The dot scales about its centre inside a fixed box, so the
-/// avatar's layout never moves.
-pub(super) fn with_presence_dot_scaled(
-    avatar: impl IntoElement,
-    scale: f32,
-    dot: f32,
-    // The ring between dot and photo: the row's fill.
-    ring: Hsla,
-    cx: &App,
-) -> impl IntoElement {
-    const RING: f32 = 2.;
-    div()
-        .relative()
-        .flex_none()
-        .child(avatar)
-        .when(scale > 0., |this| {
-            this.child(
-                div()
-                    .absolute()
-                    .right(px(0.))
-                    .bottom(px(1.))
-                    .size(px(dot))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .size(px(dot * scale))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .bg(ring)
-                            .child(
-                                div()
-                                    .size(px((dot - 2. * RING) * scale))
-                                    .rounded_full()
-                                    .bg(cx.theme().success),
-                            ),
-                    ),
-            )
-        })
-}
-
 /// Chat-row avatar edge (px). Row heights in `chatlist_style` leave room
 /// for it plus vertical padding.
 pub(in crate::ui) const CHAT_ROW_AVATAR: f32 = 46.;
 
+use crate::ui::chat_list::pictures::{ListForm, named, picture_cell};
+
+mod album_pictures;
 mod folder_tag_context;
+mod placeholder_rows;
+mod presence_dot;
 mod row_input;
+mod row_marks_demo;
+mod row_text;
+pub(in crate::ui) use placeholder_rows::{
+    chat_list_skeleton_row, picture_skeleton_row, static_chat_row,
+};
+pub(in crate::ui) use presence_dot::{with_presence_dot, with_presence_dot_scaled};
 pub(in crate::ui) use row_input::ChatRowInput;
+pub(in crate::ui) use row_text::{RowTextStyle, row_body, row_lines, text_column};
 mod pin_lift;
 pub(in crate::ui) use folder_tag_context::FolderTagContext;
 mod promoted_demo;

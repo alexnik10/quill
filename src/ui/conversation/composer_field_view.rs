@@ -8,6 +8,22 @@ use super::*;
 use quill::lang::{keys, tr};
 
 impl QuillApp {
+    /// The button of the emoji, sticker and GIF panel.
+    pub(in crate::ui) fn composer_emoji_button(&self, cx: &mut Context<Self>) -> Button {
+        Button::new("composer-emoji")
+            .icon(IconName::FaceSlightlySmiling)
+            .ghost()
+            .tooltip(if self.sticker_panel_open() {
+                tr(keys::Q_CHAT_CLOSE_STICKERS)
+            } else {
+                tr(keys::Q_CHAT_STICKERS)
+            })
+            .accessibility_label(tr(keys::Q_CHAT_STICKERS))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.toggle_media_panel(super::media_panel::PanelTab::Emoji, cx);
+            }))
+    }
+
     pub(in crate::ui) fn composer_field(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         // Red wavy underlines under the misspelled words.
         self.sync_spellcheck_decorations(cx);
@@ -17,7 +33,7 @@ impl QuillApp {
             .flex_1()
             .min_w_0()
             // A field shorter than the buttons beside it is centred on them.
-            .when_some(self.density().composer_field_min_h, |field, height| {
+            .when_some(self.shape().composer_field_min_height(), |field, height| {
                 field.min_h(px(height)).flex().items_center()
             })
             .map(|field| self.emoji_words_hover(field, cx))
@@ -32,6 +48,9 @@ impl QuillApp {
                     .appearance(false)
                     .bordered(false)
                     .aria_label(tr(keys::SR_CHAT_COLUMN_MESSAGE))
+                    // The draft comes back over the field when an emptied
+                    // edit's delete lands: take nothing until then.
+                    .disabled(self.chat_ui.edit_deleting().is_some())
                     // Custom emoji drawn inline (codex:composer-input).
                     .token(self.composer_token_renderer(cx))
                     // codex:spellcheck-native: suggestions / Add to

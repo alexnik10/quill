@@ -21,6 +21,8 @@ pub struct MediaState {
     pub media_library: MediaLibrary,
     /// TDLib `file.id` → latest `file` / `localFile` snapshot.
     pub files: FileMap,
+    /// The media edits whose file is going up.
+    pub edit_uploads: crate::state::EditUploads,
     /// How the disk stands: a low or full one holds automatic downloads.
     pub disk: DiskPressure,
     /// Listed downloads the low disk paused, resumed when it is healthy, and
@@ -36,6 +38,10 @@ pub struct MediaState {
     pub downloads: DownloadIntents,
     /// Documents to copy into the download folder once they finish.
     pub folder_saves: FolderSaves,
+    /// `file.id` of the files of messages (`state::own_originals`).
+    pub(crate) originals: HashMap<i32, crate::state::OriginalFile>,
+    /// The account's media folders (`Session::set_media_folders`).
+    pub(crate) folders: Vec<std::path::PathBuf>,
     /// Avatar file id → number of chats showing it (chat-list photos),
     /// kept where those ids are set.
     pub(crate) avatar_file_refs: HashMap<i32, u32>,
@@ -199,6 +205,9 @@ impl MediaState {
             disk_resume_due: Vec::new(),
             downloads: DownloadIntents::default(),
             folder_saves: FolderSaves::default(),
+            originals: HashMap::new(),
+            edit_uploads: Default::default(),
+            folders: Vec::new(),
             avatar_file_refs: HashMap::new(),
             avatar_due: AvatarDue::Everything,
             avatar_claims: Default::default(),

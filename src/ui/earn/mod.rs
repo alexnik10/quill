@@ -4,6 +4,7 @@
 //! `quill::earn`; withdrawals only open a Fragment page in the browser.
 #![deny(clippy::indexing_slicing)]
 
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 mod boxes;
 mod chart;
@@ -429,7 +430,7 @@ impl QuillApp {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .track_scroll(&self.earn.scroll)
+            .scrollbar_for(&self.earn.scroll)
             .flex()
             .flex_col()
             .gap_3()

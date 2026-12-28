@@ -79,11 +79,14 @@ impl SwipeUi {
         at.saturating_duration_since(epoch).as_millis() as u64
     }
 
-    /// Spring back a pull whose end will not come here. Returns whether
-    /// one was on screen.
-    fn cancel(&mut self, at: Instant) -> bool {
+    /// Put a pull, or one springing back, in its place at once and run
+    /// nothing. Returns whether one was on screen.
+    fn settle(&mut self, at: Instant) -> bool {
+        let drawn = self.shown(at).is_some();
         let now = self.now(at);
-        self.machine.cancel(now)
+        self.machine.cancel(now);
+        self.machine.skip_spring();
+        drawn
     }
 
     fn animating(&self, at: Instant) -> bool {
@@ -133,10 +136,15 @@ impl QuillApp {
 
     /// Each window's frame: a window that lost focus may never see its
     /// gesture's end (Cmd+Tab, Alt+Tab, the system taking the touch), so
-    /// its swipes spring back and run nothing. A chat window swipes only
-    /// over its history; the list and the forum column are the main
-    /// window's.
-    pub(super) fn cancel_unfocused_section_swipes(&mut self, window: &Window, cx: &App) {
+    /// its swipes end and run nothing. They do not spring back: nothing
+    /// ticks behind another app, so what is pulled would stay so. A chat
+    /// window swipes only over its history; the list and the forum column
+    /// are the main window's.
+    pub(super) fn cancel_unfocused_section_swipes(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         if focused(window) {
             return;
         }
@@ -151,7 +159,9 @@ impl QuillApp {
             ]
         };
         for surface in surfaces {
-            self.swipe_ui_mut(*surface).cancel(at);
+            if self.swipe_ui_mut(*surface).settle(at) {
+                self.notify_swipe(*surface, cx);
+            }
         }
     }
 

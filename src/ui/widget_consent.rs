@@ -156,7 +156,12 @@ impl QuillApp {
             .justify_between()
             .gap_2()
             .px_2()
-            .child(div().text_sm().child(tr(keys::Q_CHAT_WIDGETS_SETTING)))
+            .child(
+                div()
+                    .min_w_0()
+                    .text_sm()
+                    .child(tr(keys::Q_CHAT_WIDGETS_SETTING)),
+            )
             .child(
                 Switch::new("privacy-message-widgets")
                     .checked(self.widgets_allowed())

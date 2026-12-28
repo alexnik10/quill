@@ -97,8 +97,12 @@
 "qll_prefs_glass_effects_about" = "Menu, schede e pulsanti flottanti mostrano una vista sfocata di ciò che c’è dietro. Con il layout fluttuante anche le schede diventano di vetro, cosa che richiede più risorse grafiche durante lo scorrimento.";
 "qll_prefs_glass_experimental" = "Sperimentale";
 "qll_prefs_glass_paused_transparency" = "In pausa finché è attiva l’opzione Riduci trasparenza.";
-"qll_prefs_glass_paused_transparency_windows" = "In pausa finché gli effetti di trasparenza sono disattivati.";
+"qll_prefs_glass_paused_transparency_windows" = "In pausa perché gli effetti di trasparenza sono disattivati nelle Impostazioni di Windows.";
+"qll_prefs_glass_paused_transparency_macos" = "In pausa perché Riduci trasparenza è attivo nelle Impostazioni di Sistema di macOS.";
 "qll_prefs_glass_paused_contrast" = "In pausa con alto contrasto.";
+"qll_prefs_glass_paused_contrast_windows" = "In pausa perché nelle Impostazioni di Windows è attivo un tema a contrasto elevato.";
+"qll_prefs_glass_paused_contrast_macos" = "In pausa perché Aumenta contrasto è attivo nelle Impostazioni di Sistema di macOS.";
+"qll_prefs_glass_paused_contrast_system" = "In pausa perché nelle impostazioni di sistema è attivo il contrasto elevato.";
 "qll_prefs_glass_paused_power" = "In pausa per risparmiare energia.";
 "qll_prefs_glass_unavailable" = "Non disponibile con questo driver grafico.";
 "qll_prefs_glassiness" = "Livello di vetro";
@@ -487,7 +491,7 @@
 "qll_prefs_run" = "Esegui";
 "qll_prefs_s" = "{title} ({max} s)";
 "qll_prefs_save_media" = "Salva media";
-"qll_prefs_scales_the_whole_interface_applied" = "Ridimensiona l’intera interfaccia, applicato subito.";
+"qll_prefs_scales_the_whole_interface_applied" = "Ridimensiona l’intera interfaccia, applicato subito. Il 100% segue già la scala dello schermo del sistema.";
 "qll_prefs_schedule" = "Programma";
 "qll_prefs_scheduled_messages" = "Messaggi programmati";
 "qll_prefs_screenshot_demo_qr_sign_in" = "demo per screenshot — accesso con QR tramite link passkey (autenticazione simulata, senza Telegram reale)";

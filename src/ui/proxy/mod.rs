@@ -1,6 +1,6 @@
 //! Proxy settings UI (`parity:proxy-settings`): the proxy list box, the
 //! add / edit box, the `tg://proxy` link confirmation, and the shield
-//! in the sidebar header / connection strip. Modeled on tdesktop's
+//! in the sidebar header / connection pill. Modeled on tdesktop's
 //! `ProxiesBox`, `ProxyBox` and `ShowApplyConfirmation`
 //! (`boxes/connection_box.cpp`); the data lives in TDLib, so everything
 //! here is a view over `Session::proxy` plus driver calls.
@@ -639,7 +639,7 @@ impl QuillApp {
         )
     }
 
-    /// "Proxy settings" link for the connection strip while connecting,
+    /// "Proxy settings" link for the connection pill while connecting,
     /// with tdesktop's proxy shield (`ProxyIcon` in
     /// `window_connecting_widget.cpp`) in front while a proxy is enabled.
     pub(super) fn proxy_strip_link(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -689,6 +689,7 @@ impl QuillApp {
             )
             .child(
                 div()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .child(div().text_sm().child(title))

@@ -59,6 +59,7 @@ impl ChatWindowView {
                 if window.is_window_active() {
                     // The battery probe rests while no window is in front.
                     quill::wake::BATTERY.poke();
+                    quill::wake::STYLE_FILE.poke();
                 }
                 glyph_sweep::window_activation(
                     window.window_handle().window_id(),
@@ -214,12 +215,14 @@ impl Render for ChatWindowView {
             if placed.moved {
                 app.schedule_chat_windows_save(cx);
             }
+            // First: what follows asks whether the viewer still covers.
+            app.in_window_scope(Some(chat_id), cx, |app, cx| app.follow_viewer_cover(cx));
             app.chat_frame_starts(chat_id, WindowDraw::Whole, window, cx);
             let outer = app.windows.scope;
             app.set_window_scope(Some(chat_id));
             let outer_tick = app.frame.tick_view.replace(Some(view_id));
             // Spoiler specks this window painted last frame keep drifting.
-            if super::super::spoiler_fx::take_text_painted(window)
+            if super::super::spoiler_fx::take_text_painted(window) && app.specks_in_sight(cx)
                 || super::super::spoiler_fx::revealing()
             {
                 app.request_animation_tick(30, cx);
@@ -250,7 +253,8 @@ impl Render for ChatWindowView {
             // What a key asked to focus is drawn now.
             app.menu_frame_end(window, cx);
             let capture_blocked = app.capture_block_wanted();
-            let strip = (app.look(), app.window_backdrop_layer(cx));
+            let backdrop = app.behind_viewer(cx, |app, cx| app.window_backdrop_layer(cx));
+            let strip = (app.look(), backdrop);
             (body, app.autoscroll_layer(cx), capture_blocked, strip)
         });
         if capture_blocked != self.capture_blocked

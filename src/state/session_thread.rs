@@ -114,7 +114,7 @@ impl Session {
             return;
         };
         for message in &info.messages {
-            self.remember_files(&message.files);
+            self.remember_message_files(&message.files);
             self.note_unread_reactions(message);
         }
         let open_chat = self.open_chat_id();
@@ -186,7 +186,7 @@ impl Session {
         };
         let origin_chat = pending.chat_id;
         for message in &messages {
-            self.remember_files(&message.files);
+            self.remember_message_files(&message.files);
             self.note_unread_reactions(message);
             self.index_poll_parsed(message);
         }
@@ -452,6 +452,15 @@ impl Session {
         {
             for id in ids {
                 thread.history.remove(*id, true);
+            }
+            // An album root stays while any part of it is left.
+            if !thread.root_ids.is_empty() {
+                thread
+                    .root_ids
+                    .retain(|root| !ids.iter().any(|id| id.0 == *root));
+                if thread.root_ids.is_empty() {
+                    thread.status = ThreadStatus::RootGone;
+                }
             }
         }
     }

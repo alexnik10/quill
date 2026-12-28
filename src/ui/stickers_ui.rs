@@ -4,6 +4,7 @@ use super::app::QuillApp;
 use super::pressable::PressableDiv;
 use super::sticker_player::{HeadId, Part, panel_sticker_head};
 use super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::input::Textarea;
@@ -225,7 +226,7 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let roots = self.media_display_roots();
-        let metrics = self.chrome_metrics();
+        let metrics = self.shape();
         let file_id = sticker.file_id;
         let emoji = sticker.emoji.clone();
         let display_id = sticker.display_file_id();
@@ -250,15 +251,15 @@ impl QuillApp {
                 .w(px(72.))
                 .h(px(72.))
                 .aspect_ratio(px(72.) / px(72.))
-                .map(|this| crate::ui::chrome::dropdown::sticker_tile(this, metrics))
+                .map(|this| crate::ui::chrome::dropdown::sticker_tile(this, &metrics))
                 .object_fit(ObjectFit::Contain)
                 .with_fallback({
-                    let label = label.clone();
+                    let (label, metrics) = (label.clone(), metrics.clone());
                     move || {
                         div()
                             .w(px(72.))
                             .h(px(72.))
-                            .map(|this| crate::ui::chrome::dropdown::sticker_tile(this, metrics))
+                            .map(|this| crate::ui::chrome::dropdown::sticker_tile(this, &metrics))
                             .bg(fill_muted())
                             .flex()
                             .items_center()
@@ -273,7 +274,7 @@ impl QuillApp {
                 .id(SharedString::from(cell_id))
                 .w(px(72.))
                 .h(px(72.))
-                .map(|this| crate::ui::chrome::dropdown::sticker_tile(this, metrics))
+                .map(|this| crate::ui::chrome::dropdown::sticker_tile(this, &metrics))
                 .bg(bg_subtle())
                 .border_1()
                 .border_color(text_muted())
@@ -295,7 +296,7 @@ impl QuillApp {
             .relative()
             .w(px(72.))
             .h(px(72.))
-            .map(|this| crate::ui::chrome::dropdown::sticker_tile(this, metrics))
+            .map(|this| crate::ui::chrome::dropdown::sticker_tile(this, &metrics))
             .pressable(cx.theme())
             .role(gpui_kit::Role::Button)
             .aria_label(tr_with(
@@ -551,7 +552,8 @@ impl QuillApp {
             .flex_wrap()
             .gap_1()
             .max_h(px(96.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         let mut tabs = div().flex().flex_wrap().items_center().gap_1();
         for (tab, label) in [
             (StickerTab::Installed, tr(keys::Q_MEDIA_INSTALLED)),
@@ -742,6 +744,7 @@ impl QuillApp {
             .id("sticker-picker")
             .max_h(px(420.))
             .overflow_y_scroll()
+            .with_scrollbar()
             .flex()
             .flex_col()
             .gap_2()
@@ -813,6 +816,7 @@ impl QuillApp {
                     .id("sticker-scroll")
                     .max_h(px(240.))
                     .overflow_y_scroll()
+                    .with_scrollbar()
                     .child(grid),
             )
     }

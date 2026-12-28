@@ -98,8 +98,12 @@
 "qll_prefs_glass_effects_about" = "菜单、标签页和悬浮按钮会透出后面的磨砂画面。在悬浮布局里，卡片也会变成玻璃，滚动时更吃显卡。";
 "qll_prefs_glass_experimental" = "实验性";
 "qll_prefs_glass_paused_transparency" = "开着「降低透明度」时暂停。";
-"qll_prefs_glass_paused_transparency_windows" = "关掉透明效果时暂停。";
+"qll_prefs_glass_paused_transparency_windows" = "由于 Windows 设置中的透明效果已关闭，已暂停。";
+"qll_prefs_glass_paused_transparency_macos" = "由于 macOS 系统设置中开启了「降低透明度」，已暂停。";
 "qll_prefs_glass_paused_contrast" = "高对比度下暂停。";
+"qll_prefs_glass_paused_contrast_windows" = "由于 Windows 设置中开启了对比度主题，已暂停。";
+"qll_prefs_glass_paused_contrast_macos" = "由于 macOS 系统设置中开启了「增强对比度」，已暂停。";
+"qll_prefs_glass_paused_contrast_system" = "由于系统设置中开启了高对比度，已暂停。";
 "qll_prefs_glass_paused_power" = "为了省电先暂停。";
 "qll_prefs_glass_unavailable" = "这个显卡驱动上用不了。";
 "qll_prefs_glassiness" = "玻璃程度";
@@ -488,7 +492,7 @@
 "qll_prefs_run" = "运行";
 "qll_prefs_s" = "{title}（{max} 秒）";
 "qll_prefs_save_media" = "保存媒体";
-"qll_prefs_scales_the_whole_interface_applied" = "缩放整个界面，立刻生效。";
+"qll_prefs_scales_the_whole_interface_applied" = "缩放整个界面，立刻生效。100% 已经跟随系统的显示缩放。";
 "qll_prefs_schedule" = "时间表";
 "qll_prefs_scheduled_messages" = "预约消息";
 "qll_prefs_screenshot_demo_qr_sign_in" = "截图演示 — 用通行密钥链接扫码登录（注入认证，不连真实 Telegram）";

@@ -147,11 +147,31 @@ impl Session {
                 // The list changed server-side; refetch on the next ingest.
                 self.mark_saved_sounds_stale();
             }
+            SettingsPayload::StorageStatisticsFast { files_size } => {
+                if let Some(pending) = pending {
+                    self.settings
+                        .storage_cleanup
+                        .fast_statistics(pending.id, files_size);
+                }
+            }
             SettingsPayload::StorageStatistics {
                 total_size,
                 by_file_type,
                 by_chat,
             } => {
+                if let Some(pending) = pending
+                    && pending.purpose == RequestPurpose::StorageCleanup
+                {
+                    self.settings.cleanup_statistics(
+                        pending.id,
+                        StorageStats {
+                            total_size,
+                            by_file_type,
+                            by_chat,
+                        },
+                    );
+                    return;
+                }
                 // Phase S2: `getStorageStatistics` answer — only our own
                 // in-flight request writes the cache (matched by `@extra`).
                 if pending.map(|p| p.purpose) == Some(RequestPurpose::GetStorageStatistics) {

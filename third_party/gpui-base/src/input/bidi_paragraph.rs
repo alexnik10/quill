@@ -227,6 +227,11 @@ impl BidiParagraph {
         self.rows.iter().map(|row| (row.line.width, row.rtl))
     }
 
+    /// QUILL: the text the `ix`th row from the top covers.
+    pub fn row_range(&self, ix: usize) -> Option<Range<usize>> {
+        self.rows.get(ix).map(|row| row.range.clone())
+    }
+
     /// The paragraph's widest row.
     pub fn width(&self) -> Pixels {
         self.width

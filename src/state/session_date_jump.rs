@@ -352,6 +352,10 @@ impl Session {
         if self.search.chat_search.chat_id().or(self.open_chat_id()) != Some(chat_id) {
             return;
         }
+        // A sublist landed on its own row already (`sublist_date_landing`).
+        if matches!(self.current_jump_view(chat_id), JumpView::Sublist(_)) {
+            return;
+        }
         // A date picked in a topic is resolved among the topic's rows.
         if let JumpView::Topic(topic) = self.current_jump_view(chat_id) {
             let rows = self.threads.topic_histories.get(&(chat_id.0, topic));

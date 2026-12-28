@@ -390,6 +390,7 @@ impl QuillApp {
             .py_1()
             .child(
                 div()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .child(div().text_sm().child(label))

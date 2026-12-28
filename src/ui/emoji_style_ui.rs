@@ -778,7 +778,7 @@ fn preview(id: EmojiSetId, custom_preview: Option<&[Option<Arc<RenderImage>>]>) 
             .justify_center()
             .text_size(px(PREVIEW_EMOJI * 0.8))
             .line_height(px(PREVIEW_EMOJI))
-            .child(emoji)
+            .child(super::emoji_sprites::system_emoji(emoji))
             .into_any_element()
     };
     let image_cell = |image: Arc<RenderImage>| {

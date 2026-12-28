@@ -6,6 +6,7 @@
 
 use super::boxes::once;
 use super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::shell::{DialogKind, QuillShell};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::*;
@@ -262,7 +263,8 @@ impl QuillApp {
                 .flex_col()
                 .gap_1()
                 .max_h(px(360.))
-                .overflow_y_scroll();
+                .overflow_y_scroll()
+                .with_scrollbar();
 
             if let Some(admins) = admins {
                 for admin in admins {
@@ -417,7 +419,8 @@ impl QuillApp {
                 .flex_col()
                 .gap_1()
                 .max_h(px(300.))
-                .overflow_y_scroll();
+                .overflow_y_scroll()
+                .with_scrollbar();
 
             if candidates.is_empty() {
                 list = list.child(
@@ -524,7 +527,7 @@ impl QuillApp {
                         .justify_between()
                         .gap_3()
                         .py_1()
-                        .child(div().text_sm().child(label))
+                        .child(div().min_w_0().text_sm().child(label))
                         .child(
                             Switch::new(id)
                                 .checked(checked)

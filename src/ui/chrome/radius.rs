@@ -8,10 +8,10 @@
 
 use gpui_kit::component::theme::Theme;
 use gpui_kit::*;
-use quill::layout_style::ChromeMetrics;
+use quill::style::Shape;
 
 /// Cards and pills in `metrics`: the theme radius times the metric's step
 /// (0 in Classic, so square).
-pub(in crate::ui) fn card_in(metrics: &ChromeMetrics, theme: &Theme) -> Pixels {
-    theme.radius * metrics.radius
+pub(in crate::ui) fn card_in(shape: &Shape, theme: &Theme) -> Pixels {
+    theme.radius * shape.card_corner
 }

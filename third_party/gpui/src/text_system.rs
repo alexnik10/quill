@@ -6,6 +6,7 @@ mod font_features;
 mod line;
 mod line_layout;
 mod line_wrapper;
+mod pictures;
 
 pub use bidi_paint::*;
 pub use font_fallbacks::*;
@@ -13,6 +14,8 @@ pub use font_features::*;
 pub use line::*;
 pub use line_layout::*;
 pub use line_wrapper::*;
+pub(crate) use pictures::LinePictures;
+pub use pictures::{TextPictureList, TextPictures};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

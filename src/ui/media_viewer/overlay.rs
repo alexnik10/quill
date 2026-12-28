@@ -216,7 +216,11 @@ impl QuillApp {
                     })
                 });
                 if let Some(source) = source {
-                    img(source)
+                    let squares = item
+                        .kind
+                        .is_picture()
+                        .then(|| transparency::checkerboard_under(source.clone()));
+                    let picture = img(source)
                         .id(("media-viewer-img", row_id))
                         .w(px(zoom_w))
                         .h(px(zoom_h))
@@ -246,7 +250,13 @@ impl QuillApp {
                                     &[("kind_label", kind_label)],
                                 ))
                                 .into_any_element()
-                        })
+                        });
+                    div()
+                        .relative()
+                        .w(px(zoom_w))
+                        .h(px(zoom_h))
+                        .children(squares)
+                        .child(picture)
                         .into_any_element()
                 } else {
                     // MED3: show the real download percent when known
@@ -566,7 +576,8 @@ impl QuillApp {
                     .occlude()
                     .absolute()
                     .inset_0()
-                    .bg(gpui_kit::black())
+                    .bg(self.viewer_backdrop_color())
+                    .debug_selector(|| "media-viewer-backdrop".into())
                     .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, _, cx| {
                         this.viewer_note_pointer(false, cx);
                     }))

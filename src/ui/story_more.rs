@@ -15,6 +15,7 @@ use super::message_media::file_is_downloading;
 use super::stories_state::MediaSave;
 use super::story_video_state::{StoryKey, StoryVideo};
 use super::video_player::{PlayState, Purpose, VideoPlayer, video_frame};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use gpui_kit::component::button::*;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::*;
@@ -832,7 +833,8 @@ impl QuillApp {
             .flex_col()
             .gap_1()
             .max_h(px(160.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         if rows.is_empty() {
             list = list.child(
                 div()

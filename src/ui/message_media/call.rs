@@ -95,7 +95,7 @@ pub(in crate::ui) fn call_card(
     duration: i32,
     date: i32,
     peer: Option<i64>,
-    plain: bool,
+    room: crate::ui::history::bubble_width::BubbleRoom,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     use gpui_kit::assets::IconName;
@@ -104,13 +104,13 @@ pub(in crate::ui) fn call_card(
     let time = quill::state::message_time_hhmm(date).unwrap_or_default();
     let status = call_status(&time, reason, duration);
     let missed = call_missed(reason);
-    let (arrow_color, accent) = call_colors(outgoing, missed, plain, cx);
+    let (arrow_color, accent) = call_colors(outgoing, missed, room.is_plain(), cx);
     let icon = if is_video {
         IconName::Video
     } else {
         IconName::Phone
     };
-    let width = crate::ui::history::bubble_width::content_for_outer(CALL_WIDTH, plain);
+    let width = room.content(CALL_WIDTH);
     let label = if is_video {
         tr(keys::Q_OPS_VIDEO_CALL_AGAIN)
     } else {

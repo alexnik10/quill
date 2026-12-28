@@ -4,73 +4,43 @@
 //! theme by its name.
 
 use super::file::{ThemeFile, ThemeFileError};
+use crate::named_files::NamedFiles;
 use std::path::{Path, PathBuf};
 
 pub const EXTENSION: &str = "tdesktop-theme";
-const NAME_LIMIT: usize = 64;
+const THEMES: NamedFiles = NamedFiles {
+    extension: EXTENSION,
+    unnamed: "Custom theme",
+};
 
 /// The folder custom themes live in, under the app's settings root.
 pub fn themes_dir(settings_root: &Path) -> PathBuf {
     settings_root.join("themes")
 }
 
-/// A theme name safe as a file name on every platform: letters, digits,
-/// spaces, `-`, `_`, `(`, `)` and `.` (not leading), at most 64
-/// characters, trimmed. Empty names become "Custom theme".
+/// A theme name safe as a file name ([`NamedFiles::clean_name`]). Empty
+/// names become "Custom theme".
 pub fn clean_name(name: &str) -> String {
-    let kept: String = name
-        .chars()
-        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '(' | ')' | '.'))
-        .take(NAME_LIMIT)
-        .collect();
-    let trimmed = kept.trim().trim_start_matches('.').trim();
-    if trimmed.is_empty() {
-        "Custom theme".to_string()
-    } else {
-        trimmed.to_string()
-    }
+    THEMES.clean_name(name)
 }
 
 /// The theme name for an imported file: its stem, cleaned.
 pub fn name_from_path(path: &Path) -> String {
-    clean_name(
-        path.file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or_default(),
-    )
+    THEMES.name_from_path(path)
 }
 
 pub fn theme_path(dir: &Path, name: &str) -> PathBuf {
-    dir.join(format!("{}.{EXTENSION}", clean_name(name)))
+    THEMES.path(dir, name)
 }
 
-/// `name`, or "name 2", "name 3"… so it does not replace a theme in
-/// `taken` (compared without case, as on case-insensitive file systems).
+/// `name`, or the first free "name 2", "name 3"…
 pub fn unique_name(name: &str, taken: &[String]) -> String {
-    let base = clean_name(name);
-    let free = |candidate: &str| !taken.iter().any(|t| t.eq_ignore_ascii_case(candidate));
-    if free(&base) {
-        return base;
-    }
-    (2..)
-        .map(|n| format!("{base} {n}"))
-        .find(|c| free(c))
-        .unwrap_or(base)
+    THEMES.unique_name(name, taken)
 }
 
 /// The custom theme names in `dir`, sorted without case.
 pub fn list(dir: &Path) -> Vec<String> {
-    let Ok(read) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut names: Vec<String> = read
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some(EXTENSION))
-        .filter_map(|p| p.file_stem().and_then(|s| s.to_str()).map(String::from))
-        .collect();
-    names.sort_by_key(|n| n.to_lowercase());
-    names
+    THEMES.list(dir)
 }
 
 /// Why a custom theme could not be read or written.

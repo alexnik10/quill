@@ -9,7 +9,11 @@ StartupNotify=true
 StartupWMClass=org.shinycake.quill
 Categories=Network;Chat;
 MimeType=x-scheme-handler/tg;
-Actions=quit;
+Actions=classic;quit;
+
+[Desktop Action classic]
+Name=Start with Classic
+Exec=quill --start-classic
 
 [Desktop Action quit]
 Name=Quit Quill

@@ -8,6 +8,7 @@ use super::manage::{management_row, management_toggle_row};
 use crate::ui::GroupConfirmAction;
 use crate::ui::app::QuillApp;
 use crate::ui::dialogs::{GroupSettingsAction, GroupSettingsView};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName as I;
 use gpui_kit::component::button::*;
@@ -106,7 +107,8 @@ impl QuillApp {
                 I::EyeOff,
                 tr(keys::Q_PEOPLE_HIDE_MEMBERS),
                 on,
-                !busy,
+                busy,
+                false,
                 tr(keys::PROFILE_HIDE_PARTICIPANTS_ABOUT).into(),
                 GroupSettingsAction::HiddenMembers(!on),
                 cx,
@@ -309,6 +311,7 @@ impl QuillApp {
                 .gap_1()
                 .max_h(px(160.))
                 .overflow_y_scroll()
+                .with_scrollbar()
                 .child(div().text_sm().child(format!("{title}: {current_label}")));
             for (id, label) in std::iter::once((0, tr(keys::Q_PEOPLE_REMOVE_PACK).to_string()))
                 .chain(sets.iter().map(|s| (s.id, s.title.clone())))

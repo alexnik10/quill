@@ -9,6 +9,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_base::{Disableable, StyledExt};
 use gpui_kit::assets::IconName;
@@ -344,7 +345,8 @@ impl QuillApp {
             .flex_col()
             .gap_1()
             .h(px(240.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .with_scrollbar();
         for row in &view.rows {
             rows = rows.child(self.call_add_people_row(row, false, cx));
         }

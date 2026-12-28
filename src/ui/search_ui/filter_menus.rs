@@ -14,7 +14,11 @@ impl QuillApp {
     /// A menu button that reads quietly at its default and stands out once
     /// it narrows the search.
     fn filter_menu_button(id: &'static str, label: SharedString, narrowed: bool) -> Button {
-        let button = Button::new(id).label(label).xsmall().dropdown_caret(true);
+        let button = Button::new(id)
+            .label(label)
+            .xsmall()
+            .dropdown_caret(true)
+            .aria_has_popup(gpui_kit::accesskit::HasPopup::Menu);
         if narrowed {
             button.secondary()
         } else {
@@ -27,8 +31,11 @@ impl QuillApp {
         edit: impl Fn(&mut GlobalSearchFilters) + 'static,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let owner = owner.clone();
-        move |_, _, cx| {
+        move |_, window, cx| {
             let _ = owner.update(cx, |this, cx| {
+                if this.sidebar_overlay_blocked(window, cx) {
+                    return;
+                }
                 let mut next = this
                     .session()
                     .map(|s| s.search.search.filters)

@@ -9,6 +9,7 @@
 use super::app::QuillApp;
 use super::dialogs::{OwnershipDialog, OwnershipStage};
 use super::shell::{DialogKind, QuillShell};
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::component::button::*;
 use gpui_kit::component::dialog::Dialog;
@@ -429,7 +430,8 @@ impl QuillApp {
                         .flex_col()
                         .gap_1()
                         .max_h(px(260.))
-                        .overflow_y_scroll();
+                        .overflow_y_scroll()
+                        .with_scrollbar();
                     if choices.is_empty() {
                         list = match this.ownership_pool_state(chat_id) {
                             PoolView::Loading => list.child(

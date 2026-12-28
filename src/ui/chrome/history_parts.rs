@@ -4,7 +4,8 @@
 use gpui_kit::component::StyledExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
-use quill::layout_style::{ChromeMetrics, Look};
+use quill::layout_style::Look;
+use quill::style::Shape;
 
 /// The ink of a mark: Classic's bar fill, or the service pill's fill, and
 /// the text colour both draw with.
@@ -24,10 +25,10 @@ pub(in crate::ui) fn unread_mark<E: ParentElement + Styled + FluentBuilder>(
     label: SharedString,
     wide: impl FnOnce(Div) -> AnyElement,
     ink: MarkInk,
-    metrics: &ChromeMetrics,
+    shape: &Shape,
 ) -> E {
     let row = row.w_full().text_xs().font_medium().text_color(ink.text);
-    match metrics.look {
+    match shape.at.look {
         Look::Lines => row
             .my_2()
             .py_1()
@@ -57,9 +58,9 @@ pub(in crate::ui) fn pane_note(
     title: SharedString,
     body: SharedString,
     ink: &MarkInk,
-    metrics: &ChromeMetrics,
+    shape: &Shape,
 ) -> AnyElement {
-    match metrics.look {
+    match shape.at.look {
         Look::Lines => classic(),
         Look::Cards => div()
             .flex_1()
@@ -90,8 +91,8 @@ pub(in crate::ui) fn pane_note(
 
 /// A sponsored message's card in the history: the kit's corners, or a
 /// bubble's (Web K draws the ad as a bubble, `$bubble-border-radius-big`).
-pub(in crate::ui) fn sponsored_corners<E: Styled>(this: E, metrics: &ChromeMetrics) -> E {
-    match metrics.look {
+pub(in crate::ui) fn sponsored_corners<E: Styled>(this: E, shape: &Shape) -> E {
+    match shape.at.look {
         Look::Lines => this.rounded_lg(),
         Look::Cards => this.rounded(px(SPONSORED_RADIUS)),
     }

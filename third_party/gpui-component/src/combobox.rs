@@ -1038,9 +1038,10 @@ fn render_trigger_container(
                 .text_color(fg)
                 .when(disabled, |this| this.opacity(0.5))
                 .border_color(cx.theme().input)
-                .rounded(cx.theme().radius)
+                .rounded(cx.theme().field_corner())
         })
         .input_size(size)
+        .map(|this| cx.theme().shape.field.frame(this, size))
         .input_text_size(size)
         .refine_style(style)
         .when(outline_visible && appearance, |this| {

@@ -64,6 +64,18 @@ fn is_gpui_modifier_vkey(vkey: VIRTUAL_KEY) -> bool {
     )
 }
 
+/// Quill: Alt and a digit of the number pad types a character by its code
+/// (Alt+0151, Alt+130). `get_key_from_vkey` names those keys as the digits
+/// above the letters, so a shortcut on Alt and a digit would take them, and a
+/// key taken is never translated into the character.
+fn is_alt_code_digit(vkey: VIRTUAL_KEY, modifiers: Modifiers) -> bool {
+    (VK_NUMPAD0.0..=VK_NUMPAD9.0).contains(&vkey.0)
+        && modifiers.alt
+        && !modifiers.control
+        && !modifiers.shift
+        && !modifiers.platform
+}
+
 fn should_suppress_syschar(wparam: WPARAM, is_iconic: bool) -> bool {
     let ch = wparam.0;
     if ch == VK_SPACE.0 as usize {
@@ -505,6 +517,12 @@ impl WindowsWindowInner {
         }
 
         let virtual_key = VIRTUAL_KEY(wparam.loword());
+        // Quill: left to Windows, which builds the character from it. Alt is
+        // then no lone Alt whose release would open the menu bar.
+        if is_alt_code_digit(virtual_key, current_modifiers()) {
+            self.dispatch_cancel_pending_modifier();
+            return Some(1);
+        }
         let Some(input) = handle_key_event(
             wparam,
             lparam,
@@ -1092,9 +1110,23 @@ impl WindowsWindowInner {
             return None;
         }
 
+        // QUILL: answer for the point this message carries, not for where
+        // the mouse last was: a touch or pen tap moves no mouse first.
+        let mut asked = POINT {
+            x: lparam.signed_loword().into(),
+            y: lparam.signed_hiword().into(),
+        };
+        let asked = unsafe { ScreenToClient(handle, &mut asked) }
+            .as_bool()
+            .then(|| {
+                let scale = self.state.scale_factor.get();
+                point(px(asked.x as f32 / scale), px(asked.y as f32 / scale))
+            });
         let callback = self.state.callbacks.hit_test_window_control.take();
         let drag_area = if let Some(mut callback) = callback {
+            self.state.hit_test_point.set(asked);
             let area = callback();
+            self.state.hit_test_point.set(None);
             self.state
                 .callbacks
                 .hit_test_window_control
@@ -2152,6 +2184,54 @@ mod tests {
                 !is_gpui_modifier_vkey(vkey),
                 "expected non-tracked vkey: {vkey:?}"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod alt_code_tests {
+    // Named one by one: a glob would bring in GPUI's own `#[test]`.
+    use super::is_alt_code_digit;
+    use gpui::Modifiers;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        VIRTUAL_KEY, VK_0, VK_1, VK_9, VK_DECIMAL, VK_LEFT, VK_MENU, VK_MULTIPLY, VK_NUMPAD0,
+        VK_NUMPAD1, VK_NUMPAD9,
+    };
+
+    fn modifiers(alt: bool, control: bool, shift: bool, platform: bool) -> Modifiers {
+        Modifiers {
+            alt,
+            control,
+            shift,
+            platform,
+            function: false,
+        }
+    }
+
+    #[test]
+    fn alt_and_a_number_pad_digit_is_left_to_windows() {
+        let alt = modifiers(true, false, false, false);
+        for code in VK_NUMPAD0.0..=VK_NUMPAD9.0 {
+            assert!(is_alt_code_digit(VIRTUAL_KEY(code), alt), "{code}");
+        }
+    }
+
+    #[test]
+    fn every_other_key_stays_a_key() {
+        let alt = modifiers(true, false, false, false);
+        // The digits above the letters, and the keys beside the pad's digits.
+        for vkey in [VK_0, VK_1, VK_9, VK_MULTIPLY, VK_DECIMAL, VK_LEFT, VK_MENU] {
+            assert!(!is_alt_code_digit(vkey, alt), "{}", vkey.0);
+        }
+        // The pad's digits without Alt, or with anything beside it.
+        for held in [
+            modifiers(false, false, false, false),
+            modifiers(false, true, false, false),
+            modifiers(true, true, false, false),
+            modifiers(true, false, true, false),
+            modifiers(true, false, false, true),
+        ] {
+            assert!(!is_alt_code_digit(VK_NUMPAD1, held), "{held:?}");
         }
     }
 }

@@ -29,7 +29,7 @@ impl QuillApp {
             .try_borrow()
             .map_or(0, |fx| fx.last_count);
         // Web K's selection plate buttons are pills (`.chat-input-plate-button`).
-        let rounded = super::chrome::bars::action_rounding(self.chrome_metrics());
+        let rounded = super::chrome::bars::action_rounding(&self.shape());
         div()
             .id("selection-bar")
             .absolute()

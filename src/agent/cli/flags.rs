@@ -604,6 +604,7 @@ Commands:
         "  call <tool>   Call any tool: quill agent call <tool> --json '{…}'
   describe      Every tool, resource and exit code as JSON
   guide         The guide for agents (also the quill://guide resource)
+  check-style   What Quill says about a style file; needs no running Quill
   install-command
                 Put the quill command on your PATH (quill-cli on Windows)
   install-skill Install the Quill skill for Claude Code
@@ -689,6 +690,18 @@ again is safe; it reports where the command already is.
 An existing quill that is not a link to Quill is left alone. --print prints
 the command that does the same, to run yourself. The same button is in
 Quill: Settings > Agent access > Terminal command.
+"
+        }
+        "check-style" => {
+            "quill agent check-style <file> [--json]
+
+Reads one .quill-style file as Quill does and prints the notes Settings would
+show, with line numbers. It opens no window and touches no account and no
+settings, and works when Quill is not running and Agent access is off. It
+ends with 0 when Quill can use the file, also with notes, and with 8 when it
+cannot. Whether a font is on the computer shows only in Settings.
+
+How to write one: docs/style-files.md in Quill's repository.
 "
         }
         "install-skill" => {

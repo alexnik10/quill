@@ -600,6 +600,19 @@ impl Session {
             .filter(move |m| m.chat_id == chat_id)
     }
 
+    /// Whether an own message is still on its way (or failed to go), so
+    /// that deleting it cancels the send. In the history or among the
+    /// scheduled sends.
+    pub fn upload_cancellable(&self, chat_id: ChatId, message_id: MessageId) -> bool {
+        match self.loaded_message(chat_id, message_id) {
+            Some(message) => message.is_outgoing && message.pending(),
+            None => self.scheduled_in(chat_id).any(|message| {
+                message.id == message_id
+                    && message.send_state != crate::telegram::envelope::MessageSendState::Sent
+            }),
+        }
+    }
+
     /// Screenshot demos and their tests, which seed no `updateUser`.
     pub fn assume_bot_user(&mut self, user_id: i64) {
         self.bots.bot_user_ids.insert(user_id);
@@ -650,29 +663,6 @@ impl Session {
             ChatKind::Supergroup { supergroup_id, .. } => Some(supergroup_id),
             _ => None,
         })
-    }
-
-    /// Phase D3a: invite-link / join-request gate for a chat. The
-    /// `ChatSummary` path covers channels (own membership probed via
-    /// `getChatMember`); non-channel supergroups carry own admin rights
-    /// on the `updateSupergroup` / `getSupergroup` status block instead.
-    pub fn chat_can_invite_users(&self, chat_id: ChatId) -> bool {
-        let Some(chat) = self.chats.get(&chat_id.0) else {
-            return false;
-        };
-        if chat.can_invite_users() {
-            return true;
-        }
-        match chat.kind {
-            ChatKind::Supergroup {
-                supergroup_id,
-                is_channel: false,
-            } => {
-                self.supergroup_own_status(supergroup_id) == Some(ChannelMemberStatus::Creator)
-                    || self.supergroup_can_invite_users(supergroup_id)
-            }
-            _ => false,
-        }
     }
 
     /// Slice G1: whether the viewer may add members to a chat.

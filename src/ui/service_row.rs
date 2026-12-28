@@ -49,6 +49,20 @@ pub(super) fn is_service_row(content: &MessageContent) -> bool {
         )
 }
 
+/// Whether the content is a line of its own between the messages: a service
+/// row, a community notice or an invitation to a call. It has no bubble, so
+/// it ends a run of bubbles on both sides.
+pub(super) fn has_no_bubble(content: &MessageContent) -> bool {
+    is_service_row(content)
+        || matches!(
+            content,
+            MessageContent::ChatAddedToCommunity { .. }
+                | MessageContent::ChatRemovedFromCommunity
+                | MessageContent::ChatJoinFromCommunity { .. }
+                | MessageContent::GroupCallInvitation { .. }
+        )
+}
+
 /// The pill: wrapped, centered text whose linked parts (names, the pinned
 /// excerpt, a game title) are accent-colored and clickable.
 fn pill(id: (&'static str, u64), text: &ServiceText, cx: &mut Context<QuillApp>) -> AnyElement {

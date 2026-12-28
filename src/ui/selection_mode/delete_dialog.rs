@@ -38,6 +38,31 @@ impl QuillApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.delete_box(confirm, ids, moderation, None, window, cx);
+    }
+
+    /// The box for the message `edit` emptied: its delete belongs to that
+    /// edit (`delete_edited`).
+    pub(in crate::ui) fn open_delete_dialog_for_edit(
+        &mut self,
+        confirm: quill::composer::DeleteConfirm,
+        edit: crate::ui::chat_ui_state::EditId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let one = vec![confirm.message_id];
+        self.delete_box(confirm, one, None, Some(edit), window, cx);
+    }
+
+    fn delete_box(
+        &mut self,
+        confirm: quill::composer::DeleteConfirm,
+        ids: Vec<MessageId>,
+        moderation: Option<crate::ui::message_menu_ui::ModerationOffer>,
+        from_edit: Option<crate::ui::chat_ui_state::EditId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let ids = if ids.is_empty() {
             vec![confirm.message_id]
         } else {
@@ -229,7 +254,7 @@ impl QuillApp {
                 })
                 .cancel_text(tr(keys::CANCEL))
                 .show_cancel(true)
-                .on_ok(move |_, _, cx| {
+                .on_ok(move |_, window, cx| {
                     let ids = ids.clone();
                     let mut confirm = confirm.clone();
                     confirm.revoke = confirm.can_revoke && revoke.get();
@@ -274,7 +299,11 @@ impl QuillApp {
                                 cx,
                             );
                         }
-                        if let [_, _, ..] = ids.as_slice() {
+                        if let Some(edit) = from_edit {
+                            this.in_window_of(window, cx, |this, window, cx| {
+                                this.delete_edited(confirm, edit, window, cx);
+                            });
+                        } else if let [_, _, ..] = ids.as_slice() {
                             this.delete_messages(confirm.chat_id, &ids, confirm.revoke);
                             cx.notify();
                         } else {

@@ -6,15 +6,36 @@
 
 use super::super::anim_layer::{AnimationLayer, Layer};
 use super::super::app::QuillApp;
+use super::super::media_viewer::ViewerCover;
 use super::{AppSlice, SliceKind, SliceParts};
 use gpui_kit::*;
 use quill::clock::Instant;
 use quill::ids::ChatId;
+use quill::style::{Shape, Situation, Style};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// The header slice's height before its first measure: one bar.
 const FIRST_TOP_HEIGHT: f32 = 48.;
+
+/// A value kept between frames that is handed out by clone (a shared
+/// pointer): a `Cell`, so no borrow can be held.
+#[derive(Default)]
+pub(in crate::ui) struct Kept<T>(Cell<T>);
+
+impl<T: Default + Clone + PartialEq> Kept<T> {
+    pub(in crate::ui) fn peek(&self) -> T {
+        let value = self.0.take();
+        self.0.set(value.clone());
+        value
+    }
+
+    /// Keep `value`; whether it differs from the one before.
+    pub(in crate::ui) fn changed_to(&self, value: T) -> bool {
+        self.0.replace(value.clone()) != value
+    }
+}
 
 /// What a window's render did with its conversation since the last
 /// `history_drawn`.
@@ -51,9 +72,14 @@ pub(in crate::ui) struct WindowSlices {
     /// `QuillApp::chrome` reads for this window (a measurement cache, as
     /// `composer_height` is).
     pub(in crate::ui) width: Cell<Pixels>,
+    /// Device pixels to one of the window's, as its last render had it; 0
+    /// before that. A style file's lengths are rounded for it.
+    pub(in crate::ui) scale: Cell<f32>,
+    /// The last shape [`Self::scaled_shape`] made.
+    scaled: Kept<Option<ScaledShape>>,
     /// The chrome the window's frame resolved (`note_window_width`); every
     /// part of the frame reads this one.
-    pub(in crate::ui) chrome: Cell<quill::layout_style::Chrome>,
+    pub(in crate::ui) chrome: Kept<quill::layout_style::Chrome>,
     /// What the window's last render did with the conversation.
     conversation_frame: Cell<ConversationFrame>,
     /// The composer height the rows are drawn against (`composer_glide`);
@@ -65,9 +91,41 @@ pub(in crate::ui) struct WindowSlices {
     /// its history rows report the accessibility focus. Each window's
     /// frame writes its own (`per_window_upkeep`).
     pub(in crate::ui) a11y_active: Cell<bool>,
+    /// The window's media viewer as it fades in over these views
+    /// (`media_viewer::cover`).
+    pub(in crate::ui) viewer_cover: Cell<ViewerCover>,
+}
+
+/// A style's values in whole device pixels of one window.
+#[derive(Clone, PartialEq)]
+struct ScaledShape {
+    style: u64,
+    at: Situation,
+    scale: f32,
+    shape: Arc<Shape>,
 }
 
 impl WindowSlices {
+    /// `style`'s values for `at` in this window's device pixels. Made once
+    /// for a style, situation and scale; after that it is a comparison and
+    /// a shared pointer.
+    pub(in crate::ui) fn scaled_shape(&self, style: &Style, at: Situation) -> Arc<Shape> {
+        let scale = self.scale.get();
+        if let Some(made) = self.scaled.peek()
+            && (made.style, made.at, made.scale) == (style.number(), at, scale)
+        {
+            return made.shape;
+        }
+        let shape = style.shape_at_scale(at, scale);
+        self.scaled.changed_to(Some(ScaledShape {
+            style: style.number(),
+            at,
+            scale,
+            shape: shape.clone(),
+        }));
+        shape
+    }
+
     /// The slices of `window` (`None`: the main window).
     pub(in crate::ui) fn new(window: Option<ChatId>, cx: &mut Context<QuillApp>) -> Self {
         let app = cx.entity().downgrade();
@@ -167,6 +225,12 @@ impl WindowSlices {
         let header = self.header.as_ref().map(|p| p.slice.entity_id());
         let composer = self.composer.as_ref().map(Entity::entity_id);
         conversation.into_iter().chain(header).chain(composer)
+    }
+
+    /// Whether `id` is one of these views and the window's viewer has
+    /// faded in over them.
+    pub(in crate::ui) fn under_viewer(&self, id: EntityId, now: Instant) -> bool {
+        self.viewer_cover.get().holds_still_at(now) && self.view_ids().any(|view| view == id)
     }
 
     /// The window's views: its slices and layer painters.

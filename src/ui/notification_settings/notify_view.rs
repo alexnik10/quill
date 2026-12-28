@@ -64,7 +64,7 @@ impl QuillApp {
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(div().text_sm().child(label))
+                .child(div().min_w_0().text_sm().child(label))
                 .child(
                     Switch::new(id)
                         .checked(checked)
@@ -118,7 +118,12 @@ impl QuillApp {
                             .items_center()
                             .justify_between()
                             .gap_2()
-                            .child(div().text_sm().child(tr(keys::Q_PREFS_SHOW_PHOTO_PREVIEWS)))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .child(tr(keys::Q_PREFS_SHOW_PHOTO_PREVIEWS)),
+                            )
                             .child(
                                 Switch::new("notify-view-photos")
                                     .checked(photos && view.shows_text())

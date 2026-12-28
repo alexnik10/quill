@@ -34,12 +34,11 @@
 use super::app::QuillApp;
 use super::menu_aim::MenuAimRow as _;
 use super::menu_states::ChatMenuSubmenu;
-use super::menu_surface::MenuRowCorners as _;
+use super::menu_surface::{MenuLook, MenuRowShape as _};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::*;
 use gpui_kit::*;
 use quill::ids::{ChatId, ChatMessage, MessageId};
-use quill::layout_style::Look;
 use std::cell::Cell;
 
 /// Run `f` on the vector in `cell`: taken out, changed, put back. A `Cell`
@@ -71,8 +70,8 @@ pub(super) struct ContextMenuItems {
     /// Where the menu panel and its submenu were drawn, for the aim.
     pub(super) panels: super::menu_aim::MenuPanels,
     /// The look of the window drawing the menu, noted with the claims at
-    /// the top of its frame; the rows' corners follow it.
-    look: Cell<Option<Look>>,
+    /// the top of its frame; the rows' shape follows it.
+    look: Cell<Option<MenuLook>>,
 }
 
 /// One window's focus hand-off for its context menus and hand-drawn
@@ -176,12 +175,12 @@ impl ContextMenuItems {
     }
 
     /// The frame about to draw the menu has this look.
-    pub(super) fn note_look(&self, look: Look) {
+    pub(super) fn note_look(&self, look: MenuLook) {
         self.look.set(Some(look));
     }
 
     /// The look of the window drawing the menu, once a frame noted it.
-    pub(super) fn look(&self) -> Option<Look> {
+    pub(super) fn look(&self) -> Option<MenuLook> {
         self.look.get()
     }
 
@@ -388,6 +387,19 @@ impl<T: StatefulInteractiveElement> MenuKeyTarget for T {
     }
 }
 
+/// A row in the shape of the menu drawing it, which the window notes before
+/// any row draws.
+pub(super) trait MenuItemShape: Styled + Sized {
+    fn menu_item(self, items: &ContextMenuItems, cx: &App) -> Self {
+        match items.look() {
+            Some(menu) => self.menu_row_shape(menu, cx),
+            None => self,
+        }
+    }
+}
+
+impl<E: Styled> MenuItemShape for E {}
+
 /// One row of a context menu: icon and label in `color`, a hover fill, a
 /// focus handle from `items` (so Up, Down and Tab reach it and Enter or Space
 /// run it) and, while keyboard-focused, a ring inside its edge in the theme's
@@ -406,13 +418,7 @@ pub(super) fn context_menu_item(
     let hover = cx.theme().accent;
     let item = div()
         .id(id)
-        .flex()
-        .items_center()
-        .gap_3()
-        .px_3()
-        .py_1p5()
-        .menu_row_corners(items, cx)
-        .text_sm()
+        .menu_item(items, cx)
         .text_color(color)
         .role(Role::MenuItem)
         .aria_label(label)
@@ -437,10 +443,11 @@ impl QuillApp {
     /// action moved it on purpose. Then the same for the hand-drawn layers.
     pub(super) fn menu_focus_upkeep(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.frame.menu.items.reset_claims();
-        self.frame.menu.items.note_look(self.look());
+        self.frame.menu.items.note_look(self.menu_look());
         let menu_open = self.context_menu_open();
         self.frame.menu.settle(menu_open, window, cx);
         self.follow_strip_focus(window, cx);
+        self.follow_quick_reaction_focus(window);
         self.track_layer_focus(window, cx);
     }
 

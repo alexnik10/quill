@@ -2,10 +2,11 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::pressable::action_row;
+use super::pressable::{PressableDiv as _, action_row};
 use super::shell::DialogKind;
 use super::shell::QuillShell;
 use super::*;
+use crate::ui::scroll_bar::ScrollBarred as _;
 use crate::ui::scroll_load::scrolled_near_end;
 use crate::ui::status_note::StatusNote;
 use gpui_kit::assets::IconName;
@@ -118,6 +119,14 @@ impl QuillApp {
             }
             return;
         };
+        // TDLib's administrators filter takes no text
+        // (`supergroupMembersFilterAdministrators`): the list is asked
+        // whole and narrowed by `searched`.
+        let asked = if tab == MemberTab::Administrators {
+            ""
+        } else {
+            query.as_str()
+        };
         let result = if is_basic_group {
             live.driver.fetch_basic_group_members(chat_id).map(|_| ())
         } else if tab == MemberTab::All && !query.is_empty() {
@@ -131,7 +140,7 @@ impl QuillApp {
                 .unwrap_or(MemberListFilter::Recent)
                 .shown_for(can_restrict);
             live.driver
-                .refresh_supergroup_members(chat_id, filter, &query)
+                .refresh_supergroup_members(chat_id, filter, asked)
                 .map(|_| ())
         };
         // The list follows the query once it was asked for; a send that
@@ -163,46 +172,6 @@ impl QuillApp {
             }
             cx.notify();
         }
-    }
-
-    /// Slice G1: add the picked contacts (`addChatMember` per user for
-    /// basic groups, one bulk `addChatMembers` for supergroups — the
-    /// driver picks). Failures surface via `FailedToAddMembers` in
-    /// `status_note` through the session's `add_members_failed` map.
-    pub(super) fn submit_member_add(&mut self, cx: &mut Context<Self>) {
-        let (chat_id, user_ids) = match self.admin.member_dialog.as_mut() {
-            Some(dialog) => (dialog.chat_id, std::mem::take(&mut dialog.add_selected)),
-            None => return,
-        };
-        if user_ids.is_empty() {
-            self.set_note(StatusNote::silent(tr(
-                keys::Q_PEOPLE_PICK_AT_LEAST_ONE_CONTACT,
-            )));
-            cx.notify();
-            return;
-        }
-        let (note, sent) = match self.live.as_mut() {
-            Some(live) => match live.driver.add_chat_members(chat_id, &user_ids) {
-                Ok(_) => (StatusNote::silent(tr(keys::Q_PEOPLE_ADDING_MEMBERS)), true),
-                Err(_) => (
-                    StatusNote::error(tr(keys::Q_PEOPLE_COULD_NOT_ADD_MEMBERS)),
-                    false,
-                ),
-            },
-            None => (
-                StatusNote::info(tr(keys::Q_PEOPLE_ADDING_MEMBERS_NEEDS_A_LIVE)),
-                false,
-            ),
-        };
-        // An add that did not go out keeps the picked contacts to try again.
-        if !sent && let Some(dialog) = self.admin.member_dialog.as_mut() {
-            dialog.add_selected = user_ids;
-        }
-        self.set_note(note);
-        // TDLib sends `updateChatMember` to bots only: the add's own answer
-        // (`failedToAddMembers`) drops the cached pages and marks the chat
-        // stale, and `poll_live` refetches the open dialog's page then.
-        self.refresh_member_dialog(cx);
     }
 
     /// kit Phase 2 (redo): member dialog hosted in a kit `Dialog` via
@@ -304,31 +273,39 @@ impl QuillApp {
                         ),
                 );
             }
-            // Search (supergroups only — basic groups list everyone).
-            if !is_basic_group {
-                body = body.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(
-                            div().flex_1().child(
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("g1-member-search-field")
+                            .flex_1()
+                            .child(
                                 Textarea::new(&dialog_state.search_input)
                                     .aria_label(tr(keys::Q_PEOPLE_SEARCH_MEMBERS))
                                     .h(px(40.)),
-                            ),
-                        )
-                        .child(
-                            Button::new("g1-member-search")
-                                .label(tr(keys::Q_PEOPLE_SEARCH))
-                                .ghost()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.refresh_member_dialog(cx);
-                                    this.close_kit_dialog_if_done(DialogKind::Member, window, cx);
-                                })),
-                        ),
-                );
-            }
+                            )
+                            .test_support(),
+                    )
+                    .child(
+                        Button::new("g1-member-search")
+                            .label(tr(keys::Q_PEOPLE_SEARCH))
+                            .ghost()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.apply_member_search(cx);
+                                this.close_kit_dialog_if_done(DialogKind::Member, window, cx);
+                            })),
+                    ),
+            );
+            // The text the loaded list is narrowed by here (the server
+            // searched the others).
+            let narrow = if is_basic_group || tab == MemberTab::Administrators {
+                dialog_state.searched.clone()
+            } else {
+                String::new()
+            };
             // Member rows.
             let add_special = match tab {
                 MemberTab::Restricted if can_restrict => Some((
@@ -345,11 +322,11 @@ impl QuillApp {
             };
             if let Some((role, icon, label)) = add_special {
                 body = body.child(
-                    action_row("g1-member-add-special", Some(icon), label, false, cx).on_click(
-                        cx.listener(move |this, _, window, cx| {
+                    action_row("g1-member-add-special", Some(icon), label, false, cx)
+                        .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_add_special(chat_id, role, window, cx);
-                        }),
-                    ),
+                        }))
+                        .test_support(),
                 );
             }
             let mut list = div()
@@ -359,7 +336,7 @@ impl QuillApp {
                 .gap_1()
                 .max_h(px(240.))
                 .overflow_y_scroll()
-                .track_scroll(&dialog_state.scroll)
+                .scrollbar_for(&dialog_state.scroll)
                 .on_scroll(cx.listener(|this, _, _, _| this.member_dialog_load_more()));
             match fetch {
                 None
@@ -405,12 +382,23 @@ impl QuillApp {
                     );
                 }
                 Some(SupergroupMembersFetch::Loaded { members, .. }) => {
+                    let members: Vec<_> = members
+                        .iter()
+                        .filter(|member| match member.member_id {
+                            MessageSender::User { user_id } => this.user_matches(user_id, &narrow),
+                            MessageSender::Chat { .. } => narrow.is_empty(),
+                        })
+                        .collect();
                     if members.is_empty() {
                         list = list.child(
                             div()
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(tr(keys::Q_PEOPLE_NO_MEMBERS)),
+                                .child(tr(if narrow.is_empty() {
+                                    keys::Q_PEOPLE_NO_MEMBERS
+                                } else {
+                                    keys::Q_PEOPLE_NO_MEMBERS_FOUND
+                                })),
                         );
                     }
                     for member in members.iter() {
@@ -431,10 +419,7 @@ impl QuillApp {
                         .label(toggle_label)
                         .ghost()
                         .on_click(cx.listener(|this, _, window, cx| {
-                            if let Some(dialog) = this.admin.member_dialog.as_mut() {
-                                dialog.add_open.toggle();
-                                cx.notify();
-                            }
+                            this.toggle_member_add(cx);
                             this.close_kit_dialog_if_done(DialogKind::Member, window, cx);
                         })),
                 );
@@ -483,40 +468,7 @@ impl QuillApp {
                                 .h(px(40.)),
                         ),
                     );
-                    let mut add_list = div()
-                        .id("g1-add-contacts")
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .max_h(px(160.))
-                        .overflow_y_scroll();
-                    let rows = this.g1_contact_rows(&add_query, cx);
-                    for row in rows.iter().take(50) {
-                        let is_selected = add_selected.contains(&row.user_id);
-                        add_list = add_list.child(this.g1_contact_checkbox(
-                            "g1-add".to_string(),
-                            row,
-                            is_selected,
-                            row.user_id,
-                            cx,
-                        ));
-                    }
-                    body = body.child(add_list);
-                    body = body.child(
-                        Button::new("g1-add-submit")
-                            .label(if add_selected.is_empty() {
-                                tr(keys::CHANNEL_ADD_MEMBERS).to_string()
-                            } else {
-                                tr_with(
-                                    keys::Q_PEOPLE_ADD_MEMBER_S,
-                                    &[("len", &(add_selected.len()).to_string())],
-                                )
-                            })
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.submit_member_add(cx);
-                                this.close_kit_dialog_if_done(DialogKind::Member, window, cx);
-                            })),
-                    );
+                    body = body.children(this.member_add_picker(&add_query, &add_selected, cx));
                 }
             }
             let body = body.into_any_element();
@@ -774,11 +726,23 @@ impl QuillApp {
         // Slice G1: show the admin custom title (`chatMember.tag`,
         // schema 1.8.67 line 2526) next to the status when set.
         let tag_label = (!member.tag.is_empty()).then(|| format!("❝{}❞", member.tag));
-        let row = div()
-            .id(format!("g1-member-row-{}", user_id.unwrap_or_default()))
+        let clicked = member.clone();
+        // The person, beside the "more" button: a click opens what
+        // tdesktop's row does.
+        let person = div()
+            .id(("g1-member-open", user_id.unwrap_or_default().unsigned_abs()))
             .flex()
+            .flex_1()
+            .min_w_0()
             .items_center()
             .gap_2()
+            .rounded_md()
+            .cursor_pointer()
+            .role(Role::Button)
+            .aria_label(name.clone())
+            .tab_index(0)
+            .hover(|style| style.bg(cx.theme().secondary))
+            .focus_ring_visible(cx.theme())
             .child(
                 div()
                     .flex_1()
@@ -800,7 +764,17 @@ impl QuillApp {
                         .text_color(cx.theme().accent_foreground)
                         .child(label),
                 )
-            });
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_member_row(chat_id, &clicked, window, cx);
+            }))
+            .test_support();
+        let row = div()
+            .id(format!("g1-member-row-{}", user_id.unwrap_or_default()))
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(person);
         // The member menu (tdesktop `rowContextMenu`): right-click the row
         // or use the "more" button. Which items appear is decided by
         // `quill::moderation::member_menu_actions` from the viewer's rights.
@@ -828,7 +802,7 @@ impl QuillApp {
 crate::ui::shell::register_dialogs! {
     Member => DialogSpec::new(
         4300,
-        |app| app.admin.member_dialog.is_some(),
+        |app| app.admin.member_dialog.is_some() && app.admin.boxes_under_profile.is_none(),
         QuillApp::build_member_dialog,
     )
     .close(|app, _, cx| app.close_member_dialog(cx)),

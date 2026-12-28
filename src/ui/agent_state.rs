@@ -504,20 +504,21 @@ fn note_prompt_answered() {
 #[cfg(feature = "demo-capture")]
 pub(super) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-// The prompt queue is process-wide and UI tests run in parallel, one
-// thread each: only a test that set agent state up sees its prompts.
+// The prompt and command queues are process-wide and UI tests run in
+// parallel, one thread each: only a test that set agent state up sees the
+// prompts or takes the commands.
 #[cfg(test)]
 thread_local! {
     static SEES_PROMPTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(test)]
-fn sees_prompts() -> bool {
+pub(super) fn sees_prompts() -> bool {
     SEES_PROMPTS.with(std::cell::Cell::get)
 }
 
 #[cfg(not(test))]
-fn sees_prompts() -> bool {
+pub(super) fn sees_prompts() -> bool {
     true
 }
 
@@ -556,6 +557,13 @@ pub(super) fn visible_summary(account: &AccountKey) -> quill::agent::summary::Ac
         inputs.log.clear();
     }
     quill::agent::summary::summarize(&inputs)
+}
+
+/// This thread's test set no agent state up, whatever ran on it before.
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+pub(super) fn forget_setup_for_test() {
+    SEES_PROMPTS.with(|sees| sees.set(false));
 }
 
 /// Back to a known state: access on, confirmation off, default grants, no

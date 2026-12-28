@@ -880,10 +880,15 @@ impl ChatSummary {
     }
 
     pub fn sidebar_preview(&self) -> String {
+        use crate::lang::{keys, tr};
         match self.sidebar_line() {
             SidebarLine::Text(text) => text,
-            SidebarLine::Draft(draft) if draft.text.is_empty() => "Draft:".into(),
-            SidebarLine::Draft(draft) => format!("Draft: {}", draft.text),
+            SidebarLine::Draft(draft) if draft.text.is_empty() => {
+                tr(keys::Q_CHATLIST_DRAFT_2).to_string()
+            }
+            SidebarLine::Draft(draft) => {
+                format!("{}{}", tr(keys::Q_CHATLIST_DRAFT_3), draft.text)
+            }
         }
     }
 
