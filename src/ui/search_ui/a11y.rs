@@ -338,6 +338,7 @@ impl QuillApp {
             }
             InputEvent::Blur => {
                 self.in_window_scope(None, cx, |this, _| {
+                    this.chat_list.keys.clear_search_initial_focus();
                     if !this.context_menu_open() {
                         this.chat_list.keys.set_search_keyboard(None);
                     }
@@ -485,10 +486,9 @@ impl QuillApp {
         true
     }
 
-    /// `Down` in an empty focused closed search field opens search and arms
-    /// `SearchInitialFocus::FirstRow` so the first rendered row claims
-    /// highlight and `ActiveDescendant` on the opening frame (or the first
-    /// frame rows arrive).
+    /// `Down` in an empty focused closed search field opens search and selects
+    /// row 0 immediately if rows are already loaded, or waits on the in-flight
+    /// recents/top-chats `RequestId`s so row 0 is chosen when they arrive.
     pub(in crate::ui) fn handle_closed_search_nav(
         &mut self,
         key: NavKey,
@@ -503,7 +503,21 @@ impl QuillApp {
             return false;
         }
         self.open_search_ui(window, cx);
-        self.chat_list.keys.arm_search_initial_first_row();
+        if let Some(row) = self
+            .session()
+            .and_then(super::search_results::first_empty_search_row)
+        {
+            self.chat_list.keys.set_search_keyboard(Some(row));
+        } else if let Some(session) = self.session() {
+            let mut requests = Vec::new();
+            if let Some(id) = session.search.search.chats_request() {
+                requests.push(id);
+            }
+            if let Some(id) = session.search.search.top_chats.request() {
+                requests.push(id);
+            }
+            self.chat_list.keys.wait_search_initial_first_row(requests);
+        }
         self.notify_sidebar(cx);
         true
     }
@@ -631,40 +645,40 @@ impl QuillApp {
             .unwrap_or_else(|| label.clone());
         let search_input_focus = self.search_ui.input.read(cx).focus_handle(cx);
         let search_input_focused = search_input_focus.is_focused(window);
-        let highlighted = self
-            .chat_list
-            .keys
-            .register_search_row(key, search_input_focused);
+        let row_selected = self.chat_list.keys.register_search_row(key);
+        let highlighted = row_selected && (search_input_focused || self.context_menu_open());
         let active_descendant = highlighted
             && search_input_focused
             && self.chat_list.keys.claim_search_active_descendant();
         let pill = self.search_pill_colors(cx);
-        let transparent = cx.theme().transparent;
-        let button = gpui_kit::base::Button::new(id)
-            .focusable(false)
-            .px_2()
-            .py_1()
-            .rounded(pill.rounding)
-            .text_xs()
-            .text_color(pill.fg)
-            .bg(transparent)
-            .hover(move |style| style.bg(pill.hover_bg).text_color(pill.hover_fg))
-            .active(move |style| style.bg(pill.active_bg).text_color(pill.fg))
-            .styles(move |styles| {
-                styles.selected(move |style| style.bg(pill.selected_bg).text_color(pill.fg))
-            })
-            .selected(highlighted)
-            .accessibility_label(a11y_label)
-            .when(active_descendant, |button| {
-                button.aria_active_descendant_for(&search_input_focus)
-            })
-            .on_click(cx.listener(move |this, event, window, cx| {
-                if this.sidebar_overlay_blocked(window, cx) {
-                    return;
-                }
-                on_click(this, event, window, cx);
-            }))
-            .child(label);
+        let control_size = self.control_size();
+        let theme = cx.theme();
+        let transparent = theme.transparent;
+        let button = super::tab_strip::apply_search_button_size(
+            gpui_kit::base::Button::new(id).focusable(false),
+            control_size,
+            theme,
+        )
+        .rounded(pill.rounding)
+        .text_color(pill.fg)
+        .bg(transparent)
+        .hover(move |style| style.bg(pill.hover_bg).text_color(pill.hover_fg))
+        .active(move |style| style.bg(pill.active_bg).text_color(pill.fg))
+        .styles(move |styles| {
+            styles.selected(move |style| style.bg(pill.selected_bg).text_color(pill.fg))
+        })
+        .selected(highlighted)
+        .accessibility_label(a11y_label)
+        .when(active_descendant, |button| {
+            button.aria_active_descendant_for(&search_input_focus)
+        })
+        .on_click(cx.listener(move |this, event, window, cx| {
+            if this.sidebar_overlay_blocked(window, cx) {
+                return;
+            }
+            on_click(this, event, window, cx);
+        }))
+        .child(label);
         self.attach_search_a11y_actions(button, key, cx)
     }
 

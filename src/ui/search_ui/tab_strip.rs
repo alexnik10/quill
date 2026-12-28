@@ -35,6 +35,35 @@ pub(super) struct SearchPillColors {
     pub(super) selected_bg: Hsla,
 }
 
+/// Apply the kit `Button`'s height, horizontal padding, and text sizing for
+/// `size` (including style `theme.shape.button` overrides on `Size::Medium`) so
+/// `#search-tabs` and `chat_search_nav_button` follow Compact and Standard
+/// density as the other buttons do.
+pub(super) fn apply_search_button_size<E: Styled + FluentBuilder>(
+    el: E,
+    size: gpui_kit::component::Size,
+    theme: &Theme,
+) -> E {
+    use gpui_kit::component::Size as KitSize;
+
+    let shape = &theme.shape.button;
+    let el = match size {
+        KitSize::XSmall => el.h_5().px_1().text_xs(),
+        KitSize::Small => el.h_6().px_2().text_sm(),
+        KitSize::Medium => el
+            .h_8()
+            .px_2p5()
+            .text_sm()
+            .when_some(shape.height, |this, height| this.h(height))
+            .when_some(shape.side_padding, |this, side| this.px(side))
+            .when_some(shape.text_size, |this, text| this.text_size(text)),
+        KitSize::Large => el.h_8().px_3().text_base(),
+        KitSize::Size(size) => el.px(size * 0.2).text_size(size * 0.875),
+    };
+    el.when_some(shape.text_weight, |this, weight| this.font_weight(weight))
+        .line_height(relative(1.25))
+}
+
 impl QuillApp {
     pub(super) fn search_pill_colors(&self, cx: &App) -> SearchPillColors {
         let theme = cx.theme();
@@ -66,7 +95,14 @@ impl QuillApp {
         let tab_list = SearchTab::strip(self.has_downloads());
         let tab_count = tab_list.len();
         let rtl = LayoutDirection::global(cx).is_rtl();
-        let reveal_key = (active, tab_count, rtl, f32::from(self.list_width()) as i32);
+        let control_size = self.control_size();
+        let reveal_key = (
+            active,
+            tab_count,
+            rtl,
+            f32::from(self.list_width()) as i32,
+            control_size,
+        );
         if self.search_ui.tabs_revealed.get() != Some(reveal_key) {
             self.search_ui.tabs_revealed.set(Some(reveal_key));
             if let Some(active_ix) = tab_list.iter().position(|shown| *shown == active) {
@@ -86,87 +122,82 @@ impl QuillApp {
                 let click_app = cx.weak_entity();
                 let scroll_app = cx.weak_entity();
                 let scroll_handle = handle.clone();
-                BaseTab::new(("search-tab", tab as u64))
-                    .flex_none()
-                    .h_5()
-                    .px_1()
-                    .rounded(pill.rounding)
-                    .text_xs()
-                    .line_height(relative(1.25))
-                    .whitespace_nowrap()
-                    .cursor_default()
-                    .bg(transparent)
-                    .text_color(pill.fg)
-                    .hover(move |style| {
-                        if is_active {
-                            style
-                        } else {
-                            style.bg(pill.hover_bg).text_color(pill.hover_fg)
-                        }
-                    })
-                    .active(move |style| {
-                        if is_active {
-                            style
-                        } else {
-                            style.bg(pill.active_bg).text_color(pill.fg)
-                        }
-                    })
-                    .styles(move |styles| {
-                        styles.selected(move |style| style.bg(pill.selected_bg).text_color(pill.fg))
-                    })
-                    .focus_ring_visible(theme)
-                    .selected(is_active)
-                    .set_position(ix + 1, tab_count)
-                    .accessibility_label(label)
-                    .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
-                        let _ = click_app.update(cx, |this, cx| {
-                            if this.account.passcode.is_locked() {
-                                return;
-                            }
-                            this.in_screen_scope(epoch, cx, |this, cx| {
-                                if !this.sidebar_overlay_blocked(window, cx)
-                                    && this.search_is_open()
-                                {
-                                    this.pick_search_tab(tab, cx);
-                                }
-                            });
-                        });
-                    })
-                    .on_a11y_action(AccessibleAction::ScrollIntoView, move |_, window, cx| {
-                        let _ = scroll_app.update(cx, |this, cx| {
-                            if this.account.passcode.is_locked() {
-                                return;
-                            }
-                            this.in_screen_scope(epoch, cx, |this, cx| {
-                                if !this.sidebar_overlay_blocked(window, cx)
-                                    && this.search_is_open()
-                                {
-                                    let child_ix = search_tab_child_index(
-                                        ix,
-                                        tab_count,
-                                        LayoutDirection::global(cx).is_rtl(),
-                                    );
-                                    scroll_handle.scroll_to_item(child_ix);
-                                    this.notify_sidebar(cx);
-                                }
-                            });
-                        });
-                    })
-                    .on_mouse_down(MouseButton::Left, |_, window, _| {
-                        window.prevent_default();
-                    })
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        if this.sidebar_overlay_blocked(window, cx) {
+                apply_search_button_size(
+                    BaseTab::new(("search-tab", tab as u64)).flex_none(),
+                    control_size,
+                    theme,
+                )
+                .rounded(pill.rounding)
+                .whitespace_nowrap()
+                .cursor_default()
+                .bg(transparent)
+                .text_color(pill.fg)
+                .hover(move |style| {
+                    if is_active {
+                        style
+                    } else {
+                        style.bg(pill.hover_bg).text_color(pill.hover_fg)
+                    }
+                })
+                .active(move |style| {
+                    if is_active {
+                        style
+                    } else {
+                        style.bg(pill.active_bg).text_color(pill.fg)
+                    }
+                })
+                .styles(move |styles| {
+                    styles.selected(move |style| style.bg(pill.selected_bg).text_color(pill.fg))
+                })
+                .focus_ring_visible(theme)
+                .selected(is_active)
+                .set_position(ix + 1, tab_count)
+                .accessibility_label(label)
+                .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+                    let _ = click_app.update(cx, |this, cx| {
+                        if this.account.passcode.is_locked() {
                             return;
                         }
-                        this.pick_search_tab(tab, cx);
-                        if matches!(event, ClickEvent::Mouse(_)) {
-                            this.search_ui
-                                .input
-                                .update(cx, |input, cx| input.focus(window, cx));
+                        this.in_screen_scope(epoch, cx, |this, cx| {
+                            if !this.sidebar_overlay_blocked(window, cx) && this.search_is_open() {
+                                this.pick_search_tab(tab, cx);
+                            }
+                        });
+                    });
+                })
+                .on_a11y_action(AccessibleAction::ScrollIntoView, move |_, window, cx| {
+                    let _ = scroll_app.update(cx, |this, cx| {
+                        if this.account.passcode.is_locked() {
+                            return;
                         }
-                    }))
-                    .child(label)
+                        this.in_screen_scope(epoch, cx, |this, cx| {
+                            if !this.sidebar_overlay_blocked(window, cx) && this.search_is_open() {
+                                let child_ix = search_tab_child_index(
+                                    ix,
+                                    tab_count,
+                                    LayoutDirection::global(cx).is_rtl(),
+                                );
+                                scroll_handle.scroll_to_item(child_ix);
+                                this.notify_sidebar(cx);
+                            }
+                        });
+                    });
+                })
+                .on_mouse_down(MouseButton::Left, |_, window, _| {
+                    window.prevent_default();
+                })
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    if this.sidebar_overlay_blocked(window, cx) {
+                        return;
+                    }
+                    this.pick_search_tab(tab, cx);
+                    if matches!(event, ClickEvent::Mouse(_)) {
+                        this.search_ui
+                            .input
+                            .update(cx, |input, cx| input.focus(window, cx));
+                    }
+                }))
+                .child(label)
             })
             .collect();
         if rtl {

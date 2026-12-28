@@ -433,25 +433,24 @@ fn tab_and_a11y_focus_do_not_expand_search_while_click_enter_down_and_typing_do(
     press_key(vcx, "escape");
     assert!(!app.read_with(vcx, |app, _| app.search_is_open()));
 
-    // Closed-field empty Down opens search; when async recents arrive on the
-    // next frame, ChatListKeys::register_search_row resolves FirstRow onto row 0
-    // and moves AccessKit focus onto its ListBoxOption via aria_active_descendant_for.
+    // Closed-field empty Down with cached recents already present selects row 0
+    // immediately without waiting for draw to mutate selection.
+    app.update(vcx, |app, _| {
+        if let Some(session) = app.demo_session.as_mut() {
+            session
+                .search
+                .search
+                .top_chats
+                .replace_data(vec![ChatId(12)]);
+        }
+    });
     focus_search_input(&app, vcx);
     press_key(vcx, "down");
     assert!(app.read_with(vcx, |app, _| app.search_is_open()));
-    app.update(vcx, |app, cx| {
-        if let Some(session) = app.demo_session.as_mut() {
-            session.search.search.chat_ids = vec![ChatId(11), ChatId(12)];
-            session.search.search.surface = SearchSurface::Recents;
-        }
-        cx.notify();
-    });
-    frames(vcx);
-    let highlight = highlight(&app, vcx);
     assert_eq!(
-        highlight,
-        Some(SearchRow::Chat(ChatId(11))),
-        "Down in empty closed search field must highlight row 0 once rows arrive"
+        highlight(&app, vcx),
+        Some(SearchRow::Top(ChatId(12))),
+        "Down in empty closed search field must select existing row 0 immediately"
     );
     let tree = draw_a11y_tree(vcx);
     assert_eq!(
@@ -459,6 +458,113 @@ fn tab_and_a11y_focus_do_not_expand_search_while_click_enter_down_and_typing_do(
         Some(Role::ListBoxOption),
         "AccessKit focus must move to row 0 ListBoxOption via aria_active_descendant_for"
     );
+    press_key(vcx, "escape");
+    assert!(!app.read_with(vcx, |app, _| app.search_is_open()));
+
+    // Cold open (no rows yet, `searchRecentlyFoundChats` in flight): drawing
+    // never mutates selection; row 0 is chosen when the awaited RequestId lands
+    // and `drain_search_initial_selection` runs.
+    let recents_req = app.update_in(vcx, |app, window, cx| {
+        if let Some(session) = app.demo_session.as_mut() {
+            session.search.search.top_chats = Default::default();
+            session.search.search.chat_ids.clear();
+        }
+        app.open_search_ui(window, cx);
+        let req = app
+            .demo_session
+            .as_mut()
+            .expect("demo session")
+            .request_search(quill::state::RequestPurpose::SearchRecentlyFoundChats);
+        app.chat_list.keys.wait_search_initial_first_row(vec![req]);
+        cx.notify();
+        req
+    });
+    frames(vcx);
+    assert_eq!(
+        highlight(&app, vcx),
+        None,
+        "drawing while recents are still in flight must not invent a selection"
+    );
+    // Apply the real TDLib response for `recents_req` and run the arrival drain.
+    app.update(vcx, |app, cx| {
+        let sink: std::sync::Arc<dyn quill::diagnostics::DiagnosticSink> =
+            std::sync::Arc::new(quill::diagnostics::MemorySink::new());
+        let next_seq = app
+            .demo_session
+            .as_ref()
+            .expect("demo session")
+            .last_seq
+            .saturating_add(1);
+        let seq = std::sync::atomic::AtomicU64::new(next_seq);
+        let json = format!(
+            r#"{{"@type":"chats","@extra":"{}","total_count":2,"chat_ids":[11,12]}}"#,
+            recents_req.0
+        );
+        let parsed = quill::telegram::client::copy_and_parse(&json, &seq, &sink)
+            .expect("valid recents json");
+        app.demo_session
+            .as_mut()
+            .expect("demo session")
+            .apply(parsed);
+        assert!(
+            app.drain_search_initial_selection(cx),
+            "arrival drain must select row 0 when awaited recents land"
+        );
+    });
+    assert_eq!(
+        highlight(&app, vcx),
+        Some(SearchRow::Chat(ChatId(11))),
+        "recents arrival must highlight row 0 before the next draw"
+    );
+    let tree = draw_a11y_tree(vcx);
+    assert_eq!(
+        focused_node(&tree).map(|n| n.role),
+        Some(Role::ListBoxOption),
+        "AccessKit focus must move to row 0 ListBoxOption once recents arrive"
+    );
+
+    // Late-answer safety: if the user blurs the search field while a slow
+    // request is in flight, its later arrival must not hijack selection.
+    let late_req = app.update_in(vcx, |app, window, cx| {
+        app.close_search_ui(window, cx);
+        app.open_search_ui(window, cx);
+        let req = app
+            .demo_session
+            .as_mut()
+            .expect("demo session")
+            .request_search(quill::state::RequestPurpose::SearchRecentlyFoundChats);
+        app.chat_list.keys.wait_search_initial_first_row(vec![req]);
+        window.blur(cx);
+        cx.notify();
+        req
+    });
+    frames(vcx);
+    app.update(vcx, |app, cx| {
+        let sink: std::sync::Arc<dyn quill::diagnostics::DiagnosticSink> =
+            std::sync::Arc::new(quill::diagnostics::MemorySink::new());
+        let next_seq = app
+            .demo_session
+            .as_ref()
+            .expect("demo session")
+            .last_seq
+            .saturating_add(1);
+        let seq = std::sync::atomic::AtomicU64::new(next_seq);
+        let json = format!(
+            r#"{{"@type":"chats","@extra":"{}","total_count":1,"chat_ids":[11]}}"#,
+            late_req.0
+        );
+        let parsed = quill::telegram::client::copy_and_parse(&json, &seq, &sink)
+            .expect("valid late recents json");
+        app.demo_session
+            .as_mut()
+            .expect("demo session")
+            .apply(parsed);
+        assert!(
+            !app.drain_search_initial_selection(cx),
+            "late recents arrival after blur must not select a row"
+        );
+    });
+    assert_eq!(highlight(&app, vcx), None);
 }
 
 #[gpui_kit::test]
@@ -1667,16 +1773,41 @@ fn filter_bar_buttons_and_paid_posts_button_accessibility_metadata(cx: &mut Test
     press_key(vcx, "enter");
     frames(vcx);
     let tree = draw_a11y_tree(vcx);
-    assert!(
-        tree.nodes.iter().any(|n| n.role == Role::Dialog),
-        "activating paid Posts search button must open a modal Role::Dialog"
+    let dialog = find_node(
+        &tree,
+        Role::Dialog,
+        quill::lang::tr(quill::lang::keys::Q_CHAT_SEARCH_PUBLIC_POSTS_WITH_STARS),
     );
     assert!(
         !search_input_focused(&app, vcx),
         "modal PaidPostSearch dialog must move focus out of search_ui.input"
     );
-    // Focus starts on Cancel; Tab reaches the confirm action button.
-    confirm_search_dialog(vcx, None);
+    // Focusing the dialog container (not the pay button) and pressing Enter
+    // must NOT spend Stars or close the dialog.
+    a11y_action(vcx, dialog.id, AccessibleAction::Focus);
+    press_key(vcx, "enter");
+    frames(vcx);
+    assert!(
+        app.read_with(vcx, |app, _| {
+            app.session().is_some_and(|s| {
+                matches!(
+                    s.search.search.confirm,
+                    Some(quill::state::SearchConfirm::PaidPostSearch { price: 1, .. })
+                )
+            })
+        }),
+        "Enter on the PaidPostSearch dialog itself must not pay Stars or dismiss the prompt"
+    );
+    let tree = draw_a11y_tree(vcx);
+    assert!(
+        tree.nodes.iter().any(|n| n.role == Role::Dialog),
+        "PaidPostSearch dialog must remain open after unfocused dialog-level Enter"
+    );
+    // Explicitly tabbing to the pay button and pressing Enter confirms and
+    // returns focus cleanly to search_ui.input.
+    let pay_label =
+        quill::lang::tr_with(quill::lang::keys::Q_CHAT_SEARCH_FOR, &[("paid_price", "1")]);
+    confirm_search_dialog(vcx, Some(pay_label.as_str()));
     assert!(
         app.read_with(vcx, |app, _| {
             app.session()
@@ -2378,5 +2509,360 @@ fn title_bar_search_button_tab_stop_only_when_sidebar_hidden_and_search_closed(
             .bounds
             .is_some_and(|bounds| title_buttons.contains(&bounds.center())),
         "title-bar Search button must be reachable by Tab while sidebar is hidden: {focused:?}"
+    );
+
+    // Narrow pictures column (`list_is_pictures()`): title-bar Search button is
+    // a Tab stop; activating it expands the sidebar and focuses search_ui.input,
+    // and Escape closes search back to the narrow column without losing focus.
+    app.update_in(vcx, |app, window, cx| {
+        app.toggle_sidebar(window, cx);
+        app.set_list_form(
+            crate::ui::chat_list::pictures::ListForm::Pictures,
+            window,
+            cx,
+        );
+    });
+    app.update(vcx, |app, _| {
+        app.frame.sidebar.advance(
+            crate::ui::sidebar_reveal::SLIDE_DURATION + std::time::Duration::from_millis(60),
+        );
+    });
+    vcx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    frames(vcx);
+    assert!(
+        app.read_with(vcx, |app, _| app.list_is_pictures()),
+        "sidebar must be in narrow pictures mode"
+    );
+    vcx.update(|window, cx| window.blur(cx));
+    press_key(vcx, "tab");
+    let tree = draw_a11y_tree(vcx);
+    let focused = focused_node(&tree).expect("first Tab stop in narrow pictures mode");
+    assert_eq!(focused.role, Role::Button);
+    assert_eq!(focused.label.as_deref(), Some("Search"));
+    assert!(
+        focused
+            .bounds
+            .is_some_and(|bounds| title_buttons.contains(&bounds.center())),
+        "title-bar Search button must be reachable by Tab in narrow pictures mode: {focused:?}"
+    );
+    press_key(vcx, "enter");
+    vcx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    frames(vcx);
+    assert!(app.read_with(vcx, |app, _| app.search_is_open()));
+    assert!(
+        !app.read_with(vcx, |app, _| app.list_is_pictures()),
+        "opening search from narrow pictures mode must expand the sidebar"
+    );
+    assert!(
+        search_input_focused(&app, vcx),
+        "opening search from narrow pictures mode must focus search_ui.input"
+    );
+    press_key(vcx, "escape");
+    vcx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    frames(vcx);
+    assert!(!app.read_with(vcx, |app, _| app.search_is_open()));
+    assert!(
+        app.read_with(vcx, |app, _| app.list_is_pictures()),
+        "Escape must return the sidebar to narrow pictures mode"
+    );
+    assert!(
+        app.update_in(vcx, |app, window, _| {
+            app.chat_list.focus_chat_list.is_focused(window)
+        }),
+        "closing search back to narrow pictures mode must keep focus on #chat-rows"
+    );
+}
+
+#[gpui_kit::test]
+fn clicking_sidebar_padding_beside_search_results_keeps_focus_and_keys_working(
+    cx: &mut TestAppContext,
+) {
+    let _prefs = own_appearance_prefs("quill-m5-sidebar-padding-click");
+    let (app, mut vcx) = open_demo(cx, 1100., 800.);
+    let vcx = &mut vcx;
+
+    app.update_in(vcx, |app, window, cx| {
+        app.open_search_ui(window, cx);
+        if let Some(session) = app.demo_session.as_mut() {
+            session.search.search.chat_ids = vec![ChatId(11), ChatId(12)];
+            session.search.search.surface = SearchSurface::Recents;
+        }
+        cx.notify();
+    });
+    frames(vcx);
+
+    let results_bounds = app.read_with(vcx, |app, _| app.search_ui.results_scroll.bounds());
+    let list_width = app.read_with(vcx, |app, _| app.list_width());
+    assert!(
+        results_bounds.left() > px(2.) && results_bounds.right() < list_width,
+        "expected non-zero sidebar horizontal padding around #search-results ({results_bounds:?}, list_width={list_width:?})"
+    );
+    let pad_pt = gpui_kit::point(results_bounds.left() * 0.5, results_bounds.center().y);
+    assert!(
+        pad_pt.x > px(0.) && pad_pt.x < results_bounds.left() && !results_bounds.contains(&pad_pt),
+        "test point {pad_pt:?} must lie in sidebar left padding outside #search-results ({results_bounds:?})"
+    );
+
+    // Clicking sidebar padding while search_ui.input is focused must not move
+    // focus to focus_sidebar.
+    vcx.simulate_click(pad_pt, Modifiers::default());
+    frames(vcx);
+    assert!(
+        search_input_focused(&app, vcx),
+        "LMB on sidebar padding must keep focus in search_ui.input"
+    );
+    assert!(
+        !app.update_in(vcx, |app, window, _| app.focus_sidebar.is_focused(window)),
+        "focus_sidebar must not take focus while search is open"
+    );
+
+    // Right-clicking sidebar padding must also not drop focus onto focus_sidebar.
+    vcx.simulate_mouse_down(pad_pt, MouseButton::Right, Modifiers::default());
+    vcx.simulate_mouse_up(pad_pt, MouseButton::Right, Modifiers::default());
+    frames(vcx);
+    assert!(
+        search_input_focused(&app, vcx)
+            && !app.update_in(vcx, |app, window, _| app.focus_sidebar.is_focused(window)),
+        "RMB on sidebar padding must keep focus in search_ui.input"
+    );
+
+    // Even if focus was outside search (e.g. blurred), clicking sidebar padding
+    // returns focus to search_ui.input so Down and Enter immediately work.
+    vcx.update(|window, cx| window.blur(cx));
+    frames(vcx);
+    vcx.simulate_click(pad_pt, Modifiers::default());
+    frames(vcx);
+    assert!(
+        search_input_focused(&app, vcx),
+        "clicking sidebar padding while search is open must focus search_ui.input"
+    );
+
+    press_key(vcx, "down");
+    assert_eq!(
+        highlight(&app, vcx),
+        Some(SearchRow::Chat(ChatId(11))),
+        "Down must work immediately after clicking sidebar padding"
+    );
+    press_key(vcx, "enter");
+    frames(vcx);
+    assert!(
+        !app.read_with(vcx, |app, _| app.search_is_open()),
+        "Enter must open the selected search result after clicking sidebar padding"
+    );
+    assert_eq!(
+        app.read_with(vcx, |app, _| app.session().and_then(|s| s.open_chat_id())),
+        Some(ChatId(11))
+    );
+}
+
+#[gpui_kit::test]
+fn search_confirm_dialog_keeps_question_during_closing_animation_and_shared_confirm_keeps_close_button(
+    cx: &mut TestAppContext,
+) {
+    let _prefs = own_appearance_prefs("quill-m5-confirm-closing-text");
+    let (app, mut vcx) = open_demo(cx, 1100., 800.);
+    let vcx = &mut vcx;
+    vcx.update(|_, cx| cx.set_reduce_motion(false));
+
+    app.update_in(vcx, |app, window, cx| {
+        app.open_search_ui(window, cx);
+        app.set_search_prompt(Some(quill::state::SearchConfirm::DisableTopChats), cx);
+    });
+    vcx.background_executor
+        .advance_clock(std::time::Duration::from_millis(300));
+    frames(vcx);
+
+    let expected_title = quill::lang::tr(quill::lang::keys::Q_CHAT_FREQUENT_CONTACTS);
+    let expected_body = quill::lang::tr(quill::lang::keys::Q_CHAT_CLEAR_AND_DISABLE_THE_FREQUENT);
+    let expected_action = quill::lang::tr(quill::lang::keys::Q_CHAT_HIDE);
+
+    let tree = draw_a11y_tree(vcx);
+    let _ = find_node(&tree, Role::Dialog, expected_title);
+
+    // Dismiss via Escape: `session.search.search.confirm` clears immediately
+    // while the kit dialog animates out. Mid-animation, the dialog must keep
+    // the DisableTopChats title, body, and action button rather than reverting
+    // to "Recent" / "Clear all".
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    vcx.background_executor
+        .advance_clock(std::time::Duration::from_millis(20));
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+
+    assert!(
+        app.read_with(vcx, |app, _| {
+            app.session()
+                .is_some_and(|s| s.search.search.confirm.is_none())
+        }),
+        "session confirm must already be cleared during closing animation"
+    );
+    let mid_close_tree = draw_a11y_tree(vcx);
+    let closing_dialog = find_node(&mid_close_tree, Role::Dialog, expected_title);
+    let closing_desc = descendants_of(&mid_close_tree, closing_dialog.id);
+    assert!(
+        closing_desc
+            .iter()
+            .any(|n| n.role == Role::Label && n.value.as_deref() == Some(expected_body)),
+        "closing SearchConfirm dialog must keep its body question until gone"
+    );
+    assert!(
+        closing_desc
+            .iter()
+            .any(|n| n.role == Role::Button && n.label.as_deref() == Some(expected_action)),
+        "closing SearchConfirm dialog must keep its action button label until gone"
+    );
+
+    // Finish the exit transition: the dialog unmounts cleanly.
+    vcx.background_executor
+        .advance_clock(std::time::Duration::from_millis(400));
+    frames(vcx);
+    let closed_tree = draw_a11y_tree(vcx);
+    assert!(
+        !closed_tree.nodes.iter().any(|n| n.role == Role::Dialog),
+        "SearchConfirm dialog must finish closing after the exit transition"
+    );
+
+    // Shared `confirm_box` dialogs (e.g. StopPollConfirm) must keep their
+    // close cross button (`.close_button(false)` applies only to SearchConfirm).
+    vcx.update(|_, cx| cx.set_reduce_motion(true));
+    app.update_in(vcx, |app, window, cx| {
+        app.close_search_ui(window, cx);
+        app.chat_ui.pending_stop_poll = Some((ChatId(11), MessageId(101), false));
+        app.open_box(crate::ui::shell::DialogKind::StopPollConfirm);
+        cx.notify();
+    });
+    frames(vcx);
+    let shared_tree = draw_a11y_tree(vcx);
+    let shared_dialog = find_node(
+        &shared_tree,
+        Role::Dialog,
+        quill::lang::tr(quill::lang::keys::Q_MEDIA_STOP_THIS_POLL),
+    );
+    let shared_buttons: Vec<&str> = descendants_of(&shared_tree, shared_dialog.id)
+        .into_iter()
+        .filter(|n| n.role == Role::Button)
+        .filter_map(|n| n.label.as_deref())
+        .collect();
+    assert!(
+        shared_buttons.contains(&"Close"),
+        "shared confirm_box dialogs must retain their Close button: {shared_buttons:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn enter_without_selection_opens_first_recent_not_frequent_contact(cx: &mut TestAppContext) {
+    let _prefs = own_appearance_prefs("quill-m5-enter-no-selection");
+    let (app, mut vcx) = open_demo(cx, 1100., 800.);
+    let vcx = &mut vcx;
+
+    app.update_in(vcx, |app, window, cx| {
+        app.open_search_ui(window, cx);
+        if let Some(session) = app.demo_session.as_mut() {
+            session
+                .search
+                .search
+                .top_chats
+                .replace_data(vec![ChatId(12)]);
+            session.search.search.chat_ids = vec![ChatId(11)];
+            session.search.search.surface = SearchSurface::Recents;
+        }
+        cx.notify();
+    });
+    frames(vcx);
+    assert_eq!(highlight(&app, vcx), None);
+
+    // With nothing selected, Enter opens the first Recent chat (ChatId(11)),
+    // NOT the first Frequent contact (ChatId(12)).
+    press_key(vcx, "enter");
+    frames(vcx);
+    assert_eq!(
+        app.read_with(vcx, |app, _| app.session().and_then(|s| s.open_chat_id())),
+        Some(ChatId(11)),
+        "Enter without selection must open the first Recent chat, not a Frequent contact"
+    );
+
+    // Explicitly selecting the Frequent contact with Down, then Enter, opens it.
+    app.update_in(vcx, |app, window, cx| {
+        app.open_search_ui(window, cx);
+        if let Some(session) = app.demo_session.as_mut() {
+            session
+                .search
+                .search
+                .top_chats
+                .replace_data(vec![ChatId(12)]);
+            session.search.search.chat_ids = vec![ChatId(11)];
+            session.search.search.surface = SearchSurface::Recents;
+        }
+        cx.notify();
+    });
+    frames(vcx);
+    press_key(vcx, "down");
+    assert_eq!(highlight(&app, vcx), Some(SearchRow::Top(ChatId(12))));
+    press_key(vcx, "enter");
+    frames(vcx);
+    assert_eq!(
+        app.read_with(vcx, |app, _| app.session().and_then(|s| s.open_chat_id())),
+        Some(ChatId(12)),
+        "Enter with a Frequent contact selected must open that contact"
+    );
+}
+
+#[gpui_kit::test]
+fn search_tabs_and_nav_buttons_follow_compact_and_standard_density(cx: &mut TestAppContext) {
+    let _prefs = own_appearance_prefs("quill-m5-density-sizes");
+    let (app, mut vcx) = open_demo(cx, 1100., 800.);
+    let vcx = &mut vcx;
+
+    app.update_in(vcx, |app, window, cx| {
+        app.appearance.density = quill::density::Density::Standard;
+        app.open_search_ui(window, cx);
+        if let Some(session) = app.demo_session.as_mut() {
+            seed_joined_channels(session, 960, 6, "Density Channel", false);
+        }
+        app.pick_search_tab(SearchTab::Channels, cx);
+    });
+    frames(vcx);
+
+    let standard_tab_h = vcx.update(|w, _| {
+        w.find(("search-tab", SearchTab::Chats as u64))
+            .bounds()
+            .size
+            .height
+    });
+    let standard_btn_h = vcx.update(|w, _| w.find("search-channels-more").bounds().size.height);
+
+    app.update(vcx, |app, cx| {
+        app.appearance.density = quill::density::Density::Compact;
+        cx.notify();
+    });
+    frames(vcx);
+
+    let compact_tab_h = vcx.update(|w, _| {
+        w.find(("search-tab", SearchTab::Chats as u64))
+            .bounds()
+            .size
+            .height
+    });
+    let compact_btn_h = vcx.update(|w, _| w.find("search-channels-more").bounds().size.height);
+
+    assert!(
+        compact_tab_h < standard_tab_h,
+        "#search-tabs must shrink in Compact density (standard={standard_tab_h:?}, compact={compact_tab_h:?})"
+    );
+    assert!(
+        compact_btn_h < standard_btn_h,
+        "chat_search_nav_button must shrink in Compact density (standard={standard_btn_h:?}, compact={compact_btn_h:?})"
+    );
+    assert_eq!(
+        standard_tab_h, standard_btn_h,
+        "search tabs and nav buttons must share Standard control height"
+    );
+    assert_eq!(
+        compact_tab_h, compact_btn_h,
+        "search tabs and nav buttons must share Compact control height"
     );
 }

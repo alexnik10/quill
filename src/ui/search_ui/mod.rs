@@ -485,7 +485,8 @@ impl QuillApp {
         confirm: Option<SearchConfirm>,
         cx: &mut Context<Self>,
     ) {
-        if confirm.is_some() {
+        if let Some(ref current) = confirm {
+            self.search_ui.last_confirm = Some(current.clone());
             self.open_box(crate::ui::shell::DialogKind::SearchConfirm);
         }
         let search = if let Some(live) = self.live.as_mut() {

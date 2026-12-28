@@ -275,6 +275,11 @@ impl SearchState {
         *leg = Leg::Pending { request };
     }
 
+    /// The in-flight `searchChats` / `searchRecentlyFoundChats` request, if any.
+    pub fn chats_request(&self) -> Option<RequestId> {
+        self.chats.request()
+    }
+
     /// The global search is open.
     pub fn is_open(&self) -> bool {
         self.surface != SearchSurface::Closed

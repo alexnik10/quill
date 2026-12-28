@@ -15,18 +15,6 @@ impl QuillApp {
     ) -> impl IntoElement {
         // The keys walk the results in the order this frame draws them.
         self.chat_list.keys.begin_search_rows();
-        let search_input_focused = self
-            .search_ui
-            .input
-            .read(cx)
-            .focus_handle(cx)
-            .is_focused(window);
-        if !search_input_focused {
-            self.chat_list.keys.clear_search_initial_focus();
-            if !self.context_menu_open() {
-                self.chat_list.keys.set_search_keyboard(None);
-            }
-        }
         let session = self.session();
         let status = session
             .map(|s| s.search.search.status())
@@ -579,4 +567,71 @@ impl QuillApp {
             .children(bar)
             .child(body)
     }
+
+    /// Settle a pending initial row-0 selection after `Down` opened a cold
+    /// empty search field: select the first row when the waited
+    /// `searchRecentlyFoundChats` / `getTopChats` requests arrive, never during
+    /// draw.
+    pub(in crate::ui) fn drain_search_initial_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(requests) = self.chat_list.keys.search_initial_requests() else {
+            return false;
+        };
+        let Some(session) = self.session() else {
+            self.chat_list.keys.clear_search_initial_focus();
+            return false;
+        };
+        let search = &session.search.search;
+        if !search.is_open()
+            || !search.is_recents()
+            || SearchTab::of(&search.filters) != SearchTab::Chats
+            || self.chat_list.keys.search_keyboard().is_some()
+            || self.account.passcode.is_locked()
+            || self.settings.open()
+            || self.sidebar_blocking_layer_open()
+            || self.viewer.state.is_open()
+            || self.stories.viewer.is_open()
+        {
+            self.chat_list.keys.clear_search_initial_focus();
+            return false;
+        }
+        let remaining: Vec<quill::ids::RequestId> = requests
+            .iter()
+            .copied()
+            .filter(|id| session.requests.get(*id).is_some())
+            .collect();
+        if remaining.len() == requests.len() {
+            return false;
+        }
+        if let Some(row) = first_empty_search_row(session) {
+            self.chat_list.keys.set_search_keyboard(Some(row));
+            self.notify_sidebar(cx);
+            return true;
+        }
+        if remaining.is_empty() {
+            self.chat_list.keys.clear_search_initial_focus();
+        } else {
+            self.chat_list.keys.wait_search_initial_first_row(remaining);
+        }
+        false
+    }
+}
+
+/// First selectable row of the open empty `Chats` search panel (`Frequent
+/// contacts` first, else first `Recent` chat), derived purely from `session`.
+pub(super) fn first_empty_search_row(session: &Session) -> Option<SearchRow> {
+    let search = &session.search.search;
+    if !search.is_open()
+        || !search.is_recents()
+        || SearchTab::of(&search.filters) != SearchTab::Chats
+    {
+        return None;
+    }
+    if let Some(first_top) = quill::top_people::top_people(session).first() {
+        return Some(SearchRow::Top(first_top.chat_id));
+    }
+    search
+        .merged_chat_ids()
+        .first()
+        .copied()
+        .map(SearchRow::Chat)
 }

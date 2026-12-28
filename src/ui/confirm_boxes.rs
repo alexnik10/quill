@@ -41,8 +41,8 @@ fn confirm_box_body(text: SharedString) -> Div {
 }
 
 /// The shared shape: title, text, Cancel and a red confirm button; Enter
-/// confirms and Escape cancels. The open flag clears in `confirm` or `cancel`,
-/// and the shell closes the box from it.
+/// confirms, Escape and ✕ cancel. The open flag clears in `confirm` or
+/// `cancel`, and the shell closes the box from it.
 pub(super) fn confirm_box(
     app: &Entity<QuillApp>,
     shell: &Entity<QuillShell>,
@@ -121,7 +121,6 @@ fn confirm_box_labelled(
     let text = ask.text;
     dialog
         .overlay(true)
-        .close_button(false)
         .w(px(BOX_WIDTH))
         .title(crate::ui::shell::dialog_title(ask.title))
         // Enter confirms; returning false leaves the closing to the shell,
@@ -237,10 +236,13 @@ impl QuillApp {
         use quill::lang::tr_with;
         use quill::state::SearchConfirm;
 
-        let confirm = app
-            .read(cx)
-            .session()
-            .and_then(|s| s.search.search.confirm.clone());
+        let confirm = {
+            let app = app.read(cx);
+            app.session()
+                .and_then(|s| s.search.search.confirm.clone())
+                .or_else(|| app.search_ui.last_confirm.clone())
+        };
+        let is_paid = matches!(confirm, Some(SearchConfirm::PaidPostSearch { .. }));
         let (title, text, action): (SharedString, SharedString, SharedString) = match confirm {
             Some(SearchConfirm::PaidPostSearch {
                 price: paid_price, ..
@@ -321,8 +323,12 @@ impl QuillApp {
             .close_button(false)
             .w(px(BOX_WIDTH))
             .title(crate::ui::shell::dialog_title(title))
+            // Paid post searches require explicit activation of the pay button
+            // rather than an unfocused dialog-level Enter.
             .on_ok(move |_, window, cx| {
-                ok_app.update(cx, |this, cx| finish_confirm(this, window, cx));
+                if !is_paid {
+                    ok_app.update(cx, |this, cx| finish_confirm(this, window, cx));
+                }
                 false
             })
             .content(move |content, _, _| content.child(confirm_box_body(text.clone())))

@@ -90,6 +90,7 @@ impl QuillApp {
         self.keep_chat_list_top();
         self.folders.tabs_revealed.set(None);
         self.folders.rail_revealed.set(None);
+        self.search_ui.tabs_revealed.set(None);
         for window in self.every_window() {
             self.in_window_scope(window, cx, |app, cx| {
                 app.chat_ui.tabs_revealed.set(None);

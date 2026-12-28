@@ -177,13 +177,16 @@ impl SearchRowBounds {
     }
 }
 
-/// Follow-up highlight for the first search-results render after `Down`
-/// opened an empty closed search field before rows arrived.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Pending initial row-0 selection after `Down` opened a cold empty search
+/// field whose `searchRecentlyFoundChats` / `getTopChats` requests are still
+/// in flight. Settled when those requests land, never during draw.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::ui) enum SearchInitialFocus {
     #[default]
     None,
-    FirstRow,
+    Waiting {
+        requests: Vec<quill::ids::RequestId>,
+    },
 }
 
 /// The selection state (a `ChatListUi` field).
@@ -193,10 +196,8 @@ pub(crate) struct ChatListKeys {
     /// the mouse moves over the list) and the row under the pointer, which
     /// the keys move from and Enter opens.
     list: Pick<ListRow>,
-    /// The same for the search results. Stored in a `Cell` so render-time
-    /// lazy `SearchInitialFocus::FirstRow` resolution needs no `&mut self` or
-    /// `RefCell`.
-    search: Cell<Pick<SearchRow>>,
+    /// The same for the search results. Never mutated while drawing.
+    search: Pick<SearchRow>,
     /// The item indexes the chat list's last frame laid out (start, end).
     rendered_items: Cell<(usize, usize)>,
     /// Last known selectable index of `list.keys()`, used to clamp to a
@@ -208,8 +209,8 @@ pub(crate) struct ChatListKeys {
     /// switch, `PreserveScrollOnFocus` when scroll-collapsing `#story-tray`
     /// hands focus to `#chat-rows` without changing its scroll position).
     view_focus: ListViewFocus,
-    /// Deferred row-0 selection when `Down` opened a cold empty search field.
-    search_initial_focus: Cell<SearchInitialFocus>,
+    /// Pending row-0 selection waiting on in-flight recents/top-chats requests.
+    search_initial_focus: SearchInitialFocus,
     /// Frame-scoped guard so at most one search option claims
     /// `aria_active_descendant_for` per frame.
     search_active_claimed: Cell<bool>,
@@ -265,9 +266,7 @@ impl ChatListKeys {
         if list {
             self.list_index = None;
         }
-        let mut search_pick = self.search.get();
-        let search = search_pick.mouse_moved();
-        self.search.set(search_pick);
+        let search = self.search.mouse_moved();
         self.clear_search_initial_focus();
         list || search
     }
@@ -334,45 +333,37 @@ impl ChatListKeys {
     /// is still among the results.
     pub(in crate::ui) fn search_selection(&self) -> Option<SearchRow> {
         let order = self.search_order.take();
-        let selection = self
-            .search
-            .get()
-            .current()
-            .filter(|row| order.contains(row));
+        let selection = self.search.current().filter(|row| order.contains(row));
         self.search_order.set(order);
         selection
     }
 
     pub(in crate::ui) fn search_current(&self) -> Option<SearchRow> {
-        self.search.get().current()
+        self.search.current()
     }
 
     pub(in crate::ui) fn search_keyboard(&self) -> Option<SearchRow> {
-        self.search.get().keys()
+        self.search.keys()
     }
 
-    pub(in crate::ui) fn set_search_keyboard(&self, row: Option<SearchRow>) {
-        self.search_initial_focus.set(SearchInitialFocus::None);
-        let mut pick = self.search.get();
+    pub(in crate::ui) fn set_search_keyboard(&mut self, row: Option<SearchRow>) {
+        self.search_initial_focus = SearchInitialFocus::None;
         match row {
-            Some(row) => pick.select_by_keys(row),
-            None => pick.drop_keys(),
+            Some(row) => self.search.select_by_keys(row),
+            None => self.search.drop_keys(),
         }
-        self.search.set(pick);
     }
 
-    fn hover_search_row(&self, row: SearchRow, hovered: bool) {
-        let mut pick = self.search.get();
-        pick.hover(row, hovered);
-        self.search.set(pick);
+    fn hover_search_row(&mut self, row: SearchRow, hovered: bool) {
+        self.search.hover(row, hovered);
     }
 
     /// Clear search selection, deferred initial focus, and cached frame
     /// order/bounds so stale rows from a closed search or previous tab cannot
     /// be activated before the next frame renders.
-    pub(in crate::ui) fn clear_search(&self) {
-        self.search.set(Pick::None);
-        self.search_initial_focus.set(SearchInitialFocus::None);
+    pub(in crate::ui) fn clear_search(&mut self) {
+        self.search = Pick::None;
+        self.search_initial_focus = SearchInitialFocus::None;
         self.search_order.set(Vec::new());
         self.search_bounds.set(HashMap::new());
     }
@@ -384,12 +375,26 @@ impl ChatListKeys {
         self.search_bounds.set(HashMap::new());
     }
 
-    pub(in crate::ui) fn arm_search_initial_first_row(&self) {
-        self.search_initial_focus.set(SearchInitialFocus::FirstRow);
+    pub(in crate::ui) fn wait_search_initial_first_row(
+        &mut self,
+        requests: Vec<quill::ids::RequestId>,
+    ) {
+        self.search_initial_focus = if requests.is_empty() {
+            SearchInitialFocus::None
+        } else {
+            SearchInitialFocus::Waiting { requests }
+        };
     }
 
-    pub(in crate::ui) fn clear_search_initial_focus(&self) {
-        self.search_initial_focus.set(SearchInitialFocus::None);
+    pub(in crate::ui) fn search_initial_requests(&self) -> Option<&[quill::ids::RequestId]> {
+        match &self.search_initial_focus {
+            SearchInitialFocus::None => None,
+            SearchInitialFocus::Waiting { requests } => Some(requests),
+        }
+    }
+
+    pub(in crate::ui) fn clear_search_initial_focus(&mut self) {
+        self.search_initial_focus = SearchInitialFocus::None;
     }
 
     /// Returns `true` for the first option in this frame to claim
@@ -409,7 +414,7 @@ impl ChatListKeys {
     #[cfg(test)]
     #[cfg(feature = "demo-capture")]
     pub(super) fn search_highlight(&self) -> Option<SearchRow> {
-        self.search.get().keys()
+        self.search.keys()
     }
 
     #[cfg(test)]
@@ -426,24 +431,13 @@ impl ChatListKeys {
         self.search_active_claimed.set(false);
     }
 
-    /// Register `row` in this frame's visual order, lazily consuming
-    /// `SearchInitialFocus::FirstRow` onto the first rendered row while
-    /// `search_input_focused` is true, and return whether `row` is highlighted.
-    pub(in crate::ui) fn register_search_row(
-        &self,
-        row: SearchRow,
-        search_input_focused: bool,
-    ) -> bool {
+    /// Register `row` in this frame's visual order and report whether the
+    /// keyboard selection currently sits on `row` (read-only).
+    pub(in crate::ui) fn register_search_row(&self, row: SearchRow) -> bool {
         let mut order = self.search_order.take();
         order.push(row);
         self.search_order.set(order);
-        if search_input_focused && self.search_initial_focus.get() == SearchInitialFocus::FirstRow {
-            self.search_initial_focus.set(SearchInitialFocus::None);
-            let mut pick = self.search.get();
-            pick.select_by_keys(row);
-            self.search.set(pick);
-        }
-        self.search.get().keys() == Some(row)
+        self.search.keys() == Some(row)
     }
 
     /// The laid-out bounds of one result, if the last frame drew it.
@@ -883,10 +877,8 @@ impl QuillApp {
             .read(cx)
             .focus_handle(cx)
             .is_focused(window);
-        let highlighted = self
-            .chat_list
-            .keys
-            .register_search_row(key, search_input_focused);
+        let highlighted = self.chat_list.keys.register_search_row(key)
+            && (search_input_focused || self.context_menu_open());
         let row = row
             .when(highlighted, |row| row.bg(nav_fill(None, cx.theme())))
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)

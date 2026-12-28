@@ -422,12 +422,7 @@ impl QuillApp {
             self.open_search_ui(window, cx);
             return;
         }
-        if let Some(row) = self
-            .chat_list
-            .keys
-            .search_selection()
-            .or_else(|| self.chat_list.keys.search_order().into_iter().next())
-        {
+        if let Some(row) = self.chat_list.keys.search_selection() {
             self.open_search_row(row, window, cx);
             return;
         }

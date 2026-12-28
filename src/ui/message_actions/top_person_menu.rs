@@ -154,6 +154,7 @@ impl QuillApp {
             .menu_aim_row(row_key(50), cx)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.message_ui.menu.close_menu();
+                this.chat_list.keys.set_search_keyboard(None);
                 if let Some(target) = this
                     .session()
                     .and_then(|session| session.chat_info_target(chat_id))

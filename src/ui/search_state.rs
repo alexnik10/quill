@@ -18,9 +18,16 @@ pub(crate) struct SearchUi {
     pub(super) channels_expanded: bool,
     /// Sideways scroll of the tab strip.
     pub(super) tabs_scroll: ScrollHandle,
-    /// Last `(active_tab, tab_count, rtl, strip_width)` revealed in `tabs_scroll`.
-    pub(super) tabs_revealed:
-        std::cell::Cell<Option<(quill::search_tabs::SearchTab, usize, bool, i32)>>,
+    /// Last `(active_tab, tab_count, rtl, strip_width, control_size)` revealed in `tabs_scroll`.
+    pub(super) tabs_revealed: std::cell::Cell<
+        Option<(
+            quill::search_tabs::SearchTab,
+            usize,
+            bool,
+            i32,
+            gpui_kit::component::Size,
+        )>,
+    >,
     /// Vertical scroll of the results under the strip (infinite paging).
     pub(super) results_scroll: ScrollHandle,
     /// The search epoch (`search.epoch`) the results scroll was last reset for.
@@ -38,6 +45,9 @@ pub(crate) struct SearchUi {
     pub(super) debounce: Debounce,
     /// The chat-list field's focus fade and close-button slide.
     pub(super) field_motion: FieldMotion,
+    /// Last shown confirmation prompt, kept so the dialog's closing animation
+    /// keeps the same question after `session.search.search.confirm` clears.
+    pub(super) last_confirm: Option<quill::state::SearchConfirm>,
 }
 
 /// The pending commit of a typed query. The driver's token still decides
@@ -78,6 +88,7 @@ impl SearchUi {
                 chat: Task::ready(()),
             },
             field_motion: Default::default(),
+            last_confirm: None,
         }
     }
 }
@@ -98,6 +109,7 @@ impl super::on_screen::Farewell for SearchUi {
             session.clear_date_jump_ui(None);
             session.close_chat_search();
         }
+        app.search_ui.last_confirm = None;
         app.dismiss_search_confirm(cx);
     }
 }
