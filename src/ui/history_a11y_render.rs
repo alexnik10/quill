@@ -13,7 +13,9 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::history_a11y::{A11yFocus, HistoryFocus, a11y_items, default_focus, reconcile_focus};
+use super::history_a11y::{
+    A11yFocus, HistoryFocus, a11y_items, default_focus, find_focus, focus_for_item, reconcile_focus,
+};
 use super::history_row::HistoryRow;
 use super::on_screen::ScreenEpoch;
 use gpui_kit::component::ActiveTheme;
@@ -154,9 +156,11 @@ impl QuillApp {
         self.anchor_history_a11y_entry(window);
     }
 
-    /// Focus just reached the history and `history_a11y_focus_sync` has not
-    /// run: pick its item now. The frame that shows the focus must hold the
-    /// row's tab stops, or the next `Tab` leaves the history.
+    /// The history has keyboard focus that `history_a11y_focus_sync` has not
+    /// seen yet: give it the item that handler would. The frame that shows the
+    /// focus must hold the row's tab stops, or the next `Tab` leaves the
+    /// history. Runs every frame until the sync does, so a cursor that names
+    /// an item stays, and with it a selection's range anchor.
     fn anchor_history_a11y_entry(&mut self, window: &Window) {
         if self.message_ui.a11y.focus != HistoryFocus::Away
             || !self.message_ui.history_focus.is_focused(window)
@@ -167,12 +171,24 @@ impl QuillApp {
         let target = {
             let rows = self.current_history_rows();
             let items = a11y_items(rows);
-            reconcile_focus(rows, &items, self.chat_ui.focus)
-                .or_else(|| default_focus(&items))
-                .and_then(|at| items.get(at).map(|&item| (item, at)))
+            let cursor = self.chat_ui.focus;
+            if find_focus(rows, &items, cursor.focus()).is_some() {
+                return;
+            }
+            let kept = reconcile_focus(rows, &items, cursor);
+            kept.or_else(|| default_focus(&items)).and_then(|at| {
+                let &item = items.get(at)?;
+                Some((item, at, focus_for_item(rows, item)?, kept.is_some()))
+            })
         };
-        if let Some((item, at)) = target {
-            self.anchor_history_a11y_cursor(item, at);
+        // As `history_a11y_focus_in`: a neighbour of a vanished item takes
+        // focus alone, a first pick also anchors the selection.
+        match target {
+            Some((_, at, focus, true)) => self.chat_ui.focus.set(focus, at),
+            Some((item, at, _, false)) => {
+                self.anchor_history_a11y_cursor(item, at);
+            }
+            None => {}
         }
     }
 
