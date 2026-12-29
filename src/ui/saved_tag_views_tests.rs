@@ -148,6 +148,33 @@ fn the_menu_of_the_filtering_tag_leads_back(cx: &mut TestAppContext) {
     assert_eq!(mode(&app, &mut vcx), None);
 }
 
+/// The menu stands inside its message's row, so the history's navigation
+/// keys must leave it open and reach it.
+#[gpui_kit::test]
+fn history_keys_stay_with_a_menu_inside_a_row(cx: &mut TestAppContext) {
+    let (app, mut vcx) = open(cx);
+    let (_, chip) = chip(&app, &mut vcx);
+    click(&mut vcx, chip);
+    let at = vcx.debug_bounds(chip).expect("the chip").center();
+    vcx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+    vcx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+    frames(&mut vcx);
+    let in_menu = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, _| {
+            window
+                .context_stack()
+                .iter()
+                .any(|context| context.contains("PopupMenu"))
+        })
+    };
+    assert!(in_menu(&mut vcx), "the menu has the keys");
+    for key in ["pageup", "pagedown", "home", "end", "up", "down"] {
+        vcx.simulate_keystrokes(key);
+        frames(&mut vcx);
+        assert!(in_menu(&mut vcx), "{key} left the menu open");
+    }
+}
+
 /// The hint stands clear of the tag and of the reaction button on the
 /// bubble's corner. The folders' place and the theme go together: neither
 /// moves a message.

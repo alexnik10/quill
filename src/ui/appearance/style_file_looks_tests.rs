@@ -475,7 +475,8 @@ fn a_photo_s_time_waits_for_the_pointer(cx: &mut TestAppContext) {
         assert!(!seen(vcx, usual.1), "{base}: gone with the pointer");
         // And the keyboard: Tab reaches the picture.
         let found = (0..300).any(|_| {
-            vcx.update(|window, cx| window.focus_next(cx));
+            // A real `Tab`: the pointer had the last input.
+            vcx.simulate_keystrokes("tab");
             frames(vcx);
             pill(vcx) == Some(usual.1) && seen(vcx, usual.1)
         });

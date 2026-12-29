@@ -1821,3 +1821,46 @@ fn floating_unread_landing_and_row_top_keep_focused_row_below_header_pill(cx: &m
         "RowTop({target_ix}) in Floating mode must land below the header pill: target={target_bounds:?}, readable={readable_after:?}"
     );
 }
+
+/// The first frame that shows the history focused already holds the row's tab
+/// stops: a second `Tab` arriving before the deferred focus handler ran must
+/// reach the row's control, not leave the history.
+#[gpui_kit::test]
+fn tab_right_after_entering_the_history_reaches_the_row_s_control(cx: &mut TestAppContext) {
+    let (app, mut vcx) = new_app_with_layout(cx, LayoutStyle::Floating, false);
+    let last = app.update(&mut vcx, |app, cx| {
+        let chat = app
+            .session()
+            .and_then(|s| s.open_chat_id())
+            .expect("open chat");
+        let session = app.demo_session.as_mut().expect("demo session");
+        let (_, key) = last_two_keys(session, chat);
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        let message = hist.messages.get_mut(&key).expect("last message");
+        message.reply_markup = Some(inline_button("Entry Action"));
+        let id = message.id;
+        app.notify_conversation(cx);
+        id
+    });
+    frames(&mut vcx);
+    // The keyboard was the last input, and focus is outside the history.
+    vcx.simulate_keystrokes("tab");
+    frames(&mut vcx);
+    let history = app.read_with(&vcx, |app, _| app.message_ui.history_focus.clone());
+
+    // One update: nothing deferred by the focus handlers can run inside it.
+    vcx.update(|window, cx| {
+        window.focus(&history, cx);
+        window.draw(cx).clear(cx);
+        window.focus_next(cx);
+        assert!(!history.is_focused(window), "Tab moved on");
+        assert!(
+            history.contains_focused(window, cx),
+            "to a control inside the row, not out of the history"
+        );
+    });
+    assert_eq!(
+        app.read_with(&vcx, |app, _| app.chat_ui.focus.row()),
+        Some(last)
+    );
+}

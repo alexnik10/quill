@@ -379,7 +379,8 @@ impl QuillApp {
         cx: &mut Context<Self>,
     ) -> bool {
         let in_window = self.windows.in_window();
-        self.shortcut_blocked(window, cx)
+        Self::focus_is_within(window, &["PopupMenu"])
+            || self.shortcut_blocked(window, cx)
             || self.context_menu_open()
             || self.history_blocking_layer_open()
             || self.pickers.media_panel.is_open()
@@ -589,7 +590,7 @@ impl QuillApp {
 
     /// Anchor `chat_ui.focus` and selection anchor onto `item` at `item_index`
     /// without scrolling. Returns whether `item` resolved to a focus target.
-    fn anchor_history_a11y_cursor(&mut self, item: A11yItem, item_index: usize) -> bool {
+    pub(super) fn anchor_history_a11y_cursor(&mut self, item: A11yItem, item_index: usize) -> bool {
         let Some(next_focus) = focus_for_item(self.current_history_rows(), item) else {
             return false;
         };
@@ -722,6 +723,14 @@ impl QuillApp {
     ) -> Option<bool> {
         let in_history = self.message_ui.history_focus.contains_focused(window, cx);
         if !in_history {
+            return None;
+        }
+        // A row's own menu or text field keeps its keys: `Some(false)`
+        // propagates them, `None` would scroll the history under it.
+        if Self::focus_is_within(window, &["PopupMenu", "Input"]) {
+            return Some(false);
+        }
+        if self.history_overlay_blocked(window, cx) {
             return None;
         }
         let (items, current) = {

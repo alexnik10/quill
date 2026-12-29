@@ -50,6 +50,7 @@ impl QuillApp {
         sender_name: &str,
         highlight_id: Option<MessageId>,
         media_roots: std::rc::Rc<[PathBuf]>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         self.begin_effect_notes_pass();
@@ -433,7 +434,7 @@ impl QuillApp {
         let insets = self.history_insets();
         let margin = self.shape().message_side_margin;
         self.note_history_insets(insets, cx);
-        self.begin_history_a11y_frame();
+        self.begin_history_a11y_frame(window);
         let viewport_builder = self.history_viewport_builder(sender_name, cx);
         let drag_app = cx.weak_entity();
         let hover_app = cx.weak_entity();

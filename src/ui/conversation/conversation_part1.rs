@@ -671,6 +671,7 @@ impl QuillApp {
                     &sender_name,
                     highlight_id,
                     media_roots,
+                    window,
                     cx,
                 );
                 self.history.rows_key = Some(key);
@@ -697,6 +698,7 @@ impl QuillApp {
                     &sender_name,
                     highlight_id,
                     media_roots,
+                    window,
                     cx,
                 );
                 self.history.rows_key = Some(key);
@@ -773,6 +775,7 @@ impl QuillApp {
                         &sender_name,
                         highlight_id,
                         media_roots,
+                        window,
                         cx,
                     );
                     self.history.rows_key = Some(key);
@@ -892,6 +895,7 @@ impl QuillApp {
                     &sender_name,
                     highlight_id,
                     media_roots,
+                    window,
                     cx,
                 );
                 self.history.rows_key = Some(key);

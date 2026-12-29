@@ -169,7 +169,7 @@ impl QuillApp {
     }
 
     /// Whether the focused element sits under one of these key contexts.
-    fn focus_is_within(window: &Window, names: &[&str]) -> bool {
+    pub(super) fn focus_is_within(window: &Window, names: &[&str]) -> bool {
         window
             .context_stack()
             .iter()

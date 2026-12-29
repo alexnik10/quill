@@ -13,7 +13,7 @@
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
-use super::history_a11y::A11yFocus;
+use super::history_a11y::{A11yFocus, HistoryFocus, a11y_items, default_focus, reconcile_focus};
 use super::history_row::HistoryRow;
 use super::on_screen::ScreenEpoch;
 use gpui_kit::component::ActiveTheme;
@@ -148,9 +148,32 @@ impl QuillApp {
     /// Prepare per-frame accessibility positions and reset the active
     /// descendant claim guard. Called once per frame at the top of
     /// `history_message_list` before `MessageScroller`.
-    pub(super) fn begin_history_a11y_frame(&mut self) {
+    pub(super) fn begin_history_a11y_frame(&mut self, window: &Window) {
         self.message_ui.a11y.active_descendant_claimed.set(false);
         self.message_ui.a11y.positions = HistoryA11yPositions::compute(&self.history.rows);
+        self.anchor_history_a11y_entry(window);
+    }
+
+    /// Focus just reached the history and `history_a11y_focus_sync` has not
+    /// run: pick its item now. The frame that shows the focus must hold the
+    /// row's tab stops, or the next `Tab` leaves the history.
+    fn anchor_history_a11y_entry(&mut self, window: &Window) {
+        if self.message_ui.a11y.focus != HistoryFocus::Away
+            || !self.message_ui.history_focus.is_focused(window)
+            || !(window.last_input_was_keyboard() || self.screen_reader_on(window))
+        {
+            return;
+        }
+        let target = {
+            let rows = self.current_history_rows();
+            let items = a11y_items(rows);
+            reconcile_focus(rows, &items, self.chat_ui.focus)
+                .or_else(|| default_focus(&items))
+                .and_then(|at| items.get(at).map(|&item| (item, at)))
+        };
+        if let Some((item, at)) = target {
+            self.anchor_history_a11y_cursor(item, at);
+        }
     }
 
     /// Returns `true` for the first `ListItem` in this frame to claim
