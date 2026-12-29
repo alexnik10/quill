@@ -94,20 +94,26 @@ impl QuillApp {
 
     /// Picked-progress (`0..=1`) of one check, moving for a few frames
     /// after `selected` flips.
-    fn check_progress(&self, chat_id: ChatId, check: CheckOf, selected: bool) -> f32 {
+    fn check_progress(
+        &self,
+        chat_id: ChatId,
+        check: CheckOf,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> f32 {
         // A re-entrant frame shows the settled state.
-        self.frame.motion.selection.try_borrow_mut().map_or(
-            if selected { 1. } else { 0. },
+        let (value, moving) = self.frame.motion.selection.try_borrow_mut().map_or(
+            (if selected { 1. } else { 0. }, false),
             |mut fx| {
-                fx.check(
-                    chat_id.0,
-                    check,
-                    selected,
-                    self.selection_animates(),
-                    quill::clock::Instant::now(),
-                )
+                let now = quill::clock::Instant::now();
+                let value = fx.check(chat_id.0, check, selected, self.selection_animates(), now);
+                (value, fx.moving(now))
             },
-        )
+        );
+        if moving {
+            self.request_animation_tick(60, cx);
+        }
+        value
     }
 
     /// What the rows of `chat_id` sit on: its wallpaper, else the theme's
@@ -134,7 +140,7 @@ impl QuillApp {
         }
         select_check::Mark {
             mode,
-            picked: self.check_progress(chat_id, CheckOf::Tile(id.0), selected),
+            picked: self.check_progress(chat_id, CheckOf::Tile(id.0), selected, cx),
         }
     }
 
@@ -162,7 +168,7 @@ impl QuillApp {
         if mode <= 0. && !selected {
             return SelectionRow::default();
         }
-        let checked = self.check_progress(chat_id, CheckOf::Row(message_id.0), selected);
+        let checked = self.check_progress(chat_id, CheckOf::Row(message_id.0), selected, cx);
         let interactive = self.selecting_in(chat_id);
         let focused = interactive
             && self
@@ -309,7 +315,7 @@ impl QuillApp {
         let span = self.with_whole_albums(chat_id, span);
         self.add_to_selection(chat_id, span);
         self.set_selection_anchor(message_id);
-        self.chat_ui.focus = A11yFocus::Row(message_id);
+        self.chat_ui.focus.set_focus(A11yFocus::Row(message_id));
         cx.notify();
     }
 

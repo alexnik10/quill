@@ -412,13 +412,13 @@ impl QuillApp {
 /// `UnreadBar::paint`), or a service pill over cards
 /// (`chrome::history_parts::unread_mark`). `probe` takes the mark's painted
 /// bounds, so the opened history can put it at the top of the view.
-fn unread_divider(
+pub(in crate::ui) fn unread_divider_shell(
     wide: bool,
-    a11y_focused: bool,
     probe: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     metrics: &quill::style::Shape,
     cx: &App,
-) -> impl IntoElement {
+    customize: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+) -> Stateful<Div> {
     let text = tr(keys::UNREAD_BAR_SOME);
     let theme = cx.theme();
     let ink = super::chrome::history_parts::MarkInk {
@@ -426,20 +426,19 @@ fn unread_divider(
         pill: super::chat_palette::service_bg(theme.secondary),
         text: theme.secondary_foreground,
     };
-    let row = div()
-        .relative()
-        .child(
-            canvas(|_, _, _| {}, move |bounds, _, _, _| probe.set(Some(bounds)))
-                .absolute()
-                .inset_0()
-                .size_full(),
-        )
-        .id("unread-divider")
-        .debug_selector(|| "unread-bar".to_string())
-        // Screen-reader focus on the bar (`history_a11y`).
-        .when(a11y_focused, |this| this.aria_active_descendant())
-        .role(Role::Heading)
-        .aria_label(text);
+    let row = customize(
+        div()
+            .relative()
+            .child(
+                canvas(|_, _, _| {}, move |bounds, _, _, _| probe.set(Some(bounds)))
+                    .absolute()
+                    .inset_0()
+                    .size_full(),
+            )
+            .id("unread-divider")
+            .debug_selector(|| "unread-bar".to_string())
+            .aria_label(text),
+    );
     super::chrome::history_parts::unread_mark(
         row,
         text.into(),
@@ -449,36 +448,39 @@ fn unread_divider(
     )
 }
 
-/// Centered local-day pill between history rows ("Today", "12 March").
-/// Clicking it opens the "Jump to date" calendar, like tdesktop.
+/// Centered local-day pill between rows ("Today", "12 March"), used outside
+/// the main history (e.g. `pinned_messages/view.rs`). Clicking it opens the
+/// "Jump to date" calendar, like tdesktop.
 pub(in crate::ui) fn day_separator(label: &str, cx: &mut Context<QuillApp>) -> impl IntoElement {
-    div()
-        .w_full()
-        .flex()
-        .justify_center()
-        .pt_3()
-        .pb_1()
-        .child(date_pill_button(label, cx))
+    div().w_full().flex().justify_center().pt_3().pb_1().child(
+        date_pill_button(SharedString::from(format!("pinned-day-{label}")), label, cx)
+            .role(Role::Heading)
+            .aria_label(SharedString::from(label.to_string())),
+    )
 }
 
-/// A day pill that opens the calendar box.
-pub(super) fn date_pill_button(label: &str, cx: &mut Context<QuillApp>) -> Stateful<Div> {
+/// A day pill that opens the calendar box (used for the decorative floating
+/// date pill and non-history lists).
+pub(super) fn date_pill_button(
+    id: impl Into<ElementId>,
+    label: &str,
+    cx: &mut Context<QuillApp>,
+) -> Stateful<Div> {
     pill_label(label, cx)
+        .id(id)
         .cursor_pointer()
         .on_click(cx.listener(|this, _, _, cx| this.open_jump_date_ui(cx)))
 }
 
-/// The day pill itself, shared by the inline separators and the floating
-/// date shown while scrolling.
-pub(in crate::ui) fn pill_label(label: &str, cx: &App) -> Stateful<Div> {
+/// The day pill itself, shared by the inline separators, the floating date
+/// shown while scrolling, and the glass tuner preview. Carries no `.id(...)`
+/// or `.role(...)` so callers choose the appropriate semantics.
+pub(in crate::ui) fn pill_label(label: &str, cx: &App) -> Div {
     style_look::service_pill(div(), PillKind::Date)
-        .id(SharedString::from(format!("day-{label}")))
         .bg(style_look::service_fill(super::chat_palette::service_bg(
             cx.theme().secondary,
         )))
         .text_color(cx.theme().secondary_foreground)
-        .role(Role::Heading)
-        .aria_label(SharedString::from(label.to_string()))
         .child(label.to_string())
 }
 

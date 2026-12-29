@@ -12,6 +12,7 @@ use crate::{FocusHandle, FocusId};
 #[derive(Debug, Default)]
 pub(crate) struct TabStopMap {
     current_path: TabStopPath,
+    skip_depth: usize,
     pub(crate) insertion_history: Vec<TabStopOperation>,
     /// Index into `nodes` of each focus handle's most recent insertion.
     by_id: FxHashMap<FocusId, usize>,
@@ -24,6 +25,8 @@ pub enum TabStopOperation {
     Insert(FocusHandle),
     Group(TabIndex),
     GroupEnd,
+    SkipStart,
+    SkipEnd,
 }
 
 impl TabStopOperation {
@@ -77,7 +80,7 @@ impl TabStopMap {
         self.sorted = false;
         self.nodes.push(TabStopNode {
             node_insertion_index: self.insertion_history.len() - 1,
-            tab_stop: focus_handle.tab_stop,
+            tab_stop: focus_handle.tab_stop && self.skip_depth == 0,
             path,
         });
     }
@@ -93,8 +96,19 @@ impl TabStopMap {
         self.current_path.0.pop();
     }
 
+    pub fn begin_skip(&mut self) {
+        self.insertion_history.push(TabStopOperation::SkipStart);
+        self.skip_depth += 1;
+    }
+
+    pub fn end_skip(&mut self) {
+        self.insertion_history.push(TabStopOperation::SkipEnd);
+        self.skip_depth = self.skip_depth.saturating_sub(1);
+    }
+
     pub fn clear(&mut self) {
         self.current_path.0.clear();
+        self.skip_depth = 0;
         self.insertion_history.clear();
         self.by_id.clear();
         self.nodes.clear();
@@ -156,6 +170,8 @@ impl TabStopMap {
                 TabStopOperation::Insert(focus_handle) => self.insert(focus_handle),
                 TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
                 TabStopOperation::GroupEnd => self.end_group(),
+                TabStopOperation::SkipStart => self.begin_skip(),
+                TabStopOperation::SkipEnd => self.end_skip(),
             }
         }
     }

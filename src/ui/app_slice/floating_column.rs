@@ -53,8 +53,15 @@ impl QuillApp {
             .id("conversation-top-bars")
             .relative()
             .h(slices.top_height.get())
-            .child(header.slice.clone().cached(full()))
-            .child(header.painter.clone().live());
+            .child(
+                div()
+                    .tab_group()
+                    .tab_index(0)
+                    .relative()
+                    .size_full()
+                    .child(header.slice.clone().cached(full()))
+                    .child(header.painter.clone().live()),
+            );
         if let Some(tag) = chat {
             top = top.a11y_tag(tag);
         }
@@ -84,43 +91,50 @@ impl QuillApp {
             &super::chat_switch::CHAT_SWITCH,
             cx.background_executor().now(),
         );
-        column
-            .relative()
-            // Rows end at the header card's top: none show in the gap
-            // between it and the title strip, as in Web K, where the
-            // bubbles scroll under the header and stop there.
-            .child(
-                div()
-                    .absolute()
-                    .top(gutter)
-                    .bottom_0()
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .overflow_hidden()
-                    .child(rows),
-            )
-            .child(
-                lane("conversation-top")
-                    .role(gpui_kit::Role::Group)
-                    .top(gutter)
-                    .child(top),
-            )
-            .child(
-                lane("conversation-composer-lane").bottom(gutter).child(
-                    pill_box().child(
-                        composer
-                            .debug_selector(|| "conversation-composer".into())
-                            .block_mouse_except_scroll(),
+        column.relative().child(
+            div()
+                .tab_group()
+                .tab_index(0)
+                .relative()
+                .size_full()
+                // Rows end at the header card's top: none show in the gap
+                // between it and the title strip, as in Web K, where the
+                // bubbles scroll under the header and stop there.
+                .child(
+                    div()
+                        .tab_group()
+                        .tab_index(1)
+                        .absolute()
+                        .top(gutter)
+                        .bottom_0()
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .overflow_hidden()
+                        .child(rows),
+                )
+                .child(
+                    lane("conversation-top")
+                        .role(gpui_kit::Role::Group)
+                        .top(gutter)
+                        .child(top),
+                )
+                .child(
+                    lane("conversation-composer-lane").bottom(gutter).child(
+                        pill_box().tab_group().tab_index(2).child(
+                            composer
+                                .debug_selector(|| "conversation-composer".into())
+                                .block_mouse_except_scroll(),
+                        ),
                     ),
-                ),
-            )
-            .children(
-                self.media_panel_over_composer()
-                    .then(|| self.panel_painter())
-                    .flatten(),
-            )
-            .children(hint)
+                )
+                .children(
+                    self.media_panel_over_composer()
+                        .then(|| self.panel_painter())
+                        .flatten(),
+                )
+                .children(hint),
+        )
     }
 
     /// The header slice: the header and the bars above the history, laid

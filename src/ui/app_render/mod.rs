@@ -186,6 +186,7 @@ impl Render for QuillApp {
                 .into_iter()
                 .chain([
                     app.composer.read(cx).focus_handle(cx),
+                    app.message_ui.history_focus.clone(),
                     app.chat_list.focus_chat_list.clone(),
                     app.focus_sidebar.clone(),
                 ])

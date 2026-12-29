@@ -113,6 +113,7 @@ mod group_call_state;
 mod hd_choice_tests;
 mod hdr_image;
 mod history_a11y;
+mod history_a11y_render;
 mod history_state;
 mod host_os;
 mod image_budget;

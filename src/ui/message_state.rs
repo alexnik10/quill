@@ -84,6 +84,8 @@ pub(crate) struct MessageUi {
 
 impl MessageUi {
     pub(super) fn new(window: &mut Window, cx: &mut Context<QuillApp>) -> Self {
+        let history_focus = cx.focus_handle().tab_stop(true);
+        let a11y = super::history_a11y::HistoryA11y::new(&history_focus, window, cx);
         Self {
             menu: Default::default(),
             menu_ui: super::message_menu_ui::MessageMenuUi::new(window, cx),
@@ -92,8 +94,8 @@ impl MessageUi {
             open_link_confirm: None,
             pending_link: None,
             selection_drag: Default::default(),
-            history_focus: cx.focus_handle(),
-            a11y: Default::default(),
+            history_focus,
+            a11y,
             revealed: Default::default(),
             dismissed_keyboards: std::collections::HashSet::new(),
             collapsed_keyboards: std::collections::HashSet::new(),

@@ -170,6 +170,56 @@ pub(in crate::ui) fn summary_header(
 }
 
 impl QuillApp {
+    /// Context-menu row for AI post summary ("Summarize Post" / "Show Original"),
+    /// offered strictly under the same condition as the corner button (`offers_summary`).
+    pub(in crate::ui) fn summary_menu_row(
+        &self,
+        message: &HistoryMessage,
+        cx: &mut Context<Self>,
+    ) -> Option<super::message_menu_ui::MenuRow> {
+        let session = self.session();
+        if !offers_summary(message, session) {
+            return None;
+        }
+        let (chat_id, message_id) = (message.chat_id, message.id);
+        let look = button_look(session, chat_id, message_id);
+        match look {
+            ButtonLook::Spinner => Some(super::message_menu_ui::info_row(
+                self.menu_look(),
+                quill::message_menu::order::SUMMARIZE,
+                "menu-summarize-loading",
+                Some(gpui_kit::assets::IconName::LoaderCircle),
+                tr(keys::Q_SUMMARIZE_POST),
+            )),
+            ButtonLook::Summarize | ButtonLook::ShowOriginal => {
+                let (icon, label) = match look {
+                    ButtonLook::ShowOriginal => (
+                        gpui_kit::assets::IconName::ChevronsUpDown,
+                        tr(keys::TRANSLATE_SHOW_ORIGINAL),
+                    ),
+                    _ => (
+                        gpui_kit::assets::IconName::Sparkles,
+                        tr(keys::Q_SUMMARIZE_POST),
+                    ),
+                };
+                Some(super::message_menu_ui::menu_row(
+                    quill::message_menu::order::SUMMARIZE,
+                    icon,
+                    "menu-summarize",
+                    label,
+                    false,
+                    &self.frame.menu.items,
+                    cx,
+                    move |this, _, cx| {
+                        this.press_message_summary(chat_id, message_id, cx);
+                        this.close_message_menu();
+                        cx.notify();
+                    },
+                ))
+            }
+        }
+    }
+
     /// The summary button or the summary strip was pressed.
     pub(in crate::ui) fn press_message_summary(
         &mut self,

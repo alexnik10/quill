@@ -251,9 +251,6 @@ impl WindowSlot {
         let history = HistoryUi::new(cx);
         QuillApp::observe_history_scroll(&history, Some(chat_id), cx);
         let message_ui = MessageUi::new(window, cx);
-        // The window's history reports keyboard focus as the main window's
-        // does, into the window's own state (`history_a11y`).
-        crate::ui::history_a11y::install(&message_ui.history_focus, window, cx);
         Self {
             history,
             composer,

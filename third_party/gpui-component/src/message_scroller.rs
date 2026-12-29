@@ -477,6 +477,8 @@ pub struct MessageScroller {
     jump_button_renderer: Option<Box<dyn FnOnce(Button) -> Button>>,
     /// QUILL: see [`MessageScroller::wrap_jump_button`].
     jump_button_wrap: Option<Box<dyn FnOnce(AnyElement) -> AnyElement>>,
+    /// QUILL: see [`MessageScroller::with_viewport`].
+    viewport_builder: Option<Box<dyn FnOnce(gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div>>>,
     jump_button_transition: Duration,
     bottom_fade: Option<Hsla>,
     scrollbar: bool,
@@ -510,6 +512,7 @@ impl MessageScroller {
             jump_button_style: StyleRefinement::default(),
             jump_button_renderer: None,
             jump_button_wrap: None,
+            viewport_builder: None,
             jump_button_transition: JUMP_BUTTON_TRANSITION,
             bottom_fade: None,
             scrollbar: true,
@@ -601,6 +604,18 @@ impl MessageScroller {
         wrap: impl FnOnce(AnyElement) -> AnyElement + 'static,
     ) -> Self {
         self.jump_button_wrap = Some(Box::new(wrap));
+        self
+    }
+
+    /// QUILL: customize the inner list viewport (role, focus handle, key and
+    /// action listeners) while keeping the jump button outside it. The closure
+    /// receives the configured viewport `Stateful<Div>` (with ID, list, fade,
+    /// and scrollbar already attached) to augment and return.
+    pub fn with_viewport(
+        mut self,
+        builder: impl FnOnce(gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> + 'static,
+    ) -> Self {
+        self.viewport_builder = Some(Box::new(builder));
         self
     }
 
@@ -791,6 +806,10 @@ impl RenderOnce for MessageScroller {
             )
             .when(self.scrollbar, |this| this.vertical_scrollbar(&list_state))
             .refine_style(&self.content_style);
+        let viewport = match self.viewport_builder {
+            Some(build) => build(viewport),
+            None => viewport,
+        };
 
         div()
             .id(root_id.clone())

@@ -179,6 +179,9 @@ pub(crate) struct HistoryUi {
     pub(super) scroll_view_probe: std::rc::Rc<std::cell::Cell<Option<(usize, usize)>>>,
     /// Where the "Unread messages" bar was painted in the last frame.
     pub(super) bar_probe: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    /// Where the "Unread messages" bar was painted in the last frame, kept until
+    /// the next paint (mirroring `scroll_probe` -> `hit_rows`).
+    pub(super) hit_bar: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     /// Where the bar sat in its row at the last open (`BarOffsets`).
     pub(super) bar_offsets: super::conversation::landing::BarOffsets,
     /// Rows painted in the last frame with their window bounds, kept until
@@ -343,6 +346,7 @@ impl HistoryUi {
             scroll_top_probe: Default::default(),
             scroll_view_probe: Default::default(),
             bar_probe: Default::default(),
+            hit_bar: Default::default(),
             bar_offsets: Default::default(),
             hit_rows: Default::default(),
             tile_hits: Default::default(),

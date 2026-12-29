@@ -1236,3 +1236,21 @@ modality stayed `Keyboard`, no hitbox was hovered and the drop reached no
 
 Test: `a_file_dropped_right_after_a_key_press_still_lands` in
 `src/ui/chat_list/drop_topic_tests.rs`.
+
+## Subtree tab-stop suppression (`skip_tab_stops`)
+
+Added by the Quill project in 2026 so unfocused message rows and hover-only
+corner buttons stay out of the keyboard `Tab` cycle without mutating shared
+`FocusHandle`s or patching every inner widget:
+
+- `src/tab_stop.rs`: `TabStopMap::skip_depth`, `TabStopOperation::{SkipStart,
+  SkipEnd}` (replayed in `TabStopMap::replay` for cached views), and
+  `TabStopMap::{begin_skip, end_skip}`. `TabStopMap::insert` still inserts the
+  handle into `by_id` and records `tab_stop: focus_handle.tab_stop &&
+  self.skip_depth == 0`, so `Tab` from a mouse-clicked control inside a
+  suppressed subtree still continues from its document position.
+- `src/elements/div.rs`: `InteractiveElement::skip_tab_stops(bool)` and
+  `Interactivity::skip_tab_stops`, calling `TabStopMap::{begin_skip, end_skip}`
+  in `Interactivity::paint` around `window.with_tab_group(...)`.
+
+Tests: `src/ui/history_a11y_tests.rs`.

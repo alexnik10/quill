@@ -27,6 +27,11 @@ pub(crate) struct ChatWindowView {
     /// The window's image cache, the one its slot holds, kept here so the
     /// render scopes the body to it without reading the shared slot.
     images: Entity<BoundedImageCache>,
+    /// The window's own composer and history focus handles, kept here so
+    /// [`KeyboardHome`] always returns this window's handles even while
+    /// `swap_slot` has swapped the slot into `QuillApp`.
+    composer_focus: FocusHandle,
+    history_focus: FocusHandle,
     /// Hosts this window's kit dialog (the same registry as the main
     /// window's shell; the dialog opens where the input asked for it).
     pub(super) shell: Entity<QuillShell>,
@@ -50,10 +55,14 @@ impl ChatWindowView {
         cx: &mut Context<Self>,
     ) -> Self {
         let slot = owner.update(cx, |app, cx| WindowSlot::new(app, chat_id, window, cx));
+        let composer_focus = slot.composer.read(cx).focus_handle(cx);
+        let history_focus = slot.message_ui.history_focus.clone();
         let shell = cx.new(|_| QuillShell::new(owner.clone()));
         let observe = follow_app_unless_held(&owner, window.window_handle().window_id(), cx);
         let mut keyboard = KeyboardHome::new(cx);
-        keyboard.watch(window, cx, |_, _| Vec::new());
+        keyboard.watch(window, cx, |view, _| {
+            vec![view.composer_focus.clone(), view.history_focus.clone()]
+        });
         let placed = [
             cx.observe_window_activation(window, |this, window, cx| {
                 if window.is_window_active() {
@@ -84,6 +93,8 @@ impl ChatWindowView {
             owner: owner.downgrade(),
             chat_id,
             images: slot.images.clone(),
+            composer_focus,
+            history_focus,
             slot: Rc::new(RefCell::new(slot)),
             shell,
             title_shown: String::new(),

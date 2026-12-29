@@ -132,10 +132,15 @@ impl QuillApp {
         };
         // A row wanted below the top starts from rows above it: a list just
         // reset has not measured them, so it cannot scroll back up to them,
-        // only on down to the place.
+        // only on down to the place. In Floating mode `RowTop` also lands
+        // below `history_insets().top` (the floating header pill).
+        let insets_top = f32::from(self.history_insets().top);
         let ix = match goal {
             LandingGoal::At { from_top, .. } if from_top > 0. => {
                 ix.saturating_sub((from_top / SHORTEST_ROW) as usize + 1)
+            }
+            LandingGoal::RowTop(_) if insets_top > 0. => {
+                ix.saturating_sub((insets_top / SHORTEST_ROW) as usize + 1)
             }
             _ => ix,
         };

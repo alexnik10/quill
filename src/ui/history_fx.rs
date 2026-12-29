@@ -485,7 +485,7 @@ impl QuillApp {
                 .child(super::anim_layer::occluder(
                     // Floats over the history: its click opens the
                     // calendar only, never the media under it.
-                    super::conversation::date_pill_button(&label, cx)
+                    super::conversation::date_pill_button("floating-date-pill", &label, cx)
                         .block_mouse_except_scroll()
                         .map(|pill| {
                             match super::glass::lens(super::glass::GlassRole::Control, cx) {

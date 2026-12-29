@@ -24,6 +24,9 @@ pub(crate) struct HistoryRowInputs {
     /// Local-day separator rendered above the row ("Today", "Monday",
     /// "12 March") when this row starts a new day.
     pub(crate) day_label: Option<String>,
+    /// Civil day number (`civil.day_number()`) of `day_label`, used as a stable
+    /// key and AccessKit ElementId for the day separator across prepends/deletes.
+    pub(crate) day_number: Option<i64>,
     /// First unread incoming message: the "Unread messages" divider sits
     /// above it.
     pub(crate) unread_divider: bool,
@@ -169,6 +172,7 @@ pub(crate) enum HistoryRow {
         chrome_stamp: u64,
         spot: ChromeSpot,
         day_label: Option<String>,
+        day_number: Option<i64>,
         unread_divider: bool,
     },
 }
@@ -200,6 +204,13 @@ impl HistoryRow {
         match self {
             HistoryRow::Single(inputs) => inputs.day_label.as_deref(),
             HistoryRow::Album { day_label, .. } => day_label.as_deref(),
+        }
+    }
+
+    pub(crate) fn day_number(&self) -> Option<i64> {
+        match self {
+            HistoryRow::Single(inputs) => inputs.day_number,
+            HistoryRow::Album { day_number, .. } => *day_number,
         }
     }
 

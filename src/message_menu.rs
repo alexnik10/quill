@@ -48,6 +48,8 @@ pub mod order {
     /// "Send Money" to a TON address follows View in Explorer.
     pub const TON_SEND_MONEY: u8 = 50;
     pub const COPY_POST_LINK: u8 = 51;
+    /// "Summarize Post" / "Show Original" (`ui/summary_ui.rs`).
+    pub const SUMMARIZE: u8 = 52;
     pub const FORWARD: u8 = 55;
     /// "Add Offer" follows Forward (tdesktop `AddOfferAction`).
     pub const ADD_OFFER: u8 = 56;

@@ -424,6 +424,7 @@ impl QuillApp {
         let seen_app = cx.weak_entity();
         let thread_app = self.thread_active().then(|| cx.weak_entity());
         let bar_probe = self.history.bar_probe.clone();
+        let hit_bar = self.history.hit_bar.clone();
         let landing_probe = self.landing_probe();
         let landing_app = cx.weak_entity();
         let viewport = self.history.viewport.clone();
@@ -432,7 +433,8 @@ impl QuillApp {
         let insets = self.history_insets();
         let margin = self.shape().message_side_margin;
         self.note_history_insets(insets, cx);
-        let history_focus = self.message_ui.history_focus.clone();
+        self.begin_history_a11y_frame();
+        let viewport_builder = self.history_viewport_builder(sender_name, cx);
         let drag_app = cx.weak_entity();
         let hover_app = cx.weak_entity();
         let reveal = self.history_reveal(cx);
@@ -455,13 +457,6 @@ impl QuillApp {
             super::wallpaper::history_backdrop(
                 div()
                     .id(id)
-                    // Selecting messages gives the rows the keyboard
-                    // (`selection_drag`): Space, Up and Down act on them,
-                    // typing goes on to the composer.
-                    .track_focus(&history_focus)
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                        this.history_key_down(event, window, cx);
-                    }))
                     // The reader's own clicking ends a landing (scrolling:
                     // `landing_scroll_watch`).
                     .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, _| {
@@ -473,13 +468,6 @@ impl QuillApp {
                     .flex_col()
                     .flex_1()
                     .min_h_0()
-                    .relative()
-                    // kit Phase 7: screen-reader landmark for the message history.
-                    .role(Role::Log)
-                    .aria_label(tr_with(
-                        keys::Q_CHAT_MESSAGE_HISTORY_2,
-                        &[("sender_name", sender_name)],
-                    ))
                     // Middle-click autoscroll (`ui/widgets/middle_click_autoscroll`).
                     .on_mouse_down(
                         MouseButton::Middle,
@@ -554,6 +542,7 @@ impl QuillApp {
                                 .unwrap_or_else(|_| div().into_any_element())
                         },
                     )
+                    .with_viewport(viewport_builder)
                     // The kit's default row wrapper pads every non-last row with
                     // pb_8 (32px); override it with the density's gap under a
                     // message (pb_1, the old gap_1 density, in Standard; none in
@@ -717,6 +706,7 @@ impl QuillApp {
                             },
                         );
                         let bar = bar_probe.take();
+                        hit_bar.set(bar);
                         if let Some(probe) = landing_probe {
                             let error = super::landing::landing_error(probe, bar, &rows, bounds);
                             cx.defer(move |cx| {
@@ -815,27 +805,8 @@ impl QuillApp {
         .absolute()
         .inset_0()
         .size_full();
-        // Screen-reader focus (`history_a11y`): the focused message, or the
-        // unread bar, is the focused history's active descendant.
-        let (row_focused, bar_focused) = self.history_a11y_row_focus(ix);
-        let a11y_focus = row_focused.then(|| row.first_id()).flatten().map(|id| {
-            (
-                super::super::history_a11y::row_element_id(id),
-                self.history_row_a11y_name(row),
-            )
-        });
-        let element = match a11y_focus {
-            Some((id, name)) => div()
-                .id(id)
-                .role(Role::ListItem)
-                .aria_label(name)
-                .aria_active_descendant()
-                .flex()
-                .flex_col()
-                .child(element)
-                .into_any_element(),
-            None => element,
-        };
+        let (day_focused, bar_focused, row_focused) = self.history_a11y_row_focus(ix);
+        let element = self.wrap_history_row_a11y(ix, row, row_focused, element, window, cx);
         // A channel's ads follow the message they were placed after, under
         // its row and outside the row's tracked bounds (`sponsored_spots`).
         let sponsored = self.sponsored_under_row(row, can_preview, cx);
@@ -844,19 +815,41 @@ impl QuillApp {
             .flex()
             .flex_col()
             .child(tracker)
-            .when_some(row.day_label(), |this, label| {
-                this.child(super::chat_palette::with_palette(palette, false, || {
-                    let separator =
-                        super::chat_wide_ui::wide_column(wide, margin, day_separator(label, cx));
-                    // The floating pill stands in for it.
-                    div()
-                        .when(covered, |this| this.opacity(0.))
-                        .child(separator)
-                }))
-            })
+            .when_some(
+                row.day_label().zip(row.day_number()),
+                |this, (label, day_number)| {
+                    this.child(super::chat_palette::with_palette(palette, false, || {
+                        let separator = super::chat_wide_ui::wide_column(
+                            wide,
+                            margin,
+                            self.history_day_separator_a11y(
+                                ix,
+                                day_number,
+                                label,
+                                day_focused,
+                                window,
+                                cx,
+                            ),
+                        );
+                        // The floating pill stands in for it, except when the
+                        // inline day separator holds keyboard focus.
+                        div()
+                            .when(covered && !day_focused, |this| this.opacity(0.))
+                            .child(separator)
+                    }))
+                },
+            )
             .when(row.unread_divider(), |this| {
                 this.child(super::chat_palette::with_palette(palette, false, || {
-                    unread_divider(wide, bar_focused, bar_probe.clone(), &metrics, cx)
+                    self.history_unread_divider_a11y(
+                        ix,
+                        wide,
+                        bar_focused,
+                        bar_probe.clone(),
+                        &metrics,
+                        window,
+                        cx,
+                    )
                 }))
             })
             .child(element);

@@ -534,8 +534,14 @@ impl QuillApp {
         cx.notify();
     }
 
-    /// "Couldn't load messages · Retry" centred in the topic pane.
-    pub(in crate::ui) fn topic_load_failed_row(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// "Couldn't load messages · Retry" centred in the topic pane, keeping
+    /// the Retry button as a sibling outside the empty `Role::List`.
+    pub(in crate::ui) fn topic_load_failed_row(
+        &self,
+        sender_name: &str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         div()
             .id("topic-load-failed")
             .flex_1()
@@ -546,10 +552,18 @@ impl QuillApp {
             .gap_2()
             .p_6()
             .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(tr(keys::Q_CHAT_COULDN_T_LOAD_MESSAGES)),
+                self.history_placeholder_list_inline(
+                    "topic-load-failed-list",
+                    sender_name,
+                    tr(keys::Q_CHAT_COULDN_T_LOAD_MESSAGES),
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(tr(keys::Q_CHAT_COULDN_T_LOAD_MESSAGES))
+                        .into_any_element(),
+                    window,
+                    cx,
+                ),
             )
             .child(
                 Button::new("topic-retry")

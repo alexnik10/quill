@@ -148,7 +148,7 @@ impl QuillApp {
             // The press owns the pointer: no text selection under it.
             GlobalState::suppress_text_selection(cx);
             window.focus(&self.message_ui.history_focus, cx);
-            self.chat_ui.focus = A11yFocus::Row(message_id);
+            self.chat_ui.focus.set_focus(A11yFocus::Row(message_id));
             if event.modifiers.shift
                 && let Some(anchor) = self.selection_anchor()
             {
@@ -298,7 +298,7 @@ impl QuillApp {
                 // Drag-selecting gives the history the keyboard
                 // (`updateDragSelection` → `setFocus`).
                 window.focus(&self.message_ui.history_focus, cx);
-                self.chat_ui.focus = A11yFocus::Row(press);
+                self.chat_ui.focus.set_focus(A11yFocus::Row(press));
                 // A press beside the text selects messages only: the text
                 // the pointer has crossed goes.
                 if !on_text {
@@ -381,12 +381,12 @@ impl QuillApp {
                 // The release ends the drag, not a swipe to reply.
                 self.chat_ui.swipe_reply.clear();
                 self.set_selection_anchor(range.to);
-                self.chat_ui.focus = A11yFocus::Row(range.to);
+                self.chat_ui.focus.set_focus(A11yFocus::Row(range.to));
             }
             None if drag.click_toggles() => {
                 self.toggle_select_group(drag.chat, drag.pick.clone(), cx);
                 self.set_selection_anchor(drag.press);
-                self.chat_ui.focus = A11yFocus::Row(drag.press);
+                self.chat_ui.focus.set_focus(A11yFocus::Row(drag.press));
             }
             None => {}
         }

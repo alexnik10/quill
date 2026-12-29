@@ -572,6 +572,9 @@ impl QuillApp {
                 }
             );
         }
+        if let Some(row) = self.summary_menu_row(&message, cx) {
+            rows.push(row);
+        }
         // B4: stopPoll (schema 1.8.67 line 12953) — TGX `StopPollWarn`
         // shows Stop Poll / Stop Quiz only for open polls with
         // `messageProperties.can_be_edited` (schema line 12951); client

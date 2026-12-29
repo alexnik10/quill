@@ -1,0 +1,551 @@
+//! Rendering helpers for message-history accessibility:
+//! - Per-frame 1-based set position lookup (`RowA11yPositions`,
+//!   `HistoryA11yPositions`) and stable element IDs (`row_element_id`,
+//!   `day_element_id`).
+//! - Strict `Role::List` viewport customizer (`MessageScroller::with_viewport`).
+//! - `Role::ListItem` wrappers for message rows, inline day separators, and the
+//!   "Unread messages" divider, with `.skip_tab_stops`, quiet LMB focus
+//!   anchoring, keyboard-only inset focus rings, and AccessKit actions.
+//! - Unified empty/error/loading `Role::List` placeholders.
+//! - Accessible row names (Stage 2 replaces `history_row_a11y_name` with
+//!   `MessageDoc`; Stage 3 attaches `Role::Document` inside
+//!   `wrap_history_row_a11y`).
+#![deny(clippy::indexing_slicing)]
+
+use super::app::QuillApp;
+use super::history_a11y::A11yFocus;
+use super::history_row::HistoryRow;
+use super::on_screen::ScreenEpoch;
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use quill::ids::{ChatId, MessageId};
+use quill::lang::{keys, tr_with};
+use quill::message_a11y::{MessageA11yContext, message_accessibility_name};
+use quill::state::{ReplyTargetView, message_time_hhmm};
+use quill::telegram::envelope::MessageContent;
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// 1-based `aria_position_in_set` values for one `HistoryRow`'s accessibility
+/// items, precomputed once per frame before `MessageScroller` renders rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RowA11yPositions {
+    pub(crate) day: Option<usize>,
+    pub(crate) bar: Option<usize>,
+    pub(crate) row: usize,
+}
+
+/// Per-frame lookup table of 1-based set positions for every row.
+#[derive(Debug, Default)]
+pub(crate) struct HistoryA11yPositions {
+    pub(crate) total: usize,
+    pub(crate) by_row: Vec<RowA11yPositions>,
+}
+
+impl HistoryA11yPositions {
+    pub(crate) fn compute(rows: &[HistoryRow]) -> Self {
+        let mut by_row = Vec::with_capacity(rows.len());
+        let mut next = 1usize;
+        for row in rows {
+            let day = (row.day_label().is_some() && row.day_number().is_some()).then(|| {
+                let pos = next;
+                next = next.saturating_add(1);
+                pos
+            });
+            let bar = row.unread_divider().then(|| {
+                let pos = next;
+                next = next.saturating_add(1);
+                pos
+            });
+            let row_pos = next;
+            next = next.saturating_add(1);
+            by_row.push(RowA11yPositions {
+                day,
+                bar,
+                row: row_pos,
+            });
+        }
+        Self {
+            total: next.saturating_sub(1),
+            by_row,
+        }
+    }
+}
+
+/// Message ids are only unique within a chat: the row's stable element id.
+pub(crate) fn row_element_id(message: MessageId) -> ElementId {
+    ElementId::from(("history-a11y-row", message.0 as u64))
+}
+
+/// Stable element id for an inline day separator, keyed by `civil.day_number()`.
+pub(crate) fn day_element_id(day_number: i64) -> ElementId {
+    ElementId::from(("history-a11y-day", day_number as u64))
+}
+
+/// Layout mode for an empty/error/loading history `Role::List` placeholder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PlaceholderLayout {
+    /// Fills the history pane (`flex_1`).
+    Fill,
+    /// Sits inline beside a sibling action button (e.g. "Retry") with constant
+    /// horizontal padding so focusing it causes zero layout shift.
+    Inline,
+}
+
+/// Attach a lock-, screen-epoch-, and window-scope-guarded AccessKit action to
+/// a history list item element.
+fn attach_scoped_a11y_action(
+    el: Stateful<Div>,
+    action: AccessibleAction,
+    app: WeakEntity<QuillApp>,
+    screen: ScreenEpoch,
+    window_chat: Option<ChatId>,
+    handler: impl Fn(&mut QuillApp, &mut Window, &mut Context<QuillApp>) + 'static,
+) -> Stateful<Div> {
+    el.on_a11y_action(action, move |_, window, cx| {
+        let _ = app.update(cx, |this, cx| {
+            if this.account.passcode.is_locked() {
+                return;
+            }
+            this.in_screen_scope(screen, cx, |this, cx| {
+                this.in_window_scope(window_chat, cx, |this, cx| {
+                    handler(this, window, cx);
+                });
+            });
+        });
+    })
+}
+
+/// Attach the standard `Focus` and `ScrollIntoView` AccessKit actions for a
+/// history `Role::ListItem`.
+fn attach_history_item_actions(
+    el: Stateful<Div>,
+    target: A11yFocus,
+    screen: ScreenEpoch,
+    window_chat: Option<ChatId>,
+    cx: &Context<QuillApp>,
+) -> Stateful<Div> {
+    let el = attach_scoped_a11y_action(
+        el,
+        AccessibleAction::Focus,
+        cx.weak_entity(),
+        screen,
+        window_chat,
+        move |this, window, cx| this.a11y_focus_history_item(target, window, cx),
+    );
+    attach_scoped_a11y_action(
+        el,
+        AccessibleAction::ScrollIntoView,
+        cx.weak_entity(),
+        screen,
+        window_chat,
+        move |this, window, cx| this.a11y_scroll_history_item(target, window, cx),
+    )
+}
+
+impl QuillApp {
+    /// Prepare per-frame accessibility positions and reset the active
+    /// descendant claim guard. Called once per frame at the top of
+    /// `history_message_list` before `MessageScroller`.
+    pub(super) fn begin_history_a11y_frame(&mut self) {
+        self.message_ui.a11y.active_descendant_claimed.set(false);
+        self.message_ui.a11y.positions = HistoryA11yPositions::compute(&self.history.rows);
+    }
+
+    /// Returns `true` for the first `ListItem` in this frame to claim
+    /// `aria_active_descendant`, preventing duplicate claims.
+    pub(super) fn claim_history_active_descendant(&self) -> bool {
+        !self.message_ui.a11y.active_descendant_claimed.replace(true)
+    }
+
+    /// Build the `MessageScroller::with_viewport` customizer that turns the
+    /// inner list viewport into the strict `Role::List` focus/keyboard/context
+    /// menu boundary (leaving jump-to-latest, corner buttons, and the floating
+    /// date pill as siblings outside `Role::List`).
+    pub(super) fn history_viewport_builder(
+        &self,
+        sender_name: &str,
+        cx: &mut Context<Self>,
+    ) -> impl FnOnce(Stateful<Div>) -> Stateful<Div> + 'static {
+        let total = self.message_ui.a11y.positions.total;
+        let label = tr_with(
+            keys::Q_CHAT_MESSAGE_HISTORY_2,
+            &[("sender_name", sender_name)],
+        );
+        let focus = self.message_ui.history_focus.clone();
+        let on_key = cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            this.history_key_down(event, window, cx);
+        });
+        let on_menu = cx.listener(
+            |this, _: &gpui_kit::component::menu::ShowContextMenu, window, cx| {
+                this.history_show_context_menu(window, cx);
+            },
+        );
+        move |viewport: Stateful<Div>| {
+            viewport
+                .role(Role::List)
+                .aria_label(label)
+                .aria_size_of_set(total)
+                .track_focus(&focus)
+                .on_key_down(on_key)
+                .on_action(on_menu)
+        }
+    }
+
+    /// Logical focus flags for the row at `ix`: `(day_focused, bar_focused,
+    /// row_focused)`. Computed unconditionally (never gated on `a11y_active`)
+    /// because both the keyboard focus ring and `.skip_tab_stops(...)` depend
+    /// on it.
+    pub(super) fn history_a11y_row_focus(&self, ix: usize) -> (bool, bool, bool) {
+        let Some(row) = self.history.rows.get(ix) else {
+            return (false, false, false);
+        };
+        match self.chat_ui.focus.focus() {
+            A11yFocus::None => (false, false, false),
+            A11yFocus::Day(day) => (
+                row.day_label().is_some() && row.day_number() == Some(day),
+                false,
+                false,
+            ),
+            A11yFocus::Bar => (false, row.unread_divider(), false),
+            A11yFocus::Row(id) => (false, false, row.contains(id)),
+        }
+    }
+
+    /// Wrap a rendered message row body with strict `Role::ListItem` semantics,
+    /// `.skip_tab_stops(...)` isolation, quiet LMB focus anchoring, keyboard
+    /// focus ring, and AccessKit `Focus`/`ScrollIntoView` actions.
+    ///
+    /// This is the Stage 3 seam where `Role::Document` synthetic children will
+    /// attach to the focused row.
+    pub(super) fn wrap_history_row_a11y(
+        &self,
+        ix: usize,
+        row: &HistoryRow,
+        row_focused: bool,
+        element: AnyElement,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(id) = row.first_id() else {
+            return element;
+        };
+        let in_history = self.message_ui.history_focus.contains_focused(window, cx);
+        let direct_focus = self.message_ui.history_focus.is_focused(window);
+        let focus_visible = self.history_focus_visible(window);
+        let tree_wanted = self.a11y_tree_wanted(window);
+        let pos_row = self.message_ui.a11y.positions.by_row.get(ix).map(|p| p.row);
+        let selecting = self
+            .viewed_chat()
+            .is_some_and(|chat| self.selecting_in(chat));
+        // In multi-select mode, report aria_selected on message rows; an album
+        // counts as selected when all of its messages are selected (matching
+        // `selection_row` / `isSelectedAsGroup` and `toggle_select_group`).
+        let aria_selected = (tree_wanted && selecting).then(|| {
+            self.viewed_chat().is_some_and(|chat| {
+                let ids = row.message_ids();
+                !ids.is_empty() && ids.iter().all(|msg_id| self.selection_shown(chat, *msg_id))
+            })
+        });
+        let active_desc =
+            tree_wanted && row_focused && direct_focus && self.claim_history_active_descendant();
+        let skip_tabs = !(row_focused && in_history);
+        let ring = super::pressable::focus_ring(cx.theme());
+        let screen = self.screen_epoch();
+        let window_chat = self.windows.scope;
+
+        let mut wrapper = div()
+            .id(row_element_id(id))
+            .flex()
+            .flex_col()
+            .skip_tab_stops(skip_tabs)
+            .when(row_focused && focus_visible && !selecting, |this| {
+                this.rounded_md().shadow(vec![ring])
+            })
+            // Quietly anchor the row on left mouse down without moving window
+            // focus or stopping propagation, so subsequent Tab walks this row's
+            // controls and Up/Down start from it. Middle and right clicks leave
+            // focus untouched.
+            .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                if event.button != MouseButton::Left {
+                    return;
+                }
+                if this.chat_ui.focus.focus() != A11yFocus::Row(id) {
+                    let next_index = pos_row.and_then(|pos| pos.checked_sub(1));
+                    match next_index {
+                        Some(idx) => this.chat_ui.focus.set(A11yFocus::Row(id), idx),
+                        None => this.chat_ui.focus.set_focus(A11yFocus::Row(id)),
+                    }
+                    this.notify_conversation(cx);
+                }
+            }));
+
+        if tree_wanted {
+            let name = self.history_row_a11y_name(row);
+            wrapper = wrapper
+                .role(Role::ListItem)
+                .aria_label(name)
+                .when_some(pos_row, |this, pos| this.aria_position_in_set(pos))
+                .when(active_desc, |this| this.aria_active_descendant())
+                .when_some(aria_selected, |this, selected| this.aria_selected(selected));
+            wrapper =
+                attach_history_item_actions(wrapper, A11yFocus::Row(id), screen, window_chat, cx);
+        }
+
+        wrapper.child(element).into_any_element()
+    }
+
+    /// Build an inline history day separator as a `Role::ListItem` with stable
+    /// `day_number` identity, keyboard focus ring, and AccessKit actions.
+    pub(super) fn history_day_separator_a11y(
+        &self,
+        ix: usize,
+        day_number: i64,
+        label: &str,
+        day_focused: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let direct_focus = self.message_ui.history_focus.is_focused(window);
+        let focus_visible = self.history_focus_visible(window);
+        let tree_wanted = self.a11y_tree_wanted(window);
+        let pos_day = self
+            .message_ui
+            .a11y
+            .positions
+            .by_row
+            .get(ix)
+            .and_then(|p| p.day);
+        let active_desc =
+            tree_wanted && day_focused && direct_focus && self.claim_history_active_descendant();
+        let ring = super::pressable::focus_ring(cx.theme());
+        let screen = self.screen_epoch();
+        let window_chat = self.windows.scope;
+
+        let mut pill = super::conversation::pill_label(label, cx)
+            .id(day_element_id(day_number))
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| this.open_jump_date_ui(cx)))
+            .when(day_focused && focus_visible, |this| {
+                this.rounded_full().shadow(vec![ring])
+            });
+
+        if tree_wanted {
+            pill = pill
+                .role(Role::ListItem)
+                .aria_label(SharedString::from(label.to_string()))
+                .when_some(pos_day, |this, pos| this.aria_position_in_set(pos))
+                .when(active_desc, |this| this.aria_active_descendant());
+            pill = attach_history_item_actions(
+                pill,
+                A11yFocus::Day(day_number),
+                screen,
+                window_chat,
+                cx,
+            );
+            pill = attach_scoped_a11y_action(
+                pill,
+                AccessibleAction::Click,
+                cx.weak_entity(),
+                screen,
+                window_chat,
+                |this, window, cx| {
+                    if !this.history_overlay_blocked(window, cx) {
+                        this.open_jump_date_ui(cx);
+                    }
+                },
+            );
+        }
+
+        div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .pt_3()
+            .pb_1()
+            .child(pill)
+            .into_any_element()
+    }
+
+    /// Build the "Unread messages" bar as a `Role::ListItem` with position in
+    /// set, keyboard focus ring, and AccessKit `Focus`/`ScrollIntoView`
+    /// actions.
+    pub(super) fn history_unread_divider_a11y(
+        &self,
+        ix: usize,
+        wide: bool,
+        bar_focused: bool,
+        probe: Rc<Cell<Option<Bounds<Pixels>>>>,
+        metrics: &quill::style::Shape,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let direct_focus = self.message_ui.history_focus.is_focused(window);
+        let focus_visible = self.history_focus_visible(window);
+        let tree_wanted = self.a11y_tree_wanted(window);
+        let pos_bar = self
+            .message_ui
+            .a11y
+            .positions
+            .by_row
+            .get(ix)
+            .and_then(|p| p.bar);
+        let active_desc =
+            tree_wanted && bar_focused && direct_focus && self.claim_history_active_descendant();
+        let ring = super::pressable::focus_ring(cx.theme());
+        let screen = self.screen_epoch();
+        let window_chat = self.windows.scope;
+
+        let mut row =
+            super::conversation::unread_divider_shell(wide, probe, metrics, cx, move |mut el| {
+                el = el.when(bar_focused && focus_visible, |this| {
+                    this.rounded_md().shadow(vec![ring])
+                });
+                if tree_wanted {
+                    el = el
+                        .role(Role::ListItem)
+                        .when_some(pos_bar, |this, pos| this.aria_position_in_set(pos))
+                        .when(active_desc, |this| this.aria_active_descendant());
+                }
+                el
+            });
+
+        if tree_wanted {
+            row = attach_history_item_actions(row, A11yFocus::Bar, screen, window_chat, cx);
+        }
+
+        row.into_any_element()
+    }
+
+    fn placeholder_list(
+        &self,
+        layout: PlaceholderLayout,
+        id: &'static str,
+        sender_name: &str,
+        description: impl Into<SharedString>,
+        content: AnyElement,
+        window: &Window,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let ring = super::pressable::focus_ring(cx.theme());
+        div()
+            .id(id)
+            .when(layout == PlaceholderLayout::Fill, |this| {
+                this.flex().flex_col().flex_1().min_h_0().min_w_0()
+            })
+            .when(layout == PlaceholderLayout::Inline, |this| this.px_1())
+            .track_focus(&self.message_ui.history_focus)
+            .role(Role::List)
+            .aria_label(tr_with(
+                keys::Q_CHAT_MESSAGE_HISTORY_2,
+                &[("sender_name", sender_name)],
+            ))
+            .aria_size_of_set(0)
+            .aria_description(description)
+            .when(self.history_focus_visible(window), |this| {
+                this.rounded_md().shadow(vec![ring])
+            })
+            .child(content)
+    }
+
+    /// Empty/error/loading history placeholder carrying `history_focus`,
+    /// `Role::List`, `aria_size_of_set(0)`, and `aria_description` (without a
+    /// duplicate `Role::Status`).
+    pub(super) fn history_placeholder_list(
+        &self,
+        id: &'static str,
+        sender_name: &str,
+        description: impl Into<SharedString>,
+        content: AnyElement,
+        window: &Window,
+        cx: &App,
+    ) -> Stateful<Div> {
+        self.placeholder_list(
+            PlaceholderLayout::Fill,
+            id,
+            sender_name,
+            description,
+            content,
+            window,
+            cx,
+        )
+    }
+
+    /// Inline empty `Role::List` for load-failed panes where the "Retry"
+    /// button sits as a sibling beside the list (never a child of `Role::List`)
+    /// while preserving centered row layout with zero focus layout shift.
+    pub(super) fn history_placeholder_list_inline(
+        &self,
+        id: &'static str,
+        sender_name: &str,
+        description: impl Into<SharedString>,
+        content: AnyElement,
+        window: &Window,
+        cx: &App,
+    ) -> Stateful<Div> {
+        self.placeholder_list(
+            PlaceholderLayout::Inline,
+            id,
+            sender_name,
+            description,
+            content,
+            window,
+            cx,
+        )
+    }
+
+    /// The row's accessible name (tdesktop `MessageAccessibilityName`). An
+    /// album reads as its first item, the one carrying the caption.
+    ///
+    /// Called only when `self.a11y_tree_wanted(window)` is true; Stage 2 will
+    /// replace its body with `MessageDoc`.
+    pub(super) fn history_row_a11y_name(&self, row: &HistoryRow) -> String {
+        let message = match row {
+            HistoryRow::Single(inputs) => &inputs.message,
+            HistoryRow::Album { messages, .. } => {
+                let Some(message) = messages
+                    .iter()
+                    .find(|message| has_caption(&message.content))
+                    .or_else(|| messages.first())
+                else {
+                    return String::new();
+                };
+                message
+            }
+        };
+        let chrome = row.chrome();
+        let session = self.session();
+        let sender_name = (!message.is_outgoing)
+            .then(|| session.and_then(|s| s.sender_name_and_accent(message.sender).0))
+            .flatten();
+        let reply = chrome
+            .reply_header
+            .as_ref()
+            .filter(|header| header.state == ReplyTargetView::Ready)
+            .map(|header| (header.name.clone(), header.text.clone()));
+        let context = MessageA11yContext {
+            sender_name,
+            receipt: Some(chrome.receipt),
+            via_bot: chrome.via_bot.clone(),
+            reply,
+            forwarded_from: chrome
+                .forward_header
+                .as_ref()
+                .map(|header| header.name.clone()),
+            time: message_time_hhmm(message.date),
+        };
+        let file = |id| session.and_then(|s| s.file(id)).cloned();
+        message_accessibility_name(message, &context, &file)
+    }
+}
+
+fn has_caption(content: &MessageContent) -> bool {
+    match content {
+        MessageContent::Photo(photo) => !photo.caption.is_empty(),
+        MessageContent::Video(video) => !video.caption.is_empty(),
+        MessageContent::Document(doc) => !doc.caption.is_empty(),
+        MessageContent::Audio(audio) => !audio.caption.is_empty(),
+        _ => false,
+    }
+}

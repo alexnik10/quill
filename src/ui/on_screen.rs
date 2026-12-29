@@ -330,7 +330,6 @@ impl OnScreen {
         // The scroller notifies on every scroll: drives the floating date.
         QuillApp::observe_history_scroll(&history, None, cx);
         let message_ui = super::message_state::MessageUi::new(window, cx);
-        super::history_a11y::install(&message_ui.history_focus, window, cx);
         Self {
             epoch,
             client: ScreenClient::Empty,

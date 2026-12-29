@@ -865,6 +865,16 @@ pub trait InteractiveElement: Sized {
         self
     }
 
+    /// Suppress tab stops for this element and its painted subtree while
+    /// keeping focus handles registered in `TabStopMap` for position lookup.
+    ///
+    /// Passing `false` is a no-op and does not re-enable tab stops inside an
+    /// ancestor with `skip_tab_stops(true)`.
+    fn skip_tab_stops(mut self, skip: bool) -> Self {
+        self.interactivity().skip_tab_stops = skip;
+        self
+    }
+
     /// Set the keymap context for this element. This will be used to determine
     /// which action to dispatch from the keymap.
     fn key_context<C, E>(mut self, key_context: C) -> Self
@@ -2381,6 +2391,7 @@ pub struct Interactivity {
     pub(crate) tab_index: Option<isize>,
     pub(crate) tab_group: bool,
     pub(crate) tab_stop: bool,
+    pub(crate) skip_tab_stops: bool,
 
     pub(crate) a11y_action_listeners:
         Vec<(accesskit::Action, crate::window::a11y::A11yActionListener)>,
@@ -2805,6 +2816,10 @@ impl Interactivity {
                             window.with_content_mask(
                                 style.overflow_mask(bounds, window.rem_size()),
                                 |window| {
+                                    let skip_tab_stops = self.skip_tab_stops;
+                                    if skip_tab_stops {
+                                        window.next_frame.tab_stops.begin_skip();
+                                    }
                                     window.with_tab_group(tab_group, |window| {
                                         // Register the container's own focus handle *inside* its
                                         // tab group, so that focusing the container and then
@@ -2887,7 +2902,10 @@ impl Interactivity {
                                                 GroupHitboxes::pop(group, cx);
                                             }
                                         }
-                                    })
+                                    });
+                                    if skip_tab_stops {
+                                        window.next_frame.tab_stops.end_skip();
+                                    }
                                 },
                             );
                         });

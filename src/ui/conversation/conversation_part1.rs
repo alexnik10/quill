@@ -725,15 +725,38 @@ impl QuillApp {
                 // fed from the topic history store (`searchChatMessages`
                 // with `topic_id`).
                 if topic_failed {
-                    pane(self.topic_load_failed_row(cx).into_any_element())
+                    pane(
+                        self.topic_load_failed_row(&sender_name, window, cx)
+                            .into_any_element(),
+                    )
                 } else if topic_loading {
-                    pane(history_skeleton().into_any_element())
+                    pane(
+                        self.history_placeholder_list(
+                            "topic-loading",
+                            &sender_name,
+                            tr(keys::Q_CHAT_LOADING_TOPIC),
+                            history_skeleton().into_any_element(),
+                            window,
+                            cx,
+                        )
+                        .into_any_element(),
+                    )
                 } else if topic_empty {
-                    pane(self.pane_note(
-                        tr(keys::Q_CHAT_NO_MESSAGES_IN_THIS_TOPIC),
-                        tr(keys::Q_CHAT_NO_MESSAGES_IN_THIS_TOPIC_2),
-                        cx,
-                    ))
+                    pane(
+                        self.history_placeholder_list(
+                            "topic-empty",
+                            &sender_name,
+                            tr(keys::Q_CHAT_NO_MESSAGES_IN_THIS_TOPIC_2),
+                            self.pane_note(
+                                tr(keys::Q_CHAT_NO_MESSAGES_IN_THIS_TOPIC),
+                                tr(keys::Q_CHAT_NO_MESSAGES_IN_THIS_TOPIC_2),
+                                cx,
+                            ),
+                            window,
+                            cx,
+                        )
+                        .into_any_element(),
+                    )
                 } else {
                     let (key, rows) =
                         self.topic_rows_input(open, open_topic, topic_history, highlight_id);
@@ -777,21 +800,81 @@ impl QuillApp {
                 // (`select_chat_open`, `open_chat_window`); a send that
                 // could not go out is the Failed row. Render only draws.
                 if history_failed {
-                    pane(history_load_failed(cx))
+                    pane(self.history_load_failed(&sender_name, window, cx))
                 } else if history_loading {
-                    pane(history_skeleton().into_any_element())
+                    pane(
+                        self.history_placeholder_list(
+                            "history-loading",
+                            &sender_name,
+                            tr(keys::Q_CHAT_LOADING_2),
+                            history_skeleton().into_any_element(),
+                            window,
+                            cx,
+                        )
+                        .into_any_element(),
+                    )
                 } else if is_secret {
-                    pane(self.secret_empty_explainer(cx).into_any_element())
+                    pane(
+                        self.history_placeholder_list(
+                            "secret-empty-history",
+                            &sender_name,
+                            tr(keys::Q_OPS_SECRET_CHATS),
+                            self.secret_empty_explainer(cx).into_any_element(),
+                            window,
+                            cx,
+                        )
+                        .into_any_element(),
+                    )
                 } else if let Some(intro) = self.bot_about_intro(chat.as_ref(), cx) {
-                    pane(intro)
+                    pane(
+                        self.history_placeholder_list(
+                            "bot-about-history",
+                            &sender_name,
+                            tr(keys::BOT_DESCRIPTION),
+                            intro,
+                            window,
+                            cx,
+                        )
+                        .into_any_element(),
+                    )
                 } else if let Some(intro) = self.locked_intro(chat.as_ref(), cx) {
-                    pane(intro)
+                    pane(
+                        self.history_placeholder_list(
+                            "locked-intro-history",
+                            &sender_name,
+                            tr(keys::Q_CHAT_NO_MESSAGES_YET_2),
+                            intro,
+                            window,
+                            cx,
+                        )
+                        .into_any_element(),
+                    )
                 } else if let Some(intro) = self.greeting_intro(chat.as_ref(), cx) {
-                    pane(intro)
+                    pane(
+                        self.history_placeholder_list(
+                            "greeting-intro-history",
+                            &sender_name,
+                            tr(keys::CHAT_INTRO_DEFAULT_TITLE),
+                            intro,
+                            window,
+                            cx,
+                        )
+                        .into_any_element(),
+                    )
                 } else {
                     // tdesktop paints nothing for an empty group or channel
                     // it did not create; no developer text in the pane.
-                    pane(div().id("empty-chat").flex_1().into_any_element())
+                    pane(
+                        self.history_placeholder_list(
+                            "empty-chat",
+                            &sender_name,
+                            tr(keys::Q_CHAT_NO_MESSAGES_YET_2),
+                            div().flex_1().into_any_element(),
+                            window,
+                            cx,
+                        )
+                        .into_any_element(),
+                    )
                 }
             } else {
                 let (key, rows) =
@@ -836,37 +919,47 @@ impl QuillApp {
             .child(list)
             .into_any_element()
     }
-}
 
-// `session_history` builds one of many panes; the larger ones are built
-// here so its frame stays small in a debug build
-// (docs/decisions/main-thread-stack.md).
-
-/// The first page failed or timed out: the reason and Retry.
-#[inline(never)]
-fn history_load_failed(cx: &mut Context<QuillApp>) -> AnyElement {
-    div()
-        .id("history-load-failed")
-        .flex_1()
-        .flex()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .p_6()
-        .child(
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(tr(keys::Q_CHAT_COULDN_T_LOAD_MESSAGES)),
-        )
-        .child(
-            Button::new("history-retry")
-                .label(tr(keys::Q_CHAT_RETRY))
-                .ghost()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.retry_history_load(cx);
-                })),
-        )
-        .into_any_element()
+    /// The first page failed or timed out: the reason inside an empty
+    /// `Role::List` with Retry as a sibling beside it.
+    #[inline(never)]
+    fn history_load_failed(
+        &self,
+        sender_name: &str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .id("history-load-failed")
+            .flex_1()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .p_6()
+            .child(
+                self.history_placeholder_list_inline(
+                    "history-load-failed-list",
+                    sender_name,
+                    tr(keys::Q_CHAT_COULDN_T_LOAD_MESSAGES),
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(tr(keys::Q_CHAT_COULDN_T_LOAD_MESSAGES))
+                        .into_any_element(),
+                    window,
+                    cx,
+                ),
+            )
+            .child(
+                Button::new("history-retry")
+                    .label(tr(keys::Q_CHAT_RETRY))
+                    .ghost()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.retry_history_load(cx);
+                    })),
+            )
+            .into_any_element()
+    }
 }

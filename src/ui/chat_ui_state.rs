@@ -103,37 +103,7 @@ struct ReplyBar {
     panel: ReplyPanel,
 }
 
-/// One view's state for the chat it shows.
-/// Where the keyboard and the screen reader rest in the open chat's history.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum A11yFocus {
-    #[default]
-    None,
-    /// The "Unread messages" bar.
-    Bar,
-    Row(MessageId),
-}
-
-impl A11yFocus {
-    /// The focused message row, if a row has it.
-    pub(crate) fn row(self) -> Option<MessageId> {
-        match self {
-            Self::Row(id) => Some(id),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn is_bar(self) -> bool {
-        self == Self::Bar
-    }
-
-    /// Selection let go of its row: the unread bar keeps its focus.
-    pub(crate) fn clear_row(&mut self) {
-        if matches!(self, Self::Row(_)) {
-            *self = Self::None;
-        }
-    }
-}
+pub(crate) use super::history_a11y::{A11yFocus, HistoryA11yCursor};
 
 #[derive(Default)]
 pub(crate) struct ChatUi {
@@ -236,9 +206,10 @@ pub(crate) struct ChatUi {
     /// The upload the "cancel this upload?" box asks about.
     pub(super) cancel_upload: Option<crate::ui::message_media::UploadTarget>,
     /// What keyboard selection and the screen reader's focus rest on in
-    /// this chat: a row (Ctrl+Space, Up / Down) or the unread bar. One
-    /// value of the chat, so another chat starts with none.
-    pub(super) focus: A11yFocus,
+    /// this chat: a row (Ctrl+Space, Up / Down), a day separator, or the
+    /// unread bar, together with its last reconciled list index. One value
+    /// of the chat, so another chat starts with none.
+    pub(super) focus: HistoryA11yCursor,
     /// M1: the scheduled-messages dialog (view/delete) with the load of
     /// its list and the messages ticked in it (send now, reschedule or
     /// delete together). Here so that a chat change closes it: its rows act

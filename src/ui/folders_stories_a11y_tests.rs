@@ -742,7 +742,7 @@ fn folder_rail_vertical_tabs_scroll_labels_and_context_menu(cx: &mut TestAppCont
         );
         let first = ids[0];
         app.toggle_select_group(chat_id, vec![first], cx);
-        app.chat_ui.focus = A11yFocus::Row(first);
+        app.chat_ui.focus.set_focus(A11yFocus::Row(first));
         assert!(app.selecting_in(chat_id));
         cx.notify();
         first

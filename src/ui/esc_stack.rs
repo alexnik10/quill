@@ -465,6 +465,25 @@ const SIDEBAR_OPEN_CONVERSATION_LAYERS: &[&str] = &[
     "reply-panels",
 ];
 
+/// Layers that leave message history visible and interactive; every other
+/// layer blocks history AccessKit actions and keyboard context menus.
+const HISTORY_OPEN_LAYERS: &[&str] = &[
+    "recording",
+    "record-discard-confirm",
+    "shared-media",
+    "chat-search",
+    "search",
+    "chat-select",
+    "selection-mode",
+    "pending-reply",
+    "pending-edit",
+    "pending-forward",
+    "forward-result",
+    "saved-tag-filter",
+    "downloads-panel",
+    "info-panel",
+];
+
 /// Layers that give focus back to whatever had it before they opened.
 const FOCUS_RETURN_LAYERS: &[&str] = &[
     "profile-modal",
@@ -638,6 +657,20 @@ impl QuillApp {
         })
     }
 
+    /// Whether a layer that covers or replaces the active window's message
+    /// history is open. Secondary chat windows check only [`WINDOW_LAYERS`].
+    pub(super) fn history_blocking_layer_open(&self) -> bool {
+        let in_window = self.windows.in_window();
+        ESC_LAYERS.iter().any(|layer| {
+            let applies = if in_window {
+                WINDOW_LAYERS.contains(&layer.name)
+            } else {
+                !CALL_WINDOW_LAYERS.contains(&layer.name)
+            };
+            applies && !HISTORY_OPEN_LAYERS.contains(&layer.name) && (layer.is_open)(self)
+        })
+    }
+
     /// Escape: close the topmost open layer and nothing else. Returns
     /// whether a layer was closed. The lock screen swallows Escape.
     pub(super) fn dismiss_topmost_layer(
@@ -676,6 +709,7 @@ mod table_tests {
             .chain(super::CALL_WINDOW_LAYERS)
             .chain(super::MENU_BAR_OPEN_LAYERS)
             .chain(super::SIDEBAR_OPEN_CONVERSATION_LAYERS)
+            .chain(super::HISTORY_OPEN_LAYERS)
             .chain(super::FOCUS_RETURN_LAYERS)
             .chain(super::UNDER_SETTINGS_LAYERS)
         {
@@ -974,4 +1008,4 @@ mod dispatch_tests {
 #[cfg(test)]
 #[cfg(feature = "demo-capture")]
 #[path = "entity_leaks_tests.rs"]
-pub(in crate::ui) mod entity_leaks_tests;
+pub(super) mod entity_leaks_tests;

@@ -624,3 +624,16 @@ weekdays in the full muted colour in dark themes. They are disabled items, which
 at half opacity (about 2.9:1 on the dark popover). Light themes are as upstream.
 
 Re-apply when re-vendoring.
+
+## `MessageScroller::with_viewport`
+
+Changed by the Quill project in 2026 (`src/message_scroller.rs`):
+`MessageScroller::with_viewport` lets a caller customize the inner list
+`viewport` (`Stateful<Div>`) — overriding its default `Role::Log` with
+`Role::List`, attaching `track_focus`, `aria_label`, `aria_size_of_set`, and
+key/context-menu handlers directly to the list viewport while keeping the
+jump-to-latest button a sibling outside `Role::List` and its focus handle.
+Callers that do not invoke `with_viewport` (such as `pinned_messages/view.rs`)
+keep the default `Role::Log`.
+
+Re-apply when re-vendoring.
