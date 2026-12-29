@@ -12,6 +12,11 @@ patch was first made on 0.3.7, carried to 0.3.8 in
 `docs/decisions/codex-gpui-kit-0.7.1.md` and to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, to 0.3.15 in
 `docs/decisions/gpui-kit-0-12-0.md`, to 0.3.16 in `docs/decisions/gpui-kit-0-13-0.md`, and to the official `gpui_platform_linux` 0.3.0, which replaces `gpui-pre-linux`, in `docs/decisions/gpui-kit-1-0-0.md`.)
 
+`src/linux/x11/window.rs` (#1798): the override-redirect choice for `PopUp`
+windows is named (`is_override_redirect`) and tested
+(`popup_focus_tests`). Behavior is upstream's: a window manager never manages
+such a window, so never focuses it on map, and notification popups rely on it.
+
 0.3.0 note (`docs/decisions/gpui-kit-1-0-0.md`): official
 `gpui_platform_linux` 0.3.0 replaces `gpui-pre-linux` 0.3.16 (library
 `gpui_platform_linux`, renderer dependency `gpui_renderer_wgpu`). Upstream

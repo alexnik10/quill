@@ -11,6 +11,16 @@ shows every change. (The patch was first made on 0.3.7, carried to 0.3.8 in
 `docs/decisions/codex-gpui-kit-0.7.1.md` and to 0.3.9 in `docs/decisions/gpui-kit-0-7-3.md`, to 0.3.10 in `docs/decisions/gpui-kit-0-8-1.md`, to 0.3.11 in `docs/decisions/gpui-kit-0-9-0.md`, to 0.3.12 in `docs/decisions/gpui-pre-0-3-12.md`, to 0.3.14 in `docs/decisions/gpui-kit-0-11-0.md`, to 0.3.15 in
 `docs/decisions/gpui-kit-0-12-0.md`, to 0.3.16 in `docs/decisions/gpui-kit-0-13-0.md`, and to the official `gpui_platform_windows` 0.3.0, which replaces `gpui-pre-windows`, in `docs/decisions/gpui-kit-1-0-0.md`.)
 
+Notification popups never take the keyboard (#1798), in `src/window.rs` and
+`src/events.rs`. `resize` passes `SWP_NOACTIVATE | SWP_NOZORDER`
+(`RESIZE_FLAGS`): upstream's `SetWindowPos` without them activated the window it
+resized, so a notification sized right after opening took the keyboard from the
+composer. `WM_MOUSEACTIVATE` answers `MA_NOACTIVATE` for a `PopUp` opened with
+`focus: false` (`activates_on_click`), so its close button and "Hide all" leave
+the keyboard where it is; `activate` still activates it (inline reply). Every
+other window answers `MA_ACTIVATE` as before. Tests:
+`window::non_activating_tests` (Windows only). Not tried by hand on Windows.
+
 Alt codes stay Windows' (#1765): Alt and a digit of the number pad, with no
 other modifier, is never dispatched as a key (`is_alt_code_digit`, in
 `handle_keydown_msg`, `src/events.rs`), so `TranslateMessage` can build the

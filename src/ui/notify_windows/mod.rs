@@ -21,6 +21,9 @@
 #![deny(clippy::indexing_slicing)]
 
 mod corner_preview;
+#[cfg(test)]
+#[cfg(feature = "demo-capture")]
+mod focus_tests;
 mod hold;
 mod popup;
 mod position;

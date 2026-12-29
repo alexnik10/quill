@@ -356,11 +356,9 @@ pub(crate) struct MessageChrome {
     /// border or gradient, and the media carries its own time pill
     /// (`media_footer_pill`).
     pub bubbleless: bool,
-    /// Control in the bubble's top-right corner, under the pointer (message
-    /// actions, `history::row_hover`). Right-click opens the same menu.
-    pub actions: Option<AnyElement>,
-    /// Room the actions take beside the bubble.
-    pub actions_span: Pixels,
+    /// The buttons beside the bubble, under the pointer (message actions,
+    /// `history::row_hover`). Right-click opens the same menu.
+    pub actions: Option<super::history::CornerColumn>,
     /// Full-width bar under the footer (the comments / replies bar).
     pub bottom_bar: Option<AnyElement>,
     /// The buttons below the bubble, as wide as it (`message.buttons.place`).
@@ -537,7 +535,6 @@ fn message_bubble_with_quote(
         media_led,
         bubbleless,
         actions,
-        actions_span,
         bottom_bar,
         below,
         media_width,
@@ -592,6 +589,7 @@ fn message_bubble_with_quote(
     let bubble_content = component::bubble::BubbleContent::new()
         .relative()
         .children(gradient)
+        .children(actions.as_ref().map(|actions| actions.surface_probe()))
         // Where a delete's dust starts.
         .child(super::vanish::bubble_tracker(quill::ids::ChatMessage::new(
             row.chat,
@@ -750,31 +748,16 @@ fn message_bubble_with_quote(
         };
         bubble = bubble.outside(super::bubble_theme::tail(row.id, tail, right, fill, shadow));
     }
-    // Hover-revealed actions anchored just outside the bubble's side edge
-    // (right of incoming, left of outgoing), so they never cover its text
-    // or time. The kit's reaction region is the bubble-anchored slot that
-    // isn't clipped by the surface; restyle it to a bare container.
+    // Hover-revealed actions beside the bubble (right of incoming, left of
+    // outgoing), so they never cover its text or time. The kit's reaction
+    // region is the slot the surface does not clip; they place themselves.
     if let Some(actions) = actions {
-        let (side_alignment, outside) = if right {
-            (component::message::MessageAlignment::Start, true)
-        } else {
-            (component::message::MessageAlignment::End, false)
-        };
+        let on_right = right != gpui_kit::base::LayoutDirection::global(cx).is_rtl();
         let region = component::bubble::BubbleReactions::new()
-            .side(component::bubble::BubbleReactionSide::Top)
-            .alignment(side_alignment)
-            .top(px(2.))
             .p_0()
             .border_0()
             .bg(gpui_kit::transparent_black())
-            .map(|this| {
-                if outside {
-                    this.left(-actions_span)
-                } else {
-                    this.right(-actions_span)
-                }
-            })
-            .child(actions);
+            .child(actions.beside(on_right));
         bubble = bubble.reactions(region);
     }
     if look.plain {

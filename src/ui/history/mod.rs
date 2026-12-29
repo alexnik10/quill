@@ -465,7 +465,7 @@ pub(super) fn album_history_row(
             .into_any_element(),
     };
     chrome.bottom_bar = reply_bar;
-    chrome.actions = corner.mount(|| message_actions_button(first.chat_id, first.id, cx));
+    chrome.actions = corner.mount(|| album_corner_actions(first, messages, session, cx));
     let emoji: HashMap<i64, ImageSource> = HashMap::new();
     let layered: HashMap<i64, super::sticker_player::StickerView> = HashMap::new();
     let caption = captioned.map(|message| {
@@ -558,10 +558,8 @@ fn corner_button(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
-    Button::new(id)
+    corner_column::round(Button::new(id))
         .icon(icon)
-        .xsmall()
-        .rounded_full()
         .custom(
             ButtonCustomVariant::new(cx)
                 .color(cx.theme().background.opacity(0.85))
@@ -574,23 +572,9 @@ fn corner_button(
         .into_any_element()
 }
 
-/// The hover buttons beside a bubble: reply and react (Settings, "Reply
-/// button on messages" and "Reaction button on messages"; tdesktop
-/// `cornerReply` and `cornerReaction`), then the "…" button. Returns them
-/// with the room they take.
-fn message_corner_actions(
-    chat_id: ChatId,
-    message_id: MessageId,
-    message: &HistoryMessage,
-    session: Option<&Session>,
-    // Built for screen readers alone: they keep a "React" button.
-    tree_only: bool,
-    cx: &mut Context<QuillApp>,
-) -> (AnyElement, Pixels) {
-    let more = message_actions_button(chat_id, message_id, cx);
-    let fast_share =
-        fast_share::facts(message, session).and_then(quill::corner_buttons::fast_share);
-    let (reply, react) = quill::corner_buttons::visible(
+/// Whether `message` has the reply button and the reaction button.
+fn reply_and_react(message: &HistoryMessage, session: Option<&Session>) -> (bool, bool) {
+    quill::corner_buttons::visible(
         session.map(|s| {
             (
                 s.settings.media_prefs.corner_reply,
@@ -599,24 +583,30 @@ fn message_corner_actions(
         }),
         !message.pending() && message.id.0 > 0,
         session.map_or(message.can_react(), |s| s.can_react_to(message)),
-    );
-    let summary = crate::ui::summary_ui::offers_summary(message, session);
-    if !reply && !react && fast_share.is_none() && !summary {
-        return (
-            more,
-            px(quill::corner_buttons::span(
-                false, false, false, false, false,
-            )),
-        );
-    }
-    let mut row = div().relative().flex().items_center().gap_1();
-    if summary {
-        row = row.child(crate::ui::summary_ui::summary_button(
+    )
+}
+
+/// The hover buttons beside a bubble: reply and react (Settings, "Reply
+/// button on messages" and "Reaction button on messages"; tdesktop
+/// `cornerReply` and `cornerReaction`), then the "…" button.
+fn message_corner_actions(
+    chat_id: ChatId,
+    message_id: MessageId,
+    message: &HistoryMessage,
+    session: Option<&Session>,
+    cx: &mut Context<QuillApp>,
+) -> CornerButtons {
+    let fast_share =
+        fast_share::facts(message, session).and_then(quill::corner_buttons::fast_share);
+    let (reply, react) = reply_and_react(message, session);
+    let mut shown = Vec::new();
+    if crate::ui::summary_ui::offers_summary(message, session) {
+        shown.push(crate::ui::summary_ui::summary_button(
             chat_id, message_id, session, cx,
         ));
     }
     if let Some(what) = fast_share {
-        row = row.child(fast_share::button(
+        shown.push(fast_share::button(
             chat_id,
             message_id,
             message.pending(),
@@ -625,7 +615,7 @@ fn message_corner_actions(
         ));
     }
     if reply {
-        row = row.child(corner_button(
+        shown.push(corner_button(
             format!("message-reply-{}", message_id.0),
             gpui_kit::assets::IconName::Reply,
             tr(keys::Q_MEDIA_REPLY),
@@ -635,11 +625,13 @@ fn message_corner_actions(
             cx,
         ));
     }
+    shown.push(message_actions_button(chat_id, message_id, cx));
     // Under the pointer the reaction button sits on the bubble's corner
-    // instead (`hover_reaction`). A screen reader keeps "React" there all
-    // the same: unseen, taking no room.
-    if react {
-        let button = corner_button(
+    // instead (`hover_reaction`). A screen reader keeps "React" here all the
+    // same, unseen. Its Click is a mouse click at the button's middle, and
+    // nothing unseen takes it: it lies over "…", which opens the same menu.
+    let unseen = react.then(|| {
+        corner_button(
             format!("message-react-{}", message_id.0),
             gpui_kit::assets::IconName::FaceSlightlySmilingPlus,
             tr(keys::Q_MEDIA_REACT_2),
@@ -656,34 +648,34 @@ fn message_corner_actions(
                 );
             }),
             cx,
-        );
-        row = if tree_only {
-            row.child(button)
-        } else {
-            // A screen reader's Click is a mouse click at its middle, and
-            // nothing unseen takes it: it lies over "…", which opens the
-            // same menu.
-            row.child(
-                div()
-                    .absolute()
-                    .right_0()
-                    .top_0()
-                    .bottom_0()
-                    .flex()
-                    .items_center()
-                    .invisible()
-                    .child(button),
-            )
-        };
+        )
+    });
+    CornerButtons {
+        shown,
+        unseen,
+        reaction: react.then_some(ReactionCorner {
+            fast_share: fast_share.is_some(),
+        }),
     }
-    let span = quill::corner_buttons::span(
-        summary,
-        fast_share.is_some(),
-        reply,
-        react && tree_only,
-        react,
-    );
-    (row.child(more).into_any_element(), px(span))
+}
+
+/// An album's one button, "…". Its reaction button is that of the item whose
+/// reactions show (`hover_reaction_message`).
+fn album_corner_actions(
+    first: &HistoryMessage,
+    messages: &[&HistoryMessage],
+    session: Option<&Session>,
+    cx: &mut Context<QuillApp>,
+) -> CornerButtons {
+    let target = album_reactions_owner(messages).unwrap_or(first);
+    let (_, react) = reply_and_react(target, session);
+    CornerButtons {
+        shown: vec![message_actions_button(first.chat_id, first.id, cx)],
+        unseen: None,
+        reaction: react.then(|| ReactionCorner {
+            fast_share: session.is_some_and(|session| fast_share_shown(target, session)),
+        }),
+    }
 }
 
 /// Round "…" button shown beside a bubble on hover; opens the message menu.
@@ -764,6 +756,10 @@ pub(in crate::ui) mod saved_sender;
 pub(in crate::ui) mod time_corner;
 use row_parts::row_reply_bar;
 pub(in crate::ui) use row_parts::{row_footer_meta, row_header};
+mod corner_column;
+pub(in crate::ui) use corner_column::{
+    CornerButtons, CornerColumn, ReactionCorner, round as round_corner_button,
+};
 mod row_hover;
 pub(in crate::ui) use row_hover::{CornerActions, RowHover};
 pub(in crate::ui) mod text_measure;

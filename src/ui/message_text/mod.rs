@@ -371,7 +371,6 @@ pub(super) fn message_chrome(
         media_led: false,
         bubbleless: false,
         actions: None,
-        actions_span: px(34.),
         bottom_bar: None,
         below: None,
         media_width: None,

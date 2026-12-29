@@ -135,14 +135,8 @@ pub(in crate::ui) fn session_history_row(
     let room = bubble_width::BubbleRoom::of(&look, sender_avatar.is_some());
     let chat_id = message.chat_id;
     let message_id = message.id;
-    let mut actions_span = Pixels::default();
-    let mut more_btn = corner.mount(|| {
-        let tree_only = corner == CornerActions::TreeOnly;
-        let (buttons, span) =
-            message_corner_actions(chat_id, message_id, message, session, tree_only, cx);
-        actions_span = span;
-        buttons
-    });
+    let mut corner_buttons =
+        corner.mount(|| message_corner_actions(chat_id, message_id, message, session, cx));
     let footer_meta = row_footer_meta(message, receipt, session, files, media_roots, &look.sizes)
         .with_ink(MetaInk::of(&look, message.is_outgoing, cx));
     // Telegram Desktop widens a picture to its caption's longest line (the
@@ -892,8 +886,7 @@ pub(in crate::ui) fn session_history_row(
         chrome.bubbleless = bubbleless;
         chrome.media_width = media_width;
         chrome.max_width = max_width;
-        chrome.actions = more_btn.take();
-        chrome.actions_span = actions_span;
+        chrome.actions = corner_buttons.take();
         chrome.bottom_bar = reply_bar_el.take();
         chrome.below = buttons_below.take();
         chrome

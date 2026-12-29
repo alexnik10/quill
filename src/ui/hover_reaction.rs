@@ -54,6 +54,17 @@ const FADE: f32 = 24.;
 /// The scale of a button the pointer is not near.
 const SMALL: f32 = 2. / 3.;
 
+/// Where the button of a `bubble` rests, for what keeps clear of it;
+/// `readable` is what a reader sees of the history.
+pub(super) fn resting_box(
+    bubble: Bounds<Pixels>,
+    readable: Bounds<Pixels>,
+    right: bool,
+    fast_share: bool,
+) -> Bounds<Pixels> {
+    Geometry::new(bubble, readable, right, fast_share, 1).base
+}
+
 /// What the button holds, in the order shown.
 #[derive(Clone, Debug, PartialEq)]
 enum Item {

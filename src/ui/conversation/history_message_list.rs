@@ -765,7 +765,11 @@ impl QuillApp {
         self.note_stale_chrome(ix, row, cx);
         let first_id = row.first_id();
         let hover = &self.history.row_hover;
-        let corner = hover.corner_actions(first_id, self.a11y_tree_wanted(window));
+        let corner = hover.corner_actions(
+            first_id,
+            self.a11y_tree_wanted(window),
+            self.history_insets(),
+        );
         let palette = self.history.palette.get();
         let outgoing = row.chrome().outgoing;
         let can_preview = window.can_preview_files();

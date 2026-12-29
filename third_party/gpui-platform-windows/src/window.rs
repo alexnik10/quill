@@ -132,6 +132,8 @@ pub(crate) struct WindowsWindowInner {
     pub(crate) main_receiver: PriorityQueueReceiver<RunnableVariant>,
     pub(crate) platform_window_handle: HWND,
     pub(crate) parent_hwnd: Option<HWND>,
+    /// Quill: what `WM_MOUSEACTIVATE` answers (`activates_on_click`).
+    pub(crate) activates_on_click: bool,
     windows_build_number: u32,
 }
 
@@ -422,6 +424,7 @@ impl WindowsWindowInner {
             platform_window_handle: context.platform_window_handle,
             system_settings: WindowsSystemSettings::new(),
             parent_hwnd: context.parent_hwnd,
+            activates_on_click: context.activates_on_click,
             windows_build_number: context.windows_build_number,
         }))
     }
@@ -557,6 +560,7 @@ struct WindowCreateContext {
     graphics: GraphicsSession,
     draw_coordinator: Rc<DrawCoordinator>,
     parent_hwnd: Option<HWND>,
+    activates_on_click: bool,
 }
 
 impl WindowsWindow {
@@ -670,6 +674,7 @@ impl WindowsWindow {
             graphics,
             draw_coordinator,
             parent_hwnd,
+            activates_on_click: activates_on_click(&params.kind, params.focus),
         };
         let creation_result = unsafe {
             CreateWindowExW(
@@ -808,7 +813,7 @@ impl PlatformWindow for WindowsWindow {
                         bounds.origin.y.0,
                         rect.right - rect.left,
                         rect.bottom - rect.top,
-                        SWP_NOMOVE,
+                        RESIZE_FLAGS,
                     )
                     .context("unable to set window content size")
                     .log_err();
@@ -1641,6 +1646,19 @@ enum WindowOpenState {
 
 const WINDOW_CLASS_NAME: PCWSTR = w!("Zed::Window");
 
+/// Quill (#1798): `resize` changes the size only. Without `SWP_NOACTIVATE`,
+/// `SetWindowPos` activates the window it resizes, so a popup sized right after
+/// opening took the keyboard from the window being typed in.
+const RESIZE_FLAGS: SET_WINDOW_POS_FLAGS =
+    SET_WINDOW_POS_FLAGS(SWP_NOMOVE.0 | SWP_NOACTIVATE.0 | SWP_NOZORDER.0);
+
+/// Quill (#1798): whether a click activates the window. A popup opened without
+/// focus (a notification) takes its clicks and leaves the keyboard where it is;
+/// it is activated only by `activate`.
+fn activates_on_click(kind: &WindowKind, focus: bool) -> bool {
+    focus || *kind != WindowKind::PopUp
+}
+
 fn register_window_class(icon_handle: HICON) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -2000,5 +2018,32 @@ mod tests {
             state.update(MouseButton::Right, point(DevicePixels(10), DevicePixels(0))),
             1
         );
+    }
+}
+
+#[cfg(test)]
+mod non_activating_tests {
+    use super::{RESIZE_FLAGS, activates_on_click};
+    use gpui::WindowKind;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    };
+
+    #[test]
+    fn resize_neither_activates_moves_nor_restacks() {
+        for flag in [SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER] {
+            assert_eq!(RESIZE_FLAGS.0 & flag.0, flag.0);
+        }
+        assert_eq!(RESIZE_FLAGS.0 & SWP_NOSIZE.0, 0);
+    }
+
+    #[test]
+    fn only_a_popup_opened_without_focus_ignores_clicks_for_activation() {
+        assert!(!activates_on_click(&WindowKind::PopUp, false));
+        assert!(activates_on_click(&WindowKind::PopUp, true));
+        for kind in [WindowKind::Normal, WindowKind::Floating, WindowKind::Dialog] {
+            assert!(activates_on_click(&kind, false));
+            assert!(activates_on_click(&kind, true));
+        }
     }
 }

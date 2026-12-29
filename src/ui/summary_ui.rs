@@ -73,15 +73,13 @@ pub(in crate::ui) fn summary_button(
         ),
     };
     let asking = look == ButtonLook::Spinner;
-    Button::new(format!("message-summary-{}", message_id.0))
+    super::history::round_corner_button(Button::new(format!("message-summary-{}", message_id.0)))
         .icon(if asking {
             gpui_kit::assets::IconName::LoaderCircle
         } else {
             icon
         })
         .loading(asking)
-        .xsmall()
-        .rounded_full()
         .custom(
             ButtonCustomVariant::new(cx)
                 .color(cx.theme().background.opacity(0.85))

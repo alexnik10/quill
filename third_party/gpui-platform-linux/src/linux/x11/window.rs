@@ -327,6 +327,13 @@ impl X11WindowState {
     }
 }
 
+/// Quill (#1798): a popup is override-redirect, so the window manager does not
+/// manage it and never gives it the keyboard when it is mapped, whatever
+/// `WindowParams::focus` says. Notification popups rely on this.
+fn is_override_redirect(kind: &WindowKind) -> bool {
+    *kind == WindowKind::PopUp
+}
+
 #[derive(Clone)]
 pub(crate) struct X11WindowStatePtr {
     pub state: Rc<RefCell<X11WindowState>>,
@@ -646,7 +653,7 @@ impl X11WindowState {
             // https://stackoverflow.com/questions/43218127/x11-xlib-xcb-creating-a-window-requires-border-pixel-if-specifying-colormap-wh
             .border_pixel(visual_set.black_pixel)
             .colormap(colormap)
-            .override_redirect((params.kind == WindowKind::PopUp) as u32)
+            .override_redirect(u32::from(is_override_redirect(&params.kind)))
             .event_mask(
                 xproto::EventMask::EXPOSURE
                     | xproto::EventMask::STRUCTURE_NOTIFY
@@ -2398,5 +2405,19 @@ struct TrivialDeactivationHandler {
 impl accesskit::DeactivationHandler for TrivialDeactivationHandler {
     fn deactivate_accessibility(&mut self) {
         (self.callback)();
+    }
+}
+
+#[cfg(test)]
+mod popup_focus_tests {
+    use super::is_override_redirect;
+    use gpui::WindowKind;
+
+    #[test]
+    fn only_a_popup_is_kept_from_the_window_managers_focus() {
+        assert!(is_override_redirect(&WindowKind::PopUp));
+        for kind in [WindowKind::Normal, WindowKind::Floating, WindowKind::Dialog] {
+            assert!(!is_override_redirect(&kind));
+        }
     }
 }

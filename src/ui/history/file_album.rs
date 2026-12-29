@@ -213,7 +213,7 @@ pub(in crate::ui) fn file_album_history_row(
     chrome.bottom_bar = messages
         .iter()
         .find_map(|message| row_reply_bar(message, session, media_roots, cx));
-    chrome.actions = corner.mount(|| message_actions_button(first.chat_id, first.id, cx));
+    chrome.actions = corner.mount(|| album_corner_actions(first, messages, session, cx));
     session_bubble_quoted(
         first.chat_id,
         album_id as u64,

@@ -32,9 +32,9 @@ Owner decision: it works as in Telegram Desktop.
   (resting, shown, leaving), drawn over the window and clipped to what is
   readable of the history, under every menu and box.
 - The list is `getMessageAvailableReactions`, asked when the button is due.
-- Reply and "…" stay beside the bubble, stepped out past the button. The
-  old "React" button there remains only for screen readers, and opens the
-  menu, whose strip the keys reach.
+- Reply and "…" stay beside the bubble (quick-action-column.md), stepped out
+  past the button. The old "React" button there remains only for screen
+  readers, and opens the menu, whose strip the keys reach.
 - Reduced motion, "Animated emoji" off and power saving: no growth, no
   motion. A window out of focus shows the end of a motion at once.
 

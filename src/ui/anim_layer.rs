@@ -358,7 +358,7 @@ impl Layer {
             .unwrap_or_default()
     }
 
-    fn add_occluder(&self, covered: Bounds<Pixels>) {
+    pub(super) fn add_occluder(&self, covered: Bounds<Pixels>) {
         if let Ok(mut occluders) = self.0.occluders.try_borrow_mut() {
             occluders.push(covered);
         }

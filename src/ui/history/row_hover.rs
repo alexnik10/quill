@@ -1,7 +1,8 @@
 //! The corner buttons beside a bubble exist for the row under the pointer
 //! alone, as in tdesktop, where they belong to the one hovered item.
 
-use gpui_kit::prelude::FluentBuilder as _;
+use super::corner_column::{CornerButtons, CornerColumn, CornerPlace};
+use crate::ui::chrome::frame::HistoryInsets;
 use gpui_kit::*;
 use quill::ids::MessageId;
 use std::cell::Cell;
@@ -16,22 +17,15 @@ pub(in crate::ui) struct RowHover {
     painted: Rc<Cell<Vec<(MessageId, Hitbox)>>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(in crate::ui) enum CornerActions {
-    Absent,
-    Shown,
-    TreeOnly,
-}
+/// Whether a row has its corner buttons, and where they may go.
+pub(in crate::ui) struct CornerActions(Option<CornerPlace>);
 
 impl CornerActions {
-    pub(in crate::ui) fn mount(self, build: impl FnOnce() -> AnyElement) -> Option<AnyElement> {
-        (self != Self::Absent).then(|| {
-            div()
-                .skip_tab_stops(true)
-                .when(self == Self::TreeOnly, |this| this.invisible())
-                .child(build())
-                .into_any_element()
-        })
+    pub(in crate::ui) fn mount(
+        self,
+        build: impl FnOnce() -> CornerButtons,
+    ) -> Option<CornerColumn> {
+        self.0.map(|place| CornerColumn::new(build(), place))
     }
 }
 
@@ -49,14 +43,22 @@ impl RowHover {
         &self,
         row: Option<MessageId>,
         tree_wanted: bool,
+        insets: HistoryInsets,
     ) -> CornerActions {
-        if row.is_some() && self.under() == row {
-            CornerActions::Shown
-        } else if tree_wanted {
-            CornerActions::TreeOnly
-        } else {
-            CornerActions::Absent
-        }
+        let hovered = row.is_some() && self.under() == row;
+        CornerActions((hovered || tree_wanted).then(|| CornerPlace {
+            row,
+            hover: hovered.then(|| self.clone()),
+            insets,
+        }))
+    }
+
+    /// `part` of the window is `row`'s too: its buttons lie there, over
+    /// another row.
+    pub(super) fn reach(&self, row: MessageId, part: Hitbox) {
+        let mut rows = self.painted.take();
+        rows.push((row, part));
+        self.painted.set(rows);
     }
 
     /// The hovered row: the one the pointer is on, or whose button it is

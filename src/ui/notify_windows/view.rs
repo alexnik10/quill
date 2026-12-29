@@ -303,6 +303,9 @@ impl NotifyView {
             .pb_1()
             .border_t_1()
             .border_color(cx.theme().border)
+            // A click here takes the keyboard back from another window: the
+            // popup is not activated by clicks alone (#1798).
+            .capture_any_mouse_down(|_, window, _| window.activate_window())
             .child(div().flex_1().child(Textarea::new(state).appearance(false)))
             .child(
                 Button::new("notify-send")
