@@ -128,15 +128,20 @@ Role::List ("История сообщений, <название чата>")   
 1. Начало:   [Failed | Sending (все исходящие)] [Not seen (доставленные, не канал/Saved)]
              [Имя отправителя (только входящие в личке/группах или автор оригинала в Saved)]
 2. Заголовки: [via @bot] → [Короткий ответ: имя] → [Переслано от ...]
-3. Контент:  [Translated | AI summary] → [Медиа / Альбом / Опрос / Чек-лист] → [Транскрипция]
-             → [Превью ссылки] → [Текст / Подпись с разметкой] → [Fact check: ...] → [Pinned]
+3. Контент:  [Translated | AI summary] → [Медиа / Альбом / Опрос / Чек-лист / Карточка]
+             → [Транскрипция] → [Текст / Подпись с разметкой] → [Fact check: ...] → [Pinned]
              → [Таймеры / Предложенный пост]
 4. Статус:   [Sent | Received (опускается при Sending/Failed)] [edited] [at HH:MM]
              [Seen (прочитанное, не канал/Saved)] [N views] [author_signature] [N replies]
 5. Реакции:  [Reactions: ...]
 ```
+*(Превью ссылки `link_preview` в `aria_label` на `ListItem` **не** включается — даже при пустом тексте, как в Unigram; оно озвучивается на отдельной кнопке `link_preview_card` по `Tab`.)*
 
-Правила по каждому блоку:
+Локализация новых служебных меток:
+- Все доступные ключи переиспользовать из `lng_*` (требование `LNG-REUSE` в [`scripts/check-lang.py`](scripts/check-lang.py)).
+- Для отсутствующих в `lng_*` структурных маркеров добавить `qll_*`-ключи в привычном стиле объявлений NVDA (`Block quote` / `Out of block quote`, `Code` / `Out of code`, `Heading level {level}`, `List with {count} items` / `Out of list`, `Table with {rows} rows and {cols} columns` / `Out of table`, `Checked` / `Not checked`, `Collapsed`, `Not fully loaded`) с самостоятельными переводами в оверлеях `lang/{en,ru,it,zh-hans,zh-hant}/` (**не** копировать GPL-файлы `.po` из NVDA — см. [`docs/decisions/language-packs.md`](docs/decisions/language-packs.md)).
+
+Правила и точные форматы по каждому блоку:
 - [ ] **Начало строки (отправитель и статус исходящего)**:
   - на своих исходящих **не** озвучивать `Me` (ни в личке, ни в группах, ни в каналах, ни в Saved Messages); учитывать и `chrome.outgoing`, и флаг `is_channel` (для админского поста канала при `OwnPost::Incoming` `chrome.outgoing == false`, хотя `message.is_outgoing == true`);
   - на постах канала (от имени самого канала) **не** озвучивать название канала;
@@ -147,33 +152,41 @@ Role::List ("История сообщений, <название чата>")   
   - статус выделения в `aria_label` **не** дублировать (`aria_selected` уже на `Role::ListItem`).
 - [ ] **Заголовки до контента**:
   - `via @bot` — всегда, когда задан (даже если имя отправителя пустое);
-  - **ответ (`ReplyHeader`)** — укоротить как в Unigram до **только имени без текста исходного сообщения** (`В ответ <Имя>`, через `header.name_line()` = `Имя › Чат` для ответа из другого чата, плюс `header.story` = ответ на историю, `Deleted` и `Loading`);
+  - **ответ (`ReplyHeader`)** — укоротить как в Unigram до **только имени без текста исходного сообщения**: обычный — `In reply to {name}` (чужой чат — `header.name_line()` = `{name} › {chat}`), на историю — `In reply to story from {name}`, на удалённое — `In reply to deleted message`, `Loading` — `Reply`;
   - **пересылка (`ForwardHeader`)** — через `header.display_name()` (включая `Канал (Автор)`) и пометку импорта (`header.imported`).
-- [ ] **Разметка текста (`FormattedText` и `MessageContent::RichMessage`)**:
-  - объявлять структурные блоки: **уровень заголовков `1..6`**, блоки кода с языком, нераскрытые спойлеры (`Spoiler`), списки (включая `RichListItem.checked`), таблицы (`rows`, строка 0 — заголовок), `RichBlock::Collapsible` (`header` + `body`, т.к. статический в UI), `!is_full`;
-  - **цитаты (`quote_block`) — как визуально**: при `quote_collapses` и `!revealed.quote_expanded(&key)` читать усечённую часть (`collapsed_quote_len`) + пометку «свёрнуто», после «Показать больше» — целиком;
-  - **ссылки**: только для `LinkTarget::Url` и `LinkTarget::TextUrl`, формат **`ссылка <текст>`** (если у `TextUrl` есть текст) или **`ссылка <url>`** (голый `Url` / без текста; переиспользовать `lng_*`, напр. `keys::INFO_LINK_LABEL` = `"Link"`); остальные `LinkTarget` (`@user`, `#tag`, `/cmd`, email, телефон и т.д.) — обычный текст без префикса;
-  - **не** объявлять **инлайн-код**, **не** добавлять итоги по интерактивам («2 ссылки, 3 кнопки») и **не** включать `reply_markup`.
+- [ ] **Разметка текста (`FormattedText`) и [`MessageContent::RichMessage`](src/telegram/envelope/message_content.rs)**:
+  - **начертания (`Bold`, `Italic`, `Underline`, `Strikethrough`) и инлайн-код (`Code`)** — **не** объявлять;
+  - **ссылки**: только для `LinkTarget::Url` и `LinkTarget::TextUrl` — формат **`Link <текст>`** (если у `TextUrl` есть текст) или **`Link <url>`** (голый `Url` / без текста; `keys::INFO_LINK_LABEL`); остальные `LinkTarget` (`@user`, `#tag`, `$USD`, `/cmd`, email, телефон, карта, TON, таймкод, дата) — обычный текст без префикса;
+  - **спойлеры**: скрытые схлопываются в один `Spoiler` (`keys::MENU_FORMATTING_SPOILER`, подавляя вложенные ссылки/код); раскрытые — обычный текст;
+  - **цитаты (`BlockQuote`, `ExpandableBlockQuote`) — как визуально**: обычная/развёрнутая — `Block quote` … `Out of block quote`; свёрнутая (`quote_collapses && !revealed.quote_expanded(&key)`) — `Block quote, collapsed` + усечённый текст (`collapsed_quote_len`) + `Out of block quote`;
+  - **блоки кода (`Pre`, `PreCode { language }`)**: `Code` (без языка) или `Code, {language}` (с языком) → полный текст кода без обрезки → `Out of code`;
+  - **заголовки (`RichBlock::Heading`)**: `Heading level {level}, {text}`;
+  - **списки (`RichBlock::List`)**: `List with {count} items` → пункты → `Out of list`; маркеры сохранять (`item.label`, если задан, иначе `1.` для `ordered` или `•` для маркированного); пункты с чекбоксом (`item.checked: Some(true | false)`) — `Checked, {text}` / `Not checked, {text}`;
+  - **таблицы (`RichBlock::Table`)**: `Table with {rows} rows and {cols} columns` → строки построчно, непустые ячейки внутри строки через ` | ` → `Out of table`;
+  - **`RichBlock::Collapsible`**: читать `header` и `body` как обычные блоки (пока блок статический в UI);
+  - **встроенные медиа статьи**: `File: {file_name}, {caption}` / `Photo: {caption}` / `Video: {caption}` (`lng_in_dlg_file`/`photo`/`video`, пустые части опускать);
+  - **прочее**: `Paragraph.buttons`, `ButtonRow`, `Divider`, `Empty`, `Unsupported` — пропускать; при `!is_full` в конце статьи добавлять `Not fully loaded`; не добавлять итоги по интерактивам («2 ссылки, 3 кнопки») и не включать `reply_markup`.
 - [ ] **Одиночные вложения, альбомы (`HistoryRow::Album`) и `PaidMedia`**:
   - одиночное сообщение (1 файл/аудио/фото/видео/голосовое) озвучивается целиком на `ListItem`;
   - агрегация альбома: отправитель, заголовки, время, статус доставки, подпись канала и просмотры — с первого элемента; реакции — с [`album_reactions_owner`](src/ui/history/reaction_chip_row.rs); закреп и редактирование — с любого; при `messages.len() == 1` — fallback в одиночное сообщение;
   - альбом (2+ элементов) на `ListItem`: компактная сводка (идея Unigram) + общая подпись **строго при ровно 1 подписи** (`3 фото, <подпись>`, `3 фото, 1 видео, <подпись>`, `3 файла, <подпись>`, `4 аудиофайла, <подпись>`); при 0 или 2+ индивидуальных подписях — только сводка (без списка имён файлов и без «с подписями»);
-  - `PaidMedia`: заблокированное — звёзды + состав `locked` фото/видео + `caption`; купленный альбом — сводка + `caption`.
+  - `PaidMedia`: заблокированное — `Paid media, {stars} Stars, {состав locked фото/видео}` + `caption`; купленное — `Paid media, {сводка фото/видео}` + `caption` (префикс `Paid media` сохранять).
 - [ ] **Опросы и чек-листы на `ListItem`**:
-  - опрос: тип (анонимный/публичный/викторина/закрытый), вопрос, варианты (проценты и отметки выбранного/правильного — **строго при `poll_shows_results(poll)`**, пояснение викторины — **строго по `quiz_explanation(poll)`**) и число голосов;
-  - чек-лист: заголовок, счётчик выполненных и пункты со статусом (выполнено / не выполнено).
-- [ ] **Сервисные строки, `Payment*`, сторис и спец-поля**:
+  - **опрос**: `{Anonymous Poll | Poll | Anonymous Quiz | Quiz}` (+ `, Final results` через `keys::POLLS_CLOSED`, если `poll.is_closed`), `{question}`, `[description]`, варианты по строке (`{text}` + тип `option.media`, если задан; **строго при `poll_shows_results(poll)`** — `, {percent}%` и статус `Chosen` / `Correct` / `Incorrect`), `[Explanation: {text}]` (**строго по `quiz_explanation(poll)`**), ограничение голосования (`vote_restriction_reason` / `members_only`), итог (`No votes` / `{count} votes` / `No answers` / `{count} answers`);
+  - **чек-лист**: `Checklist: {title}, {done} of {total} done` (без `{title}`, если пустой), затем пункты по строке: `Checked, {text}` / `Not checked, {text}` (без `completion` кто/когда выполнил на `ListItem`).
+- [ ] **Карточки, сервисные строки, `Payment*`, сторис и спец-поля**:
   - `effective_content(&message.content, message.ephemeral.as_ref())` для ephemeral-сообщений ботов (как в [`session_history_row.rs`](src/ui/history/session_history_row.rs));
+  - **мелкие карточки**: `Venue` → `Location, {title}, {address}`; `Location` → `Location` / `Live Location`; `Contact` → `Contact, {name}, {phone}`; `Game` → `Game, {title}, {description или text}`; `Invoice` → `Invoice, {title}, {currency} {amount}` (+ `Paid` / `Test` / `description`, если есть); `Dice` → `Dice, {emoji}, {value}` при `Landed` (`keys::SR_MESSAGE_COLUMN_DICE`) и `Dice, {emoji}, rolling` при `Rolling`; `Widget` → `Widget` + `caption` с разметкой `caption_entities`;
   - `PaymentSuccessful` и `PaymentReceived` в [`session_history_row.rs`](src/ui/history/session_history_row.rs) рендерятся **обычными пузырями** — убрать их перехват из `service_text` и озвучивать как полноценные пузыри (отправитель, время, статус, `format_payment_price` + `Q_MONEY_RECURRING`);
   - настоящие сервисные строки: передавать готовый `service_text: Option<String>` из [`history_a11y_render.rs`](src/ui/history_a11y_render.rs), переиспользуя `session.service_text(message)` (`ChatTtlChanged` secret vs auto-delete, `ScreenshotTaken`), [`community_service_text`](src/ui/history/community_rows.rs), [`expired_mention_text`](src/ui/message_media/story_card.rs), текстовый хелпер для `GroupCallInvitation` из [`group_call_ui.rs`](src/ui/group_call_ui.rs) и спец-карточки `sharing_request`/`new_bot_thread`/`birthday_card`/`gift_card`/`ton_transfer` (перехватываются в [`service_row.rs`](src/ui/service_row.rs) **до** `session.service_text`);
-  - не перехватывать карточки `is_bubble_card` (`PaidMedia` и пересланные `Story` — `service_row::is_service_row` их исключает, пузыри строит `session_history_row.rs` через `action_card`); для пересланных `Story` учитывать [`story_card_state`](src/state/session_message_story.rs) (включая истёкшие);
+  - не перехватывать карточки `is_bubble_card` (`PaidMedia` и пересланные `Story` — `service_row::is_service_row` их исключает, пузыри строит `session_history_row.rs` через `action_card`); для пересланных `Story` учитывать [`story_card_state`](src/state/session_message_story.rs): активная — `Story` (или `Story, {author}`, если автор не продублирован в `Forwarded from`), истёкшая — `Story, This story has expired.` (`keys::FORWARDED_STORY_EXPIRED`);
   - `Call`: убрать дубль длительности и корректно озвучивать пропущенные/отклонённые звонки;
-  - медиа-спойлеры (`Photo`/`Video`/`Animation` через `spoiler_fx::media_key`) и view-once `is_secret` (включая `VideoNote` в [`video_note.rs`](src/ui/message_media/video_note.rs));
-  - транскрипции голосовых/кружков: проверять `!transcript_closed`, учитывать `TranscriptView::Cleaned` (кроме secret-чатов, включая `TranscriptFixStage::Fixed`) и статусы `Pending` / `Error`;
+  - медиа-спойлеры (`Photo`/`Video`/`Animation` через `spoiler_fx::media_key`) и view-once `is_secret` (`View once` через `keys::Q_MEDIA_VIEW_ONCE` рядом с типом медиа, включая `VideoNote` в [`video_note.rs`](src/ui/message_media/video_note.rs));
+  - транскрипции голосовых/кружков: проверять `!transcript_closed`, учитывать `TranscriptView::Cleaned` (кроме secret-чатов, включая `TranscriptFixStage::Fixed`) — готовая: `Transcript: {text}`, `Pending`: `Transcribing…` (`keys::Q_AV_TRANSCRIBING`), `Error`: `Transcription failed: {message}` (`keys::Q_AV_TRANSCRIPTION_FAILED`);
   - структурированный статус файла (`Ready` / `Downloading` / `Paused` / `Failed` / `Remote`, согласованный с `file_is_ready`/`file_is_downloading` в [`src/ui/message_media/mod.rs`](src/ui/message_media/mod.rs) и `is_paused`/`DownloadIntents::is_failed` в [`src/state/domains/media/downloads.rs`](src/state/domains/media/downloads.rs));
-  - переводы и AI-пересказ ([`rows_cache.rs`](src/ui/conversation/rows_cache.rs), [`translate_bar_view.rs`](src/ui/translate_ui/translate_bar_view.rs), [`summary_ui.rs`](src/ui/summary_ui.rs)): [`apply_chat_translation`](src/ui/translate_ui/translate_bar_view.rs) уже подменяет `message.content` до `HistoryRow` **и для перевода, и для AI-пересказа** (не подменять дважды!), индикация (`keys::NEWS_TRANSLATED` / `keys::SUMMARIZE_HEADER_TITLE`) строго в области `main_rows_input` (`list == "session-history"`, не в `topic_rows_input`/`thread_rows_input`/`saved_rows_input`, где `translated: None`); при одновременном переводе и AI-пересказе озвучивать **только «Пересказ»**;
+  - переводы и AI-пересказ ([`rows_cache.rs`](src/ui/conversation/rows_cache.rs), [`translate_bar_view.rs`](src/ui/translate_ui/translate_bar_view.rs), [`summary_ui.rs`](src/ui/summary_ui.rs)): [`apply_chat_translation`](src/ui/translate_ui/translate_bar_view.rs) уже подменяет `message.content` до `HistoryRow` **и для перевода, и для AI-пересказа** (не подменять дважды!), индикация строго в области `main_rows_input` (`list == "session-history"`, не в `topic_rows_input`/`thread_rows_input`/`saved_rows_input`, где `translated: None`): `Translated` (`keys::NEWS_TRANSLATED`, без языка) или `AI summary` (`keys::SUMMARIZE_HEADER_TITLE`); при одновременном переводе и AI-пересказе озвучивать **только `AI summary`**;
   - факт-чек: добавлять префикс `keys::Q_MISC_FACT_CHECK` / `keys::Q_MEDIA_FACT_CHECK`;
-  - учитывать `self_destruct` / `auto_delete` и `suggested_post` / `paid_suggested_post`, если заданы.
+  - учитывать `self_destruct` / `auto_delete` (статическая пометка `Self-destruct` / `Auto-delete`, без тикающих секунд) и `suggested_post` / `paid_suggested_post` (короткая сводка условий и статуса из [`suggested_post_block.rs`](src/ui/history/suggested_post_block.rs)), если заданы.
 - [ ] **Хвост статусной строки и реакции на `ListItem`**:
   - `Sent` / `Received` + `edited` + `at HH:MM` (`message_time_hhmm` уже учитывает `ClockStyle`) — для `Sending`/`Failed` опускать `Sent`/`Sending`/`Failed` в блоке 4 (оставить `[edited] [at HH:MM]`, т.к. статус отправки уже прозвучал в начале);
   - **`Seen` (`keys::SR_MESSAGE_SEEN`) в конце** для прочитанного исходящего (не канал, не Saved Messages);
@@ -207,7 +220,7 @@ Role::List ("История сообщений, <название чата>")   
   - при `list.can_mark_tasks_as_done` — `Role::CheckBox` + `aria_toggled(done)` с текстом пункта (без «Mark … as done», чтобы не дублировать роль чекбокса);
   - при `!list.can_mark_tasks_as_done` — `Role::Label` с явным статусом.
 - [ ] **[`src/ui/history/reaction_chip_row.rs`](src/ui/history/reaction_chip_row.rs)**: добавить `.aria_toggled(chosen.into())` (по паттерну [`src/ui/reaction_strip.rs`](src/ui/reaction_strip.rs)).
-- [ ] **[`link_preview_card`](src/ui/message_text/rich_text_reserving.rs)**: озвучивать заголовок/сайт с fallback на `display_url` / `Q_MISC_OPEN_LINK_PREVIEW` (вместо общего «Open link preview»).
+- [ ] **[`link_preview_card`](src/ui/message_text/rich_text_reserving.rs)**: озвучивать в формате Unigram — `Link preview: {SiteName}, {Title или Author}, {Description}` (`keys::Q_CHAT_LINK_PREVIEW`, с fallback на `display_url` / `Link preview` вместо общего «Open link preview»; в `ListItem` превью ссылки не дублируется).
 
 ### 4.4. Подключение, документация и тесты Этапа 2
 - [ ] Подключить обновлённое озвучивание в `history_row_a11y_name(row)` в [`src/ui/history_a11y_render.rs`](src/ui/history_a11y_render.rs) и обновить в файле устаревшие doc-комментарии про `MessageDoc` и `Role::Document` в `wrap_history_row_a11y`.
