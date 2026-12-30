@@ -10,51 +10,62 @@
 
 1. **Обычный режим (список сообщений, `↑/↓` + `Tab`) — работает везде без плагинов**:
    - История сообщений — полноценный **`Role::List`** со строками **`Role::ListItem`** и одним основным таб-стопом (`history_focus`).
-   - При навигации `↑/↓` каждый `ListItem` озвучивается целиком через `aria_label` (включая понятное, аккуратное проговаривание разметки: заголовков, цитат, кода, спойлеров, списков, чек-листов, опросов, альбомов, наличия ссылок и кнопок).
+   - При навигации `↑/↓` каждый `ListItem` озвучивается целиком через `aria_label` (включая понятное, аккуратное проговаривание разметки: уровней заголовков, цитат, блоков кода с языком, скрытых спойлеров, ссылок, списков, чек-листов, опросов и альбомов).
    - **Изолированная навигация внутри текущего сообщения (`Tab` + `←`/`→` в альбомах)**:
      - снаружи истории и на всех несфокусированных строках внутренние таб-стопы подавлены (`.skip_tab_stops(true)` в завендоренном GPUI), поэтому вход в историю с любой стороны (`Tab` из шапки или `Shift+Tab` со стороны композера / плавающих кнопок перехода) всегда попадает прямо на `history_focus` (само сообщение), а `Tab` никогда не перескакивает в соседние видимые сообщения;
      - `Tab` / `Shift+Tab` внутри истории проходят **только по интерактивным элементам текущего сфокусированного сообщения** (существующие контролы — фото/плитки альбома, файлы, аудио, реакции, кнопки бота, `link-preview`, копирование кода, fact-check — уже работают с Этапа 1 / `#1800`, плюс инлайн-ссылки и спойлеры внутри текста на Этапе 3; hover-кнопки `CornerColumn` в `Tab` не мешают), а на границе выходят наружу к видимым кнопкам перехода (`jump-to-latest`, `@`, ❤️, 📊) и композеру или назад к шапке — привычно как в Unigram;
      - **`←` / `→` на альбоме (`HistoryRow::Album`)** (Этап 3) листают **только плитки альбома** (фото/видео/файлы), останавливаясь на границах альбома (не выкидывая в композер); на обычных не-альбомных сообщениях `←`/`→` ничего не делают;
      - **`↑` / `↓`** в любой момент (даже если фокус стоит на кнопке/фото/ссылке внутри сообщения, кроме открытых `PopupMenu`/`Input`) возвращают фокус на `history_focus` и переходят на соседний элемент списка;
      - **`Enter` / `Space` / `Shift+F10`** действуют на текущий элемент (само сообщение, разделитель даты или конкретное фото альбома / ссылку / кнопку / реакцию); `Escape` сохраняет обычное поведение `CancelSearch` (закрыть верхний слой, иначе закрыть чат).
-2. **Структурированное «веб-подобное» поддерево сообщения (`Role::Document`) — для режима обзора**:
-   - Внутри текущего сфокусированного `ListItem` (лениво, только когда `self.a11y_tree_wanted(window)`) строится семантическое AccessKit-поддерево (`Role::Document`): заголовки с уровнем (`Heading` + `aria_level`), абзацы (`Paragraph`/`Label`), кликабельные ссылки (`Link` + `Action::Click`), списки (`List`/`ListItem`), цитаты (`Blockquote`), блоки кода (`Code`), таблицы (`Table`/`Row`/`Cell`), кнопки и чекбоксы (`Button`, `CheckBox`).
-   - Для **NVDA (Windows)** пишется небольшое дополнение (`appModules/quill.py`) с `BrowseModeTreeInterceptor`, которое позволяет перевести фокус в **режим обзора только по тексту и структуре выбранного сообщения** — как в браузере (`↑/↓` по строкам, `Ctrl+←/→` по словам, `H`/`1`–`6`, `K`, `L`/`I`, `Q`, `T`, `B`, `NVDA+F7`, `Enter` по ссылкам и кнопкам), без использования WebView/Electron.
+2. **Структурированное «веб-подобное» поддерево (`Role::Document`, native-first) — для режима обзора**:
+   - **Чёткая граница `Role::Document` (без дублирования контролов пузыря)**:
+     - для **обычных сообщений** (`Text`, фото/видео/файл/аудио/гиф/голосовое/виджет/`PaidMedia` с подписью) в `Role::Document` попадает **только текст сообщения или текст подписи** (абзацы, цитаты, блоки кода, ссылки, спойлеры — с учётом активного перевода / AI-пересказа); если текста/подписи нет, `Role::Document` **вообще не создаётся**;
+     - для **поста-статьи [`MessageContent::RichMessage`](src/telegram/envelope/message_content.rs)** в `Role::Document` попадает **весь пост целиком** из его [`RichBlock`](src/rich/mod.rs) (`Heading` + `aria_level`, `Paragraph`, `List`/`ListItem`, `Table`/`Row`/`Cell`, `Collapsible`, встроенные `Photo`/`Video`/`Document`, `ButtonRow`, `Divider`);
+     - внешний обвес пузыря (реакции, кнопка комментариев, `reply_markup` кнопки бота, кнопки скачивания/плеера, превью ссылки, отправитель/время, hover-кнопки) **не** дублируется в `Role::Document` — они остаются обычными `Tab`-контролами строки.
+   - Для **NVDA (Windows)** пишется небольшое дополнение (`appModules/quill.py`) с `BrowseModeTreeInterceptor`, которое позволяет перевести фокус в **режим обзора только по тексту / статье выбранного сообщения** — как в браузере (`↑/↓` по строкам, `Ctrl+←/→` по словам, `H`/`1`–`6`, `K`, `L`/`I`, `Q`, `T`, `B`, `NVDA+F7`, `Enter` по ссылкам и кнопкам), без использования WebView/Electron.
    - Та же самая структура одновременно улучшает работу без плагинов в **JAWS** (Touch Cursor + опционально скрипт с Virtual Viewer), **Windows Narrator** (Scan Mode), **macOS VoiceOver** (`VO+Shift+Down`) и **Linux Orca**.
 
-### Единый источник правды (`MessageDoc`)
-Чтобы не поддерживать две расходящиеся реализации (отдельно плоский текст в `message_a11y.rs` и отдельно AccessKit-узлы в UI), вводится общая промежуточная модель `MessageDoc` (семантическое дерево сообщения):
-- из `MessageDoc` генерируется **`aria_label`** на `ListItem` (для быстрого чтения `↑/↓` на всех скринридерах без молчания и без «группа, N элементов»);
-- из того же `MessageDoc` строится **дочернее AccessKit-поддерево `Role::Document`** (для режима обзора и нативных курсоров).
+### Разделение ответственности без лишних прослоек (native-first)
+Вместо громоздкого «зонтичного» промежуточного `MessageDoc`, дублирующего `MessageContent` / `HistoryRow` / `RichBlock`, используем 4 чётких слоя поверх родных структур Quill:
+1. **`src/message_a11y/` (подмодули)** — единое место для озвучивания сообщений целиком (`aria_label` при `↑/↓`), напрямую читающее родные типы (`HistoryMessage`, срез альбома, `RichBlock`, `Poll`, `Checklist`).
+2. **Один маленький общий разборщик форматированного текста** поверх уже готового [`quill::text::styled_runs`](src/text/mod.rs) (блоки `Paragraph`, `BlockQuote`, `CodeBlock { language }` + инлайн-фрагменты со ссылками, скрытыми спойлерами с учётом `Revealed` и fallback custom emoji) — его используют и `src/message_a11y/` (Этап 2), и [`inline_paragraph`](src/ui/message_text/rich_text_reserving.rs) (фикс утечки спойлеров и `EMOJI_PLACEHOLDER`), и [`SelectableRichText`](src/ui/selectable_text.rs) (инлайн-ссылки/спойлеры на Этапе 3).
+3. **Всего две точки входа для `Role::Document`** в [`src/ui/message_text/rich_text_reserving.rs`](src/ui/message_text/rich_text_reserving.rs): [`rich_text_reserving`](src/ui/message_text/rich_text_reserving.rs) (текст/подпись обычных сообщений) и [`message_rich_block`](src/ui/message_text/rich_text_reserving.rs) (тело `RichMessage`, без вложенного второго `Role::Document` внутри).
+4. **Локальные ARIA-роли на реальных виджетах** (`Heading` + `aria_level`, `Blockquote`, `Code`, `List`, `Table`, `CheckBox`, `Button`) + **плоские синтетические дети** точечно только внутри [`SelectableRichText`](src/ui/selectable_text.rs) для инлайн-ссылок/спойлеров с их реальными экранными координатами (`laid.range_rects(...)`).
 
 ### Производительность (нулевой оверхед без скринридера)
-- Построение `MessageDoc` и AccessKit-поддерева `Role::Document` гейтится по единому `self.a11y_tree_wanted(window)` (активная доступность окна `window.is_a11y_active()` или форсинг `set_a11y_forced(true)` в тестах). Когда скринридер / AT не запущены, GPUI не строит AccessKit-дерево и не вызывает `a11y_synthetic_children` — `MessageDoc` вообще не создаётся.
-- Даже при `a11y_tree_wanted(window) == true` подробное поддерево `Role::Document` строится **только для сфокусированного сообщения** (или с кэшированием по `MessageId`), а не для всех 20–30 видимых строк сразу.
-- При этом **клавиатурная навигация** по контролам сообщения, инлайн-ссылкам/спойлерам (`Tab`) и плиткам альбома (`←`/`→`) работает **и с выключенным скринридером**: список инлайн-ссылок/спойлеров вычисляется на лету только для одного текущего сфокусированного сообщения и только пока фокус в истории (нулевой оверхед при работе мышью и скролле).
+- Озвучивание `history_row_a11y_name`, нативные роли текста/блоков и синтетические дети гейтятся по единому `self.a11y_tree_wanted(window)` (активная доступность окна `window.is_a11y_active()` или форсинг `set_a11y_forced(true)` в тестах). Когда скринридер / AT не запущены, лишних аллокаций и синтетического дерева нет.
+- Дешёвые нативные роли (`Role::Document`, `Heading`, `Blockquote`, `Code`, `Table`) на уже существующих GPUI-блоках можно выставлять на всех видимых строках при `a11y_tree_wanted(window)` (предсказуемо для виртуального курсора VoiceOver/NVDA).
+- Тяжёлые **синтетические инлайн-узлы `SelectableRichText`** (`laid.range_rects(...)` + action listeners) строятся **только для текущей сфокусированной строки** (`row_focused && self.a11y_tree_wanted(window)`), чтобы не раздувать AccessKit-дерево на 20–30 видимых сообщениях.
+- При этом **клавиатурная навигация** по контролам сообщения, инлайн-ссылкам/спойлерам (`Tab`) и плиткам альбома (`←`/`→`) работает **и с выключенным скринридером**: вычисляется на лету только для одного текущего сфокусированного сообщения и только пока фокус в истории (нулевой оверхед при работе мышью и скролле).
 
 ---
 
 ## 2. Иерархия AccessKit-дерева
 
 ```text
-Role::List ("История сообщений, <название чата>")      ← history_focus (tab_stop: true)
- ├── Role::ListItem ("Сегодня", posinset/setsize)       ← разделитель даты (Action::Click → календарь)
- ├── Role::ListItem ("Непрочитанные сообщения", posinset/setsize) ← unread-divider
- ├── Role::ListItem (id, aria_label, posinset/setsize)  ← обычная видимая строка (skip_tab_stops: true)
- └── Role::ListItem (id, aria_label, active_descendant) ← сфокусированная строка (внутр. таб-стопы активны при фокусе в истории)
-      └── Role::Document                                ← маркер для NVDA-плагина и режима обзора
-           ├── Role::Heading (aria_level = 1..6)
-           ├── Role::Paragraph / Role::Label + Role::Link (Action::Click)
-           ├── Role::List → Role::ListItem              ← список внутри текста сообщения
-           ├── Role::Blockquote / Role::Code
-           ├── Role::Table → Role::Row → Role::Cell
-           └── Role::Button / Role::CheckBox            ← спойлеры, кнопки бота, опрос, чек-лист, реакции
+Role::List ("История сообщений, <название чата>")        ← history_focus (tab_stop: true)
+ ├── Role::ListItem ("Сегодня", posinset/setsize)         ← разделитель даты (Action::Click → календарь)
+ ├── Role::ListItem ("Непрочитанные сообщения", ...)      ← unread-divider
+ ├── Role::ListItem (id, aria_label, posinset/setsize)    ← обычная видимая строка (skip_tab_stops: true)
+ └── Role::ListItem (id, aria_label, active_descendant)   ← сфокусированная строка (внутр. таб-стопы активны)
+      ├── Role::Document                                  ← только текст/подпись ИЛИ всё тело RichMessage
+      │    ├── Role::Heading (aria_level = 1..6)          ← нативный RichBlock::Heading
+      │    ├── Role::Paragraph                            ← msg-par-wrap-* (на фокус. строке — с плоскими
+      │    │    ├── StaticText                            │  синтетическими детьми SelectableRichText:
+      │    │    ├── Role::Link (Action::Click, bounds)    │  ссылки и спойлеры с реальными range_rects)
+      │    │    └── Role::Button (spoiler, Action::Click) │
+      │    ├── Role::Blockquote / Role::Code              ← нативные quote_block / pre_block
+      │    ├── Role::List → Role::ListItem                ← нативный RichBlock::List
+      │    ├── Role::Table → Role::Row → Role::Cell       ← нативный RichBlock::Table
+      │    └── Collapsible / медиа / ButtonRow статьи     ← только внутри RichMessage
+      └── Контролы пузыря снаружи Role::Document (Tab):   ← плитки альбома, файлы/аудио, link-preview,
+          опрос, чек-лист, кнопки бота (reply_markup),      кнопка комментариев, реакции
 ```
 
-Почему именно `Role::List` + `Role::ListItem` → `Role::Document`:
+Почему именно `Role::List` + `Role::ListItem` → нативный `Role::Document`:
 - `Role::ListItem` (в отличие от `ListBoxOption`, который в `accesskit_macos` мапится в `AXStaticText` и по ARIA не допускает интерактивных детей) корректно содержит вложенную структуру на Windows (`UIA_ListItemControlTypeId`), macOS (`AXGroup`) и Linux (`AtspiRole::ListItem`).
 - В обычном режиме нет лишнего «не выделено» на каждом сообщении; состояние выделения (`aria_selected`) выставляется только в режиме multi-select.
-- Вложенный `Role::Document` чётко отделяет внешний список сообщений от списков внутри текста сообщения и служит однозначной точкой входа для NVDA-плагина.
+- Нативный `Role::Document` чётко отделяет текст/статью от списков внутри сообщения и от внешнего обвеса пузыря (реакций/комментариев/кнопок), не дублирует существующие GPUI-элементы и служит однозначной точкой входа для NVDA-плагина.
 
 ---
 
@@ -64,7 +75,9 @@ Role::List ("История сообщений, <название чата>")   
 
 1. **`third_party/gpui`**:
    - В [`third_party/gpui/src/elements/div.rs`](third_party/gpui/src/elements/div.rs) уже есть `.role(...)`, `.aria_level(...)`, `.aria_position_in_set(...)`, `.aria_size_of_set(...)`, `.aria_row_index/column_index/row_count/column_count(...)`, `.aria_expanded(...)`, `.aria_toggled(...)`, `.on_a11y_action(...)`.
-   - [`A11ySubtreeBuilder`](third_party/gpui/src/window/a11y.rs) сейчас умеет пушить только плоские листья (`push_child` → `push_leaf`) без регистрации `on_a11y_action`. Для инлайн-ссылок/кода/спойлеров внутри параграфа потребуется небольшая доработка `A11ySubtreeBuilder` (поддержка вложенных групп и привязки `Action::Click` к синтетическому `NodeId`), плюс при желании `url` на узле `Role::Link` (для AT-SPI `Hyperlink`).
+   - [`A11ySubtreeBuilder`](third_party/gpui/src/window/a11y.rs) сейчас пушит плоские листья (`push_child` → `push_leaf`) без записи `node_bounds` и без регистрации `on_a11y_action`. При native-first подходе вложенные синтетические контейнеры в `A11ySubtreeBuilder` не обязательны (все контейнеры — реальные GPUI-элементы), но для инлайн-ссылок/спойлеров внутри `SelectableRichText` потребуется запись `node_bounds` и привязка `Action::Click` к синтетическому `NodeId` (с сохранением через `A11y::replay`), плюс опционально `url` на узле `Role::Link` (для AT-SPI `Hyperlink`).
+   - **[`Window::transact`](third_party/gpui/src/window.rs)** (используется в `List::prepaint_items` при `autoscroll`) сейчас **не откатывает `self.a11y`** — при повторном `prepaint` той же строки это бьёт в `debug_assert!("Duplicate a11y node id")`. Нужно добавить откат `self.a11y` в `transact` на Этапе 3.
+   - [`A11yNodeSnapshot`](third_party/gpui/src/window/a11y.rs) сейчас не содержит `level`, `row_index`, `column_index`, `row_count`, `column_count` — для автотестов заголовков и таблиц на Этапе 3 добавить эти поля в snapshot (или проверять через `debug_a11y_tree_json()`).
 2. **`accesskit_windows 0.35.2`**:
    - Отлично мапит роли `Document`, `Heading` (+ `UIA_LevelPropertyId` и `AriaProperties="level=..."`), `Link` (+ `InvokePattern`), `List`/`ListItem`, `Blockquote`, `Code`, `Table`/`Cell`.
    - **Не выставляет `UIA_HeadingLevelPropertyId`** (может потребоваться мелкий апстрим-фикс в AccessKit для клавиши `H` в Narrator Scan Mode).
@@ -94,60 +107,68 @@ Role::List ("История сообщений, <название чата>")   
   - `↑`/`↓`/`PgUp`/`PgDn`/`Home`/`End` (с возвратом фокуса с внутренних контролов и посадкой `RowTop` ниже floating header pill в [`landing.rs`](src/ui/conversation/landing.rs)), AccessKit `Action::Focus`/`ScrollIntoView` под гардом `HISTORY_OPEN_LAYERS` в [`esc_stack.rs`](src/ui/esc_stack.rs) + `!passcode.is_locked()`, `Shift+F10` контекстное меню + пункт «Пересказать пост» / «Показать оригинал» (`order::SUMMARIZE = 52`, `summary_menu_row` в [`summary_ui.rs`](src/ui/summary_ui.rs)).
   - В режиме multi-select `↑`/`↓` остаются на выделяемых строках (пропуская даты/плашку), на `Role::ListItem` выставляется `aria_selected` (для альбомов — `true`, когда выделены все сообщения группы).
 - **Швы и инварианты из `#1800` (обязательно учитывать на Этапах 2–3)**:
-  - Рендер-часть вынесена в новый файл [`src/ui/history_a11y_render.rs`](src/ui/history_a11y_render.rs) (~590 строк), а [`src/ui/history_a11y.rs`](src/ui/history_a11y.rs) уже ~1238 строк с тестами (вплотную к лимиту CI) — новую логику Этапов 2–3 выносить в отдельные модули.
+  - Рендер-часть вынесена в новый файл [`src/ui/history_a11y_render.rs`](src/ui/history_a11y_render.rs) (~590 строк); файлы у лимита CI 1000 строк: [`history_a11y.rs`](src/ui/history_a11y.rs) (997 prod-строк), [`history_message_list.rs`](src/ui/conversation/history_message_list.rs) (991), [`session_history_row.rs`](src/ui/history/session_history_row.rs) (970), [`rich_text_reserving.rs`](src/ui/message_text/rich_text_reserving.rs) (969) — новый код сразу выносить в отдельные подмодули.
   - **Шов Этапа 2**: `history_row_a11y_name(row)` в [`src/ui/history_a11y_render.rs`](src/ui/history_a11y_render.rs) (вызывается только при `self.a11y_tree_wanted(window)`).
-  - **Шов Этапа 3**: `wrap_history_row_a11y(...)` в [`src/ui/history_a11y_render.rs`](src/ui/history_a11y_render.rs).
+  - **Шов Этапа 3**: `row_focused` из `history_a11y_row_focus` + две центральные точки [`rich_text_reserving`](src/ui/message_text/rich_text_reserving.rs) / [`message_rich_block`](src/ui/message_text/rich_text_reserving.rs) и [`SelectableRichText`](src/ui/selectable_text.rs).
   - **Первый кадр фокуса (`anchor_history_a11y_entry`)**: `begin_history_a11y_frame` подхватывает стартовый элемент в первом же кадре фокуса (чтобы быстрый второй `Tab` попадал на контролы строки до отложенного `history_a11y_focus_sync`), не трогая уже валидный курсор и не сбивая `selection_anchor` (в неактивном окне `HistoryFocus` остаётся `Away`).
   - **Гард `PopupMenu` / `Input`**: `history_a11y_key` возвращает `Some(false)` при `Self::focus_is_within(window, &["PopupMenu", "Input"])`, а `history_overlay_blocked` учитывает открытый `PopupMenu` — все новые обработчики Этапа 3 обязаны соблюдать этот гард.
   - **Тесты**: `window.focus_next(cx)` не переводит input modality в `Keyboard` (в отличие от реального `simulate_keystrokes("tab")`).
 
-### Этап 2. Единая семантическая модель сообщения (`MessageDoc`) и обновление `message_a11y.rs`
-Цель: полноценное, локализованное озвучивание всех типов сообщений и их разметки при `↑/↓` из единой модели.
+### Этап 2. Озвучивание всех типов сообщений (`src/message_a11y/`), общий разборщик текста и фикс утечки спойлеров
+Цель: полноценное, локализованное и точное озвучивание всех типов сообщений и их разметки при `↑/↓` без лишней промежуточной прослойки, с закрытием реальных расхождений с UI и утечки скрытых спойлеров.
 
-- [ ] Спроектировать чистую структуру `MessageDoc` (в библиотечном крейте `src/`, без UI-зависимостей, легко покрываемую unit-тестами):
-  - метаданные (прочитано/не прочитано, отправитель, `via @bot`, ответ с цитатой, переслано от, закреплено; **без** «статуса выделения» в тексте — `aria_selected` уже выставляется на `Role::ListItem` в `wrap_history_row_a11y`, чтобы не было двойного озвучивания в multi-select);
-  - семантические блоки тела: `Heading { level, runs }`, `Paragraph { runs }`, `Blockquote { collapsible, expanded, runs }`, `CodeBlock { language, text }`, `List { ordered, items }`, `Table { rows }`, `Media { ... }`, `Album { kind, items, shared_caption }`, `Poll { ... }`, `Checklist { ... }`, `LinkPreview { ... }`, `FactCheck { ... }`, `InlineKeyboard { ... }`, `Comments { count }`, `Reactions { ... }`;
-  - инлайн-элементы (`InlineRun`): обычный текст, `Link { label, target }`, `Code`, `Spoiler { revealed, text }`, `Mention`, `Hashtag`, `BotCommand`, `Timestamp`.
-- [ ] Закрыть текущие пробелы в [`src/message_a11y.rs`](src/message_a11y.rs):
-  - **`MessageContent::RichMessage` и `FormattedText` (`entities`)**:
+- [ ] Разбить [`src/message_a11y.rs`](src/message_a11y.rs) на чистые библиотечные подмодули `src/message_a11y/` (без UI-зависимостей, соблюдая лимит 1000 строк, `check-hotspots.sh` ≤ 30 веток `match` и `#![deny(clippy::indexing_slicing)]`) и сделать **один маленький общий разборщик форматированного текста** поверх [`quill::text::styled_runs`](src/text/mod.rs):
+  - блочные фрагменты (`Paragraph`, `BlockQuote`, `CodeBlock { language }`) и инлайн-фрагменты (обычный текст, ссылки `LinkTarget`, скрытые/раскрытые спойлеры с учётом состояния [`Revealed`](src/ui/message_text/revealed.rs), fallback-текст для custom emoji);
+  - этот же разборщик используют и `src/message_a11y/` (Этап 2), и [`inline_paragraph`](src/ui/message_text/rich_text_reserving.rs) (фикс утечки спойлеров), и [`SelectableRichText`](src/ui/selectable_text.rs) (Этап 3).
+- [ ] **Сразу починить реальные баги и расхождения с UI на `main`**:
+  - **Утечка скрытых спойлеров и мусорный `EMOJI_PLACEHOLDER`** в [`inline_paragraph`](src/ui/message_text/rich_text_reserving.rs) (`let label = text.clone()` → `Role::Label`): строить `aria_label` из исходных run-ов через общий текстовый разборщик с подстановкой fallback-эмодзи и маскированием нераскрытых спойлеров.
+  - **`effective_content`**: учитывать ephemeral-сообщения ботов через `effective_content(&message.content, message.ephemeral.as_ref())` (как в [`session_history_row.rs`](src/ui/history/session_history_row.rs)), а не сырой `&message.content`.
+  - **Канальные посты и Saved Messages**: в [`history_a11y_render.rs`](src/ui/history_a11y_render.rs) учитывать `chrome.outgoing` / `saved_chrome`, чтобы на постах канала без галочек не звучало «Not seen / From me»; **не** дублировать статус выделения в `aria_label` (`aria_selected` уже стоит на `Role::ListItem`).
+  - **Баг `MessageContent::Action`**: в `service_text` не перехватывать карточки `is_bubble_card` (`PaidMedia` и пересланные сторис — [`service_row.rs`](src/ui/service_row.rs) рисует их как полноценные пузыри с отправителем, временем, реакциями и подписью), а для настоящих сервисных строк брать `session.service_text(message)` вместо сырого `content.preview()`.
+  - **Прочие расхождения**: реакции на альбомах брать через [`album_reactions_owner`](src/ui/history/reaction_chip_row.rs); учитывать медиа-спойлеры также на `Video`/`Animation` (с учётом `Revealed`); озвучивать транскрипции голосовых/кружков (включая `TranscriptFixStage::Fixed`), активный перевод, индикацию показанного AI-пересказа ([`summary_ui.rs`](src/ui/summary_ui.rs)) и заголовок/сайт на кнопке [`link_preview_card`](src/ui/message_text/rich_text_reserving.rs) (вместо общего «Open link preview»).
+- [ ] Закрыть пробелы озвучивания по утверждённым правилам:
+  - **`MessageContent::RichMessage` (`RichBlock` + `!is_full`) и `FormattedText` (`entities`)**:
     - в `aria_label` при `↑/↓` **объявлять структурные блоки** (включая **уровень заголовков** `1..6`, цитаты, блоки кода с языком, нераскрытые спойлеры без зачитывания скрытого текста, списки, таблицы) и **ссылки** в тексте;
     - **не** объявлять **инлайн-код** и **не** добавлять итог по интерактивам в конце (вроде «2 ссылки, 3 кнопки»).
   - **Одиночные вложения и альбомы (`HistoryRow::Album` и `PaidMedia`)**:
     - **одиночное сообщение** (1 файл, 1 аудио, 1 фото, 1 видео, 1 голосовое) — сразу озвучивается целиком на `ListItem`;
-    - **альбом (2+ элементов)** на `ListItem` при `↑/↓` — компактная сводка (как идея в Unigram): при наличии ровно 1 общей подписи (или у `PaidMedia` с подписью) — `3 фото, <общая подпись>` / `3 файла, <общая подпись>` / `4 аудиофайла, <общая подпись>` (выбор общей подписи синхронизировать с визуальным пузырём в [`src/ui/history/mod.rs`](src/ui/history/mod.rs)); без общей подписи (0 подписей или 2+ индивидуальных) — только сводка (`3 фото, 1 видео` / `3 файла` / `4 аудиофайла`, без пометки «с подписями»);
-    - **элементы внутри альбома** (`Tab`): на плитках в [`src/ui/history/album_tile.rs`](src/ui/history/album_tile.rs) и на **основной** кнопке каждого файла/аудио в [`src/ui/history/file_album.rs`](src/ui/history/file_album.rs) озвучивать `Тип N из M, [длительность/спойлер/имя/размер], [личная подпись элемента в конце]` (через спойлеро-безопасный форматтер `MessageDoc`; у `PaidMedia` общую подпись на плитках не дублировать; на второстепенных кнопках файла вроде «Показать в папке» подпись не дублировать).
+    - **альбом (2+ элементов)** на `ListItem` при `↑/↓` — компактная сводка (как идея в Unigram): при наличии ровно 1 общей подписи (или у `PaidMedia` с подписью) — `3 фото, <общая подпись>` / `3 файла, <общая подпись>` / `4 аудиофайла, <общая подпись>` (выбор общей подписи синхронизировать с визуальным пузырём `.rev().find(has_caption)` в [`src/ui/history/mod.rs`](src/ui/history/mod.rs)); без общей подписи (0 подписей или 2+ индивидуальных) — только сводка (`3 фото, 1 видео` / `3 файла` / `4 аудиофайла`, без пометки «с подписями»);
+    - **элементы внутри альбома** (`Tab`): на плитках в [`src/ui/history/album_tile.rs`](src/ui/history/album_tile.rs) и на **основной** кнопке каждого файла/аудио в [`src/ui/history/file_album.rs`](src/ui/history/file_album.rs) озвучивать `Тип N из M, [длительность/спойлер/имя/размер], [личная подпись элемента в конце]` (через общий спойлеро-безопасный форматтер; у `PaidMedia` общую подпись на плитках не дублировать; на второстепенных кнопках файла вроде «Показать в папке» подпись не дублировать).
   - **Опросы и чек-листы**:
     - на `ListItem` при `↑/↓` озвучивать **вместе с вариантами/пунктами**: у опроса — тип (анонимный/публичный/викторина/закрытый), вопрос, варианты (с процентами, отметкой выбранного и правильного ответа / пояснением викторины, если открыто) и число голосов; у чек-листа — заголовок, счётчик выполненных и пункты со статусом (выполнено / не выполнено);
     - починить контролы внутри сообщений: в [`src/ui/message_poll.rs`](src/ui/message_poll.rs) заменить `"Vote for option 1"` на текст варианта + процент/выбор (и `aria_toggled` / `Role::CheckBox` для multi-answer), а в [`src/ui/message_checklist.rs`](src/ui/message_checklist.rs) перевести пункты на `Role::CheckBox` + `aria_toggled(done)` с текстом пункта.
   - **Прочее**: кнопки бота (`reply_markup`), число комментариев канала, платные медиа (время сообщения уже форматируется через `message_time_hhmm` с учётом `ClockStyle`).
-- [ ] Реализовать рендер `MessageDoc → aria_label` с локализованными строками в `lang/en/...` и unit-тестами, подключив его в шов `history_row_a11y_name(row)` в [`src/ui/history_a11y_render.rs`](src/ui/history_a11y_render.rs).
+- [ ] Подключить обновлённое озвучивание в шов `history_row_a11y_name(row)` в [`src/ui/history_a11y_render.rs`](src/ui/history_a11y_render.rs) с локализованными строками в `lang/en/...`, unit-тестами и сохранением совместимости `message_a11y_tests.rs`, `history_a11y_tests.rs`, `a11y_replay_tests` и `agent_driver`.
 
-### Этап 3. Дочернее AccessKit-поддерево (`Role::Document`), инлайн-ссылки/спойлеры (`Tab`) и навигация по альбомам (`←`/`→`)
-Цель: сфокусированное сообщение экспортирует живую веб-подобную структуру в AccessKit с рабочими кликами (при `self.a11y_tree_wanted(window)`), а клавиатурная навигация по инлайн-ссылкам/спойлерам (`Tab`) и плиткам альбома (`←`/`→`) работает **как со скринридером, так и без него**. Новую логику выносить в отдельные модули (не раздувать [`src/ui/history_a11y.rs`](src/ui/history_a11y.rs), который уже у лимита строк).
+### Этап 3. Нативное поддерево `Role::Document`, инлайн-ссылки/спойлеры (`Tab`) и навигация по альбомам (`←`/`→`)
+Цель: текст/подпись обычного сообщения и тело статьи `RichMessage` экспортируют живую веб-подобную структуру `Role::Document` без дублирования существующих элементов (при `self.a11y_tree_wanted(window)`), а клавиатурная навигация по инлайн-ссылкам/спойлерам (`Tab`) и плиткам альбома (`←`/`→`) работает **как со скринридером, так и без него**. Новую логику выносить в отдельные модули (не раздувать `history_a11y.rs`, `history_message_list.rs`, `session_history_row.rs`, `rich_text_reserving.rs`).
 
-- [ ] Доработать `A11ySubtreeBuilder` в [`third_party/gpui/src/window/a11y.rs`](third_party/gpui/src/window/a11y.rs):
-  - поддержка вложенных синтетических контейнеров (`push_group` / `pop` или замыкание `with_child_group`),
-  - регистрация `Action::Click` для синтетических узлов (чтобы клик по синтетической `Role::Link` вызывал `InlineAction`),
-  - при необходимости — проброс `url` в `accesskit::Node` для ссылок.
-- [ ] Эмитить поддерево `Role::Document` из `MessageDoc` через шов `wrap_history_row_a11y` в [`src/ui/history_a11y_render.rs`](src/ui/history_a11y_render.rs) только для сфокусированного сообщения (`row_focused`) при `self.a11y_tree_wanted(window)`:
-  - для `RichBlock` — повесить семантические роли (`Heading` + `aria_level`, `List`/`ListItem`, `Table`/`Row`/`Cell`, `Details`/`Button`) прямо на соответствующие блоки в [`src/ui/message_text/rich_block_element.rs`](src/ui/message_text/rich_block_element.rs) или собрать их централизованно из `MessageDoc`;
-  - для инлайн-сущностей (`Link`, `Code`, `Spoiler`, `Blockquote`, `PreCode`) — генерировать синтетические узлы со стабильными `NodeId` и `Action::Click` → существующие обработчики `InlineAction` / раскрытия спойлера / копирования кода;
-  - для альбомов (`AlbumKind::Media` / `Files` / `Music`) — каждый элемент и его полная форматированная подпись (со ссылками/спойлерами) идут последовательными блоками; в [`src/ui/history/album_tile.rs`](src/ui/history/album_tile.rs) обеспечить `.role(Role::Button)` и локализованный label (`Тип N из M, ... [подпись в конце]`) также для плиток под спойлером (`covered == true`).
+- [ ] Минимальный патч в завендоренном `third_party/gpui` (зафиксировать в `third_party/gpui/QUILL-CHANGES.md`):
+  - в [`A11ySubtreeBuilder`](third_party/gpui/src/window/a11y.rs) добавить запись `node_bounds` и регистрацию `Action::Click` (`on_a11y_action`) для плоских синтетических узлов (с сохранением через `A11y::replay`), плюс при желании `url` на `Role::Link` (вложенные синтетические контейнеры при native-first не требуются);
+  - в [`Window::transact`](third_party/gpui/src/window.rs) добавить откат `self.a11y` по `prepaint_index`, чтобы повторный `List::prepaint_items` (autoscroll) не бил в `Duplicate a11y node id`;
+  - расширить [`A11yNodeSnapshot`](third_party/gpui/src/window/a11y.rs) полями `level`, `row_index`, `column_index`, `row_count`, `column_count` для автотестов (или проверять через `debug_a11y_tree_json()`).
+- [ ] Нативный `Role::Document` и локальные ARIA-роли (при `self.a11y_tree_wanted(window)`, без дублирования реальных виджетов):
+  - вешать `Role::Document` централизованно ровно в **двух точках** [`src/ui/message_text/rich_text_reserving.rs`](src/ui/message_text/rich_text_reserving.rs): на корневом контейнере [`rich_text_reserving`](src/ui/message_text/rich_text_reserving.rs) (текст/подпись обычных сообщений с учётом перевода/AI-пересказа; если текста нет — не создаётся) и на [`message_rich_block`](src/ui/message_text/rich_text_reserving.rs) (всё тело статьи `RichMessage`, не допуская вложенного второго `Role::Document` на внутренних `rich_part_line`); внешний обвес пузыря (реакции, комментарии, `reply_markup`, медиа-контролы, `link-preview`) остаётся снаружи `Role::Document`;
+  - повесить нативные роли на существующие блоки: `Role::Heading` + `aria_level`, `Role::List`/`ListItem`, `Role::Table`/`Row`/`Cell` (+ `aria_row_index`/`aria_column_index`), `Collapsible` в [`src/ui/message_text/rich_block_element.rs`](src/ui/message_text/rich_block_element.rs); `Role::Blockquote` на `quote_block` и `Role::Code` на `pre_block` в [`src/ui/message_text/mod.rs`](src/ui/message_text/mod.rs);
+  - починить кнопку Copy в [`pre_block`](src/ui/message_text/mod.rs) (сейчас `.invisible().group_hover(...)` пропускает `paint` и оставляет мёртвый узел в AccessKit без `Tab`) и добавить fallback-якорь от bounds в [`LinkPopup`](src/ui/entity_links.rs) (вместо `window.mouse_position()` для `Phone`/`BankCard`/`DateTime`/`TonAddress`);
+  - внутри [`SelectableRichText`](src/ui/selectable_text.rs) (только для **сфокусированной строки** `row_focused && self.a11y_tree_wanted(window)`) эмитить плоских синтетических детей (`StaticText`, `Role::Link`, `Role::Button` для спойлера) из того же общего текстового разборщика с реальными экранными координатами `laid.range_rects(...)` и scoped-гардами по паттерну `attach_scoped_a11y_action` (`passcode.is_locked()`, `in_screen_scope`, `in_window_scope`, `history_overlay_blocked`), убирая дублирующий плоский `Role::Label` на `msg-par-wrap-*` этой строки (проверить совместимость `agent_driver`);
+  - в [`src/ui/history/album_tile.rs`](src/ui/history/album_tile.rs) обеспечить `.role(Role::Button)` и локализованный label (`Тип N из M, ... [подпись в конце]`) также для плиток под спойлером (`covered == true`).
 - [ ] Расширить клавиатурную навигацию внутри текущего сообщения (**работает и с выключенным скринридером**, вычисляется только для одного сфокусированного сообщения, с опорой на `row_focused` из `begin_history_a11y_frame` / `anchor_history_a11y_entry`, чтобы работала с первого же кадра входа в историю):
-  - **инлайн-ссылки, спойлеры и копируемый код в тексте**: включить в порядок `Tab` / `Shift+Tab` текущего сообщения (наравне с существующими контролами сообщения, уже работающими с `#1800`), с визуальной подсветкой/рамкой вокруг активного текстового диапазона и активацией по `Enter` / `Space`;
+  - **инлайн-ссылки, спойлеры и копируемый код в тексте**: включить в порядок `Tab` / `Shift+Tab` текущего сообщения (отдельная лёгкая клавиатурная навигация по `ClickTarget` сфокусированной строки, независимо от синтетических a11y-узлов), с визуальной подсветкой/рамкой вокруг активного текстового диапазона и активацией по `Enter` / `Space`;
   - **`←` / `→` на альбомах (`HistoryRow::Album`)**: шаг **только по плиткам альбома** (фото/видео/файлы) с переносом фокуса и визуального фокус-кольца на выбранную плитку и остановкой на границах альбома; на не-альбомных сообщениях ничего не делают; в режиме multi-select не мешать переключению выделения по `Space`;
   - **обязательные гарды из `#1800`**: не перехватывать клавиши, когда `Self::focus_is_within(window, &["PopupMenu", "Input"])` или `self.history_overlay_blocked(window, cx)`;
   - **`↑` / `↓`**: в любой момент (кроме `PopupMenu`/`Input`) возвращают фокус на `history_focus` и переходят на соседнее сообщение;
   - **`Enter` / `Space` / `Shift+F10`**: активация / контекстное меню текущего активного элемента (самого сообщения, конкретной плитки альбома, инлайн-ссылки, спойлера или кнопки).
 - [ ] Проверить в headless AccessKit-тестах (для проверки клавиатурной модальности использовать реальный `simulate_keystrokes("tab")`, а не `window.focus_next(cx)`), что:
-  - дерево не раздувается на несфокусированных сообщениях;
+  - синтетические дети `SelectableRichText` не строятся на несфокусированных строках, а в `RichMessage` нет вложенного `Role::Document` внутри `Role::Document`;
+  - на сообщениях без текста/подписи `Role::Document` не строится, а реакции/комментарии/кнопки пузыря лежат снаружи `Role::Document`;
   - при `a11y_tree_wanted(window) == false` поддерево `Role::Document` не строится, но клавиатурная навигация по инлайн-ссылкам/спойлерам (`Tab`) и плиткам альбома (`←`/`→`) продолжает работать (в том числе с первого кадра после входа в историю);
-  - `Tab`/`Shift+Tab` проходят все интерактивные элементы текущего сообщения (включая инлайн-ссылки) и выходят наружу, `←`/`→` листают только плитки альбома и не ломают открытые `PopupMenu`/`Input` внутри строки;
-  - `Action::Click` по ссылке/спойлеру/кнопке внутри `Role::Document` реально срабатывает;
-  - `aria_label` внешнего `ListItem` не вызывает двойного проговаривания в NVDA / JAWS / VoiceOver.
+  - `Tab`/`Shift+Tab` проходят все интерактивные элементы текущего сообщения (включая инлайн-ссылки и кнопку Copy в `pre_block`) и выходят наружу, `←`/`→` листают только плитки альбома и не ломают открытые `PopupMenu`/`Input` внутри строки;
+  - `Action::Click` по синтетической ссылке/спойлеру внутри `Role::Document` срабатывает (включая после `A11y::replay` кэшированного `SliceKind::Conversation`), не обходит lock screen / оверлеи и не ломает `agent_driver`;
+  - `aria_label` внешнего `ListItem` и дочерний `Role::Document` не вызывают двойного проговаривания в NVDA / JAWS / VoiceOver.
 
 ### Этап 4. Дополнение для NVDA (`appModules/quill.py`)
-Цель: полноценный режим обзора NVDA по тексту и структуре выбранного сообщения.
+Цель: полноценный режим обзора NVDA по тексту/подписи обычного сообщения или статье `RichMessage`.
 
 - [ ] Определить стабильный UIA-контракт между Quill и аддоном (идентификация окна Quill, строки `ListItem` и дочернего `ControlType.Document`).
 - [ ] Написать `AppModule` + легковесный `BrowseModeTreeInterceptor`:
@@ -169,14 +190,15 @@ Role::List ("История сообщений, <название чата>")   
 
 ## 5. Принятые решения
 
-Зафиксировано (Этап 1 реализован в `#1800`, правила для Этапов 2–3 утверждены):
-- **Строгий `Role::List → Role::ListItem`** + 1-based `aria_position_in_set` / `aria_size_of_set` («X из Y» по загруженному окну) — единообразно для сообщений, **разделителей дат** (`day_separator`, ключ и ID по `civil.day_number()`, `Enter`/`Space`/`Click` → календарь) и плашки **«Непрочитанные сообщения»** (`unread-divider`), все входят в `↑`/`↓` (`#1800`). В multi-select `aria_selected` выставляется на `Role::ListItem`, поэтому `MessageDoc` на Этапе 2 не дублирует статус выделения в `aria_label`.
+Зафиксировано (Этап 1 реализован в `#1800`, архитектура и правила для Этапов 2–3 утверждены):
+- **Строгий `Role::List → Role::ListItem`** + 1-based `aria_position_in_set` / `aria_size_of_set` («X из Y» по загруженному окну) — единообразно для сообщений, **разделителей дат** (`day_separator`, ключ и ID по `civil.day_number()`, `Enter`/`Space`/`Click` → календарь) и плашки **«Непрочитанные сообщения»** (`unread-divider`), все входят в `↑`/`↓` (`#1800`). В multi-select `aria_selected` выставляется на `Role::ListItem`, поэтому `src/message_a11y/` не дублирует статус выделения в `aria_label`.
 - **Порядок `Tab` в Floating-режиме** — реализован в `#1800` через stateless `div()` без `.id(...)` в [`floating_column.rs`](src/ui/app_slice/floating_column.rs) и [`shell_layout/view.rs`](src/ui/shell_layout/view.rs) (только в Floating, без влияния на Classic и без изменения z-order).
 - **Границы `Role::List` и `history_focus`** — висят на `viewport` внутри `MessageScroller` через `with_viewport(...)`; видимые `jump-to-latest`, `@`, ❤️, 📊 и кнопка `Retry` остаются соседями снаружи `Role::List`.
 - **Изоляция `Tab`-стопов и клик мышью** — через `TabStopMap::{begin_skip, end_skip}` + `InteractiveElement::skip_tab_stops(bool)` в завендоренном `third_party/gpui`; строго ЛКМ (`MouseButton::Left`) по строке тихо якорит `chat_ui.focus` без фокус-кольца (ПКМ фокус не меняет), клик по пустому фону оставляет `current == None`; первый кадр входа якорится через `anchor_history_a11y_entry`, а вложенные `PopupMenu`/`Input` не перехватываются навигацией истории.
 - **Hover-кнопки `CornerColumn`** ([`src/ui/history/corner_column.rs`](src/ui/history/corner_column.rs), после `#1799`) — всегда `.skip_tab_stops(true)` (не засоряют `Tab` и не зависят от положения мыши), а пункт **«Пересказать пост» / «Показать оригинал»** доступен в контекстном меню сообщения (`order::SUMMARIZE = 52`, [`summary_ui.rs`](src/ui/summary_ui.rs)) строго при `offers_summary(message, session)`.
 - **`Escape`** — сохраняет стандартное поведение `CancelSearch` (закрыть верхний слой, иначе закрыть чат), даже с внутренней кнопки сообщения.
-- **Визуальное фокус-кольцо (только при клавиатурном вводе, без сдвига layout)** — через [`pressable::focus_ring(cx.theme())`](src/ui/pressable.rs) (`.rounded_md()` на строке/плашке и `.rounded_full()` на дате, скрывается в multi-select): в `#1800` рисуется вокруг сфокусированного `ListItem` и передаётся внутренним контролам при `Tab`, на Этапе 3 добавляется подсветка инлайн-ссылок/спойлеров и перенос на плитки альбома при `←`/`→` (работает и без скринридера; генерация `Role::Document` гейтится строго по `self.a11y_tree_wanted(window)`).
+- **Визуальное фокус-кольцо (только при клавиатурном вводе, без сдвига layout)** — через [`pressable::focus_ring(cx.theme())`](src/ui/pressable.rs) (`.rounded_md()` на строке/плашке и `.rounded_full()` на дате, скрывается в multi-select): в `#1800` рисуется вокруг сфокусированного `ListItem` и передаётся внутренним контролам при `Tab`, на Этапе 3 добавляется подсветка инлайн-ссылок/спойлеров и перенос на плитки альбома при `←`/`→` (работает и без скринридера).
+- **Узкая граница `Role::Document` и native-first без громоздкого `MessageDoc` (Этап 2–3)** — для обычных сообщений в `Role::Document` попадает только текст/подпись (без текста `Role::Document` не создаётся), для `RichMessage` — всё тело статьи целиком (без вложенного второго `Role::Document`); реакции, комментарии, кнопки бота, медиа-контролы и `link-preview` остаются снаружи как обычные `Tab`-контролы. Вместо отдельного большого `MessageDoc` используем модульный `src/message_a11y/` + один маленький общий разборщик текста поверх [`styled_runs`](src/text/mod.rs), локальные роли на реальных GPUI-блоках и плоские синтетические дети точечно внутри [`SelectableRichText`](src/ui/selectable_text.rs) (только на `row_focused && a11y_tree_wanted(window)`).
 - **Разметка в `aria_label` при `↑`/`↓` (Этап 2)** — объявляем структурные блоки (включая уровень заголовков `1..6`, цитаты, блок кода + язык, нераскрытые спойлеры, списки, таблицы) и ссылки в тексте; инлайн-код не объявляем; итог по интерактивам в конце не добавляем.
 - **Альбомы и одиночные вложения (Этап 2–3)** — одиночные файлы/аудио/фото/видео читаются целиком на `ListItem`; у альбомов (2+ элементов) на `ListItem` звучит короткая сводка (+ общая подпись, если она одна, или у `PaidMedia`; без «с подписями»), а при переходе внутрь по элементам (`Tab` / `←`/`→`) каждый элемент читает `Тип N из M, [метаданные], [личная подпись в конце]` (у файлов/аудио — на основной кнопке; у `PaidMedia` общую подпись на плитках не дублируем).
 - **Опросы и чек-листы (Этап 2–3)** — на `ListItem` при `↑`/`↓` озвучиваются вместе с вариантами ответа / пунктами задач и их статусами; параллельно чинятся подписи/роли контролов внутри [`message_poll.rs`](src/ui/message_poll.rs) и [`message_checklist.rs`](src/ui/message_checklist.rs).
