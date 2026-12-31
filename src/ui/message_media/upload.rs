@@ -225,9 +225,16 @@ pub(in crate::ui) fn row_disc(
     upload: UploadUi,
     disc_bg: Hsla,
     disc_fg: Hsla,
+    context: impl Into<SharedString>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
-    let (icon, ring, label) = upload_disc_face(upload);
+    let (icon, ring, action_label) = upload_disc_face(upload);
+    let context = context.into();
+    let label: SharedString = if context.is_empty() {
+        action_label.into()
+    } else {
+        format!("{action_label}, {context}").into()
+    };
     let disc = div()
         .id(("upload-row-disc", key))
         .debug_selector(move || format!("upload-disc-{key}"))

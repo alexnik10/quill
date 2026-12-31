@@ -109,6 +109,39 @@ pub struct MessageA11yContext {
     pub reply_count: Option<i32>,
 }
 
+/// Per-item album metadata carried into interactive media controls (`Tab`).
+///
+/// Callers sanitize `caption` via `quill::text::plain_accessible_text` so
+/// hidden spoilers and custom-emoji placeholders never leak into button labels.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MediaItemA11y {
+    /// 1-based `(index, total)` position inside an album, if applicable.
+    pub position: Option<(usize, usize)>,
+    /// Sanitized per-item caption appended to the item's primary button label.
+    pub caption: Option<String>,
+}
+
+impl MediaItemA11y {
+    /// Localized `"N of M"` label when `position` is set.
+    pub fn position_label(&self) -> Option<String> {
+        let (index, total) = self.position?;
+        Some(tr_with(
+            keys::Q_MEDIA_A11Y_ITEM_OF,
+            &[("index", &index.to_string()), ("total", &total.to_string())],
+        ))
+    }
+
+    /// Trimmed non-empty per-item caption, if any.
+    pub fn caption_text(&self) -> Option<&str> {
+        self.caption
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+    }
+}
+
+pub use media::{album_tile_a11y_label, link_preview_a11y_label, media_spoiler_a11y_label};
+
 /// The album item whose reactions represent the group (matches
 /// `reaction_chip_row::album_reactions_owner`: first item carrying any reaction
 /// chip or paid reaction).

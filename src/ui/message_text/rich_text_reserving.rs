@@ -798,10 +798,11 @@ pub(in crate::ui) fn link_preview_card(
             .into_any_element()
     };
     let preview_for_tap = preview.clone();
+    let now = quill::local_time::now_unix();
     div()
         .id(("link-preview", row_id))
         .role(Role::Link)
-        .aria_label(tr(keys::Q_MISC_OPEN_LINK_PREVIEW))
+        .aria_label(quill::message_a11y::link_preview_a11y_label(preview, now))
         .tab_index(0)
         .mt_2()
         .px_2()
@@ -829,26 +830,23 @@ pub(in crate::ui) fn link_preview_card(
             this.open_preview_url(&preview_for_tap, cx);
         }))
         .child(body)
-        .when_some(
-            preview.button_label(quill::local_time::now_unix()),
-            |this, label| {
-                // Telegram Desktop's call-to-action under entity previews. The
-                // whole card is the click target, so this is a label.
-                this.child(
-                    div()
-                        .id(("link-preview-view", row_id))
-                        .mt_1()
-                        .pt_1()
-                        .border_t_1()
-                        .border_color(ink.line)
-                        .text_size(small)
-                        .font_semibold()
-                        .text_center()
-                        .text_color(ink.label)
-                        .child(label),
-                )
-            },
-        )
+        .when_some(preview.button_label(now), |this, label| {
+            // Telegram Desktop's call-to-action under entity previews. The
+            // whole card is the click target, so this is a label.
+            this.child(
+                div()
+                    .id(("link-preview-view", row_id))
+                    .mt_1()
+                    .pt_1()
+                    .border_t_1()
+                    .border_color(ink.line)
+                    .text_size(small)
+                    .font_semibold()
+                    .text_center()
+                    .text_color(ink.label)
+                    .child(label),
+            )
+        })
         .into_any_element()
 }
 

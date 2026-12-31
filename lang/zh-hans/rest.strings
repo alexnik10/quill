@@ -27,7 +27,6 @@
 "qll_rest_open_picture_file" = "打开图片文件 {name}";
 "qll_rest_picture" = "图片";
 "qll_rest_replay_the_message_effect" = "重播消息特效";
-"qll_rest_reveal_spoiler" = "显示遮罩内容";
 "qll_rest_search_members" = "搜索成员";
 "qll_rest_shown_in_high_dynamic_range" = "以高动态范围显示";
 "qll_rest_shown_in_standard_range_on" = "在这块屏幕上以标准范围显示";

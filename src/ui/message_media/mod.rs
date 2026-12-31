@@ -63,7 +63,9 @@ pub(super) use picture_file::picture_file_attachment;
 pub(super) use scrubber::{AudioScrubber, HoverHandler, ScrubberFace};
 pub(super) use sticker::{sticker_attachment, sticker_box};
 pub(super) use story_card::{expired_mention_text, story_mention_extras};
-pub(super) use surfaces::{clip_tile, fading_spoiler, spoiler_cover, spoiler_surface, video_badge};
+pub(super) use surfaces::{
+    SpoilerCoverMode, clip_tile, fading_spoiler, spoiler_cover, spoiler_surface, video_badge,
+};
 pub(in crate::ui) use upload::{
     UploadTarget, UploadUi, row_disc, upload_layer, upload_status, upload_ui, with_upload,
 };

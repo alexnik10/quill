@@ -2045,12 +2045,15 @@ fn clicking_spoilers_and_collapsed_quote_invalidates_conversation_and_updates_a1
     );
 
     // 2. Click media spoiler -> invalidates SliceKind::Conversation and removes "Hidden media".
+    let expected_spoiler_label = format!(
+        "{}, {}",
+        tr(keys::Q_MISC_REVEAL_SPOILER),
+        tr(keys::IN_DLG_PHOTO)
+    );
     let media_spoiler_btn = tree
         .nodes
         .iter()
-        .find(|n| {
-            n.role == Role::Button && n.label.as_deref() == Some(tr(keys::Q_REST_REVEAL_SPOILER))
-        })
+        .find(|n| n.role == Role::Button && n.label.as_deref() == Some(&expected_spoiler_label))
         .and_then(|n| n.bounds)
         .expect("media spoiler reveal button bounds");
     let _ = take_slice_renders();
@@ -2402,5 +2405,504 @@ fn history_row_a11y_name_handles_channel_own_post_saved_messages_and_album_trans
     assert!(
         !channel_name.contains("News Channel"),
         "channel posts must omit channel title: {channel_name:?}"
+    );
+}
+
+/// Assert that no `Role::Button` inside `root` has a descendant with `Role::Button`.
+fn assert_no_nested_buttons(tree: &A11yTreeSnapshot, root: NodeId) {
+    let mut stack = vec![(root, None::<String>)];
+    while let Some((id, button_ancestor)) = stack.pop() {
+        let Some(node) = find_node(tree, id) else {
+            continue;
+        };
+        let next_ancestor = if node.role == Role::Button {
+            if let Some(parent_label) = &button_ancestor {
+                panic!(
+                    "nested Role::Button detected: {:?} inside {:?}",
+                    node.label, parent_label
+                );
+            }
+            Some(node.label.clone().unwrap_or_default())
+        } else {
+            button_ancestor
+        };
+        for &child in &node.children {
+            stack.push((child, next_ancestor.clone()));
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppContext) {
+    use quill::ids::FileId;
+    use quill::state::{HistoryMessage, SendState};
+    use quill::telegram::envelope::{
+        AlbumCoverThumb, AudioContent, DocumentContent, LinkPreview, LinkPreviewKind,
+        LocalFileState, MessageContent, ParsedFile, PhotoContent, PhotoSizeView, TextContent,
+        VideoNoteContent, VoiceNoteContent,
+    };
+    use quill::text::{TextEntity, TextEntityKind};
+
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    let chat = app
+        .read_with(vcx, |app, _| app.session().and_then(|s| s.open_chat_id()))
+        .expect("open chat");
+
+    let make_msg =
+        |id: i64, outgoing: bool, album_id: i64, content: MessageContent| HistoryMessage {
+            sender: None,
+            id: MessageId(id),
+            chat_id: chat,
+            is_outgoing: outgoing,
+            date: 1_790_633_000 + id as i32,
+            content,
+            send: SendState::Delivered,
+            reply_to: None,
+            forward_info: None,
+            extras: Default::default(),
+            interaction_info: None,
+            is_pinned: false,
+            media_album_id: album_id,
+            reply_markup: None,
+            self_destruct: None,
+            auto_delete: None,
+            author_signature: None,
+            ephemeral: None,
+        };
+
+    // Phase 1a: non-downloaded document, ready thumbed document, and rich link preview.
+    app.update(vcx, |app, cx| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        session.media.files.insert(ParsedFile {
+            id: FileId(5101),
+            size: 450 * 1024,
+            expected_size: 450 * 1024,
+            remote_unique_id: String::new(),
+            local: LocalFileState::Absent { can_download: true },
+        });
+        session.media.files.insert(ParsedFile {
+            id: FileId(5102),
+            size: 200 * 1024,
+            expected_size: 200 * 1024,
+            remote_unique_id: String::new(),
+            local: LocalFileState::Complete {
+                path: "/tmp/cover.pdf".into(),
+                can_download: true,
+                downloaded_size: 200 * 1024,
+            },
+        });
+        session.media.files.insert(ParsedFile {
+            id: FileId(5104),
+            size: 1024 * 1024,
+            expected_size: 1024 * 1024,
+            remote_unique_id: String::new(),
+            local: LocalFileState::Downloading {
+                path: String::new(),
+                can_download: true,
+                downloaded_size: 256 * 1024,
+                download_offset: 0,
+                downloaded_prefix_size: 256 * 1024,
+            },
+        });
+
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        hist.messages.clear();
+        hist.messages.insert(
+            96_001,
+            make_msg(
+                96_001,
+                false,
+                0,
+                MessageContent::Document(DocumentContent {
+                    file_name: "report.pdf".into(),
+                    mime_type: "application/pdf".into(),
+                    caption: String::new(),
+                    caption_entities: Vec::new(),
+                    file_id: FileId(5101),
+                    thumbnail: None,
+                    minithumbnail: None,
+                    size: 450 * 1024,
+                }),
+            ),
+        );
+        hist.messages.insert(
+            96_002,
+            make_msg(
+                96_002,
+                false,
+                0,
+                MessageContent::Document(DocumentContent {
+                    file_name: "cover.pdf".into(),
+                    mime_type: "application/pdf".into(),
+                    caption: String::new(),
+                    caption_entities: Vec::new(),
+                    file_id: FileId(5102),
+                    thumbnail: Some(AlbumCoverThumb {
+                        width: 72,
+                        height: 72,
+                        file_id: FileId(0),
+                    }),
+                    minithumbnail: None,
+                    size: 200 * 1024,
+                }),
+            ),
+        );
+        hist.messages.insert(
+            96_006,
+            make_msg(
+                96_006,
+                false,
+                0,
+                MessageContent::Text(TextContent {
+                    text: "https://t.me/quill".into(),
+                    entities: Vec::new(),
+                    animated: None,
+                    link_preview: Some(LinkPreview {
+                        url: "https://t.me/quill".into(),
+                        display_url: "t.me/quill".into(),
+                        site_name: "Telegram".into(),
+                        title: "Quill News".into(),
+                        description: "Fast native client".into(),
+                        show_large_media: false,
+                        has_large_media: false,
+                        show_media_above_description: false,
+                        show_above_text: false,
+                        instant_view_version: 0,
+                        photo: None,
+                        kind: LinkPreviewKind::Plain,
+                        view_button: Some("View channel"),
+                    }),
+                    link_preview_options: None,
+                }),
+            ),
+        );
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+
+    let can_preview = vcx.update(|window, _| window.can_preview_files());
+    let collect_roles = |tree: &A11yTreeSnapshot, role: Role| -> Vec<String> {
+        let list_id = find_history_list(tree).id;
+        subtree_ids(tree, list_id)
+            .into_iter()
+            .filter_map(|id| find_node(tree, id))
+            .filter(|n| n.role == role)
+            .filter_map(|n| n.label.clone())
+            .collect()
+    };
+
+    let tree = draw_a11y_tree(vcx);
+    let buttons = collect_roles(&tree, Role::Button);
+    let links = collect_roles(&tree, Role::Link);
+    assert!(
+        buttons.iter().any(|l| l == "Download report.pdf, 450 KB"),
+        "non-downloaded document disc must carry name + size: {buttons:?}"
+    );
+    assert!(
+        !buttons.iter().any(|l| l.contains("Open document")),
+        "doc-chip-name must not be a second tab-stop button: {buttons:?}"
+    );
+    assert!(
+        buttons.iter().any(|l| l == "Open cover.pdf, 200 KB"),
+        "thumbed document primary button must carry name + size: {buttons:?}"
+    );
+    assert!(
+        buttons.iter().any(|l| l == "Open With, cover.pdf"),
+        "thumbed document secondary action must include file name: {buttons:?}"
+    );
+    if can_preview {
+        assert!(
+            buttons.iter().any(|l| l == "Quick Look, cover.pdf"),
+            "thumbed document Quick Look must include file name: {buttons:?}"
+        );
+    }
+    assert!(
+        links.iter().any(|l| {
+            l == "Link preview: Telegram, Quill News, Fast native client, View channel"
+        }),
+        "link preview Role::Link must carry rich label: {links:?}"
+    );
+
+    // Phase 1b: outgoing unplayed voice note, downloading audio track, view-once video note.
+    app.update(vcx, |app, cx| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        hist.messages.clear();
+        hist.messages.insert(
+            96_003,
+            make_msg(
+                96_003,
+                true,
+                0,
+                MessageContent::VoiceNote(VoiceNoteContent {
+                    duration: 12,
+                    waveform: Vec::new(),
+                    mime_type: "audio/ogg".into(),
+                    caption: String::new(),
+                    caption_entities: Vec::new(),
+                    is_listened: false,
+                    file_id: FileId(5103),
+                    transcription: None,
+                }),
+            ),
+        );
+        hist.messages.insert(
+            96_004,
+            make_msg(
+                96_004,
+                false,
+                0,
+                MessageContent::Audio(AudioContent {
+                    duration: 180,
+                    title: "Nocturne".into(),
+                    performer: "Chopin".into(),
+                    file_name: "nocturne.mp3".into(),
+                    mime_type: "audio/mpeg".into(),
+                    caption: String::new(),
+                    caption_entities: Vec::new(),
+                    album_cover_minithumbnail: None,
+                    album_cover_thumbnail: None,
+                    external_album_covers: Vec::new(),
+                    file_id: FileId(5104),
+                    size: 1024 * 1024,
+                }),
+            ),
+        );
+        hist.messages.insert(
+            96_005,
+            make_msg(
+                96_005,
+                false,
+                0,
+                MessageContent::VideoNote(VideoNoteContent {
+                    duration: 9,
+                    transcription: None,
+                    waveform: Vec::new(),
+                    length: 240,
+                    is_viewed: false,
+                    is_secret: true,
+                    file_id: FileId(5105),
+                    thumb_file_id: None,
+                    thumb_width: 0,
+                    thumb_height: 0,
+                }),
+            ),
+        );
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+
+    let tree = draw_a11y_tree(vcx);
+    let buttons = collect_roles(&tree, Role::Button);
+    assert!(
+        buttons
+            .iter()
+            .any(|l| l == "Play voice message, 00:12, Not played"),
+        "outgoing unplayed voice-play must include duration and Not played: {buttons:?}"
+    );
+    assert!(
+        buttons
+            .iter()
+            .any(|l| l == "Cancel download, Nocturne, Chopin"),
+        "downloading audio-play must use Cancel download with title & performer: {buttons:?}"
+    );
+    assert!(
+        !buttons.iter().any(|l| l.contains("Play video message")),
+        "view-once video note must not expose a Play button: {buttons:?}"
+    );
+
+    // Phase 2: 2-photo album with a covered spoiler on tile 1 and spoiler-tagged sole caption on tile 2.
+    app.update(vcx, |app, cx| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        hist.messages.clear();
+        hist.messages.insert(
+            96_101,
+            make_msg(
+                96_101,
+                false,
+                88_001,
+                MessageContent::Photo(PhotoContent {
+                    caption: String::new(),
+                    caption_entities: Vec::new(),
+                    show_caption_above_media: false,
+                    sizes: vec![PhotoSizeView {
+                        type_name: "m".into(),
+                        width: 240,
+                        height: 200,
+                        file_id: FileId(71),
+                    }],
+                    is_secret: false,
+                    has_spoiler: true,
+                    has_stickers: false,
+                    minithumbnail: None,
+                }),
+            ),
+        );
+        let caption_text = "Check secret";
+        hist.messages.insert(
+            96_102,
+            make_msg(
+                96_102,
+                false,
+                88_001,
+                MessageContent::Photo(PhotoContent {
+                    caption: caption_text.into(),
+                    caption_entities: vec![TextEntity {
+                        utf8_start: 6,
+                        utf8_end: caption_text.len(),
+                        kind: TextEntityKind::Spoiler,
+                    }],
+                    show_caption_above_media: false,
+                    sizes: vec![PhotoSizeView {
+                        type_name: "m".into(),
+                        width: 240,
+                        height: 200,
+                        file_id: FileId(71),
+                    }],
+                    is_secret: false,
+                    has_spoiler: false,
+                    has_stickers: false,
+                    minithumbnail: None,
+                }),
+            ),
+        );
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+
+    let tree = draw_a11y_tree(vcx);
+    let list_id = find_history_list(&tree).id;
+    assert_no_nested_buttons(&tree, list_id);
+    let spoiler_bounds = tree
+        .nodes
+        .iter()
+        .find(|n| {
+            n.role == Role::Button && n.label.as_deref() == Some("Reveal spoiler, Photo 1 of 2")
+        })
+        .and_then(|n| n.bounds)
+        .expect("covered album tile spoiler button");
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| n.role == Role::Button
+                && n.label.as_deref() == Some("Photo 2 of 2, Check Spoiler")),
+        "album tile must carry N of M and spoiler-safe sole caption"
+    );
+
+    // Clicking tile 1's spoiler starts fade: fading cover must not create nested buttons.
+    vcx.simulate_click(spoiler_bounds.center(), Modifiers::none());
+    frames(vcx);
+    let tree = draw_a11y_tree(vcx);
+    let list_id = find_history_list(&tree).id;
+    assert_no_nested_buttons(&tree, list_id);
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| n.role == Role::Button && n.label.as_deref() == Some("Photo 1 of 2")),
+        "revealed album tile must expose Photo 1 of 2 button"
+    );
+}
+
+#[gpui_kit::test]
+fn section_2_3_uploading_media_has_no_nested_buttons_and_contextual_row_disc(
+    cx: &mut TestAppContext,
+) {
+    use crate::ui::history::upload_demo::{
+        UPLOAD_SIZE, pending_document, pending_video, pending_voice, uploading_file,
+    };
+
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+    let chat = app
+        .read_with(vcx, |app, _| app.session().and_then(|s| s.open_chat_id()))
+        .expect("open chat");
+
+    let apply_batch =
+        |app: &Entity<QuillApp>, vcx: &mut VisualTestContext, updates: Vec<String>| {
+            app.update(vcx, |app, cx| {
+                if let Some(session) = app.demo_session.as_mut()
+                    && let Some(hist) = session.histories.get_mut(&chat.0)
+                {
+                    hist.messages.clear();
+                }
+                app.apply_demo_uploads(updates, cx);
+            });
+            frames(vcx);
+            app.update(vcx, |app, cx| app.jump_to_latest_messages(cx));
+            frames(vcx);
+        };
+
+    // Batch 1: uploading video album + uploading file album + uploading voice note.
+    apply_batch(
+        &app,
+        vcx,
+        vec![
+            pending_video(9711, 97_500, 9711, UPLOAD_SIZE / 2, false, ""),
+            pending_video(9712, 97_500, 9712, UPLOAD_SIZE / 4, false, ""),
+            pending_document(9713, 97_600, 9713, UPLOAD_SIZE / 8),
+            pending_document(9714, 97_600, 9714, 0),
+            pending_voice(9715, 9715, UPLOAD_SIZE / 5),
+        ],
+    );
+    let tree = draw_a11y_tree(vcx);
+    let list_id = find_history_list(&tree).id;
+    assert_no_nested_buttons(&tree, list_id);
+    let buttons: Vec<String> = subtree_ids(&tree, list_id)
+        .into_iter()
+        .filter_map(|id| find_node(&tree, id))
+        .filter(|n| n.role == Role::Button)
+        .filter_map(|n| n.label.clone())
+        .collect();
+    assert!(
+        buttons
+            .iter()
+            .any(|l| l == "Cancel Upload, Quarterly report.pdf, 12.0 MB, 1 of 2"),
+        "uploading file-album row_disc must carry name, size, and position: {buttons:?}"
+    );
+    assert!(
+        buttons
+            .iter()
+            .any(|l| l == "Cancel Upload, Voice message, 00:14"),
+        "uploading voice row_disc must carry voice message and duration: {buttons:?}"
+    );
+
+    // Batch 2: uploading single video, uploading thumbed document, and uploading video note.
+    let thumb_file = uploading_file(9721, UPLOAD_SIZE / 3);
+    let pending_thumbed_doc = format!(
+        r#"{{"@type":"updateNewMessage","message":{{"id":9721,"chat_id":11,"is_outgoing":true,"date":1790640000,"sending_state":{{"@type":"messageSendingStatePending","sending_id":1}},"content":{{"@type":"messageDocument","document":{{"@type":"document","file_name":"cover.pdf","mime_type":"application/pdf","minithumbnail":null,"thumbnail":{{"@type":"thumbnail","format":{{"@type":"thumbnailFormatJpeg"}},"width":72,"height":72,"file":{{"@type":"file","id":0,"size":0,"expected_size":0,"local":{{"@type":"localFile","path":"","can_be_downloaded":false,"can_be_deleted":false,"is_downloading_active":false,"is_downloading_completed":false,"download_offset":0,"downloaded_prefix_size":0,"downloaded_size":0}},"remote":{{"@type":"remoteFile","id":"","unique_id":"","is_uploading_active":false,"is_uploading_completed":false,"uploaded_size":0}}}}}},"document":{thumb_file}}},"caption":{{"@type":"formattedText","text":"","entities":[]}}}}}}}}"#
+    );
+    let vn_file = uploading_file(9722, UPLOAD_SIZE / 4);
+    let pending_video_note = format!(
+        r#"{{"@type":"updateNewMessage","message":{{"id":9722,"chat_id":11,"is_outgoing":true,"date":1790640000,"sending_state":{{"@type":"messageSendingStatePending","sending_id":1}},"content":{{"@type":"messageVideoNote","video_note":{{"@type":"videoNote","duration":6,"waveform":"","length":240,"minithumbnail":null,"thumbnail":null,"speech_recognition_result":null,"video":{vn_file}}},"is_viewed":false,"is_secret":false}}}}}}"#
+    );
+    apply_batch(
+        &app,
+        vcx,
+        vec![
+            pending_video(9720, 0, 9720, UPLOAD_SIZE / 2, false, ""),
+            pending_thumbed_doc,
+            pending_video_note,
+        ],
+    );
+    let tree = draw_a11y_tree(vcx);
+    let list_id = find_history_list(&tree).id;
+    assert_no_nested_buttons(&tree, list_id);
+    let buttons: Vec<String> = subtree_ids(&tree, list_id)
+        .into_iter()
+        .filter_map(|id| find_node(&tree, id))
+        .filter(|n| n.role == Role::Button)
+        .filter_map(|n| n.label.clone())
+        .collect();
+    assert!(
+        buttons
+            .iter()
+            .any(|l| l == "Cancel Upload, cover.pdf, 12.0 MB"),
+        "uploading thumbed document row_disc must carry name and size: {buttons:?}"
+    );
+    assert!(
+        !buttons.iter().any(|l| l.contains("Play video message")),
+        "uploading video note must not expose Play video message button: {buttons:?}"
     );
 }

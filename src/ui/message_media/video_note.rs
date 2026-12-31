@@ -165,15 +165,17 @@ pub(in crate::ui) fn video_note_attachment(
                 .when(unseen && !live, |this| {
                     this.border_2().border_color(cx.theme().primary)
                 })
-                .role(gpui_kit::Role::Button)
-                .aria_label(if sounding {
-                    tr(keys::Q_AV_PAUSE_VIDEO_MESSAGE)
-                } else {
-                    tr(keys::Q_AV_PLAY_VIDEO_MESSAGE)
+                .when(!blocked && upload.is_none(), |this| {
+                    this.role(gpui_kit::Role::Button)
+                        .aria_label(if sounding {
+                            tr(keys::Q_AV_PAUSE_VIDEO_MESSAGE)
+                        } else {
+                            tr(keys::Q_AV_PLAY_VIDEO_MESSAGE)
+                        })
+                        .tab_index(0)
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| toggle(this, cx)))
                 })
-                .tab_index(0)
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| toggle(this, cx)))
                 .child(picture)
                 .children(seek_ring)
                 // Over the video, so the ring stays visible.

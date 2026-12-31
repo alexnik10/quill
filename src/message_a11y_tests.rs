@@ -1,6 +1,7 @@
 use super::{
-    ChatA11yKind, ForwardA11y, MessageA11yContext, ReplyA11yView, TextTransform,
-    TranscriptA11yView, album_accessibility_name, format_duration_text, message_accessibility_name,
+    ChatA11yKind, ForwardA11y, MediaItemA11y, MessageA11yContext, ReplyA11yView, TextTransform,
+    TranscriptA11yView, album_accessibility_name, album_tile_a11y_label, format_duration_text,
+    link_preview_a11y_label, media_spoiler_a11y_label, message_accessibility_name,
 };
 use crate::ids::{ChatId, FileId, MessageId};
 use crate::media_spoiler::media_key;
@@ -1074,5 +1075,155 @@ fn album_multiline_and_whitespace_only_single_captions_format_cleanly() {
     assert_eq!(
         album_accessibility_name(&[p1, ws], &ctx, &Revealed::default(), &done_files),
         "2 photos\nReceived"
+    );
+}
+
+#[test]
+fn link_preview_a11y_label_formats_full_partial_button_and_fallbacks() {
+    use crate::telegram::envelope::{LinkPreview, LinkPreviewKind};
+
+    let empty = || LinkPreview {
+        url: String::new(),
+        display_url: String::new(),
+        site_name: String::new(),
+        title: String::new(),
+        description: String::new(),
+        show_large_media: false,
+        has_large_media: false,
+        show_media_above_description: false,
+        show_above_text: false,
+        instant_view_version: 0,
+        photo: None,
+        kind: LinkPreviewKind::Plain,
+        view_button: None,
+    };
+
+    let full = LinkPreview {
+        url: "https://t.me/quill".into(),
+        display_url: "t.me/quill".into(),
+        site_name: "Telegram\nChannel".into(),
+        title: "Quill\nNews".into(),
+        description: "Fast native client".into(),
+        view_button: Some("View channel"),
+        ..empty()
+    };
+    assert_eq!(
+        link_preview_a11y_label(&full, 0),
+        "Link preview: Telegram Channel, Quill News, Fast native client, View channel"
+    );
+
+    let partial = LinkPreview {
+        site_name: "GitHub".into(),
+        title: "alexnik10/quill".into(),
+        ..empty()
+    };
+    assert_eq!(
+        link_preview_a11y_label(&partial, 0),
+        "Link preview: GitHub, alexnik10/quill"
+    );
+
+    let auction = LinkPreview {
+        site_name: "Telegram".into(),
+        title: "Rare Gift".into(),
+        kind: LinkPreviewKind::GiftAuction {
+            start_date: 100,
+            end_date: 200,
+        },
+        ..empty()
+    };
+    assert_eq!(
+        link_preview_a11y_label(&auction, 150),
+        "Link preview: Telegram, Rare Gift, Join"
+    );
+
+    let display_only = LinkPreview {
+        url: "https://example.com/full".into(),
+        display_url: "example.com/short".into(),
+        ..empty()
+    };
+    assert_eq!(
+        link_preview_a11y_label(&display_only, 0),
+        "Link preview: example.com/short"
+    );
+
+    let url_only = LinkPreview {
+        url: "https://example.com/only".into(),
+        ..empty()
+    };
+    assert_eq!(
+        link_preview_a11y_label(&url_only, 0),
+        "Link preview: https://example.com/only"
+    );
+
+    assert_eq!(link_preview_a11y_label(&empty(), 0), "Link preview");
+}
+
+#[test]
+fn album_tile_and_media_spoiler_labels_format_position_duration_and_caption() {
+    let photo = MessageContent::Photo(photo_content("", false, false));
+    let video = MessageContent::Video(VideoContent {
+        duration: 7,
+        width: 320,
+        height: 180,
+        file_name: "clip.mp4".into(),
+        mime_type: "video/mp4".into(),
+        caption: String::new(),
+        caption_entities: Vec::new(),
+        show_caption_above_media: false,
+        has_spoiler: false,
+        is_secret: false,
+        start_timestamp: 0,
+        supports_streaming: true,
+        has_stickers: false,
+        file_id: FileId(2),
+        thumb: Thumb::None,
+        minithumbnail: None,
+        alternatives: Vec::new(),
+    });
+    let gif = MessageContent::Animation(AnimationContent {
+        caption: String::new(),
+        caption_entities: Vec::new(),
+        show_caption_above_media: false,
+        file_id: FileId(1),
+        file_name: "loop.mp4".into(),
+        mime_type: "video/mp4".into(),
+        duration: 3,
+        width: 200,
+        height: 200,
+        minithumbnail: None,
+        thumb: Thumb::None,
+        has_spoiler: true,
+        is_secret: false,
+    });
+
+    let item_1 = MediaItemA11y {
+        position: Some((1, 3)),
+        caption: None,
+    };
+    let item_2 = MediaItemA11y {
+        position: Some((2, 3)),
+        caption: Some("Summer clip".into()),
+    };
+    assert_eq!(album_tile_a11y_label(&photo, Some(&item_1)), "Photo 1 of 3");
+    assert_eq!(
+        album_tile_a11y_label(&photo, Some(&item_2)),
+        "Photo 2 of 3, Summer clip"
+    );
+    assert_eq!(
+        album_tile_a11y_label(&video, Some(&item_2)),
+        "Video 2 of 3, 00:07, Summer clip"
+    );
+    assert_eq!(
+        media_spoiler_a11y_label(&photo, None),
+        "Reveal spoiler, Photo"
+    );
+    assert_eq!(
+        media_spoiler_a11y_label(&video, None),
+        "Reveal spoiler, Video, 00:07"
+    );
+    assert_eq!(media_spoiler_a11y_label(&gif, None), "Reveal spoiler, GIF");
+    assert_eq!(
+        media_spoiler_a11y_label(&video, Some(&item_2)),
+        "Reveal spoiler, Video 2 of 3, 00:07, Summer clip"
     );
 }

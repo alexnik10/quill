@@ -1,12 +1,12 @@
 //! Media attachment and card formatting for `message_a11y`.
 #![deny(clippy::indexing_slicing)]
 
-use super::{format_duration_text, text};
+use super::{MediaItemA11y, format_duration_text, text};
 use crate::ids::FileId;
 use crate::lang::{keys, tr, trn};
 use crate::media_spoiler::media_key;
 use crate::state::{DownloadStatusView, HistoryMessage};
-use crate::telegram::envelope::{MessageContent, PollType, format_size_text};
+use crate::telegram::envelope::{LinkPreview, MessageContent, PollType, format_size_text};
 use crate::text::{Revealed, TextEntity};
 
 /// Spoken download status for non-ready files (`Done` is omitted uniformly).
@@ -322,4 +322,82 @@ fn format_amount(amount: i64) -> String {
     let sign = if amount < 0 { "-" } else { "" };
     let abs = amount.unsigned_abs();
     format!("{sign}{}.{:02}", abs / 100, abs % 100)
+}
+
+/// Accessible label for an album tile button (`album_tile`):
+/// `{Type} [N of M][, {duration}][, {item caption}]`.
+pub fn album_tile_a11y_label(content: &MessageContent, item: Option<&MediaItemA11y>) -> String {
+    let kind = match content {
+        MessageContent::Photo(_) => tr(keys::IN_DLG_PHOTO),
+        MessageContent::Video(_) => tr(keys::IN_DLG_VIDEO),
+        MessageContent::Animation(_) => tr(keys::Q_MEDIA_GIF),
+        _ => tr(keys::IN_DLG_FILE),
+    };
+    let head = match item.and_then(MediaItemA11y::position_label) {
+        Some(pos) => format!("{kind} {pos}"),
+        None => kind.to_string(),
+    };
+    let mut parts = vec![head];
+    if let MessageContent::Video(video) = content
+        && video.duration > 0
+    {
+        parts.push(format_duration_text(i64::from(video.duration)));
+    }
+    if let Some(caption) = item.and_then(MediaItemA11y::caption_text) {
+        parts.push(caption.to_string());
+    }
+    parts.join(", ")
+}
+
+/// Contextual accessible label for an interactive media spoiler reveal button:
+/// `Reveal spoiler, {Type} [N of M][, {duration}][, {item caption}]`.
+pub fn media_spoiler_a11y_label(content: &MessageContent, item: Option<&MediaItemA11y>) -> String {
+    format!(
+        "{}, {}",
+        tr(keys::Q_MISC_REVEAL_SPOILER),
+        album_tile_a11y_label(content, item)
+    )
+}
+
+/// Accessible label for a [`LinkPreview`] card (`Role::Link`):
+/// `Link preview: {SiteName}, {Title}, {Description}, {button_label}` (empty
+/// parts omitted; falls back to `display_url` / `url`, or plain `Link preview`).
+pub fn link_preview_a11y_label(preview: &LinkPreview, now: i64) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let site = preview.site_name.replace('\n', " ");
+    let site = site.trim();
+    if !site.is_empty() {
+        parts.push(site.to_string());
+    }
+    let title = preview.title.replace('\n', " ");
+    let title = title.trim();
+    if !title.is_empty() {
+        parts.push(title.to_string());
+    }
+    let description = preview.description.trim();
+    if !description.is_empty() {
+        parts.push(description.to_string());
+    }
+    if parts.is_empty() {
+        let display = if preview.display_url.trim().is_empty() {
+            preview.url.trim()
+        } else {
+            preview.display_url.trim()
+        };
+        if !display.is_empty() {
+            parts.push(display.to_string());
+        }
+    }
+    if let Some(button) = preview.button_label(now) {
+        let button = button.trim();
+        if !button.is_empty() {
+            parts.push(button.to_string());
+        }
+    }
+    let prefix = tr(keys::Q_CHAT_LINK_PREVIEW);
+    if parts.is_empty() {
+        prefix.to_string()
+    } else {
+        format!("{prefix}: {}", parts.join(", "))
+    }
 }

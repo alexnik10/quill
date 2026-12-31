@@ -334,12 +334,9 @@
 "qll_misc_off_keeps_quill_out_of" = "关掉后 Quill 不会出现在任务栏，点托盘图标也能打开。";
 "qll_misc_older_message_prepended_the_visible" = "前面又插入了更早的消息——当前可见的位置不能跳。";
 "qll_misc_only_a_bot_can_ask" = "只有机器人能要你的手机号";
-"qll_misc_open" = "打开";
 "qll_misc_open_2" = "打开 {name}";
 "qll_misc_open_a_chat_to_jump" = "先打开一个聊天，再跳到日期";
-"qll_misc_open_document" = "打开文件 {name}";
 "qll_misc_open_gif" = "打开 GIF";
-"qll_misc_open_link_preview" = "打开链接预览";
 "qll_misc_open_location_in_maps" = "在地图里打开位置";
 "qll_misc_open_map" = "🗺 打开地图";
 "qll_misc_open_photo" = "打开图片";
@@ -444,7 +441,6 @@
 "qll_misc_restore_chat_windows" = "恢复聊天窗口？";
 "qll_misc_resume" = "继续";
 "qll_misc_retry" = "重试";
-"qll_misc_retry_download" = "重试下载";
 "qll_misc_reveal_spoiler" = "显示遮罩内容";
 "qll_misc_rotate" = "旋转";
 "qll_misc_s_telegram_client_doesnt_support" = "{name} 的 Telegram 客户端不支持这个功能，得先装上更新。";

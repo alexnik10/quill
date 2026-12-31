@@ -523,7 +523,6 @@
 "qll_media_only_a_bot_can_open" = "Only a bot can open a mini app.";
 "qll_media_only_photos_and_videos_stories" = "Only photos and videos can be posted as stories.";
 "qll_media_open" = "Open";
-"qll_media_open_album_media" = "Open album media";
 "qll_media_open_app" = "Open App";
 "qll_media_open_login_url" = "Open login URL?";
 "qll_media_open_now" = "Open now";
@@ -872,6 +871,8 @@
 "qll_media_a11y_table_size" = "Table with {rows} rows and {cols} columns";
 "qll_media_a11y_out_of_table" = "Out of table";
 "qll_media_a11y_not_fully_loaded" = "Not fully loaded";
+"qll_media_a11y_item_of" = "{index} of {total}";
+"qll_media_a11y_retry_download" = "Retry download of {name}";
 "qll_media_empty_media_title" = "No media to show";
 "qll_media_empty_photos_title" = "No photos to show";
 "qll_media_empty_videos_title" = "No videos to show";

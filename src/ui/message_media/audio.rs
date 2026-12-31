@@ -484,7 +484,7 @@ pub(in crate::ui) fn voice_note_row(
         with_file_size(total, file_id, files)
     };
     let unheard = !outgoing && !note.is_listened && !active;
-    let (icon, label, ring) = if seek.is_playing {
+    let (icon, action_label, ring) = if seek.is_playing {
         (
             gpui_kit::assets::IconName::Pause,
             tr(keys::MAC_MENU_PLAYER_PAUSE),
@@ -493,7 +493,7 @@ pub(in crate::ui) fn voice_note_row(
     } else if downloading_now && downloading.is_user(file_id.0) {
         (
             gpui_kit::assets::IconName::X,
-            tr(keys::SR_MESSAGE_DOWNLOADING),
+            tr(keys::Q_MISC_CANCEL_DOWNLOAD),
             Some(download_fraction(file_id, files)),
         )
     } else {
@@ -504,6 +504,7 @@ pub(in crate::ui) fn voice_note_row(
             downloading_now.then(|| download_fraction(file_id, files)),
         )
     };
+    let label = voice_play_a11y_label(action_label, note.duration, !note.is_listened);
     let row_key = message_id.0 as u64;
     // Telegram Desktop: an unplayed incoming note shows its whole
     // waveform in the active color; otherwise the played part does.
@@ -549,7 +550,9 @@ pub(in crate::ui) fn voice_note_row(
                 .child(match upload {
                     Some(upload) => {
                         let (bg, fg) = disc_colors(outgoing, cx);
-                        row_disc(row_key, upload, bg, fg, cx)
+                        let context =
+                            voice_play_a11y_label(tr(keys::IN_DLG_AUDIO), note.duration, false);
+                        row_disc(row_key, upload, bg, fg, context, cx)
                     }
                     None => action_disc(("voice-play", row_key), outgoing, icon, ring, label, cx)
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -653,6 +656,7 @@ pub(in crate::ui) fn voice_note_row(
         .into_any_element()
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::ui) fn audio_row(
     message: &quill::state::HistoryMessage,
     audio: &quill::telegram::envelope::AudioContent,
@@ -665,6 +669,7 @@ pub(in crate::ui) fn audio_row(
     upload: Option<UploadUi>,
     // Room to keep free for the time at the end of the last line.
     corner: Option<CornerRoom>,
+    item: Option<quill::message_a11y::MediaItemA11y>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let (chat_id, message_id, outgoing) = (message.chat_id, message.id, message.is_outgoing);
@@ -703,7 +708,7 @@ pub(in crate::ui) fn audio_row(
             files,
         )
     };
-    let (icon, label, ring) = if seek.is_playing {
+    let (icon, action_label, ring) = if seek.is_playing {
         (
             gpui_kit::assets::IconName::Pause,
             tr(keys::MAC_MENU_PLAYER_PAUSE),
@@ -712,7 +717,7 @@ pub(in crate::ui) fn audio_row(
     } else if downloading_now && downloading.is_user(file_id.0) {
         (
             gpui_kit::assets::IconName::X,
-            tr(keys::SR_MESSAGE_DOWNLOADING),
+            tr(keys::Q_MISC_CANCEL_DOWNLOAD),
             Some(download_fraction(file_id, files)),
         )
     } else {
@@ -722,6 +727,8 @@ pub(in crate::ui) fn audio_row(
             downloading_now.then(|| download_fraction(file_id, files)),
         )
     };
+    let audio_context = audio_a11y_context(&title, &audio.performer, item.as_ref());
+    let label = format!("{action_label}, {audio_context}");
     let row_key = message_id.0 as u64;
     let cover_id = audio.cover_file_id().unwrap_or(FileId(0));
     let cover = files
@@ -776,7 +783,7 @@ pub(in crate::ui) fn audio_row(
     let disc = match upload {
         Some(upload) => {
             let (bg, fg) = disc_colors(outgoing, cx);
-            row_disc(row_key, upload, bg, fg, cx)
+            row_disc(row_key, upload, bg, fg, audio_context, cx)
         }
         None => play_disc.into_any_element(),
     };
@@ -873,4 +880,39 @@ fn with_file_size(status: String, file_id: FileId, files: &quill::state::FileMap
         Some(size) => format!("{status}, {size}"),
         None => status,
     }
+}
+
+/// Accessible label for `voice-play` (and upload context for `voice_note_row`):
+/// `{action}[, {duration}][, Not played]`.
+fn voice_play_a11y_label(action: &str, duration: i32, not_played: bool) -> String {
+    let mut parts = vec![action.to_string()];
+    if duration > 0 {
+        parts.push(quill::message_a11y::format_duration_text(i64::from(
+            duration,
+        )));
+    }
+    if not_played {
+        parts.push(tr(keys::SR_MESSAGE_NOT_PLAYED).to_string());
+    }
+    parts.join(", ")
+}
+
+/// Context for `audio-play` and uploading `audio_row` buttons:
+/// `{title}[, {performer}][, {N of M}][, {caption}]`.
+fn audio_a11y_context(
+    title: &str,
+    performer: &str,
+    item: Option<&quill::message_a11y::MediaItemA11y>,
+) -> String {
+    let mut parts = vec![title.to_string()];
+    if !performer.is_empty() {
+        parts.push(performer.to_string());
+    }
+    if let Some(pos) = item.and_then(quill::message_a11y::MediaItemA11y::position_label) {
+        parts.push(pos);
+    }
+    if let Some(caption) = item.and_then(quill::message_a11y::MediaItemA11y::caption_text) {
+        parts.push(caption.to_string());
+    }
+    parts.join(", ")
 }

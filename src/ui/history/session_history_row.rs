@@ -266,6 +266,7 @@ pub(in crate::ui) fn session_history_row(
     let upload = upload_ui(message, session);
     let extra_media = match content {
         content if quill::media_spoiler::has_media_spoiler(content) => {
+            let label = quill::message_a11y::media_spoiler_a11y_label(content, None);
             let cover = spoiler_cover(
                 message.id.0 as u64,
                 message.chat_id,
@@ -276,6 +277,7 @@ pub(in crate::ui) fn session_history_row(
                 (frame_w, frame_h),
                 corners,
                 upload.is_some(),
+                SpoilerCoverMode::Interactive(label.into()),
                 cx,
             );
             Some(with_upload(message.id.0 as u64, cover, upload, cx))
@@ -329,6 +331,7 @@ pub(in crate::ui) fn session_history_row(
             can_preview && !session.is_some_and(|s| s.chat_has_protected_content(message.chat_id)),
             upload,
             file_room,
+            None,
             cx,
         )),
         MessageContent::Sticker(sticker) => Some(crate::ui::send_fly::wrap(
@@ -386,6 +389,7 @@ pub(in crate::ui) fn session_history_row(
                 room,
                 upload,
                 file_room,
+                None,
                 cx,
             )
         }),
@@ -711,6 +715,7 @@ pub(in crate::ui) fn session_history_row(
                     (frame_w, frame_h),
                     corners,
                     upload.is_some(),
+                    SpoilerCoverMode::Fading,
                     cx,
                 )
             });

@@ -699,68 +699,62 @@ pub(in crate::ui) fn video_attachment(
     } else {
         MediaDisc::Play
     };
-    let visual_layer = upload.map(|upload| upload_layer(row_id, upload, None, cx));
+    let uploading = upload.is_some();
+    // Phase 4.5: clicking the visual opens the viewer (the viewer
+    // triggers the download when nothing is local yet). The
+    // Play/Pause button below keeps its own handler.
+    let secret_viewable = video.is_secret && !video.has_spoiler && video.file_id.0 != 0;
+    let viewer_open = (!blocked || secret_viewable).then_some(viewer).flatten();
+    let video_visual = div()
+        .id(("video-visual", row_id))
+        .debug_selector(move || format!("video-{row_id}"))
+        .relative()
+        .when_some(viewer_open, |this, (chat_id, message_id)| {
+            this.role(gpui_kit::Role::Button)
+                .aria_label(tr(keys::Q_MISC_OPEN_VIDEO))
+                .tab_index(0)
+                .cursor_pointer()
+                .pressable(cx.theme())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_media_viewer(chat_id, message_id, cx);
+                }))
+        })
+        .group(MEDIA_VISUAL_GROUP)
+        .child(picture)
+        .when(!live, |this| this.child(video_badge(duration, false)))
+        .when(!blocked && !live && !uploading, |this| {
+            this.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        media_disc(("video-disc", row_id), video_disc)
+                            .role(gpui_kit::Role::Button)
+                            .aria_label(play_label)
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some((chat_id, sponsored_id)) = sponsored {
+                                    this.click_sponsored_message(chat_id, sponsored_id, true, cx);
+                                }
+                                // Videos play in the media viewer
+                                // (Telegram Desktop's behavior).
+                                if let Some((chat_id, message_id)) = viewer {
+                                    this.open_media_viewer(chat_id, message_id, cx);
+                                }
+                            })),
+                    ),
+            )
+        })
+        .into_any_element();
     div()
         .id(("video-row", row_id))
         .flex()
         .flex_col()
         .gap_1()
-        .child({
-            // Phase 4.5: clicking the visual opens the viewer (the viewer
-            // triggers the download when nothing is local yet). The
-            // Play/Pause button below keeps its own handler.
-            let secret_viewable = video.is_secret && !video.has_spoiler && video.file_id.0 != 0;
-            let viewer_open = (!blocked || secret_viewable).then_some(viewer).flatten();
-            div()
-                .id(("video-visual", row_id))
-                .debug_selector(move || format!("video-{row_id}"))
-                .relative()
-                .when_some(viewer_open, |this, (chat_id, message_id)| {
-                    this.role(gpui_kit::Role::Button)
-                        .aria_label(tr(keys::Q_MISC_OPEN_VIDEO))
-                        .tab_index(0)
-                        .cursor_pointer()
-                        .pressable(cx.theme())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.open_media_viewer(chat_id, message_id, cx);
-                        }))
-                })
-                .group(MEDIA_VISUAL_GROUP)
-                .child(picture)
-                .when(!live, |this| this.child(video_badge(duration, false)))
-                .children(visual_layer)
-                .when(!blocked && !live && upload.is_none(), |this| {
-                    this.child(
-                        div()
-                            .absolute()
-                            .inset_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                media_disc(("video-disc", row_id), video_disc)
-                                    .role(gpui_kit::Role::Button)
-                                    .aria_label(play_label)
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        if let Some((chat_id, sponsored_id)) = sponsored {
-                                            this.click_sponsored_message(
-                                                chat_id,
-                                                sponsored_id,
-                                                true,
-                                                cx,
-                                            );
-                                        }
-                                        // Videos play in the media viewer
-                                        // (Telegram Desktop's behavior).
-                                        if let Some((chat_id, message_id)) = viewer {
-                                            this.open_media_viewer(chat_id, message_id, cx);
-                                        }
-                                    })),
-                            ),
-                    )
-                })
-        })
+        .child(with_upload(row_id, video_visual, upload, cx))
         .into_any_element()
 }

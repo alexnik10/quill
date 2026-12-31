@@ -13,8 +13,8 @@ use super::message_media::{
     voice_note_row, with_upload,
 };
 use super::message_media::{
-    DocOrigin, MediaCorners, fading_spoiler, leads_with_media, media_content_width,
-    single_media_frame, single_media_width, spoiler_cover,
+    DocOrigin, MediaCorners, SpoilerCoverMode, fading_spoiler, leads_with_media,
+    media_content_width, single_media_frame, single_media_width, spoiler_cover,
 };
 use super::message_payments::{
     inline_keyboard, invoice_body, payment_received_row, payment_success_row,
@@ -174,6 +174,29 @@ fn avatar_link(
     })
 }
 
+/// Build per-item album accessibility metadata with a spoiler-safe caption.
+pub(super) fn media_item_a11y(
+    message: &HistoryMessage,
+    position: Option<(usize, usize)>,
+    revealed: &crate::ui::message_text::revealed::Revealed,
+) -> quill::message_a11y::MediaItemA11y {
+    let content = effective_content(&message.content, message.ephemeral.as_ref());
+    let (caption, entities) = bubble_width::caption_parts(content);
+    let caption = (!caption.is_empty())
+        .then(|| {
+            let runs = quill::text::styled_runs(caption, entities);
+            quill::text::plain_accessible_text(
+                &runs,
+                0,
+                (message.chat_id.0, message.id.0 as u64),
+                true,
+                revealed,
+            )
+        })
+        .filter(|text| !text.trim().is_empty());
+    quill::message_a11y::MediaItemA11y { position, caption }
+}
+
 pub(super) fn album_history_row(
     album_id: i64,
     messages: &[&HistoryMessage],
@@ -331,10 +354,13 @@ pub(super) fn album_history_row(
         inner: px(look.sizes.album_inner_corner),
         ..corner_base
     };
+    let total = messages.len();
     for (index, message) in messages.iter().enumerate() {
         let Some(part) = layout.get(index) else {
             continue;
         };
+        let item_a11y =
+            media_item_a11y(message, (total > 1).then_some((index + 1, total)), revealed);
         let tile = album_tile(
             message,
             part,
@@ -344,6 +370,7 @@ pub(super) fn album_history_row(
             downloading,
             media_roots,
             0,
+            Some(item_a11y),
             super::forward_drag_source::drag_for_media(session, message),
             super::spoiler_fx::media_cover(
                 &message.content,

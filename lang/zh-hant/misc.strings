@@ -334,12 +334,9 @@
 "qll_misc_off_keeps_quill_out_of" = "關掉的話，Quill 不會出現在工作列，要從系統匣圖示打開。";
 "qll_misc_older_message_prepended_the_visible" = "前面插進了更早的訊息 — 畫面上的位置要維持不動。";
 "qll_misc_only_a_bot_can_ask" = "只有機器人可以跟你要電話號碼";
-"qll_misc_open" = "開啟";
 "qll_misc_open_2" = "開啟 {name}";
 "qll_misc_open_a_chat_to_jump" = "先開一個聊天，才能跳到指定日期";
-"qll_misc_open_document" = "開啟文件 {name}";
 "qll_misc_open_gif" = "開啟 GIF";
-"qll_misc_open_link_preview" = "開啟連結預覽";
 "qll_misc_open_location_in_maps" = "在地圖中開啟位置";
 "qll_misc_open_map" = "🗺 開啟地圖";
 "qll_misc_open_photo" = "開啟照片";
@@ -444,7 +441,6 @@
 "qll_misc_restore_chat_windows" = "要還原聊天視窗嗎？";
 "qll_misc_resume" = "繼續";
 "qll_misc_retry" = "重試";
-"qll_misc_retry_download" = "重試下載";
 "qll_misc_reveal_spoiler" = "顯示劇透";
 "qll_misc_rotate" = "旋轉";
 "qll_misc_s_telegram_client_doesnt_support" = "{name} 的 Telegram 用戶端不支援這個功能，要請對方先安裝更新才行。";

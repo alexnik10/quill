@@ -26,7 +26,6 @@
 "qll_rest_open_picture_file" = "Открыть файл изображения {name}";
 "qll_rest_picture" = "Изображение";
 "qll_rest_replay_the_message_effect" = "Повторить эффект сообщения";
-"qll_rest_reveal_spoiler" = "Показать спойлер";
 "qll_rest_search_members" = "Поиск участников";
 "qll_rest_shown_in_high_dynamic_range" = "Показано в расширенном динамическом диапазоне";
 "qll_rest_shown_in_standard_range_on" = "Показано в стандартном диапазоне на этом дисплее";

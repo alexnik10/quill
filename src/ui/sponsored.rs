@@ -254,6 +254,7 @@ pub(super) fn sponsored_message_row(
             can_preview,
             None,
             None,
+            None,
             cx,
         )),
         _ => None,

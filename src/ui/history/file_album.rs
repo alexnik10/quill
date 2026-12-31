@@ -77,11 +77,14 @@ pub(in crate::ui) fn file_album_history_row(
         })
         .flatten();
     let mut corner_footer = time_room.and_then(|_| message_footer_meta(&footer_meta));
+    let total = messages.len();
     for (index, (message, seek_bar)) in messages.iter().zip(seek_bars.iter()).enumerate() {
-        let last = index + 1 == messages.len();
+        let last = index + 1 == total;
         let captioned = !bubble_width::caption_parts(&message.content).0.is_empty();
         let row_room = time_room.filter(|_| last && !captioned);
         let caption_room = time_room.filter(|_| last && captioned);
+        let item_a11y =
+            media_item_a11y(message, (total > 1).then_some((index + 1, total)), revealed);
         let row = match (&message.content, seek_bar) {
             (MessageContent::Document(doc), _) => Some(document_chip(
                 message.id.0 as u64,
@@ -100,6 +103,7 @@ pub(in crate::ui) fn file_album_history_row(
                     && !session.is_some_and(|s| s.chat_has_protected_content(message.chat_id)),
                 upload_ui(message, session),
                 row_room,
+                Some(item_a11y),
                 cx,
             )),
             (MessageContent::Audio(audio), Some(seek_bar)) => Some(audio_row(
@@ -112,6 +116,7 @@ pub(in crate::ui) fn file_album_history_row(
                 room,
                 upload_ui(message, session),
                 row_room,
+                Some(item_a11y),
                 cx,
             )),
             _ => None,

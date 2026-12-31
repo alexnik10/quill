@@ -5,12 +5,13 @@
 //! or "Cancel"). Clicking the picture or the name opens it (a picture in
 //! the viewer), downloads it first, or cancels the download.
 
-use super::document::DocOrigin;
+use super::document::{DocOrigin, document_primary_a11y_label, document_upload_a11y_context};
 use super::file_look;
 use super::*;
 use crate::ui::history::time_corner::{CornerRoom, spacer};
 use crate::ui::image_budget::{Fit, sized_media};
-use quill::lang::{keys, tr, tr_with};
+use quill::lang::{keys, tr};
+use quill::message_a11y::MediaItemA11y;
 
 /// `msgFileThumbLayout.thumbSize`.
 const THUMB: f32 = 72.0;
@@ -33,6 +34,7 @@ pub(in crate::ui) fn thumbed_document_chip(
     can_preview: bool,
     upload: Option<UploadUi>,
     corner: Option<CornerRoom>,
+    item: Option<MediaItemA11y>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let file_id = doc.file_id;
@@ -42,18 +44,19 @@ pub(in crate::ui) fn thumbed_document_chip(
     let failed_now = !ready && !downloading_now && downloading.is_failed(file_id.0);
     let progress = file.and_then(|f| f.download_progress());
     let size = file.map(|f| f.display_size()).unwrap_or(0);
+    let size_label = format_bytes(size);
     let status = if let Some(upload) = upload {
         upload_status(upload.view)
     } else if downloading_now {
         let done = file.map(|f| f.local.downloaded_size()).unwrap_or(0);
         match (done > 0, size > 0) {
-            (true, true) => format!("{} of {}", format_bytes(done), format_bytes(size)),
+            (true, true) => format!("{} of {}", format_bytes(done), size_label),
             _ => tr(keys::Q_MISC_DOWNLOADING).to_string(),
         }
     } else if failed_now {
         tr(keys::Q_MISC_DOWNLOAD_FAILED).to_string()
     } else {
-        format_bytes(size)
+        size_label.clone()
     };
     let name = if doc.file_name.is_empty() {
         tr(keys::ATTACH_DOCUMENT).to_string()
@@ -120,7 +123,8 @@ pub(in crate::ui) fn thumbed_document_chip(
     // `msgDateImgBg`), and while it goes up.
     let upload_disc = upload.map(|upload| {
         let fill = gpui_kit::black().opacity(0.45);
-        row_disc(row_id, upload, fill, gpui_kit::white(), cx)
+        let context = document_upload_a11y_context(&name, &size_label, item.as_ref());
+        row_disc(row_id, upload, fill, gpui_kit::white(), context, cx)
     });
     let disc = (!ready && upload.is_none()).then(|| {
         let icon = if downloading_now {
@@ -151,16 +155,14 @@ pub(in crate::ui) fn thumbed_document_chip(
             })
             .child(Icon::new(icon).size(px(20.)).text_color(gpui_kit::white()))
     });
-    let open_label = if ready {
-        tr_with(keys::Q_MISC_OPEN_2, &[("name", &name.to_string())])
-    } else if downloading_now {
-        tr_with(
-            keys::Q_MISC_CANCEL_DOWNLOAD_OF,
-            &[("name", &name.to_string())],
-        )
-    } else {
-        tr_with(keys::Q_MISC_DOWNLOAD, &[("name", &name.to_string())])
-    };
+    let open_label = document_primary_a11y_label(
+        &name,
+        &size_label,
+        ready,
+        downloading_now,
+        failed_now,
+        item.as_ref(),
+    );
     let picture_box = div()
         .id(("doc-thumb", row_id))
         .debug_selector(move || format!("doc-thumb-{row_id}"))
@@ -173,15 +175,17 @@ pub(in crate::ui) fn thumbed_document_chip(
         .flex()
         .items_center()
         .justify_center()
-        .role(gpui_kit::Role::Button)
-        .aria_label(open_label)
-        .tab_index(0)
-        .cursor_pointer()
-        .pressable(cx.theme())
+        .when(upload.is_none(), |this| {
+            this.role(gpui_kit::Role::Button)
+                .aria_label(open_label)
+                .tab_index(0)
+                .cursor_pointer()
+                .pressable(cx.theme())
+                .on_click(cx.listener(move |this, _, _, cx| open(this, cx)))
+        })
         .children(picture)
         .children(disc)
-        .children(upload_disc)
-        .on_click(cx.listener(move |this, _, _, cx| open(this, cx)));
+        .children(upload_disc);
     let link_color = super::bubble_accent(outgoing, cx);
     // A style that shows picture files as rows has one control on them: the
     // disc on the picture, until the file is here.
@@ -229,7 +233,7 @@ pub(in crate::ui) fn thumbed_document_chip(
                                     .id(("doc-action", row_id))
                                     .debug_selector(move || format!("doc-action-{row_id}"))
                                     .role(gpui_kit::Role::Button)
-                                    .aria_label(link_label)
+                                    .aria_label(format!("{link_label}, {name}"))
                                     .tab_index(0)
                                     .cursor_pointer()
                                     .text_sm()
@@ -248,7 +252,7 @@ pub(in crate::ui) fn thumbed_document_chip(
                                     .id(("doc-quick-look", row_id))
                                     .debug_selector(move || format!("doc-quick-look-{row_id}"))
                                     .role(gpui_kit::Role::Button)
-                                    .aria_label(tr(keys::Q_OPS_QUICK_LOOK))
+                                    .aria_label(format!("{}, {name}", tr(keys::Q_OPS_QUICK_LOOK)))
                                     .tab_index(0)
                                     .cursor_pointer()
                                     .text_sm()

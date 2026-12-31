@@ -223,7 +223,6 @@ qll_misc_name
 qll_misc_new_channel
 qll_misc_new_group
 qll_misc_none
-qll_misc_open
 qll_misc_pause
 qll_misc_photo
 qll_misc_premium

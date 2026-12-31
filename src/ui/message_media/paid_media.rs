@@ -241,11 +241,16 @@ pub(in crate::ui) fn paid_album_card(
         .w(px(box_w as f32))
         .h(px(box_h as f32))
         .overflow_hidden();
+    let total = unlocked.len();
     for (index, (content, part)) in unlocked.iter().zip(&layout).enumerate() {
         let mut item = message.clone();
         item.content = content.clone();
         // Our own items going up: each shows its own file's progress.
         let upload = upload_ui(&item, session);
+        let item_a11y = quill::message_a11y::MediaItemA11y {
+            position: (total > 1).then_some((index + 1, total)),
+            caption: None,
+        };
         mosaic = mosaic.child(crate::ui::history::album_tile(
             &item,
             part,
@@ -255,6 +260,7 @@ pub(in crate::ui) fn paid_album_card(
             downloading,
             media_roots,
             index,
+            Some(item_a11y),
             None,
             // Bought items carry no spoiler.
             None,

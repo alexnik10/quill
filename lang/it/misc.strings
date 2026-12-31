@@ -336,12 +336,9 @@
 "qll_misc_off_keeps_quill_out_of" = "Se disattivato, Quill non compare nella barra delle applicazioni; l’icona nell’area di notifica lo apre.";
 "qll_misc_older_message_prepended_the_visible" = "Messaggio più vecchio aggiunto in cima — l’ancora visibile deve restare ferma.";
 "qll_misc_only_a_bot_can_ask" = "Solo un bot può chiedere il tuo numero";
-"qll_misc_open" = "Apri";
 "qll_misc_open_2" = "Apri {name}";
 "qll_misc_open_a_chat_to_jump" = "Apri una chat per andare a una data";
-"qll_misc_open_document" = "Apri il documento {name}";
 "qll_misc_open_gif" = "Apri GIF";
-"qll_misc_open_link_preview" = "Apri anteprima del link";
 "qll_misc_open_location_in_maps" = "Apri la posizione in Mappe";
 "qll_misc_open_map" = "🗺 Apri mappa";
 "qll_misc_open_photo" = "Apri foto";
@@ -446,7 +443,6 @@
 "qll_misc_restore_chat_windows" = "Ripristinare le finestre delle chat?";
 "qll_misc_resume" = "Riprendi";
 "qll_misc_retry" = "Riprova";
-"qll_misc_retry_download" = "Riprova il download";
 "qll_misc_reveal_spoiler" = "Mostra spoiler";
 "qll_misc_rotate" = "Ruota";
 "qll_misc_s_telegram_client_doesnt_support" = "Il client Telegram di {name} non supporta questa funzione. Deve prima installare un aggiornamento.";
