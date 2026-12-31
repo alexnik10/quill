@@ -651,9 +651,7 @@
 "qll_media_count_audio#other" = "{count} file audio";
 "qll_media_count_voice#one" = "{count} messaggio vocale";
 "qll_media_count_voice#other" = "{count} messaggi vocali";
-"qll_media_a11y_via_bot" = "tramite @{bot}";
 "qll_media_a11y_at_time" = "alle {time}";
-"qll_media_a11y_downloaded" = "Scaricato";
 "qll_media_a11y_views#one" = "{count} visualizzazione";
 "qll_media_a11y_views#other" = "{count} visualizzazioni";
 "qll_media_empty_media_title" = "Nessun media da mostrare";

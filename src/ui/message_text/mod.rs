@@ -752,25 +752,7 @@ fn quote_block(
     let key = (msg_key.0, msg_key.1, start as u64, is_caption);
     let expanded = revealed.quote_expanded(&key);
     let collapsible = quote_collapses(&quote_text);
-    let shown: Vec<TextRun> = if collapsible && !expanded {
-        // Truncate to the first QUOTE_COLLAPSE_LINES lines, keeping each
-        // run's own styling on the visible portion.
-        let mut remaining = collapsed_quote_len(&quote_text);
-        let mut shown = Vec::new();
-        for run in group {
-            if remaining == 0 {
-                break;
-            }
-            let shown_len = remaining.min(run.text.len());
-            remaining -= shown_len;
-            let mut shown_run = run.clone();
-            shown_run.text.truncate(shown_len);
-            shown.push(shown_run);
-        }
-        shown
-    } else {
-        group.to_vec()
-    };
+    let (shown, _) = quill::text::shown_quote_runs(group, key, revealed);
     // The quote has a fill of its own, and an ink that reads on it: its words,
     // links, code and selection all go by that.
     let ink = selection_ink::ink_on(bg_canvas().into());

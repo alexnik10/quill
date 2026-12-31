@@ -4,7 +4,14 @@
 //! the history draws the unveiled content instead of special-casing each
 //! surface.
 
+use crate::ids::{ChatId, MessageId};
 use crate::telegram::envelope::MessageContent;
+use crate::text::RunKey;
+
+/// The reveal key of a message's media spoiler (photo, video or GIF).
+pub fn media_key(chat_id: ChatId, message_id: MessageId) -> RunKey {
+    (chat_id.0, message_id.0 as u64, u64::MAX, false)
+}
 
 /// `content` is a photo, video or GIF sent behind a spoiler.
 pub fn has_media_spoiler(content: &MessageContent) -> bool {

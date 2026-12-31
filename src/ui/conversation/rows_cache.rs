@@ -40,6 +40,12 @@ pub(in crate::ui) struct HistoryRowsKey {
 }
 
 impl HistoryRowsKey {
+    /// Whether these rows come from the open chat's main history
+    /// (`main_rows_input`, the only list where `apply_chat_translation` runs).
+    pub(in crate::ui) fn is_main_history(&self) -> bool {
+        self.list == "session-history"
+    }
+
     /// Same rows as `other` except for the messages: changed in place,
     /// added or removed.
     fn differs_only_in_messages(&self, other: &Self) -> bool {

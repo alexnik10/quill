@@ -139,7 +139,7 @@ pub(super) fn is_channel(session: Option<&Session>, chat_id: ChatId) -> bool {
 /// message its replies (tdesktop `paintCommentsButton`). Inside the open
 /// thread itself the bar would only point back at the view. Here is which
 /// one, with what it counts.
-pub(super) fn reply_bar_kind<'a>(
+pub(in crate::ui) fn reply_bar_kind<'a>(
     message: &'a HistoryMessage,
     session: Option<&Session>,
 ) -> Option<(

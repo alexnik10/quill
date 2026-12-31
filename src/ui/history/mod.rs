@@ -765,6 +765,7 @@ pub(in crate::ui) use chip_copy::ChipCopies;
 use reaction_chip_row::album_reactions_owner;
 pub(in crate::ui) use reaction_chip_row::{ChipPlace, chip_box, message_reactions_row};
 pub(crate) use reaction_flight::ReactionFlight;
+pub(in crate::ui) use row_parts::reply_bar_kind;
 pub(in crate::ui) use star_reaction::{StarBurst, star_chip_glyph, star_on_picture, star_picture};
 
 pub(in crate::ui) use reaction_flight::{PressedCell, press_probe};

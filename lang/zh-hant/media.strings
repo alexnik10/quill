@@ -643,9 +643,7 @@
 "qll_media_count_files#other" = "{count} 個檔案";
 "qll_media_count_audio#other" = "{count} 個音訊檔案";
 "qll_media_count_voice#other" = "{count} 則語音訊息";
-"qll_media_a11y_via_bot" = "透過 @{bot}";
 "qll_media_a11y_at_time" = "在 {time}";
-"qll_media_a11y_downloaded" = "已下載";
 "qll_media_a11y_views#other" = "{count} 次觀看";
 "qll_media_empty_media_title" = "沒有媒體可以顯示";
 "qll_media_empty_photos_title" = "沒有照片可以顯示";

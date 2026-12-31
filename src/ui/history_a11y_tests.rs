@@ -1864,3 +1864,543 @@ fn tab_right_after_entering_the_history_reaches_the_row_s_control(cx: &mut TestA
         Some(last)
     );
 }
+
+#[gpui_kit::test]
+fn clicking_spoilers_and_collapsed_quote_invalidates_conversation_and_updates_a11y_labels(
+    cx: &mut TestAppContext,
+) {
+    use crate::ui::frame_clock::take_slice_renders;
+    use quill::ids::FileId;
+    use quill::lang::{keys, tr};
+    use quill::state::{HistoryMessage, SendState};
+    use quill::telegram::envelope::{MessageContent, PhotoContent, PhotoSizeView, TextContent};
+    use quill::text::{TextEntity, TextEntityKind};
+
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+
+    let chat = app
+        .read_with(vcx, |app, _| app.session().and_then(|s| s.open_chat_id()))
+        .expect("open chat");
+
+    let make_msg = |id: i64, content: MessageContent| HistoryMessage {
+        sender: None,
+        id: MessageId(id),
+        chat_id: chat,
+        is_outgoing: false,
+        date: 1_790_633_000,
+        content,
+        send: SendState::Delivered,
+        reply_to: None,
+        forward_info: None,
+        extras: Default::default(),
+        interaction_info: None,
+        is_pinned: false,
+        media_album_id: 0,
+        reply_markup: None,
+        self_destruct: None,
+        auto_delete: None,
+        author_signature: None,
+        ephemeral: None,
+    };
+
+    let spoiler_id = 99_001;
+    let photo_id = 99_002;
+    let quote_id = 99_003;
+
+    app.update(vcx, |app, cx| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        hist.messages.clear();
+        hist.messages.insert(
+            spoiler_id,
+            make_msg(
+                spoiler_id,
+                MessageContent::Text(TextContent {
+                    text: "SecretWord".into(),
+                    entities: vec![TextEntity {
+                        utf8_start: 0,
+                        utf8_end: "SecretWord".len(),
+                        kind: TextEntityKind::Spoiler,
+                    }],
+                    animated: None,
+                    link_preview: None,
+                    link_preview_options: None,
+                }),
+            ),
+        );
+        hist.messages.insert(
+            photo_id,
+            make_msg(
+                photo_id,
+                MessageContent::Photo(PhotoContent {
+                    caption: "PicCaption".into(),
+                    caption_entities: Vec::new(),
+                    show_caption_above_media: false,
+                    sizes: vec![PhotoSizeView {
+                        type_name: "m".into(),
+                        width: 240,
+                        height: 160,
+                        file_id: FileId(71),
+                    }],
+                    is_secret: false,
+                    has_spoiler: true,
+                    has_stickers: false,
+                    minithumbnail: None,
+                }),
+            ),
+        );
+        let quote_text = "qline1\nqline2\nqline3\nqline4";
+        hist.messages.insert(
+            quote_id,
+            make_msg(
+                quote_id,
+                MessageContent::Text(TextContent {
+                    text: quote_text.into(),
+                    entities: vec![TextEntity {
+                        utf8_start: 0,
+                        utf8_end: quote_text.len(),
+                        kind: TextEntityKind::ExpandableBlockQuote,
+                    }],
+                    animated: None,
+                    link_preview: None,
+                    link_preview_options: None,
+                }),
+            ),
+        );
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+
+    let find_item_label = |tree: &A11yTreeSnapshot, needle: &str| -> Option<String> {
+        tree.nodes
+            .iter()
+            .filter(|n| n.role == Role::ListItem)
+            .filter_map(|n| n.label.clone())
+            .find(|label| label.contains(needle))
+    };
+
+    let tree = draw_a11y_tree(vcx);
+    let spoiler_item =
+        find_item_label(&tree, tr(keys::MENU_FORMATTING_SPOILER)).expect("text spoiler ListItem");
+    assert!(!spoiler_item.contains("SecretWord"), "{spoiler_item:?}");
+    assert!(
+        tree.nodes.iter().any(|n| {
+            n.role == Role::Label && n.label.as_deref() == Some(tr(keys::MENU_FORMATTING_SPOILER))
+        }),
+        "msg-par-wrap Role::Label must mask hidden text spoiler"
+    );
+    assert!(
+        !tree.nodes.iter().any(|n| n.role == Role::Label
+            && n.label.as_deref().is_some_and(|l| l.contains("SecretWord"))),
+        "hidden spoiler text must not leak into any Role::Label"
+    );
+
+    let photo_item = find_item_label(&tree, "PicCaption").expect("spoiler photo ListItem");
+    assert!(
+        photo_item.contains(tr(keys::SR_MESSAGE_SPOILER)),
+        "{photo_item:?}"
+    );
+
+    let quote_item = find_item_label(&tree, "qline1").expect("collapsed quote ListItem");
+    assert!(
+        quote_item.contains(tr(keys::Q_MEDIA_A11Y_COLLAPSED)),
+        "{quote_item:?}"
+    );
+    assert!(!quote_item.contains("qline4"), "{quote_item:?}");
+    assert!(
+        tree.nodes.iter().any(|n| {
+            n.role == Role::Label
+                && n.label
+                    .as_deref()
+                    .is_some_and(|l| l.contains("qline1") && !l.contains("qline4"))
+        }),
+        "collapsed quote msg-par-wrap must truncate at 3 lines"
+    );
+
+    // 1. Click text spoiler -> invalidates SliceKind::Conversation and updates ListItem + Role::Label.
+    let spoiler_bounds = vcx
+        .debug_bounds("msg-par-99001-0-0")
+        .expect("text spoiler paragraph bounds");
+    let _ = take_slice_renders();
+    vcx.simulate_click(spoiler_bounds.center(), Modifiers::none());
+    frames(vcx);
+    let renders = take_slice_renders();
+    assert!(
+        renders.contains_key("conversation"),
+        "clicking text spoiler must invalidate Conversation slice: {renders:?}"
+    );
+    let tree = draw_a11y_tree(vcx);
+    let revealed_item =
+        find_item_label(&tree, "SecretWord").expect("revealed text spoiler ListItem");
+    assert!(
+        !revealed_item.contains(tr(keys::MENU_FORMATTING_SPOILER)),
+        "{revealed_item:?}"
+    );
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| n.role == Role::Label && n.label.as_deref() == Some("SecretWord")),
+        "revealed text spoiler must update msg-par-wrap Role::Label"
+    );
+
+    // 2. Click media spoiler -> invalidates SliceKind::Conversation and removes "Hidden media".
+    let media_spoiler_btn = tree
+        .nodes
+        .iter()
+        .find(|n| {
+            n.role == Role::Button && n.label.as_deref() == Some(tr(keys::Q_REST_REVEAL_SPOILER))
+        })
+        .and_then(|n| n.bounds)
+        .expect("media spoiler reveal button bounds");
+    let _ = take_slice_renders();
+    vcx.simulate_click(media_spoiler_btn.center(), Modifiers::none());
+    frames(vcx);
+    let renders = take_slice_renders();
+    assert!(
+        renders.contains_key("conversation"),
+        "clicking media spoiler must invalidate Conversation slice: {renders:?}"
+    );
+    let tree = draw_a11y_tree(vcx);
+    let revealed_photo = find_item_label(&tree, "PicCaption").expect("revealed photo ListItem");
+    assert!(
+        !revealed_photo.contains(tr(keys::SR_MESSAGE_SPOILER)),
+        "{revealed_photo:?}"
+    );
+
+    // 3. Click "Show more" on collapsed quote -> invalidates SliceKind::Conversation and expands ListItem + Role::Label.
+    let show_more_btn = tree
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::Button && n.label.as_deref() == Some(tr(keys::Q_MISC_SHOW_MORE)))
+        .and_then(|n| n.bounds)
+        .expect("Show more button bounds");
+    let _ = take_slice_renders();
+    vcx.simulate_click(show_more_btn.center(), Modifiers::none());
+    frames(vcx);
+    let renders = take_slice_renders();
+    assert!(
+        renders.contains_key("conversation"),
+        "clicking Show more must invalidate Conversation slice: {renders:?}"
+    );
+    let tree = draw_a11y_tree(vcx);
+    let expanded_quote = find_item_label(&tree, "qline4").expect("expanded quote ListItem");
+    assert!(
+        !expanded_quote.contains(tr(keys::Q_MEDIA_A11Y_COLLAPSED)),
+        "{expanded_quote:?}"
+    );
+    assert!(
+        tree.nodes
+            .iter()
+            .any(|n| n.role == Role::Label
+                && n.label.as_deref().is_some_and(|l| l.contains("qline4"))),
+        "expanded quote must update msg-par-wrap Role::Label"
+    );
+}
+
+#[gpui_kit::test]
+fn history_row_a11y_name_handles_channel_own_post_saved_messages_and_album_translation(
+    cx: &mut TestAppContext,
+) {
+    use quill::ids::FileId;
+    use quill::state::{HistoryMessage, SendState, Translation};
+    use quill::telegram::envelope::{
+        ChatKind, MessageContent, MessageForwardInfo, MessageOrigin, PhotoContent, PhotoSizeView,
+        TextContent,
+    };
+
+    let (app, mut vcx) = new_app(cx);
+    let vcx = &mut vcx;
+
+    let chat = app
+        .read_with(vcx, |app, _| app.session().and_then(|s| s.open_chat_id()))
+        .expect("open chat");
+
+    let photo_msg = |id: i64, caption: &str| HistoryMessage {
+        sender: None,
+        id: MessageId(id),
+        chat_id: chat,
+        is_outgoing: false,
+        date: 1_790_633_000,
+        content: MessageContent::Photo(PhotoContent {
+            caption: caption.into(),
+            caption_entities: Vec::new(),
+            show_caption_above_media: false,
+            sizes: vec![PhotoSizeView {
+                type_name: "m".into(),
+                width: 240,
+                height: 160,
+                file_id: FileId(71),
+            }],
+            is_secret: false,
+            has_spoiler: false,
+            has_stickers: false,
+            minithumbnail: None,
+        }),
+        send: SendState::Delivered,
+        reply_to: None,
+        forward_info: None,
+        extras: Default::default(),
+        interaction_info: None,
+        is_pinned: false,
+        media_album_id: 55_001,
+        reply_markup: None,
+        self_destruct: None,
+        auto_delete: None,
+        author_signature: None,
+        ephemeral: None,
+    };
+
+    // 1. 2-photo album with strictly 1 caption on the second item + chat translation.
+    app.update(vcx, |app, cx| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        hist.messages.clear();
+        hist.messages.insert(901, photo_msg(901, ""));
+        hist.messages.insert(902, photo_msg(902, "Bonjour"));
+        session.set_chat_translated_to(chat, Some("en"));
+        session.messages.translate.messages.insert(
+            (chat.0, 902, "en".to_string()),
+            Translation::Done {
+                text: "Hello".into(),
+                entities: Vec::new(),
+            },
+        );
+        session.messages.translate.revision = session.messages.translate.revision.wrapping_add(1);
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+
+    let album_translated = app.read_with(vcx, |app, _| {
+        let row = app
+            .history
+            .rows
+            .iter()
+            .find(|r| r.contains(MessageId(901)))
+            .expect("album row");
+        app.history_row_a11y_name(row)
+    });
+    assert!(
+        album_translated.contains("Translated\n2 photos, Hello"),
+        "expected Translated + translated single caption on album: {album_translated:?}"
+    );
+
+    // 2. Simultaneous AI summary + translation on that single captioned item -> AI summary wins.
+    app.update(vcx, |app, cx| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        session.messages.summaries.entries.insert(
+            quill::ids::ChatMessage::new(chat, MessageId(902)),
+            MessageSummary::Shown(SummaryText {
+                text: "Short summary".into(),
+                entities: Vec::new(),
+                language: Some("en".into()),
+            }),
+        );
+        session.messages.summaries.revision = session.messages.summaries.revision.wrapping_add(1);
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+
+    let album_summary = app.read_with(vcx, |app, _| {
+        let row = app
+            .history
+            .rows
+            .iter()
+            .find(|r| r.contains(MessageId(901)))
+            .expect("album row");
+        app.history_row_a11y_name(row)
+    });
+    assert!(
+        album_summary.contains("AI summary\n2 photos, Short summary"),
+        "AI summary must take precedence over Translated: {album_summary:?}"
+    );
+    assert!(!album_summary.contains("Translated"), "{album_summary:?}");
+
+    // 3. Saved Messages: lift forward origin without duplicate "Forwarded from" and omit "Me"/"Not seen".
+    app.update(vcx, |app, cx| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        session.my_user_id = Some(chat.0);
+        session.users.insert(
+            chat.0,
+            quill::telegram::envelope::ParsedUser {
+                id: chat.0,
+                first_name: "Self".into(),
+                ..Default::default()
+            },
+        );
+        if let Some(c) = session.chats.get_mut(&chat.0) {
+            c.kind = ChatKind::Private {
+                user_id: quill::ids::UserId(chat.0),
+            };
+        }
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        hist.messages.clear();
+        let make_saved = |id: i64, origin: MessageOrigin, text: &str| HistoryMessage {
+            sender: None,
+            id: MessageId(id),
+            chat_id: chat,
+            is_outgoing: true,
+            date: 1_790_633_000,
+            content: MessageContent::Text(TextContent::plain(text)),
+            send: SendState::Delivered,
+            reply_to: None,
+            forward_info: Some(MessageForwardInfo {
+                origin,
+                date: 1_790_600_000,
+                source: None,
+                psa_type: String::new(),
+            }),
+            extras: Default::default(),
+            interaction_info: None,
+            is_pinned: false,
+            media_album_id: 0,
+            reply_markup: None,
+            self_destruct: None,
+            auto_delete: None,
+            author_signature: None,
+            ephemeral: None,
+        };
+        hist.messages.insert(
+            910,
+            make_saved(
+                910,
+                MessageOrigin::HiddenUser {
+                    sender_name: "Grace".into(),
+                },
+                "Saved note",
+            ),
+        );
+        hist.messages.insert(
+            911,
+            make_saved(
+                911,
+                MessageOrigin::User {
+                    user_id: quill::ids::UserId(chat.0),
+                },
+                "Self forward",
+            ),
+        );
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+
+    let (saved_name, self_fwd_name) = app.read_with(vcx, |app, _| {
+        let find = |id| {
+            let row = app
+                .history
+                .rows
+                .iter()
+                .find(|r| r.contains(MessageId(id)))
+                .expect("saved row");
+            app.history_row_a11y_name(row)
+        };
+        (find(910), find(911))
+    });
+    assert!(
+        saved_name.starts_with("Grace\nSaved note\nSent"),
+        "Saved Messages should lift forward author without duplicate: {saved_name:?}"
+    );
+    assert!(!saved_name.contains("Forwarded from"), "{saved_name:?}");
+    assert!(!saved_name.contains("Not seen"), "{saved_name:?}");
+    assert!(
+        self_fwd_name.starts_with("Forwarded from Self\nSelf forward\nSent"),
+        "Saved Messages self-forward must not lift as sender: {self_fwd_name:?}"
+    );
+    assert!(!self_fwd_name.contains("Not seen"), "{self_fwd_name:?}");
+
+    // Inside a Saved Messages sublist, forward is not lifted and Not seen/Seen stays suppressed.
+    let sublist_name = app.update(vcx, |app, _| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        session.threads.saved.sublist = Some(quill::state::SavedSublistView {
+            topic_id: 5,
+            history: Default::default(),
+        });
+        let row = app
+            .history
+            .rows
+            .iter()
+            .find(|r| r.contains(MessageId(910)))
+            .expect("saved row");
+        let name = app.history_row_a11y_name(row);
+        app.demo_session
+            .as_mut()
+            .expect("demo session")
+            .threads
+            .saved
+            .sublist = None;
+        name
+    });
+    assert!(
+        sublist_name.starts_with("Forwarded from Grace\nSaved note\nSent"),
+        "Saved sublist must keep Forwarded from and suppress Not seen: {sublist_name:?}"
+    );
+    assert!(!sublist_name.contains("Not seen"), "{sublist_name:?}");
+    assert!(!sublist_name.contains("Seen"), "{sublist_name:?}");
+
+    // 4. Channel OwnPost::Incoming: chrome.outgoing == false, message.is_outgoing == true -> Sending at start, no channel title.
+    app.update(vcx, |app, cx| {
+        let style =
+            quill::style::Style::parse(b"format: 1;\nbase: floating;\nchannel_post.own: incoming;")
+                .expect("valid OwnPost::Incoming style")
+                .style;
+        app.appearance.style = Some(style);
+        let session = app.demo_session.as_mut().expect("demo session");
+        session.my_user_id = Some(1);
+        if let Some(c) = session.chats.get_mut(&chat.0) {
+            c.title = "News Channel".into();
+            c.kind = ChatKind::Supergroup {
+                supergroup_id: 42,
+                is_channel: true,
+            };
+        }
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        hist.messages.clear();
+        hist.messages.insert(
+            920,
+            HistoryMessage {
+                sender: Some(quill::telegram::envelope::MessageSender::Chat { chat_id: chat.0 }),
+                id: MessageId(920),
+                chat_id: chat,
+                is_outgoing: true,
+                date: 1_790_633_000,
+                content: MessageContent::Text(TextContent::plain("Breaking news")),
+                send: SendState::Unconfirmed,
+                reply_to: None,
+                forward_info: None,
+                extras: Default::default(),
+                interaction_info: None,
+                is_pinned: false,
+                media_album_id: 0,
+                reply_markup: None,
+                self_destruct: None,
+                auto_delete: None,
+                author_signature: None,
+                ephemeral: None,
+            },
+        );
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+
+    let (chrome_outgoing, channel_name) = app.read_with(vcx, |app, _| {
+        let row = app
+            .history
+            .rows
+            .iter()
+            .find(|r| r.contains(MessageId(920)))
+            .expect("channel row");
+        (row.chrome().outgoing, app.history_row_a11y_name(row))
+    });
+    assert!(
+        !chrome_outgoing,
+        "OwnPost::Incoming style must render admin channel post with chrome.outgoing == false"
+    );
+    assert!(
+        channel_name.starts_with("Sending\nBreaking news"),
+        "channel OwnPost::Incoming must still read Sending at start: {channel_name:?}"
+    );
+    assert!(
+        !channel_name.contains("News Channel"),
+        "channel posts must omit channel title: {channel_name:?}"
+    );
+}

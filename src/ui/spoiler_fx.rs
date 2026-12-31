@@ -525,7 +525,7 @@ fn live_text_particles(now: f32) -> impl Iterator<Item = &'static Particle> {
 }
 
 /// A spoiler key: (chat id, message id, run index, caption).
-pub(super) type RevealKey = (i64, u64, u64, bool);
+pub(super) type RevealKey = quill::text::RunKey;
 
 /// tdesktop `st::fadeWrapDuration`: a revealed spoiler fades its cover out.
 const REVEAL_FADE: f32 = 0.2;
@@ -556,13 +556,7 @@ pub(super) fn reveal_fade(key: RevealKey) -> Option<f32> {
     (t < 1.).then_some(1. - t)
 }
 
-/// The reveal key of a message's media spoiler (photo, video or GIF).
-pub(super) fn media_key(
-    chat_id: quill::ids::ChatId,
-    message_id: quill::ids::MessageId,
-) -> RevealKey {
-    (chat_id.0, message_id.0 as u64, u64::MAX, false)
-}
+pub(super) use quill::media_spoiler::media_key;
 
 /// A media spoiler's cover while it shows.
 #[derive(Clone, Copy, Debug, PartialEq)]

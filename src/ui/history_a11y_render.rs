@@ -7,9 +7,9 @@
 //!   "Unread messages" divider, with `.skip_tab_stops`, quiet LMB focus
 //!   anchoring, keyboard-only inset focus rings, and AccessKit actions.
 //! - Unified empty/error/loading `Role::List` placeholders.
-//! - Accessible row names (Stage 2 replaces `history_row_a11y_name` with
-//!   `MessageDoc`; Stage 3 attaches `Role::Document` inside
-//!   `wrap_history_row_a11y`).
+//! - Accessible row names (`history_row_a11y_name`, delegating directly to
+//!   `quill::message_a11y`). Stage 3 attaches `Role::Document` opt-in at text
+//!   and `RichMessage` mount points (never on the whole row wrapper).
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
@@ -21,11 +21,17 @@ use super::on_screen::ScreenEpoch;
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use quill::ids::{ChatId, MessageId};
+use quill::ids::{ChatId, FileId, MessageId, UserId};
 use quill::lang::{keys, tr_with};
-use quill::message_a11y::{MessageA11yContext, message_accessibility_name};
-use quill::state::{ReplyTargetView, message_time_hhmm};
-use quill::telegram::envelope::MessageContent;
+use quill::message_a11y::{
+    ChatA11yKind, ForwardA11y, MessageA11yContext, ReplyA11yView, TextTransform,
+    TranscriptA11yView, album_accessibility_name, message_accessibility_name, single_album_caption,
+};
+use quill::state::{
+    DownloadStatusView, ForwardLink, HistoryMessage, ReplyTargetView, Session, TranscriptFixStage,
+    TranscriptView, Translation, message_time_hhmm,
+};
+use quill::telegram::envelope::{ChatKind, ParsedFile};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -256,8 +262,9 @@ impl QuillApp {
     /// `.skip_tab_stops(...)` isolation, quiet LMB focus anchoring, keyboard
     /// focus ring, and AccessKit `Focus`/`ScrollIntoView` actions.
     ///
-    /// This is the Stage 3 seam where `Role::Document` synthetic children will
-    /// attach to the focused row.
+    /// `row_focused` is also passed to row content builders so Stage 3 can
+    /// mount opt-in `Role::Document` subtrees and inline synthetic children on
+    /// the focused row's text or article body (never on this row wrapper).
     pub(super) fn wrap_history_row_a11y(
         &self,
         ix: usize,
@@ -534,57 +541,200 @@ impl QuillApp {
         )
     }
 
-    /// The row's accessible name (tdesktop `MessageAccessibilityName`). An
-    /// album reads as its first item, the one carrying the caption.
+    /// The row's accessible name (`quill::message_a11y`): single messages read
+    /// directly from their effective content; multi-item albums aggregate media
+    /// counts, single caption, reactions, and reply counts across the group.
     ///
-    /// Called only when `self.a11y_tree_wanted(window)` is true; Stage 2 will
-    /// replace its body with `MessageDoc`.
+    /// Called only when `self.a11y_tree_wanted(window)` is true.
     pub(super) fn history_row_a11y_name(&self, row: &HistoryRow) -> String {
-        let message = match row {
-            HistoryRow::Single(inputs) => &inputs.message,
-            HistoryRow::Album { messages, .. } => {
-                let Some(message) = messages
-                    .iter()
-                    .find(|message| has_caption(&message.content))
-                    .or_else(|| messages.first())
-                else {
-                    return String::new();
-                };
-                message
-            }
+        let messages = row.messages();
+        let Some(first) = messages.first() else {
+            return String::new();
         };
         let chrome = row.chrome();
         let session = self.session();
-        let sender_name = (!message.is_outgoing)
-            .then(|| session.and_then(|s| s.sender_name_and_accent(message.sender).0))
+        let chat_kind = match session {
+            Some(s) if s.is_saved_messages(first.chat_id) => ChatA11yKind::SavedMessages,
+            Some(s)
+                if s.chats
+                    .get(&first.chat_id.0)
+                    .is_some_and(|chat| chat.is_channel()) =>
+            {
+                ChatA11yKind::Channel
+            }
+            _ => ChatA11yKind::DirectOrGroup,
+        };
+        let sender_name = (chat_kind == ChatA11yKind::DirectOrGroup && !first.is_outgoing)
+            .then(|| {
+                session
+                    .and_then(|s| s.sender_name_and_accent(first.sender).0)
+                    .or_else(|| {
+                        session
+                            .and_then(|s| s.chats.get(&first.chat_id.0))
+                            .filter(|chat| {
+                                matches!(
+                                    chat.kind,
+                                    ChatKind::Private { .. } | ChatKind::Secret { .. }
+                                )
+                            })
+                            .map(|chat| chat.title.clone())
+                    })
+            })
             .flatten();
-        let reply = chrome
-            .reply_header
+        let reply = chrome.reply_header.as_ref().map(|header| {
+            if header.story.is_some() {
+                ReplyA11yView::Story(header.name.clone().filter(|name| !name.is_empty()))
+            } else {
+                match header.state {
+                    ReplyTargetView::Ready => {
+                        ReplyA11yView::Message(header.name_line().filter(|name| !name.is_empty()))
+                    }
+                    ReplyTargetView::Deleted => ReplyA11yView::Deleted,
+                    ReplyTargetView::Loading => ReplyA11yView::Loading,
+                }
+            }
+        });
+        let lift_saved_forward = chat_kind == ChatA11yKind::SavedMessages
+            && session.is_some_and(|s| s.threads.saved.sublist.is_none());
+        let my_user_id = session.and_then(|s| s.my_user_id);
+        let forward = chrome.forward_header.as_ref().map(|header| {
+            let is_self = my_user_id.is_some_and(|me| header.link == ForwardLink::User(UserId(me)));
+            ForwardA11y {
+                name: if header.name.is_empty() {
+                    String::new()
+                } else {
+                    header.display_name()
+                },
+                imported: header.imported,
+                lift_as_sender: lift_saved_forward && !header.name.is_empty() && !is_self,
+            }
+        });
+        let is_main_history = self
+            .history
+            .rows_key
             .as_ref()
-            .filter(|header| header.state == ReplyTargetView::Ready)
-            .map(|header| (header.name.clone(), header.text.clone()));
+            .is_some_and(|key| key.is_main_history());
+        let text_transform = if messages.len() > 1 {
+            single_album_caption(messages)
+                .map(|(captioned, _, _)| {
+                    message_text_transform(captioned, is_main_history, session)
+                })
+                .unwrap_or(TextTransform::Original)
+        } else {
+            message_text_transform(first, is_main_history, session)
+        };
+        let transcript = if messages.len() == 1 {
+            message_transcript_a11y(first, session)
+        } else {
+            TranscriptA11yView::FromMessage
+        };
+        let reply_count = messages.iter().find_map(|message| {
+            let (kind, info) = super::history::reply_bar_kind(message, session)?;
+            (kind == super::threads::ReplyBarKind::Replies && info.reply_count > 0)
+                .then_some(info.reply_count)
+        });
         let context = MessageA11yContext {
+            chat_kind,
             sender_name,
             receipt: Some(chrome.receipt),
             via_bot: chrome.via_bot.clone(),
             reply,
-            forwarded_from: chrome
-                .forward_header
-                .as_ref()
-                .map(|header| header.name.clone()),
-            time: message_time_hhmm(message.date),
+            forward,
+            text_transform,
+            transcript,
+            time: message_time_hhmm(first.date),
+            reply_count,
         };
-        let file = |id| session.and_then(|s| s.file(id)).cloned();
-        message_accessibility_name(message, &context, &file)
+        let file_status = |id: FileId| -> (DownloadStatusView, Option<i64>) {
+            let Some(s) = session else {
+                return (DownloadStatusView::Idle, None);
+            };
+            let status = if super::message_media::file_is_ready(
+                id,
+                &s.media.files,
+                Some(&s.media.folder_saves),
+            ) {
+                DownloadStatusView::Done
+            } else {
+                s.media.downloads.status(id.0, &s.media.files)
+            };
+            let size = s
+                .file(id)
+                .map(ParsedFile::display_size)
+                .filter(|&size| size > 0);
+            (status, size)
+        };
+        if messages.len() > 1 {
+            album_accessibility_name(messages, &context, &self.message_ui.revealed, &file_status)
+        } else {
+            message_accessibility_name(first, &context, &self.message_ui.revealed, &file_status)
+        }
     }
 }
 
-fn has_caption(content: &MessageContent) -> bool {
-    match content {
-        MessageContent::Photo(photo) => !photo.caption.is_empty(),
-        MessageContent::Video(video) => !video.caption.is_empty(),
-        MessageContent::Document(doc) => !doc.caption.is_empty(),
-        MessageContent::Audio(audio) => !audio.caption.is_empty(),
-        _ => false,
+/// Active AI summary or chat translation for `message`, matching
+/// `apply_chat_translation` strictly on `main_rows_input`.
+fn message_text_transform(
+    message: &HistoryMessage,
+    is_main_history: bool,
+    session: Option<&Session>,
+) -> TextTransform {
+    if !is_main_history {
+        return TextTransform::Original;
     }
+    let Some(session) = session else {
+        return TextTransform::Original;
+    };
+    if session.shown_summary(message.chat_id, message.id).is_some() {
+        return TextTransform::AiSummary;
+    }
+    let Some(to) = session
+        .chat_translated_to(message.chat_id)
+        .filter(|_| session.chat_auto_translate(message.chat_id) || !message.is_outgoing)
+    else {
+        return TextTransform::Original;
+    };
+    match session.message_translation(message.chat_id, message.id, to) {
+        Some(Translation::Done { .. } | Translation::DoneRich(_)) => TextTransform::Translated,
+        _ => TextTransform::Original,
+    }
+}
+
+/// Transcript override for `message`: closed state or AI-cleaned view (never
+/// applied in secret chats, matching `transcription_row` in `audio.rs`).
+fn message_transcript_a11y(
+    message: &HistoryMessage,
+    session: Option<&Session>,
+) -> TranscriptA11yView {
+    let Some(session) = session else {
+        return TranscriptA11yView::FromMessage;
+    };
+    if session
+        .messages
+        .ai_compose
+        .transcript_closed(message.chat_id, message.id)
+    {
+        return TranscriptA11yView::Closed;
+    }
+    let is_secret = session
+        .chats
+        .get(&message.chat_id.0)
+        .is_some_and(|chat| matches!(chat.kind, ChatKind::Secret { .. }));
+    if !is_secret
+        && let Some(TranscriptFixStage::Fixed {
+            cleaned,
+            entities,
+            view: TranscriptView::Cleaned,
+            ..
+        }) = session
+            .messages
+            .ai_compose
+            .transcript_fix(message.chat_id, message.id)
+    {
+        return TranscriptA11yView::Cleaned {
+            text: cleaned.clone(),
+            entities: entities.clone(),
+        };
+    }
+    TranscriptA11yView::FromMessage
 }

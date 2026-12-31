@@ -147,24 +147,12 @@ pub(super) struct RichPart<'a> {
 }
 
 impl RichPart<'_> {
-    /// The first run index of this text; [`RUN_BITS`] leaves room for its runs.
+    /// The first run index of this text; [`quill::text::RICH_PART_RUN_BITS`]
+    /// leaves room for its runs.
     pub(super) fn first_run(self) -> usize {
-        #[cfg(target_pointer_width = "32")]
-        {
-            ((self.block + 1) << 22) | (self.part << RUN_BITS)
-        }
-        #[cfg(not(target_pointer_width = "32"))]
-        {
-            ((self.block + 1) << 40) | (self.part << RUN_BITS)
-        }
+        quill::text::rich_part_first_run(self.block, self.part)
     }
 }
-
-/// The low bits of a run index count runs within one text.
-#[cfg(target_pointer_width = "32")]
-pub(super) const RUN_BITS: u32 = 12;
-#[cfg(not(target_pointer_width = "32"))]
-pub(super) const RUN_BITS: u32 = 20;
 
 /// Lays out `text` with its runs numbered from `first_run`.
 #[allow(clippy::too_many_arguments)]
@@ -196,84 +184,77 @@ fn text_at(
         .min_w_0();
     // Paragraph = maximal stretch of inline runs; quotes and `pre` blocks
     // break the flow and render as their own blocks.
-    let mut index = 0;
-    while let Some(run) = runs.get(index) {
-        let start = index;
+    for block in quill::text::split_text_blocks(&runs) {
         let order = || {
             let piece = pieces.get();
             pieces.set(piece + 1);
             super::super::selectable_text::message_order(msg_key.1, piece, is_caption)
         };
-        if run.style.quote {
-            while runs.get(index).is_some_and(|run| run.style.quote) {
-                index += 1;
+        match block {
+            quill::text::TextBlock::BlockQuote(range) => {
+                let Some(group) = runs.get(range.clone()) else {
+                    continue;
+                };
+                column = column.child(quote_block(
+                    order(),
+                    block_breaks(&runs, range.end),
+                    group,
+                    first_run + range.start,
+                    msg_key,
+                    is_caption,
+                    fill_all,
+                    revealed,
+                    emoji_paths,
+                    layered,
+                    font,
+                    cx,
+                ));
             }
-            let Some(block) = runs.get(start..index) else {
-                break;
-            };
-            column = column.child(quote_block(
-                order(),
-                block_breaks(&runs, index),
-                block,
-                first_run + start,
-                msg_key,
-                is_caption,
-                fill_all,
-                revealed,
-                emoji_paths,
-                layered,
-                font,
-                cx,
-            ));
-            continue;
+            quill::text::TextBlock::CodeBlock(index) => {
+                let Some(run) = runs.get(index) else {
+                    continue;
+                };
+                column = column.child(paint_text_run(
+                    order(),
+                    block_breaks(&runs, index + 1),
+                    run,
+                    first_run + index,
+                    msg_key,
+                    is_caption,
+                    revealed,
+                    emoji_paths,
+                    layered,
+                    font,
+                    cx,
+                ));
+            }
+            quill::text::TextBlock::Paragraph(range) => {
+                let last = range.end == runs.len();
+                let Some(paragraph) = runs.get(range.clone()) else {
+                    continue;
+                };
+                let breaks = CopyBreaks {
+                    strip_leading: range.start > 0,
+                    strip_trailing: !last,
+                    after: 0,
+                };
+                column = column.child(inline_paragraph(
+                    order(),
+                    breaks,
+                    paragraph,
+                    first_run + range.start,
+                    msg_key,
+                    is_caption,
+                    fill_all,
+                    revealed,
+                    emoji_paths,
+                    layered,
+                    font,
+                    reserve.filter(|_| last),
+                    cx,
+                ));
+            }
         }
-        if run.style.pre {
-            column = column.child(paint_text_run(
-                order(),
-                block_breaks(&runs, index + 1),
-                run,
-                first_run + index,
-                msg_key,
-                is_caption,
-                revealed,
-                emoji_paths,
-                layered,
-                font,
-                cx,
-            ));
-            index += 1;
-            continue;
-        }
-        while runs
-            .get(index)
-            .is_some_and(|run| !run.style.quote && !run.style.pre)
-        {
-            index += 1;
-        }
-        let last = index == runs.len();
-        let Some(paragraph) = runs.get(start..index) else {
-            break;
-        };
-        let breaks = CopyBreaks {
-            strip_leading: start > 0,
-            strip_trailing: !last,
-            after: 0,
-        };
-        column = column.child(inline_paragraph(
-            order(),
-            breaks,
-            paragraph,
-            first_run + start,
-            msg_key,
-            is_caption,
-            fill_all,
-            revealed,
-            emoji_paths,
-            layered,
-            font,
-            reserve.filter(|_| last),
-            cx,
-        ));
     }
     if let Some(reserve) = reserve
         && runs
@@ -344,7 +325,8 @@ pub(super) fn inline_paragraph(
         emoji_paths,
         layered,
     );
-    let label = text.clone();
+    let label =
+        quill::text::plain_accessible_text(runs, first_index, msg_key, is_caption, revealed);
     // Right-to-left paragraphs align right in the bubble. A caption under a
     // photo is narrower than its bubble: when it holds right-to-left text it
     // spans the bubble, so each of its paragraphs (Hebrew and English mixed)
@@ -424,8 +406,9 @@ pub(super) fn inline_paragraph(
             msg_key.1, is_caption as u8
         ))
         .debug_selector(move || format!("msg-par-{}-{}-{first_index}", msg_key.1, is_caption as u8))
-        .role(Role::Label)
-        .aria_label(label)
+        .when(!label.trim().is_empty(), |el| {
+            el.role(Role::Label).aria_label(label)
+        })
         .min_w_0()
         .when(fill, |this| this.w_full())
         .when(rtl && !fill, |this| this.w_full().flex().justify_end())
