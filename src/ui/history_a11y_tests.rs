@@ -2624,9 +2624,24 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
         "link preview Role::Link must carry rich label: {links:?}"
     );
 
-    // Phase 1b: outgoing unplayed voice note, downloading audio track, view-once video note.
+    // Phase 1b: outgoing unplayed voice note (idle + playing), downloading audio track, view-once video note.
     app.update(vcx, |app, cx| {
         let session = app.demo_session.as_mut().expect("demo session");
+        let voice_path = crate::ui::demo::demo_media_allowlist()
+            .join("demo-voice.ogg")
+            .to_string_lossy()
+            .into_owned();
+        session.media.files.insert(ParsedFile {
+            id: FileId(5103),
+            size: 16 * 1024,
+            expected_size: 16 * 1024,
+            remote_unique_id: String::new(),
+            local: LocalFileState::Complete {
+                path: voice_path,
+                can_download: true,
+                downloaded_size: 16 * 1024,
+            },
+        });
         let hist = session.histories.get_mut(&chat.0).expect("chat history");
         hist.messages.clear();
         hist.messages.insert(
@@ -2711,6 +2726,28 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
         !buttons.iter().any(|l| l.contains("Play video message")),
         "view-once video note must not expose a Play button: {buttons:?}"
     );
+
+    // Playing an unplayed voice note must say Pause + duration and NEVER "Not played".
+    app.update(vcx, |app, cx| {
+        app.toggle_voice_playback(chat, MessageId(96_003), FileId(5103), false, 12.0, cx);
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+    let playing_tree = draw_a11y_tree(vcx);
+    let playing_buttons = collect_roles(&playing_tree, Role::Button);
+    assert!(
+        playing_buttons.iter().any(|l| l == "Pause, 00:12"),
+        "playing voice note must expose Pause + duration without Not played: {playing_buttons:?}"
+    );
+    assert!(
+        !playing_buttons.iter().any(|l| l.contains("Not played")),
+        "playing voice note must not say Not played: {playing_buttons:?}"
+    );
+    app.update(vcx, |app, cx| {
+        app.stop_voice_playback();
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
 
     // Phase 2: 2-photo album with a covered spoiler on tile 1 and spoiler-tagged sole caption on tile 2.
     app.update(vcx, |app, cx| {
@@ -2803,6 +2840,84 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
             .any(|n| n.role == Role::Button && n.label.as_deref() == Some("Photo 1 of 2")),
         "revealed album tile must expose Photo 1 of 2 button"
     );
+
+    // Phase 3: non-uploading Video and Animation must have zero nested buttons while keeping both GIF actions accessible.
+    app.update(vcx, |app, cx| {
+        use quill::telegram::envelope::{AnimationContent, Thumb, VideoContent};
+
+        let session = app.demo_session.as_mut().expect("demo session");
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        hist.messages.clear();
+        hist.messages.insert(
+            96_201,
+            make_msg(
+                96_201,
+                false,
+                0,
+                MessageContent::Video(VideoContent {
+                    duration: 14,
+                    width: 320,
+                    height: 180,
+                    file_name: "clip.mp4".into(),
+                    mime_type: "video/mp4".into(),
+                    caption: String::new(),
+                    caption_entities: Vec::new(),
+                    show_caption_above_media: false,
+                    has_spoiler: false,
+                    is_secret: false,
+                    start_timestamp: 0,
+                    supports_streaming: true,
+                    has_stickers: false,
+                    file_id: FileId(5201),
+                    thumb: Thumb::None,
+                    minithumbnail: None,
+                    alternatives: Vec::new(),
+                }),
+            ),
+        );
+        hist.messages.insert(
+            96_202,
+            make_msg(
+                96_202,
+                false,
+                0,
+                MessageContent::Animation(AnimationContent {
+                    caption: String::new(),
+                    caption_entities: Vec::new(),
+                    show_caption_above_media: false,
+                    file_id: FileId(5202),
+                    file_name: "loop.mp4".into(),
+                    mime_type: "video/mp4".into(),
+                    duration: 3,
+                    width: 240,
+                    height: 180,
+                    minithumbnail: None,
+                    thumb: Thumb::None,
+                    has_spoiler: false,
+                    is_secret: false,
+                }),
+            ),
+        );
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+
+    let tree = draw_a11y_tree(vcx);
+    let list_id = find_history_list(&tree).id;
+    assert_no_nested_buttons(&tree, list_id);
+    let buttons = collect_roles(&tree, Role::Button);
+    assert!(
+        buttons.iter().any(|l| l == "Open video"),
+        "non-uploading video must expose Open video button: {buttons:?}"
+    );
+    assert!(
+        buttons.iter().any(|l| l == "Open GIF"),
+        "non-uploading GIF visual must expose Open GIF button: {buttons:?}"
+    );
+    assert!(
+        buttons.iter().any(|l| l == "Play"),
+        "non-uploading GIF sibling disc must expose Play button: {buttons:?}"
+    );
 }
 
 #[gpui_kit::test]
@@ -2858,6 +2973,18 @@ fn section_2_3_uploading_media_has_no_nested_buttons_and_contextual_row_disc(
     assert!(
         buttons
             .iter()
+            .any(|l| l == "Cancel Upload, Video 1 of 2, 03:07"),
+        "uploading 2-video album tile 1 must carry contextual Cancel Upload: {buttons:?}"
+    );
+    assert!(
+        buttons
+            .iter()
+            .any(|l| l == "Cancel Upload, Video 2 of 2, 03:07"),
+        "uploading 2-video album tile 2 must carry contextual Cancel Upload: {buttons:?}"
+    );
+    assert!(
+        buttons
+            .iter()
             .any(|l| l == "Cancel Upload, Quarterly report.pdf, 12.0 MB, 1 of 2"),
         "uploading file-album row_disc must carry name, size, and position: {buttons:?}"
     );
@@ -2896,13 +3023,72 @@ fn section_2_3_uploading_media_has_no_nested_buttons_and_contextual_row_disc(
         .filter_map(|n| n.label.clone())
         .collect();
     assert!(
+        buttons.iter().any(|l| l == "Cancel Upload, Video"),
+        "uploading single video must carry contextual Cancel Upload: {buttons:?}"
+    );
+    assert!(
+        !buttons.iter().any(|l| l == "Open video"),
+        "uploading single video must not expose Open video button: {buttons:?}"
+    );
+    assert!(
         buttons
             .iter()
             .any(|l| l == "Cancel Upload, cover.pdf, 12.0 MB"),
         "uploading thumbed document row_disc must carry name and size: {buttons:?}"
     );
     assert!(
+        !buttons.iter().any(|l| l == "Download, cover.pdf"),
+        "uploading thumbed document must not expose Download button: {buttons:?}"
+    );
+    assert!(
+        buttons.iter().any(|l| l == "Cancel Upload, Video message"),
+        "uploading video note must carry contextual Cancel Upload: {buttons:?}"
+    );
+    assert!(
         !buttons.iter().any(|l| l.contains("Play video message")),
         "uploading video note must not expose Play video message button: {buttons:?}"
+    );
+
+    // Batch 3: uploading photo and uploading picture_file suppress Open buttons and label Cancel Upload.
+    let photo_file = uploading_file(9730, UPLOAD_SIZE / 2);
+    let pending_photo = format!(
+        r#"{{"@type":"updateNewMessage","message":{{"id":9730,"chat_id":11,"is_outgoing":true,"date":1790640000,"sending_state":{{"@type":"messageSendingStatePending","sending_id":1}},"content":{{"@type":"messagePhoto","photo":{{"@type":"photo","has_stickers":false,"minithumbnail":null,"sizes":[{{"@type":"photoSize","type":"m","photo":{photo_file},"width":320,"height":240,"progressive_sizes":[]}}]}},"caption":{{"@type":"formattedText","text":"","entities":[]}},"show_caption_above_media":false,"has_spoiler":false,"is_secret":false}}}}}}"#
+    );
+    let pic_file = uploading_file(9731, UPLOAD_SIZE / 3);
+    let pic_thumb = crate::ui::demo::demo_file_json(
+        9732,
+        &crate::ui::demo::demo_media_allowlist()
+            .join("demo-gif-still-wide.jpg")
+            .to_string_lossy(),
+        true,
+    );
+    let pending_picture_file = format!(
+        r#"{{"@type":"updateNewMessage","message":{{"id":9731,"chat_id":11,"is_outgoing":true,"date":1790640000,"sending_state":{{"@type":"messageSendingStatePending","sending_id":1}},"content":{{"@type":"messageDocument","document":{{"@type":"document","file_name":"diagram.png","mime_type":"image/png","minithumbnail":null,"thumbnail":{{"@type":"thumbnail","format":{{"@type":"thumbnailFormatJpeg"}},"width":320,"height":180,"file":{pic_thumb}}},"document":{pic_file}}},"caption":{{"@type":"formattedText","text":"","entities":[]}}}}}}}}"#
+    );
+    apply_batch(&app, vcx, vec![pending_photo, pending_picture_file]);
+    let tree = draw_a11y_tree(vcx);
+    let list_id = find_history_list(&tree).id;
+    assert_no_nested_buttons(&tree, list_id);
+    let buttons: Vec<String> = subtree_ids(&tree, list_id)
+        .into_iter()
+        .filter_map(|id| find_node(&tree, id))
+        .filter(|n| n.role == Role::Button)
+        .filter_map(|n| n.label.clone())
+        .collect();
+    assert!(
+        buttons.iter().any(|l| l == "Cancel Upload, Photo"),
+        "uploading photo must carry contextual Cancel Upload: {buttons:?}"
+    );
+    assert!(
+        !buttons.iter().any(|l| l == "Open photo"),
+        "uploading photo must not expose Open photo button: {buttons:?}"
+    );
+    assert!(
+        buttons.iter().any(|l| l == "Cancel Upload, diagram.png"),
+        "uploading picture_file must carry file name on Cancel Upload: {buttons:?}"
+    );
+    assert!(
+        !buttons.iter().any(|l| l.starts_with("Open ")),
+        "uploading photo/picture_file must not expose Open buttons: {buttons:?}"
     );
 }

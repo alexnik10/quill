@@ -504,7 +504,11 @@ pub(in crate::ui) fn voice_note_row(
             downloading_now.then(|| download_fraction(file_id, files)),
         )
     };
-    let label = voice_play_a11y_label(action_label, note.duration, !note.is_listened);
+    let label = voice_play_a11y_label(
+        action_label,
+        note.duration,
+        !seek.is_playing && !note.is_listened,
+    );
     let row_key = message_id.0 as u64;
     // Telegram Desktop: an unplayed incoming note shows its whole
     // waveform in the active color; otherwise the played part does.

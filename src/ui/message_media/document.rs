@@ -507,6 +507,7 @@ mod tests {
 
     #[test]
     fn document_a11y_labels_cover_all_states_size_and_album_item() {
+        quill::lang::isolate_thread();
         let item = MediaItemA11y {
             position: Some((2, 3)),
             caption: Some("Q4 notes".into()),

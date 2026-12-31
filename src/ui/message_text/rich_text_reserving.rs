@@ -53,18 +53,14 @@ pub(in crate::ui) fn fact_check_text(
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let pieces = Cell::new(super::super::selectable_text::FACT_CHECK_PIECE);
-    let part = RichPart {
-        pieces: &pieces,
-        block: 0,
-        part: 0,
-    };
+    let (first_run, is_caption) = quill::text::fact_check_run_scope();
     text_at(
         &pieces,
-        part.first_run(),
+        first_run,
         text,
         entities,
         msg_key,
-        true,
+        is_caption,
         false,
         revealed,
         font,

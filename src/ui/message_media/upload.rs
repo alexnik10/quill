@@ -130,8 +130,18 @@ fn picture_ring(key: u64, upload: UploadUi, ring: bool, glyph: Option<Icon>) -> 
 
 /// The 48 px disc over a picture: a button, or plain progress once there is
 /// nothing left to press.
-fn picture_disc(key: u64, upload: UploadUi, cx: &mut Context<QuillApp>) -> AnyElement {
-    let (icon, ring, label) = upload_disc_face(upload);
+fn picture_disc(
+    key: u64,
+    upload: UploadUi,
+    context: SharedString,
+    cx: &mut Context<QuillApp>,
+) -> AnyElement {
+    let (icon, ring, action_label) = upload_disc_face(upload);
+    let label: SharedString = if context.is_empty() {
+        action_label.into()
+    } else {
+        format!("{action_label}, {context}").into()
+    };
     let glyph = icon.map(|icon| Icon::new(icon).size(px(16.)).text_color(gpui_kit::white()));
     let disc = div()
         .id(("upload-disc", key))
@@ -169,6 +179,7 @@ pub(in crate::ui) fn upload_layer(
     upload: UploadUi,
     // The tile's height, where it may be too short for the sizes.
     height: Option<Pixels>,
+    context: impl Into<SharedString>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let roomy = height.is_none_or(|height| height >= px(STATUS_MIN_HEIGHT));
@@ -182,7 +193,7 @@ pub(in crate::ui) fn upload_layer(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(picture_disc(key, upload, cx)),
+                .child(picture_disc(key, upload, context.into(), cx)),
         )
         .when(roomy, |this| {
             this.child(
@@ -207,6 +218,7 @@ pub(in crate::ui) fn with_upload(
     key: u64,
     media: AnyElement,
     upload: Option<UploadUi>,
+    context: impl Into<SharedString>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let Some(upload) = upload else {
@@ -215,7 +227,7 @@ pub(in crate::ui) fn with_upload(
     div()
         .relative()
         .child(media)
-        .child(upload_layer(key, upload, None, cx))
+        .child(upload_layer(key, upload, None, context, cx))
         .into_any_element()
 }
 

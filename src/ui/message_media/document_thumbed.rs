@@ -188,8 +188,8 @@ pub(in crate::ui) fn thumbed_document_chip(
         .children(upload_disc);
     let link_color = super::bubble_accent(outgoing, cx);
     // A style that shows picture files as rows has one control on them: the
-    // disc on the picture, until the file is here.
-    let link_shown = ready || !file_look::look().picture_row;
+    // disc on the picture, until the file is here. Uploads keep only `row_disc`.
+    let link_shown = upload.is_none() && (ready || !file_look::look().picture_row);
     let (min_width, max_width) = crate::ui::history::bubble_width::file_row_bounds(room);
     file_look::topped(file_look::gapped(div(), THUMB_SKIP))
         .id(("doc-chip", row_id))

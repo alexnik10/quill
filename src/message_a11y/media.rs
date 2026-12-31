@@ -20,6 +20,56 @@ fn download_status_label(status: DownloadStatusView) -> Option<&'static str> {
     }
 }
 
+#[derive(Default)]
+struct AttachmentSpec<'a> {
+    kind: &'a str,
+    view_once: bool,
+    spoiler: bool,
+    not_played: bool,
+    song: Option<(&'a str, &'a str)>,
+    name: Option<&'a str>,
+    duration: i32,
+}
+
+fn format_attachment(
+    file_id: FileId,
+    spec: AttachmentSpec<'_>,
+    file_status: &dyn Fn(FileId) -> (DownloadStatusView, Option<i64>),
+) -> Vec<String> {
+    let mut out = vec![spec.kind.to_string()];
+    if spec.view_once {
+        out.push(tr(keys::Q_MEDIA_VIEW_ONCE).to_string());
+    }
+    if spec.spoiler {
+        out.push(tr(keys::SR_MESSAGE_SPOILER).to_string());
+    }
+    let (status, size) = file_status(file_id);
+    if let Some(label) = download_status_label(status) {
+        out.push(label.to_string());
+    }
+    if spec.not_played {
+        out.push(tr(keys::SR_MESSAGE_NOT_PLAYED).to_string());
+    }
+    if let Some((performer, title)) = spec.song {
+        out.extend(
+            [performer, title]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .map(str::to_string),
+        );
+    }
+    if let Some(name) = spec.name.filter(|name| !name.is_empty()) {
+        out.push(name.to_string());
+    }
+    if spec.duration > 0 {
+        out.push(format_duration_text(i64::from(spec.duration)));
+    }
+    if let Some(size) = size.filter(|&size| size > 0) {
+        out.push(format_size_text(size));
+    }
+    out
+}
+
 /// The media header line parts and the formatted body/caption lines.
 pub(super) fn content_parts(
     message: &HistoryMessage,
@@ -40,49 +90,6 @@ pub(super) fn content_parts(
         }
     };
 
-    #[allow(clippy::too_many_arguments)]
-    let attachment = |kind: &str,
-                      view_once: bool,
-                      spoiler: bool,
-                      file_id: FileId,
-                      not_played: bool,
-                      song: Option<(&str, &str)>,
-                      name: Option<&str>,
-                      duration: i32| {
-        let mut out = vec![kind.to_string()];
-        if view_once {
-            out.push(tr(keys::Q_MEDIA_VIEW_ONCE).to_string());
-        }
-        if spoiler {
-            out.push(tr(keys::SR_MESSAGE_SPOILER).to_string());
-        }
-        let (status, size) = file_status(file_id);
-        if let Some(label) = download_status_label(status) {
-            out.push(label.to_string());
-        }
-        if not_played {
-            out.push(tr(keys::SR_MESSAGE_NOT_PLAYED).to_string());
-        }
-        if let Some((performer, title)) = song {
-            out.extend(
-                [performer, title]
-                    .into_iter()
-                    .filter(|part| !part.is_empty())
-                    .map(str::to_string),
-            );
-        }
-        if let Some(name) = name.filter(|name| !name.is_empty()) {
-            out.push(name.to_string());
-        }
-        if duration > 0 {
-            out.push(format_duration_text(i64::from(duration)));
-        }
-        if let Some(size) = size.filter(|&size| size > 0) {
-            out.push(format_size_text(size));
-        }
-        out
-    };
-
     let body = match content {
         MessageContent::Text(msg_text) => text::format_formatted_text(
             &msg_text.text,
@@ -94,67 +101,73 @@ pub(super) fn content_parts(
         ),
         MessageContent::RichMessage(rich) => text::format_rich_message(rich, msg_key, revealed),
         MessageContent::VoiceNote(note) => {
-            parts = attachment(
-                tr(keys::IN_DLG_AUDIO),
-                false,
-                false,
+            parts = format_attachment(
                 note.file_id,
-                !note.is_listened,
-                None,
-                None,
-                note.duration,
+                AttachmentSpec {
+                    kind: tr(keys::IN_DLG_AUDIO),
+                    not_played: !note.is_listened,
+                    duration: note.duration,
+                    ..Default::default()
+                },
+                file_status,
             );
             format_caption(&note.caption, &note.caption_entities)
         }
         MessageContent::VideoNote(note) => {
-            parts = attachment(
-                tr(keys::IN_DLG_VIDEO_MESSAGE),
-                note.is_secret,
-                false,
+            parts = format_attachment(
                 note.file_id,
-                !note.is_viewed,
-                None,
-                None,
-                note.duration,
+                AttachmentSpec {
+                    kind: tr(keys::IN_DLG_VIDEO_MESSAGE),
+                    view_once: note.is_secret,
+                    not_played: !note.is_viewed,
+                    duration: note.duration,
+                    ..Default::default()
+                },
+                file_status,
             );
             Vec::new()
         }
         MessageContent::Audio(audio) => {
-            parts = attachment(
-                tr(keys::IN_DLG_AUDIO_FILE),
-                false,
-                false,
+            parts = format_attachment(
                 audio.file_id,
-                false,
-                Some((&audio.performer, &audio.title)),
-                None,
-                audio.duration,
+                AttachmentSpec {
+                    kind: tr(keys::IN_DLG_AUDIO_FILE),
+                    song: Some((&audio.performer, &audio.title)),
+                    name: audio.title.is_empty().then_some(audio.file_name.as_str()),
+                    duration: audio.duration,
+                    ..Default::default()
+                },
+                file_status,
             );
             format_caption(&audio.caption, &audio.caption_entities)
         }
         MessageContent::Video(video) => {
-            parts = attachment(
-                tr(keys::IN_DLG_VIDEO),
-                video.is_secret,
-                media_spoiler_covered(video.has_spoiler),
+            parts = format_attachment(
                 video.file_id,
-                false,
-                None,
-                Some(&video.file_name),
-                video.duration,
+                AttachmentSpec {
+                    kind: tr(keys::IN_DLG_VIDEO),
+                    view_once: video.is_secret,
+                    spoiler: media_spoiler_covered(video.has_spoiler),
+                    name: Some(&video.file_name),
+                    duration: video.duration,
+                    ..Default::default()
+                },
+                file_status,
             );
             format_caption(&video.caption, &video.caption_entities)
         }
         MessageContent::Animation(animation) => {
-            parts = attachment(
-                tr(keys::Q_MEDIA_GIF),
-                animation.is_secret,
-                media_spoiler_covered(animation.has_spoiler),
+            parts = format_attachment(
                 animation.file_id,
-                false,
-                None,
-                Some(&animation.file_name),
-                animation.duration,
+                AttachmentSpec {
+                    kind: tr(keys::Q_MEDIA_GIF),
+                    view_once: animation.is_secret,
+                    spoiler: media_spoiler_covered(animation.has_spoiler),
+                    name: Some(&animation.file_name),
+                    duration: animation.duration,
+                    ..Default::default()
+                },
+                file_status,
             );
             format_caption(&animation.caption, &animation.caption_entities)
         }
@@ -174,15 +187,14 @@ pub(super) fn content_parts(
             Vec::new()
         }
         MessageContent::Document(doc) => {
-            parts = attachment(
-                tr(keys::IN_DLG_FILE),
-                false,
-                false,
+            parts = format_attachment(
                 doc.file_id,
-                false,
-                None,
-                Some(&doc.file_name),
-                0,
+                AttachmentSpec {
+                    kind: tr(keys::IN_DLG_FILE),
+                    name: Some(&doc.file_name),
+                    ..Default::default()
+                },
+                file_status,
             );
             format_caption(&doc.caption, &doc.caption_entities)
         }
@@ -273,11 +285,7 @@ pub(super) fn content_parts(
         }
         MessageContent::Widget(widget) => {
             parts.push(tr(keys::IN_DLG_WIDGET).to_string());
-            if widget.caption.is_empty() {
-                Vec::new()
-            } else {
-                vec![widget.caption.clone()]
-            }
+            format_caption(&widget.caption, &widget.caption_entities)
         }
         MessageContent::Game(game) => {
             if !game.title.is_empty() {
@@ -359,24 +367,24 @@ pub fn media_spoiler_a11y_label(content: &MessageContent, item: Option<&MediaIte
     )
 }
 
+fn single_line_field(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Accessible label for a [`LinkPreview`] card (`Role::Link`):
 /// `Link preview: {SiteName}, {Title}, {Description}, {button_label}` (empty
 /// parts omitted; falls back to `display_url` / `url`, or plain `Link preview`).
 pub fn link_preview_a11y_label(preview: &LinkPreview, now: i64) -> String {
     let mut parts: Vec<String> = Vec::new();
-    let site = preview.site_name.replace('\n', " ");
-    let site = site.trim();
-    if !site.is_empty() {
-        parts.push(site.to_string());
-    }
-    let title = preview.title.replace('\n', " ");
-    let title = title.trim();
-    if !title.is_empty() {
-        parts.push(title.to_string());
-    }
-    let description = preview.description.trim();
-    if !description.is_empty() {
-        parts.push(description.to_string());
+    for field in [&preview.site_name, &preview.title, &preview.description] {
+        let single = single_line_field(field);
+        if !single.is_empty() {
+            parts.push(single);
+        }
     }
     if parts.is_empty() {
         let display = if preview.display_url.trim().is_empty() {

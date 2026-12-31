@@ -590,7 +590,9 @@ pub use formatted::{
     InlineSegment, TextBlock, inline_segments, is_attached_punctuation, is_hidden_spoiler,
     needs_space_before_marker, plain_accessible_text, shown_quote_runs, split_text_blocks,
 };
-pub use revealed::{REVEALED_MAX, RICH_PART_RUN_BITS, Revealed, RunKey, rich_part_first_run};
+pub use revealed::{
+    REVEALED_MAX, RICH_PART_RUN_BITS, Revealed, RunKey, fact_check_run_scope, rich_part_first_run,
+};
 
 #[cfg(test)]
 mod tests;

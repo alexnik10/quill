@@ -85,13 +85,13 @@ pub enum TranscriptA11yView {
 }
 
 /// What the accessible name needs beyond the message(s), resolved by the caller.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct MessageA11yContext {
     pub chat_kind: ChatA11yKind,
     /// Incoming sender name (Direct / Group only).
     pub sender_name: Option<String>,
     /// Outgoing read receipt state (`DirectOrGroup` only).
-    pub receipt: Option<OutboxReceiptView>,
+    pub receipt: OutboxReceiptView,
     /// Inline bot username, with or without leading `@`.
     pub via_bot: Option<String>,
     /// Short reply header.
@@ -107,6 +107,23 @@ pub struct MessageA11yContext {
     /// Group thread reply count (`ReplyBarKind::Replies`, `> 0`; omitted for
     /// channel comments and inside an open thread).
     pub reply_count: Option<i32>,
+}
+
+impl Default for MessageA11yContext {
+    fn default() -> Self {
+        Self {
+            chat_kind: ChatA11yKind::default(),
+            sender_name: None,
+            receipt: OutboxReceiptView::None,
+            via_bot: None,
+            reply: None,
+            forward: None,
+            text_transform: TextTransform::default(),
+            transcript: TranscriptA11yView::default(),
+            time: None,
+            reply_count: None,
+        }
+    }
 }
 
 /// Per-item album metadata carried into interactive media controls (`Tab`).
@@ -180,6 +197,35 @@ fn album_item_caption(message: &HistoryMessage) -> Option<(&str, &[TextEntity])>
     (!caption.is_empty()).then_some((caption, entities))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutboxDeliveryView {
+    Delivered,
+    Sending,
+    Failed,
+}
+
+fn message_delivery(message: &HistoryMessage) -> OutboxDeliveryView {
+    if !message.is_outgoing {
+        OutboxDeliveryView::Delivered
+    } else if message.failed() {
+        OutboxDeliveryView::Failed
+    } else if message.pending() {
+        OutboxDeliveryView::Sending
+    } else {
+        OutboxDeliveryView::Delivered
+    }
+}
+
+fn album_delivery(messages: &[HistoryMessage]) -> OutboxDeliveryView {
+    if messages.iter().any(|m| m.is_outgoing && m.failed()) {
+        OutboxDeliveryView::Failed
+    } else if messages.iter().any(|m| m.is_outgoing && m.pending()) {
+        OutboxDeliveryView::Sending
+    } else {
+        OutboxDeliveryView::Delivered
+    }
+}
+
 /// Accessible name for a single message row.
 ///
 /// `file_status` returns `(DownloadStatusView, size_in_bytes)` for any
@@ -194,13 +240,16 @@ pub fn message_accessibility_name(
     if let Some(text) = service_text(content) {
         return text;
     }
+    let delivery = message_delivery(message);
     let mut lines: Vec<String> = Vec::new();
-    push_start_lines(message, context, &mut lines);
+    push_start_lines(message, delivery, context, &mut lines);
     push_header_lines(context, &mut lines);
-    push_transform_line(context.text_transform, &mut lines);
 
     let msg_key = (message.chat_id.0, message.id.0 as u64);
     let (media_parts, body_lines) = media::content_parts(message, content, revealed, file_status);
+    if !body_lines.is_empty() {
+        push_transform_line(context.text_transform, &mut lines);
+    }
     if !media_parts.is_empty() {
         lines.push(media_parts.join(", "));
     }
@@ -208,15 +257,11 @@ pub fn message_accessibility_name(
         lines.push(transcript);
     }
     lines.extend(body_lines);
-    if let Some(check) = &message.extras.fact_check
-        && !check.text.is_empty()
-    {
-        lines.push(check.text.clone());
-    }
+    push_fact_check_lines(message, revealed, &mut lines);
     if message.is_pinned {
         lines.push(tr(keys::SR_CHAT_PINNED).to_string());
     }
-    if let Some(status) = status_line(message, message.extras.edit_date > 0, context) {
+    if let Some(status) = status_line(message, delivery, message.extras.edit_date > 0, context) {
         lines.push(status);
     }
     if let Some(reactions) = reactions_line(message) {
@@ -240,8 +285,9 @@ pub fn album_accessibility_name(
     if messages.len() == 1 {
         return message_accessibility_name(first, context, revealed, file_status);
     }
+    let delivery = album_delivery(messages);
     let mut lines: Vec<String> = Vec::new();
-    push_start_lines(first, context, &mut lines);
+    push_start_lines(first, delivery, context, &mut lines);
     push_header_lines(context, &mut lines);
 
     let single_caption = single_album_caption(messages);
@@ -274,20 +320,20 @@ pub fn album_accessibility_name(
         }
     }
 
-    if let Some(check) = messages.iter().find_map(|message| {
+    if let Some(checked) = messages.iter().find(|message| {
         message
             .extras
             .fact_check
             .as_ref()
-            .filter(|check| !check.text.is_empty())
+            .is_some_and(|check| !check.text.is_empty())
     }) {
-        lines.push(check.text.clone());
+        push_fact_check_lines(checked, revealed, &mut lines);
     }
     if messages.iter().any(|message| message.is_pinned) {
         lines.push(tr(keys::SR_CHAT_PINNED).to_string());
     }
     let edited = messages.iter().any(|message| message.extras.edit_date > 0);
-    if let Some(status) = status_line(first, edited, context) {
+    if let Some(status) = status_line(first, delivery, edited, context) {
         lines.push(status);
     }
     if let Some(owner) = album_reactions_owner(messages)
@@ -296,6 +342,29 @@ pub fn album_accessibility_name(
         lines.push(reactions);
     }
     lines.join("\n")
+}
+
+fn push_fact_check_lines(message: &HistoryMessage, revealed: &Revealed, lines: &mut Vec<String>) {
+    let Some(check) = &message.extras.fact_check else {
+        return;
+    };
+    if check.text.is_empty() {
+        return;
+    }
+    let (first_run, is_caption) = crate::text::fact_check_run_scope();
+    let msg_key = (message.chat_id.0, message.id.0 as u64);
+    let formatted = text::format_formatted_text(
+        &check.text,
+        &check.entities,
+        first_run,
+        msg_key,
+        is_caption,
+        revealed,
+    );
+    if !formatted.is_empty() {
+        lines.push(tr(keys::Q_MEDIA_FACT_CHECK).to_string());
+        lines.extend(formatted);
+    }
 }
 
 fn album_summary(messages: &[HistoryMessage]) -> String {
@@ -328,18 +397,21 @@ fn album_summary(messages: &[HistoryMessage]) -> String {
 /// Block 1: `[Failed | Sending]` `[Not seen]` `[Sender / lifted Saved origin]`.
 fn push_start_lines(
     message: &HistoryMessage,
+    delivery: OutboxDeliveryView,
     context: &MessageA11yContext,
     lines: &mut Vec<String>,
 ) {
     if message.is_outgoing {
-        if message.failed() {
-            lines.push(tr(keys::SR_CHAT_FAILED).to_string());
-        } else if message.pending() {
-            lines.push(tr(keys::SR_CHAT_SENDING).to_string());
-        } else if context.chat_kind == ChatA11yKind::DirectOrGroup
-            && context.receipt != Some(OutboxReceiptView::Read)
-        {
-            lines.push(tr(keys::SR_MESSAGE_NOT_SEEN).to_string());
+        match delivery {
+            OutboxDeliveryView::Failed => lines.push(tr(keys::SR_CHAT_FAILED).to_string()),
+            OutboxDeliveryView::Sending => lines.push(tr(keys::SR_CHAT_SENDING).to_string()),
+            OutboxDeliveryView::Delivered => {
+                if context.chat_kind == ChatA11yKind::DirectOrGroup
+                    && context.receipt == OutboxReceiptView::Sent
+                {
+                    lines.push(tr(keys::SR_MESSAGE_NOT_SEEN).to_string());
+                }
+            }
         }
     }
     match context.chat_kind {
@@ -448,11 +520,12 @@ fn service_text(content: &MessageContent) -> Option<String> {
 /// `[N Views]` `[author_signature]` `[N replies]`.
 fn status_line(
     message: &HistoryMessage,
+    delivery: OutboxDeliveryView,
     edited: bool,
     context: &MessageA11yContext,
 ) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
-    let in_flight_or_failed = message.is_outgoing && (message.failed() || message.pending());
+    let in_flight_or_failed = delivery != OutboxDeliveryView::Delivered;
     if !in_flight_or_failed {
         parts.push(
             if message.is_outgoing {
@@ -472,7 +545,7 @@ fn status_line(
     if message.is_outgoing
         && !in_flight_or_failed
         && context.chat_kind == ChatA11yKind::DirectOrGroup
-        && context.receipt == Some(OutboxReceiptView::Read)
+        && context.receipt == OutboxReceiptView::Read
     {
         parts.push(tr(keys::SR_MESSAGE_SEEN).to_string());
     }

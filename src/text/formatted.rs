@@ -130,13 +130,25 @@ pub fn inline_segments(
 ) -> Vec<InlineSegment> {
     let mut segments: Vec<InlineSegment> = Vec::new();
     let mut active_link: Option<&LinkTarget> = None;
+    // Drop a trailing whitespace-only `Link` sliver left behind when a `TextUrl`
+    // with non-whitespace label text was split by a hidden spoiler (e.g.
+    // `[ ||secret||](url)`), while keeping genuinely whitespace-only links like
+    // `[   ](url)` intact so they still fall back to `url`.
+    let flush_link = |segments: &mut Vec<InlineSegment>, active: &mut Option<&LinkTarget>| {
+        if let Some(LinkTarget::Url { label, .. }) = active.take()
+            && label.as_deref().is_some_and(|l| !l.trim().is_empty())
+            && matches!(segments.last(), Some(InlineSegment::Link { text, .. }) if text.trim().is_empty())
+        {
+            segments.pop();
+        }
+    };
     for (offset, run) in runs.iter().enumerate() {
         if run.text.is_empty() {
             continue;
         }
         let run_index = first_index.saturating_add(offset);
         if is_hidden_spoiler(run, run_index, msg_key, is_caption, revealed) {
-            active_link = None;
+            flush_link(&mut segments, &mut active_link);
             if segments.last() != Some(&InlineSegment::HiddenSpoiler) {
                 segments.push(InlineSegment::HiddenSpoiler);
             }
@@ -148,6 +160,7 @@ pub fn inline_segments(
             {
                 text.push_str(&run.text);
             } else {
+                flush_link(&mut segments, &mut active_link);
                 active_link = Some(link);
                 segments.push(InlineSegment::Link {
                     url: url.clone(),
@@ -156,13 +169,14 @@ pub fn inline_segments(
             }
             continue;
         }
-        active_link = None;
+        flush_link(&mut segments, &mut active_link);
         if let Some(InlineSegment::Text(text)) = segments.last_mut() {
             text.push_str(&run.text);
         } else {
             segments.push(InlineSegment::Text(run.text.clone()));
         }
     }
+    flush_link(&mut segments, &mut active_link);
     segments
 }
 
@@ -196,27 +210,30 @@ pub fn plain_accessible_text(
     let spoiler = tr(keys::MENU_FORMATTING_SPOILER);
     let mut out = String::new();
     let mut prev_was_spoiler = false;
-    for segment in inline_segments(runs, first_index, msg_key, is_caption, revealed) {
-        match segment {
-            InlineSegment::Text(text) | InlineSegment::Link { text, .. } => {
-                if prev_was_spoiler
-                    && let Some(first) = text.chars().next()
-                    && !first.is_whitespace()
-                    && !is_attached_punctuation(first)
-                {
-                    out.push(' ');
-                }
-                out.push_str(&text);
-                prev_was_spoiler = false;
-            }
-            InlineSegment::HiddenSpoiler => {
+    for (offset, run) in runs.iter().enumerate() {
+        if run.text.is_empty() {
+            continue;
+        }
+        let run_index = first_index.saturating_add(offset);
+        if is_hidden_spoiler(run, run_index, msg_key, is_caption, revealed) {
+            if !prev_was_spoiler {
                 if needs_space_before_marker(&out) {
                     out.push(' ');
                 }
                 out.push_str(spoiler);
                 prev_was_spoiler = true;
             }
+            continue;
         }
+        if prev_was_spoiler
+            && let Some(first) = run.text.chars().next()
+            && !first.is_whitespace()
+            && !is_attached_punctuation(first)
+        {
+            out.push(' ');
+        }
+        out.push_str(&run.text);
+        prev_was_spoiler = false;
     }
     out
 }
@@ -268,6 +285,7 @@ mod tests {
 
     #[test]
     fn link_with_nested_hidden_spoiler_does_not_leak_secret() {
+        crate::lang::isolate_thread();
         let text = "click secret";
         let runs = styled_runs(
             text,
@@ -343,6 +361,7 @@ mod tests {
 
     #[test]
     fn adjacent_hidden_spoiler_runs_collapse_and_preserve_custom_emoji_fallback() {
+        crate::lang::isolate_thread();
         let text = "Hi 🔥 secret1secret2!";
         let emoji_start = "Hi ".len();
         let emoji_end = emoji_start + "🔥".len();

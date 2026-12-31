@@ -25,6 +25,7 @@ pub(in crate::ui) fn picture_file_attachment(
     corners: MediaCorners,
     // The GIF looping in the row (`gif_clip`), for an `image/gif` file.
     gif: Option<crate::ui::gif_clip::GifPlay>,
+    upload: Option<UploadUi>,
     cx: &mut Context<QuillApp>,
 ) -> AnyElement {
     let file_id = doc.file_id;
@@ -111,7 +112,8 @@ pub(in crate::ui) fn picture_file_attachment(
         }
         None => still,
     };
-    let disc = full_path.is_none().then(|| {
+    let uploading = upload.is_some();
+    let disc = (full_path.is_none() && !uploading).then(|| {
         let state = if downloading_now {
             MediaDisc::Progress(download_fraction(file_id, files))
         } else {
@@ -126,7 +128,8 @@ pub(in crate::ui) fn picture_file_attachment(
             .debug_selector(move || format!("picture-file-disc-{}", message_id.0))
             .child(media_disc(("picture-file-disc", row_id), state))
     });
-    div()
+    let upload_context = name.clone();
+    let card = div()
         .id(("picture-file", row_id))
         .debug_selector(move || format!("picture-file-{}", message_id.0))
         .relative()
@@ -135,24 +138,24 @@ pub(in crate::ui) fn picture_file_attachment(
         .h(frame_h)
         .map(|this| corners.round(this))
         .bg(fill_muted())
-        .role(gpui_kit::Role::Button)
-        .aria_label(tr_with(
-            keys::Q_REST_OPEN_PICTURE_FILE,
-            &[("name", &name.to_string())],
-        ))
-        .tab_index(0)
-        .cursor_pointer()
+        .when(!uploading, |this| {
+            this.role(gpui_kit::Role::Button)
+                .aria_label(tr_with(keys::Q_REST_OPEN_PICTURE_FILE, &[("name", &name)]))
+                .tab_index(0)
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.open_file_viewer(chat_id, message_id, cx) {
+                        this.request_media_download(file_id, None, cx);
+                    }
+                }))
+        })
         .children(preview)
         .children(picture)
         .children(disc)
         .child(file_pill(format, hdr))
         .child(name_badge(name, status, frame_w))
-        .on_click(cx.listener(move |this, _, _, cx| {
-            if !this.open_file_viewer(chat_id, message_id, cx) {
-                this.request_media_download(file_id, None, cx);
-            }
-        }))
-        .into_any_element()
+        .into_any_element();
+    with_upload(row_id, card, upload, upload_context, cx)
 }
 
 /// The top-left pill that tells a picture file from a photo: a file glyph,

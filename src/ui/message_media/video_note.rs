@@ -194,7 +194,9 @@ pub(in crate::ui) fn video_note_attachment(
                             .child(media_disc(("video-note-disc", row_id), disc)),
                     )
                 })
-                .children(upload.map(|upload| upload_layer(row_id, upload, None, cx)))
+                .children(upload.map(|upload| {
+                    upload_layer(row_id, upload, None, tr(keys::IN_DLG_VIDEO_MESSAGE), cx)
+                }))
                 .when(!layered, |this| {
                     this.child(
                         note_duration_badge(duration, unseen)

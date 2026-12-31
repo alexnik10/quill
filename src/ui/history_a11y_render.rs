@@ -609,19 +609,19 @@ impl QuillApp {
                 lift_as_sender: lift_saved_forward && !header.name.is_empty() && !is_self,
             }
         });
-        let is_main_history = self
+        let shows_translations = self
             .history
             .rows_key
             .as_ref()
-            .is_some_and(|key| key.is_main_history());
+            .is_some_and(|key| key.shows_translations());
         let text_transform = if messages.len() > 1 {
             single_album_caption(messages)
                 .map(|(captioned, _, _)| {
-                    message_text_transform(captioned, is_main_history, session)
+                    message_text_transform(captioned, shows_translations, session)
                 })
                 .unwrap_or(TextTransform::Original)
         } else {
-            message_text_transform(first, is_main_history, session)
+            message_text_transform(first, shows_translations, session)
         };
         let transcript = if messages.len() == 1 {
             message_transcript_a11y(first, session)
@@ -636,7 +636,7 @@ impl QuillApp {
         let context = MessageA11yContext {
             chat_kind,
             sender_name,
-            receipt: Some(chrome.receipt),
+            receipt: chrome.receipt,
             via_bot: chrome.via_bot.clone(),
             reply,
             forward,
@@ -673,13 +673,13 @@ impl QuillApp {
 }
 
 /// Active AI summary or chat translation for `message`, matching
-/// `apply_chat_translation` strictly on `main_rows_input`.
+/// `apply_chat_translation` when `shows_translations` is set on the rows cache.
 fn message_text_transform(
     message: &HistoryMessage,
-    is_main_history: bool,
+    shows_translations: bool,
     session: Option<&Session>,
 ) -> TextTransform {
-    if !is_main_history {
+    if !shows_translations {
         return TextTransform::Original;
     }
     let Some(session) = session else {

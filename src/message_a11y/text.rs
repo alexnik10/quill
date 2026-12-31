@@ -130,7 +130,12 @@ fn format_inline_runs(
                 let core = rest.trim_end();
                 let trail = rest.get(core.len()..).unwrap_or_default();
                 if !core.is_empty() && !lead.is_empty() {
-                    out.push_str(lead);
+                    if lead.contains('\n')
+                        || (!out.is_empty()
+                            && !out.chars().next_back().is_some_and(char::is_whitespace))
+                    {
+                        out.push_str(lead);
+                    }
                 } else if needs_space_before_marker(&out) {
                     out.push(' ');
                 }

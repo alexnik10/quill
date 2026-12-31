@@ -13,7 +13,9 @@ use crate::telegram::envelope::{
     PhotoContent, PhotoSizeView, ReactionType, RichMessageContent, SpeechRecognition, TextContent,
     Thumb, VideoContent, VideoNoteContent, VoiceNoteContent,
 };
-use crate::text::{Revealed, TextEntity, TextEntityKind, rich_part_first_run};
+use crate::text::{
+    Revealed, TextEntity, TextEntityKind, fact_check_run_scope, rich_part_first_run,
+};
 
 fn text_content(
     text: &str,
@@ -30,6 +32,7 @@ fn text_content(
 }
 
 fn message(content: MessageContent, outgoing: bool) -> HistoryMessage {
+    crate::lang::isolate_thread();
     HistoryMessage {
         sender: None,
         id: MessageId(10),
@@ -174,7 +177,7 @@ fn an_incoming_text_reads_sender_headers_text_status_and_reactions() {
 fn via_bot_normalizes_missing_at_sign_and_works_without_sender_name() {
     let msg = message(MessageContent::Text(TextContent::plain("Hi")), true);
     let context = MessageA11yContext {
-        receipt: Some(OutboxReceiptView::Read),
+        receipt: OutboxReceiptView::Read,
         via_bot: Some("wiki".into()),
         ..Default::default()
     };
@@ -188,7 +191,7 @@ fn via_bot_normalizes_missing_at_sign_and_works_without_sender_name() {
 fn outgoing_messages_omit_me_and_place_status_in_stage2_positions() {
     let mut msg = message(MessageContent::Text(TextContent::plain("Hi")), true);
     let mut context = MessageA11yContext {
-        receipt: Some(OutboxReceiptView::Read),
+        receipt: OutboxReceiptView::Read,
         time: Some("14:05".into()),
         ..Default::default()
     };
@@ -199,7 +202,7 @@ fn outgoing_messages_omit_me_and_place_status_in_stage2_positions() {
     );
 
     // Delivered + unread: Not seen at start, Sent at end.
-    context.receipt = Some(OutboxReceiptView::Sent);
+    context.receipt = OutboxReceiptView::Sent;
     assert_eq!(
         message_accessibility_name(&msg, &context, &Revealed::default(), &idle_files),
         "Not seen\nHi\nSent at 14:05"
@@ -233,7 +236,7 @@ fn channel_posts_omit_channel_name_and_seen_while_keeping_own_sending_status() {
     let context = MessageA11yContext {
         chat_kind: ChatA11yKind::Channel,
         sender_name: Some("Channel Title".into()),
-        receipt: Some(OutboxReceiptView::Sent),
+        receipt: OutboxReceiptView::Sent,
         time: Some("09:00".into()),
         ..Default::default()
     };
@@ -277,7 +280,7 @@ fn saved_messages_lifts_origin_without_duplicate_and_preserves_sending_and_impor
     msg.send = SendState::Unconfirmed;
     let context = MessageA11yContext {
         chat_kind: ChatA11yKind::SavedMessages,
-        receipt: Some(OutboxReceiptView::Sent),
+        receipt: OutboxReceiptView::Sent,
         forward: Some(ForwardA11y {
             name: "Tech Channel (Alice)".into(),
             imported: true,
@@ -666,7 +669,7 @@ fn voice_and_video_notes_report_not_played_both_directions_and_transcripts() {
     // Outgoing unplayed voice note STILL reads "Not played".
     let mut out_voice = message(MessageContent::VoiceNote(voice), true);
     let ctx = MessageA11yContext {
-        receipt: Some(OutboxReceiptView::Read),
+        receipt: OutboxReceiptView::Read,
         ..Default::default()
     };
     assert_eq!(
@@ -1016,7 +1019,7 @@ fn ephemeral_content_fact_check_empty_forward_and_service_message_are_handled() 
     };
     assert_eq!(
         message_accessibility_name(&msg, &ctx, &Revealed::default(), &idle_files),
-        "Forwarded message\nEphemeral body\nIndependent note\nReceived"
+        "Forwarded message\nEphemeral body\nFact Check\nIndependent note\nReceived"
     );
 
     let imported_ctx = MessageA11yContext {
@@ -1082,6 +1085,8 @@ fn album_multiline_and_whitespace_only_single_captions_format_cleanly() {
 fn link_preview_a11y_label_formats_full_partial_button_and_fallbacks() {
     use crate::telegram::envelope::{LinkPreview, LinkPreviewKind};
 
+    crate::lang::isolate_thread();
+
     let empty = || LinkPreview {
         url: String::new(),
         display_url: String::new(),
@@ -1103,7 +1108,7 @@ fn link_preview_a11y_label_formats_full_partial_button_and_fallbacks() {
         display_url: "t.me/quill".into(),
         site_name: "Telegram\nChannel".into(),
         title: "Quill\nNews".into(),
-        description: "Fast native client".into(),
+        description: "Fast\r\nnative\nclient".into(),
         view_button: Some("View channel"),
         ..empty()
     };
@@ -1160,6 +1165,8 @@ fn link_preview_a11y_label_formats_full_partial_button_and_fallbacks() {
 
 #[test]
 fn album_tile_and_media_spoiler_labels_format_position_duration_and_caption() {
+    crate::lang::isolate_thread();
+
     let photo = MessageContent::Photo(photo_content("", false, false));
     let video = MessageContent::Video(VideoContent {
         duration: 7,
@@ -1225,5 +1232,285 @@ fn album_tile_and_media_spoiler_labels_format_position_duration_and_caption() {
     assert_eq!(
         media_spoiler_a11y_label(&video, Some(&item_2)),
         "Reveal spoiler, Video 2 of 3, 00:07, Summer clip"
+    );
+}
+
+#[test]
+fn fact_check_entities_and_widget_caption_entities_format_and_share_reveal_keys() {
+    use crate::telegram::envelope::{FactCheck, WidgetContent};
+
+    let mut msg = message(MessageContent::Text(TextContent::plain("Claim")), false);
+    msg.extras.fact_check = Some(FactCheck {
+        text: "See source secret".into(),
+        entities: vec![
+            entity(
+                4,
+                10,
+                TextEntityKind::TextUrl {
+                    url: "https://fact.example".into(),
+                },
+            ),
+            entity(11, 17, TextEntityKind::Spoiler),
+        ],
+        country_code: "US".into(),
+    });
+    let mut revealed = Revealed::default();
+    let hidden =
+        message_accessibility_name(&msg, &MessageA11yContext::default(), &revealed, &idle_files);
+    assert_eq!(
+        hidden,
+        "Claim\nFact Check\nSee Link source Spoiler\nReceived"
+    );
+    assert!(!hidden.contains("secret"));
+
+    // Reveal using the exact shared scope used by rich_text_reserving::fact_check_text.
+    let (first_run, is_caption) = fact_check_run_scope();
+    let runs = crate::text::styled_runs(
+        msg.extras
+            .fact_check
+            .as_ref()
+            .map(|c| c.text.as_str())
+            .unwrap_or(""),
+        msg.extras
+            .fact_check
+            .as_ref()
+            .map(|c| c.entities.as_slice())
+            .unwrap_or(&[]),
+    );
+    let spoiler_run_index = runs
+        .iter()
+        .position(|r| r.style.spoiler)
+        .map(|i| first_run + i)
+        .unwrap_or(0);
+    revealed.reveal_spoiler((
+        msg.chat_id.0,
+        msg.id.0 as u64,
+        spoiler_run_index as u64,
+        is_caption,
+    ));
+    assert_eq!(
+        message_accessibility_name(&msg, &MessageA11yContext::default(), &revealed, &idle_files),
+        "Claim\nFact Check\nSee Link source secret\nReceived"
+    );
+
+    // Album attaches fact_check from the carrying item with the same formatting.
+    let mut p1 = message(
+        MessageContent::Photo(photo_content("", false, false)),
+        false,
+    );
+    let mut p2 = message(
+        MessageContent::Photo(photo_content("", false, false)),
+        false,
+    );
+    p2.id = MessageId(21);
+    p2.extras.fact_check = Some(FactCheck::plain("Album check", "US"));
+    p1.id = MessageId(20);
+    assert_eq!(
+        album_accessibility_name(
+            &[p1, p2],
+            &MessageA11yContext::default(),
+            &Revealed::default(),
+            &done_files,
+        ),
+        "2 photos\nFact Check\nAlbum check\nReceived"
+    );
+
+    // Widget captions run through formatted text formatting (links + spoilers).
+    let widget = message(
+        MessageContent::Widget(WidgetContent {
+            width: 300,
+            height: 200,
+            html: String::new(),
+            public_data: String::new(),
+            chat_data: String::new(),
+            widget_id: 0,
+            caption: "Tap here secret".into(),
+            caption_entities: vec![
+                entity(
+                    4,
+                    8,
+                    TextEntityKind::TextUrl {
+                        url: "https://widget.example".into(),
+                    },
+                ),
+                entity(9, 15, TextEntityKind::Spoiler),
+            ],
+            show_caption_above_media: false,
+            can_send_background_queries: false,
+            can_send_queries: false,
+            is_copy: false,
+        }),
+        false,
+    );
+    let spoken_widget = message_accessibility_name(
+        &widget,
+        &MessageA11yContext::default(),
+        &Revealed::default(),
+        &idle_files,
+    );
+    assert_eq!(spoken_widget, "Widget\nTap Link here Spoiler\nReceived");
+    assert!(!spoken_widget.contains("secret"));
+}
+
+#[test]
+fn link_whitespace_slivers_next_to_spoilers_do_not_leak_url_or_double_space() {
+    let text_with = |text: &str, entities: Vec<TextEntity>| {
+        message(
+            MessageContent::Text(TextContent {
+                text: text.into(),
+                entities,
+                animated: None,
+                link_preview: None,
+                link_preview_options: None,
+            }),
+            false,
+        )
+    };
+
+    // Leading whitespace inside TextUrl before hidden spoiler must not emit Link/URL.
+    let leading = text_with(
+        " secret",
+        vec![
+            entity(
+                0,
+                7,
+                TextEntityKind::TextUrl {
+                    url: "https://secret.example".into(),
+                },
+            ),
+            entity(1, 7, TextEntityKind::Spoiler),
+        ],
+    );
+    let spoken_leading = message_accessibility_name(
+        &leading,
+        &MessageA11yContext::default(),
+        &Revealed::default(),
+        &idle_files,
+    );
+    assert_eq!(spoken_leading, "Spoiler\nReceived");
+    assert!(!spoken_leading.contains("https://secret.example"));
+    assert!(!spoken_leading.contains("Link"));
+
+    // Trailing whitespace inside TextUrl after hidden spoiler must not emit Link/URL.
+    let trailing = text_with(
+        "secret ",
+        vec![
+            entity(
+                0,
+                7,
+                TextEntityKind::TextUrl {
+                    url: "https://secret.example".into(),
+                },
+            ),
+            entity(0, 6, TextEntityKind::Spoiler),
+        ],
+    );
+    let spoken_trailing = message_accessibility_name(
+        &trailing,
+        &MessageA11yContext::default(),
+        &Revealed::default(),
+        &idle_files,
+    );
+    assert_eq!(spoken_trailing, "Spoiler\nReceived");
+    assert!(!spoken_trailing.contains("https://secret.example"));
+    assert!(!spoken_trailing.contains("Link"));
+
+    // Genuinely whitespace-only TextUrl still falls back to its URL.
+    let ws_only = text_with(
+        "   ",
+        vec![entity(
+            0,
+            3,
+            TextEntityKind::TextUrl {
+                url: "https://example.com".into(),
+            },
+        )],
+    );
+    assert_eq!(
+        message_accessibility_name(
+            &ws_only,
+            &MessageA11yContext::default(),
+            &Revealed::default(),
+            &idle_files,
+        ),
+        "Link https://example.com\nReceived"
+    );
+
+    // Leading space inside a link following a trailing space must not emit a double space.
+    let spaced = text_with(
+        "See  click",
+        vec![entity(
+            4,
+            10,
+            TextEntityKind::TextUrl {
+                url: "https://example.com".into(),
+            },
+        )],
+    );
+    let spoken_spaced = message_accessibility_name(
+        &spaced,
+        &MessageA11yContext::default(),
+        &Revealed::default(),
+        &idle_files,
+    );
+    assert_eq!(spoken_spaced, "See Link click\nReceived");
+    assert!(!spoken_spaced.contains("  "));
+}
+
+#[test]
+fn untagged_audio_falls_back_to_file_name_and_empty_body_skips_transform() {
+    let audio = message(
+        MessageContent::Audio(AudioContent {
+            duration: 90,
+            title: String::new(),
+            performer: String::new(),
+            file_name: "track.mp3".into(),
+            mime_type: "audio/mpeg".into(),
+            caption: String::new(),
+            caption_entities: Vec::new(),
+            album_cover_minithumbnail: None,
+            album_cover_thumbnail: None,
+            external_album_covers: Vec::new(),
+            file_id: FileId(7),
+            size: 0,
+        }),
+        false,
+    );
+    assert_eq!(
+        message_accessibility_name(
+            &audio,
+            &MessageA11yContext::default(),
+            &Revealed::default(),
+            &done_files,
+        ),
+        "Audio file, track.mp3, 01:30\nReceived"
+    );
+
+    let empty = message(MessageContent::Text(TextContent::plain("   ")), false);
+    let ctx = MessageA11yContext {
+        text_transform: TextTransform::Translated,
+        ..Default::default()
+    };
+    assert_eq!(
+        message_accessibility_name(&empty, &ctx, &Revealed::default(), &idle_files),
+        "Received"
+    );
+}
+
+#[test]
+fn album_aggregates_failed_state_across_all_items() {
+    let p1 = message(MessageContent::Photo(photo_content("", false, false)), true);
+    let mut p2 = message(MessageContent::Photo(photo_content("", false, false)), true);
+    p2.id = MessageId(21);
+    p2.send = SendState::Failed { can_retry: true };
+
+    let ctx = MessageA11yContext {
+        receipt: OutboxReceiptView::Sent,
+        time: Some("14:05".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        album_accessibility_name(&[p1, p2], &ctx, &Revealed::default(), &done_files),
+        "Failed\n2 photos\nat 14:05"
     );
 }

@@ -65,8 +65,14 @@ pub(in crate::ui) fn album_tile(
         .h(size.1)
         .map(|this| corners.round(this))
         .overflow_hidden();
+    let tile_label = album_tile_a11y_label(&message.content, item_a11y.as_ref());
     let tile = if covered {
-        let spoiler_label = media_spoiler_a11y_label(&message.content, item_a11y.as_ref());
+        let spoiler_mode = if upload.is_some() {
+            SpoilerCoverMode::Fading
+        } else {
+            let spoiler_label = media_spoiler_a11y_label(&message.content, item_a11y.as_ref());
+            SpoilerCoverMode::Interactive(spoiler_label.into())
+        };
         frame
             .child(spoiler_cover(
                 row_id,
@@ -78,10 +84,12 @@ pub(in crate::ui) fn album_tile(
                 size,
                 corners,
                 upload.is_some(),
-                SpoilerCoverMode::Interactive(spoiler_label.into()),
+                spoiler_mode,
                 cx,
             ))
-            .children(upload.map(|upload| upload_layer(row_id, upload, Some(size.1), cx)))
+            .children(
+                upload.map(|upload| upload_layer(row_id, upload, Some(size.1), tile_label, cx)),
+            )
             .into_any_element()
     } else {
         let media = plain_tile(
@@ -116,7 +124,7 @@ pub(in crate::ui) fn album_tile(
             }
             _ => media,
         };
-        let tile_label = album_tile_a11y_label(&message.content, item_a11y.as_ref());
+        let upload_context = tile_label.clone();
         frame
             .when(upload.is_none(), |this| {
                 this.role(gpui_kit::Role::Button)
@@ -128,7 +136,9 @@ pub(in crate::ui) fn album_tile(
                     }))
             })
             .child(media)
-            .children(upload.map(|upload| upload_layer(row_id, upload, Some(size.1), cx)))
+            .children(
+                upload.map(|upload| upload_layer(row_id, upload, Some(size.1), upload_context, cx)),
+            )
             .into_any_element()
     };
     // A press on a tile that moves picks up that one message (`GroupPart`),

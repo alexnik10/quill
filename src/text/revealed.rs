@@ -34,6 +34,13 @@ pub fn rich_part_first_run(block: usize, part: usize) -> usize {
     }
 }
 
+/// Shared `(first_run, is_caption)` run-key scope for a message's fact-check
+/// text, used by both `fact_check_text` and `message_a11y` so spoiler and
+/// collapsed-quote reveal keys never drift apart.
+pub fn fact_check_run_scope() -> (usize, bool) {
+    (rich_part_first_run(0, 0), true)
+}
+
 #[derive(Debug)]
 struct BoundedKeySet {
     set: HashSet<RunKey>,
