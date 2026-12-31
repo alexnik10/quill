@@ -2505,6 +2505,10 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
                 downloaded_prefix_size: 256 * 1024,
             },
         });
+        session
+            .media
+            .downloads
+            .begin(5104, quill::state::DownloadOrigin::User);
 
         let hist = session.histories.get_mut(&chat.0).expect("chat history");
         hist.messages.clear();

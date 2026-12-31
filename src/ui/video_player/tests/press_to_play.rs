@@ -524,7 +524,7 @@ fn disc(app: &Entity<QuillApp>, vcx: &mut VisualTestContext, media: Media) -> Di
             };
             let plays = vcx.debug_bounds(label(play)).is_some();
             let cancels = vcx
-                .debug_bounds(label(keys::SR_MESSAGE_DOWNLOADING))
+                .debug_bounds(label(keys::Q_MISC_CANCEL_DOWNLOAD))
                 .is_some();
             match (plays, cancels) {
                 (true, false) => Disc::PlayRing,

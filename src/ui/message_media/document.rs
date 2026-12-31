@@ -60,11 +60,17 @@ pub(in crate::ui) fn action_disc(
     cx: &App,
 ) -> Stateful<Div> {
     let id = id.into();
+    let label: SharedString = label.into();
+    let debug_action = label
+        .split(',')
+        .next()
+        .unwrap_or(label.as_ref())
+        .to_string();
     let (bg, fg) = disc_colors(outgoing, cx);
     div()
         .id(id.clone())
-        // Tests tell the disc's press by the label it announces.
-        .debug_selector(move || format!("action-disc:{label}"))
+        // Tests tell the disc's press by the action prefix it announces.
+        .debug_selector(move || format!("action-disc:{debug_action}"))
         .relative()
         .size(px(44.))
         .flex_none()
