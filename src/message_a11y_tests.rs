@@ -496,7 +496,7 @@ fn rich_message_reads_headings_lists_tables_media_collapsible_and_partial_flag()
             RichBlock::Table {
                 rows: vec![
                     vec!["Key".into(), "Value".into()],
-                    vec!["A".into(), "".into(), "1".into()],
+                    vec!["Line A\r\n  Line B".into(), " \n ".into(), "1".into()],
                 ],
             },
             RichBlock::Collapsible {
@@ -533,7 +533,7 @@ fn rich_message_reads_headings_lists_tables_media_collapsible_and_partial_flag()
         spoken,
         "Heading level 2, Release Notes\nSpoiler\n\
          List with 3 items\n1. First\nChecked, Ship\nNot checked, Verify\nOut of list\n\
-         Table with 2 rows and 3 columns\nKey | Value\nA | 1\nOut of table\n\
+         Table with 2 rows and 3 columns\nKey | Value\nLine A Line B | 1\nOut of table\n\
          Details\nInside\nFile: spec.pdf, Draft\nPhoto: Chart\nVideo\nNot fully loaded\nReceived"
     );
 

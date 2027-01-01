@@ -261,9 +261,9 @@ pub(super) fn format_rich_message(
                     ],
                 ));
                 for row in rows {
-                    let cells: Vec<&str> = row
+                    let cells: Vec<String> = row
                         .iter()
-                        .map(|cell| cell.trim())
+                        .map(|cell| cell.split_whitespace().collect::<Vec<_>>().join(" "))
                         .filter(|cell| !cell.is_empty())
                         .collect();
                     if !cells.is_empty() {
