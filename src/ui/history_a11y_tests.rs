@@ -2918,32 +2918,49 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
             },
         });
         let hist = session.histories.get_mut(&chat.0).expect("chat history");
-        hist.messages.insert(
+        let mut photo_msg = make_msg(
             96_203,
-            make_msg(
-                96_203,
-                false,
-                0,
-                MessageContent::Photo(PhotoContent {
-                    caption: "Channel caption".into(),
-                    caption_entities: Vec::new(),
-                    show_caption_above_media: false,
-                    sizes: vec![PhotoSizeView {
-                        type_name: "m".into(),
-                        width: 320,
-                        height: 180,
-                        file_id: FileId(5203),
-                    }],
-                    is_secret: false,
-                    has_spoiler: false,
-                    has_stickers: false,
-                    minithumbnail: None,
-                }),
-            ),
+            false,
+            0,
+            MessageContent::Photo(PhotoContent {
+                caption: "Channel caption".into(),
+                caption_entities: Vec::new(),
+                show_caption_above_media: false,
+                sizes: vec![PhotoSizeView {
+                    type_name: "m".into(),
+                    width: 320,
+                    height: 180,
+                    file_id: FileId(5203),
+                }],
+                is_secret: false,
+                has_spoiler: false,
+                has_stickers: false,
+                minithumbnail: None,
+            }),
         );
+        photo_msg.forward_info = Some(quill::telegram::envelope::MessageForwardInfo {
+            origin: quill::telegram::envelope::MessageOrigin::Channel {
+                chat_id: chat,
+                message_id: MessageId(1),
+                author_signature: String::new(),
+            },
+            date: 1_790_600_000,
+            source: None,
+            psa_type: String::new(),
+        });
+        hist.messages.insert(96_203, photo_msg);
         app.notify_conversation(cx);
     });
     frames(vcx);
+
+    let chat_title = app
+        .read_with(vcx, |app, _| {
+            app.session()
+                .and_then(|s| s.chats.get(&chat.0))
+                .map(|c| c.title.clone())
+        })
+        .expect("chat title");
+    let expected_forward = format!("Forwarded from {chat_title}");
 
     let tree = draw_a11y_tree(vcx);
     let list_id = find_history_list(&tree).id;
@@ -2965,6 +2982,15 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
         buttons.iter().any(|l| l == "Open photo"),
         "downloaded single photo must expose Open photo button in AccessKit: {buttons:?}"
     );
+    assert!(
+        buttons.iter().any(|l| l == &expected_forward),
+        "clickable forward header must expose named Button: {buttons:?}"
+    );
+    let groups = collect_roles(&tree, Role::Group);
+    assert!(
+        !groups.iter().any(|l| l == &expected_forward),
+        "clickable forward header must not wrap its button in a duplicate Role::Group: {groups:?}"
+    );
     focus_history_keyboard(&app, vcx);
     vcx.simulate_keystrokes("end");
     frames(vcx);
@@ -2972,6 +2998,19 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
         app.read_with(vcx, |app, _| app.chat_ui.focus.row()),
         Some(MessageId(96_203))
     );
+    vcx.simulate_keystrokes("tab");
+    frames(vcx);
+    let tabbed_fwd = draw_a11y_tree(vcx);
+    let focused_fwd = tabbed_fwd
+        .focus
+        .and_then(|id| find_node(&tabbed_fwd, id))
+        .expect("focused forward button");
+    assert_eq!(focused_fwd.role, Role::Button);
+    assert_eq!(
+        focused_fwd.label.as_deref(),
+        Some(expected_forward.as_str())
+    );
+
     vcx.simulate_keystrokes("tab");
     frames(vcx);
     let tabbed = draw_a11y_tree(vcx);

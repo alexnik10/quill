@@ -289,9 +289,16 @@ pub(super) fn forward_header_line(
             this.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
         })
         .when(clickable, |this| {
+            let aria = if known {
+                tr_with(keys::Q_MISC_FORWARDED_FROM, &[("name", &name)])
+            } else {
+                tr(keys::Q_MISC_FORWARDED_MESSAGE).to_string()
+            };
             this.role(Role::Button)
+                .aria_label(aria)
                 .tab_index(0)
                 .cursor_pointer()
+                .focus_ring_visible(cx.theme())
                 .on_click(cx.listener(move |this, _, window, cx| match link {
                     ForwardLink::User(user_id) => {
                         this.open_avatar_profile(
@@ -323,11 +330,6 @@ pub(super) fn forward_header_line(
     let rtl = forward_line_is_rtl(label.as_deref(), &name, via.as_deref());
     div()
         .id(("forward-from", row_id.0 as u64))
-        .role(Role::Group)
-        .aria_label(tr_with(
-            keys::Q_MISC_FORWARDED_FROM,
-            &[("name", &name.to_string())],
-        ))
         .mt_1()
         .mb_1()
         .flex()
