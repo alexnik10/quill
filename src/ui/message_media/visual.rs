@@ -88,41 +88,47 @@ fn photo_picture(
             .largest_size()
             .or_else(|| photo.thumb_size())
             .map(|size| (size.width, size.height));
-        return img(crate::ui::image_budget::sized_media(
-            &path,
-            (frame_w, frame_h),
-            dims,
-            crate::ui::image_budget::Fit::Cover,
-        ))
-        .id(("photo-img", row_id))
-        .debug_selector(move || format!("photo-{row_id}"))
-        .w(frame_w)
-        .h(frame_h)
-        .aspect_ratio(frame_w / frame_h)
-        .map(|this| corners.round(this))
-        .object_fit(ObjectFit::Cover)
-        .when_some(viewer, |this, (chat_id, message_id)| {
-            this.role(gpui_kit::Role::Button)
-                .aria_label(tr(keys::Q_MISC_OPEN_PHOTO))
-                .tab_index(0)
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.open_media_viewer(chat_id, message_id, cx);
-                }))
-        })
-        .with_fallback(move || {
-            div()
-                .w(frame_w)
-                .h(frame_h)
+        return div()
+            .id(("photo-img", row_id))
+            .debug_selector(move || format!("photo-{row_id}"))
+            .w(frame_w)
+            .h(frame_h)
+            .aspect_ratio(frame_w / frame_h)
+            .map(|this| corners.round(this))
+            .overflow_hidden()
+            .when_some(viewer, |this, (chat_id, message_id)| {
+                this.role(gpui_kit::Role::Button)
+                    .aria_label(tr(keys::Q_MISC_OPEN_PHOTO))
+                    .tab_index(0)
+                    .cursor_pointer()
+                    .pressable(cx.theme())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_media_viewer(chat_id, message_id, cx);
+                    }))
+            })
+            .child(
+                img(crate::ui::image_budget::sized_media(
+                    &path,
+                    (frame_w, frame_h),
+                    dims,
+                    crate::ui::image_budget::Fit::Cover,
+                ))
+                .size_full()
                 .map(|this| corners.round(this))
-                .bg(fill_muted())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(tr(keys::Q_MISC_PHOTO))
-                .into_any_element()
-        })
-        .into_any_element();
+                .object_fit(ObjectFit::Cover)
+                .with_fallback(move || {
+                    div()
+                        .size_full()
+                        .map(|this| corners.round(this))
+                        .bg(fill_muted())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(tr(keys::Q_MISC_PHOTO))
+                        .into_any_element()
+                }),
+            )
+            .into_any_element();
     }
     let downloading_now = file_is_downloading(open_id, files, downloading);
     let ready = files

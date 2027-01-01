@@ -2902,6 +2902,45 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
                 }),
             ),
         );
+        let photo_path = crate::ui::demo::demo_media_allowlist()
+            .join("demo-gif-still-wide.jpg")
+            .to_string_lossy()
+            .into_owned();
+        session.media.files.insert(ParsedFile {
+            id: FileId(5203),
+            size: 32 * 1024,
+            expected_size: 32 * 1024,
+            remote_unique_id: String::new(),
+            local: LocalFileState::Complete {
+                path: photo_path,
+                can_download: true,
+                downloaded_size: 32 * 1024,
+            },
+        });
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        hist.messages.insert(
+            96_203,
+            make_msg(
+                96_203,
+                false,
+                0,
+                MessageContent::Photo(PhotoContent {
+                    caption: "Channel caption".into(),
+                    caption_entities: Vec::new(),
+                    show_caption_above_media: false,
+                    sizes: vec![PhotoSizeView {
+                        type_name: "m".into(),
+                        width: 320,
+                        height: 180,
+                        file_id: FileId(5203),
+                    }],
+                    is_secret: false,
+                    has_spoiler: false,
+                    has_stickers: false,
+                    minithumbnail: None,
+                }),
+            ),
+        );
         app.notify_conversation(cx);
     });
     frames(vcx);
@@ -2922,6 +2961,26 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
         buttons.iter().any(|l| l == "Play"),
         "non-uploading GIF sibling disc must expose Play button: {buttons:?}"
     );
+    assert!(
+        buttons.iter().any(|l| l == "Open photo"),
+        "downloaded single photo must expose Open photo button in AccessKit: {buttons:?}"
+    );
+    focus_history_keyboard(&app, vcx);
+    vcx.simulate_keystrokes("end");
+    frames(vcx);
+    assert_eq!(
+        app.read_with(vcx, |app, _| app.chat_ui.focus.row()),
+        Some(MessageId(96_203))
+    );
+    vcx.simulate_keystrokes("tab");
+    frames(vcx);
+    let tabbed = draw_a11y_tree(vcx);
+    let focused = tabbed
+        .focus
+        .and_then(|id| find_node(&tabbed, id))
+        .expect("focused photo button");
+    assert_eq!(focused.role, Role::Button);
+    assert_eq!(focused.label.as_deref(), Some("Open photo"));
 }
 
 #[gpui_kit::test]
