@@ -267,7 +267,7 @@ pub(in crate::ui) fn session_history_row(
     let extra_media = match content {
         content if quill::media_spoiler::has_media_spoiler(content) => {
             let mode = if upload.is_some() {
-                SpoilerCoverMode::Fading
+                SpoilerCoverMode::ClickOnly
             } else {
                 SpoilerCoverMode::Interactive(
                     quill::message_a11y::media_spoiler_a11y_label(content, None).into(),

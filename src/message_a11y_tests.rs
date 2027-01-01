@@ -998,7 +998,7 @@ fn link_edge_cases_cover_fully_spoilered_whitespace_fallback_and_bare_url() {
     assert!(!spoken.contains("Link"));
     assert!(!spoken.contains("hidden.example"));
 
-    // Link with whitespace-only visible text falls back to url, and bare Url reads `Link <url>`.
+    // Link with whitespace-only visible text reads the label only, and bare Url reads `Link <url>`.
     let mixed = message(
         MessageContent::Text(text_content(
             "   and https://bare.example",
@@ -1023,7 +1023,7 @@ fn link_edge_cases_cover_fully_spoilered_whitespace_fallback_and_bare_url() {
             &Revealed::default(),
             &idle_files
         ),
-        "Link https://fallback.example and Link https://bare.example\nReceived"
+        "Link and Link https://bare.example\nReceived"
     );
 }
 
@@ -1443,7 +1443,7 @@ fn link_whitespace_slivers_next_to_spoilers_do_not_leak_url_or_double_space() {
     assert!(!spoken_trailing.contains("https://secret.example"));
     assert!(!spoken_trailing.contains("Link"));
 
-    // Genuinely whitespace-only TextUrl still falls back to its URL.
+    // A whitespace-only TextUrl shows no address, so only the label is read.
     let ws_only = text_with(
         "   ",
         vec![entity(
@@ -1461,7 +1461,7 @@ fn link_whitespace_slivers_next_to_spoilers_do_not_leak_url_or_double_space() {
             &Revealed::default(),
             &idle_files,
         ),
-        "Link https://example.com\nReceived"
+        "Link\nReceived"
     );
 
     // Leading space inside a link following a trailing space must not emit a double space.

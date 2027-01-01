@@ -142,13 +142,13 @@ pub(in crate::ui) fn picture_file_attachment(
             this.role(gpui_kit::Role::Button)
                 .aria_label(tr_with(keys::Q_MISC_OPEN_2, &[("name", &name)]))
                 .tab_index(0)
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.open_file_viewer(chat_id, message_id, cx) {
-                        this.request_media_download(file_id, None, cx);
-                    }
-                }))
         })
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if !this.open_file_viewer(chat_id, message_id, cx) {
+                this.request_media_download(file_id, None, cx);
+            }
+        }))
         .children(preview)
         .children(picture)
         .children(disc)

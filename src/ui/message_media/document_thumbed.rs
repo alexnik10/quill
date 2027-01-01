@@ -179,17 +179,18 @@ pub(in crate::ui) fn thumbed_document_chip(
             this.role(gpui_kit::Role::Button)
                 .aria_label(open_label)
                 .tab_index(0)
-                .cursor_pointer()
-                .pressable(cx.theme())
-                .on_click(cx.listener(move |this, _, _, cx| open(this, cx)))
         })
+        .cursor_pointer()
+        .pressable(cx.theme())
+        .on_click(cx.listener(move |this, _, _, cx| open(this, cx)))
         .children(picture)
         .children(disc)
         .children(upload_disc);
     let link_color = super::bubble_accent(outgoing, cx);
     // A style that shows picture files as rows has one control on them: the
-    // disc on the picture, until the file is here. Uploads keep only `row_disc`.
-    let link_shown = upload.is_none() && (ready || !file_look::look().picture_row);
+    // disc on the picture, until the file is here. While it uploads the link
+    // takes the mouse only: `row_disc` is its one button.
+    let link_shown = ready || !file_look::look().picture_row;
     let (min_width, max_width) = crate::ui::history::bubble_width::file_row_bounds(room);
     file_look::topped(file_look::gapped(div(), THUMB_SKIP))
         .id(("doc-chip", row_id))
@@ -232,9 +233,11 @@ pub(in crate::ui) fn thumbed_document_chip(
                                 div()
                                     .id(("doc-action", row_id))
                                     .debug_selector(move || format!("doc-action-{row_id}"))
-                                    .role(gpui_kit::Role::Button)
-                                    .aria_label(format!("{link_label}, {name}"))
-                                    .tab_index(0)
+                                    .when(upload.is_none(), |this| {
+                                        this.role(gpui_kit::Role::Button)
+                                            .aria_label(format!("{link_label}, {name}"))
+                                            .tab_index(0)
+                                    })
                                     .cursor_pointer()
                                     .text_sm()
                                     .font_semibold()

@@ -166,10 +166,13 @@ pub(super) fn note_duration_badge(duration: String, unseen: bool) -> Div {
         )
 }
 
-/// Whether a spoiler cover is still interactive or fading out after reveal.
+/// How a spoiler cover takes presses and what it tells a screen reader.
 pub(in crate::ui) enum SpoilerCoverMode {
     /// Still covered: clicking reveals the spoiler; carries contextual `aria_label`.
     Interactive(SharedString),
+    /// Still covered while the file uploads: clicking reveals it, but it has
+    /// no role, name or tab stop, so the upload disc is the one control.
+    ClickOnly,
     /// Fading out over the already-revealed media: purely visual, no button or click.
     Fading,
 }
@@ -227,20 +230,22 @@ pub(in crate::ui) fn spoiler_cover(
     };
     let surface = spoiler_surface(row_id, minithumbnail, frame_w, frame_h, corners)
         .children(video_marks.into_iter().flatten().flatten());
+    let reveal = cx.listener(move |this: &mut QuillApp, _: &ClickEvent, _, cx| {
+        this.message_ui.revealed.reveal_spoiler(key);
+        crate::ui::spoiler_fx::mark_revealed(key);
+        if let Some(file_id) = download {
+            this.request_media_download(file_id, None, cx);
+        }
+        cx.notify();
+    });
     let surface = match mode {
         SpoilerCoverMode::Interactive(label) => surface
             .role(gpui_kit::Role::Button)
             .aria_label(label)
             .tab_index(0)
             .cursor_pointer()
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.message_ui.revealed.reveal_spoiler(key);
-                crate::ui::spoiler_fx::mark_revealed(key);
-                if let Some(file_id) = download {
-                    this.request_media_download(file_id, None, cx);
-                }
-                cx.notify();
-            })),
+            .on_click(reveal),
+        SpoilerCoverMode::ClickOnly => surface.cursor_pointer().on_click(reveal),
         SpoilerCoverMode::Fading => surface,
     };
     surface.test_support().into_any_element()

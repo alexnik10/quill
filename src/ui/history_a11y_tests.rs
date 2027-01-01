@@ -3255,3 +3255,6 @@ fn uploading_media_has_no_nested_buttons_and_contextual_row_disc(cx: &mut TestAp
         "uploading photo/picture_file must not expose Open buttons: {buttons:?}"
     );
 }
+
+#[path = "history_a11y_upload_tests.rs"]
+mod upload_mouse;

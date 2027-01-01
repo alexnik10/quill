@@ -176,7 +176,10 @@ pub(in crate::ui) fn video_note_attachment(
                             tr(keys::Q_AV_PLAY_VIDEO_MESSAGE)
                         })
                         .tab_index(0)
-                        .cursor_pointer()
+                })
+                // While it uploads the press stays, without the role.
+                .when(!blocked || upload.is_some(), |this| {
+                    this.cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| toggle(this, cx)))
                 })
                 .child(picture)

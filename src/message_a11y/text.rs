@@ -123,7 +123,7 @@ fn format_inline_runs(
                 out.push_str(&text);
                 prev_was_marker = false;
             }
-            InlineSegment::Link { url, text } => {
+            InlineSegment::Link { text, .. } => {
                 let lead_len = text.len() - text.trim_start().len();
                 let lead = text.get(..lead_len).unwrap_or_default();
                 let rest = text.get(lead_len..).unwrap_or_default();
@@ -139,10 +139,12 @@ fn format_inline_runs(
                 } else if needs_space_before_marker(&out) {
                     out.push(' ');
                 }
-                let visible = if core.is_empty() { url.as_str() } else { core };
                 out.push_str(link_label);
-                out.push(' ');
-                out.push_str(visible);
+                // A link over blank text shows no address, so none is read.
+                if !core.is_empty() {
+                    out.push(' ');
+                    out.push_str(core);
+                }
                 if !trail.is_empty() {
                     out.push_str(trail);
                     prev_was_marker = false;

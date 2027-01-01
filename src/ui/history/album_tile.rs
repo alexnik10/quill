@@ -68,7 +68,7 @@ pub(in crate::ui) fn album_tile(
     let tile_label = album_tile_a11y_label(&message.content, item_a11y.as_ref());
     let tile = if covered {
         let spoiler_mode = if upload.is_some() {
-            SpoilerCoverMode::Fading
+            SpoilerCoverMode::ClickOnly
         } else {
             let spoiler_label = media_spoiler_a11y_label(&message.content, item_a11y.as_ref());
             SpoilerCoverMode::Interactive(spoiler_label.into())
@@ -130,11 +130,11 @@ pub(in crate::ui) fn album_tile(
                 this.role(gpui_kit::Role::Button)
                     .aria_label(tile_label)
                     .tab_index(0)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_media_viewer_at(chat_id, message_id, item_offset, cx);
-                    }))
             })
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.open_media_viewer_at(chat_id, message_id, item_offset, cx);
+            }))
             .child(media)
             .children(
                 upload.map(|upload| upload_layer(row_id, upload, Some(size.1), upload_context, cx)),

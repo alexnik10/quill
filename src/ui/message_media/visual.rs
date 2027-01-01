@@ -41,7 +41,7 @@ pub(in crate::ui) fn photo_attachment(
         downloading,
         media_roots,
         sponsored,
-        (!uploading).then_some(viewer).flatten(),
+        viewer,
         uploading,
         corners,
         caption_width,
@@ -96,15 +96,19 @@ fn photo_picture(
             .aspect_ratio(frame_w / frame_h)
             .map(|this| corners.round(this))
             .overflow_hidden()
+            // While it uploads the disc is the one control a screen reader
+            // and Tab find; the mouse still opens the picture.
             .when_some(viewer, |this, (chat_id, message_id)| {
-                this.role(gpui_kit::Role::Button)
-                    .aria_label(tr(keys::Q_MISC_OPEN_PHOTO))
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .pressable(cx.theme())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_media_viewer(chat_id, message_id, cx);
-                    }))
+                this.when(!uploading, |this| {
+                    this.role(gpui_kit::Role::Button)
+                        .aria_label(tr(keys::Q_MISC_OPEN_PHOTO))
+                        .tab_index(0)
+                        .pressable(cx.theme())
+                })
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_media_viewer(chat_id, message_id, cx);
+                }))
             })
             .child(
                 img(crate::ui::image_budget::sized_media(
@@ -186,26 +190,30 @@ fn photo_picture(
         // download when needed); spoiler photos keep the old
         // click-to-download placeholder, secret photos stay inert.
         .when_some(viewer_open, |this, (chat_id, message_id)| {
-            this.role(gpui_kit::Role::Button)
-                .aria_label(tr(keys::Q_MISC_OPEN_PHOTO))
-                .tab_index(0)
+            this.when(!uploading, |this| {
+                this.role(gpui_kit::Role::Button)
+                    .aria_label(tr(keys::Q_MISC_OPEN_PHOTO))
+                    .tab_index(0)
+            })
+            .cursor_pointer()
+            .pressable(cx.theme())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.open_media_viewer(chat_id, message_id, cx);
+            }))
+        })
+        .when(
+            !has_viewer_open && photo.click_requests_download(),
+            |this| {
+                this.when(!uploading, |this| {
+                    this.role(gpui_kit::Role::Button)
+                        .aria_label(tr(keys::Q_MISC_DOWNLOAD_PHOTO))
+                        .tab_index(0)
+                })
                 .cursor_pointer()
                 .pressable(cx.theme())
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.open_media_viewer(chat_id, message_id, cx);
+                    this.request_media_download(open_id, sponsored, cx);
                 }))
-        })
-        .when(
-            !uploading && !has_viewer_open && photo.click_requests_download(),
-            |this| {
-                this.role(gpui_kit::Role::Button)
-                    .aria_label(tr(keys::Q_MISC_DOWNLOAD_PHOTO))
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .pressable(cx.theme())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.request_media_download(open_id, sponsored, cx);
-                    }))
             },
         )
         .map(|this| {
@@ -504,16 +512,18 @@ pub(in crate::ui) fn animation_attachment(
         .id(("gif-visual", row_id))
         .relative()
         .when_some(
-            (!blocked && !uploading).then_some(viewer).flatten(),
+            (!blocked).then_some(viewer).flatten(),
             |this, (chat_id, message_id)| {
-                this.role(gpui_kit::Role::Button)
-                    .aria_label(tr(keys::Q_MISC_OPEN_GIF))
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .pressable(cx.theme())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_media_viewer(chat_id, message_id, cx);
-                    }))
+                this.when(!uploading, |this| {
+                    this.role(gpui_kit::Role::Button)
+                        .aria_label(tr(keys::Q_MISC_OPEN_GIF))
+                        .tab_index(0)
+                })
+                .cursor_pointer()
+                .pressable(cx.theme())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_media_viewer(chat_id, message_id, cx);
+                }))
             },
         )
         .child(picture)
@@ -721,23 +731,22 @@ pub(in crate::ui) fn video_attachment(
     // triggers the download when nothing is local yet). The
     // Play/Pause button below keeps its own handler.
     let secret_viewable = video.is_secret && !video.has_spoiler && video.file_id.0 != 0;
-    let viewer_open = (!blocked || secret_viewable)
-        .then_some(viewer)
-        .flatten()
-        .filter(|_| !uploading);
+    let viewer_open = (!blocked || secret_viewable).then_some(viewer).flatten();
     let video_visual = div()
         .id(("video-visual", row_id))
         .debug_selector(move || format!("video-{row_id}"))
         .relative()
         .when_some(viewer_open, |this, (chat_id, message_id)| {
-            this.role(gpui_kit::Role::Button)
-                .aria_label(tr(keys::Q_MISC_OPEN_VIDEO))
-                .tab_index(0)
-                .cursor_pointer()
-                .pressable(cx.theme())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.open_media_viewer(chat_id, message_id, cx);
-                }))
+            this.when(!uploading, |this| {
+                this.role(gpui_kit::Role::Button)
+                    .aria_label(tr(keys::Q_MISC_OPEN_VIDEO))
+                    .tab_index(0)
+            })
+            .cursor_pointer()
+            .pressable(cx.theme())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.open_media_viewer(chat_id, message_id, cx);
+            }))
         })
         .group(MEDIA_VISUAL_GROUP)
         .child(picture)
