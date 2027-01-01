@@ -294,7 +294,8 @@ pub(super) fn forward_header_line(
             } else {
                 tr(keys::Q_MISC_FORWARDED_MESSAGE).to_string()
             };
-            this.role(Role::Button)
+            this.rounded_sm()
+                .role(Role::Button)
                 .aria_label(aria)
                 .tab_index(0)
                 .cursor_pointer()

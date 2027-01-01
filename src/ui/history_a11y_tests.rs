@@ -3020,6 +3020,69 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
         .expect("focused photo button");
     assert_eq!(focused.role, Role::Button);
     assert_eq!(focused.label.as_deref(), Some("Open photo"));
+
+    // User-initiated downloads on a GIF and a VideoNote must announce Cancel download.
+    app.update(vcx, |app, cx| {
+        let session = app.demo_session.as_mut().expect("demo session");
+        for fid in [5202_i32, 5204_i32] {
+            session.media.files.insert(ParsedFile {
+                id: FileId(fid),
+                size: 128 * 1024,
+                expected_size: 128 * 1024,
+                remote_unique_id: String::new(),
+                local: LocalFileState::Downloading {
+                    path: String::new(),
+                    can_download: true,
+                    downloaded_size: 32 * 1024,
+                    download_offset: 0,
+                    downloaded_prefix_size: 32 * 1024,
+                },
+            });
+            session
+                .media
+                .downloads
+                .begin(fid, quill::state::DownloadOrigin::User);
+        }
+        let hist = session.histories.get_mut(&chat.0).expect("chat history");
+        hist.messages.insert(
+            96_204,
+            make_msg(
+                96_204,
+                false,
+                0,
+                MessageContent::VideoNote(VideoNoteContent {
+                    duration: 8,
+                    transcription: None,
+                    waveform: Vec::new(),
+                    length: 240,
+                    is_viewed: true,
+                    is_secret: false,
+                    file_id: FileId(5204),
+                    thumb_file_id: None,
+                    thumb_width: 0,
+                    thumb_height: 0,
+                }),
+            ),
+        );
+        app.notify_conversation(cx);
+    });
+    frames(vcx);
+    let tree = draw_a11y_tree(vcx);
+    let buttons = collect_roles(&tree, Role::Button);
+    assert_eq!(
+        buttons
+            .iter()
+            .filter(|l| l.as_str() == "Cancel download")
+            .count(),
+        2,
+        "user-downloading GIF disc and VideoNote must both announce Cancel download: {buttons:?}"
+    );
+    assert!(
+        !buttons
+            .iter()
+            .any(|l| l == "Play video message" || l == "Play"),
+        "user-downloading GIF and VideoNote must not keep stale Play labels: {buttons:?}"
+    );
 }
 
 #[gpui_kit::test]

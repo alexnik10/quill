@@ -128,7 +128,8 @@ pub(in crate::ui) fn video_note_attachment(
     // Over the thumbnail too: a press while the clip downloads for the
     // user cancels it.
     let clip_downloading = file_is_downloading(play_id, files, downloading);
-    let disc = if clip_downloading && downloading.is_user(play_id.0) {
+    let canceling = clip_downloading && downloading.is_user(play_id.0);
+    let disc = if canceling {
         MediaDisc::Cancel(download_fraction(play_id, files))
     } else if clip_downloading {
         MediaDisc::PlayProgress(download_fraction(play_id, files))
@@ -169,6 +170,8 @@ pub(in crate::ui) fn video_note_attachment(
                     this.role(gpui_kit::Role::Button)
                         .aria_label(if sounding {
                             tr(keys::Q_AV_PAUSE_VIDEO_MESSAGE)
+                        } else if canceling {
+                            tr(keys::Q_MISC_CANCEL_DOWNLOAD)
                         } else {
                             tr(keys::Q_AV_PLAY_VIDEO_MESSAGE)
                         })

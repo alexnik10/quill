@@ -209,7 +209,7 @@ fn photo_picture(
             },
         )
         .map(|this| {
-            if viewable {
+            if viewable && !uploading {
                 this.child(media_disc(
                     ("photo-disc", row_id),
                     if downloading_now {
@@ -218,6 +218,8 @@ fn photo_picture(
                         MediaDisc::Download
                     },
                 ))
+            } else if viewable {
+                this
             } else {
                 this.child(
                     div()
@@ -339,11 +341,6 @@ pub(in crate::ui) fn animation_attachment(
     let play_id = animation.play_file_id().unwrap_or(FileId(0));
     let thumb_id = animation.thumb_file_id().unwrap_or(FileId(0));
     let mime = animation.mime_type.clone();
-    let play_label = if playing {
-        tr(keys::Q_MISC_PAUSE)
-    } else {
-        tr(keys::Q_MISC_PLAY)
-    };
     let gif = gif.filter(|_| playing);
     // The GIF and the controls over it are drawn by the animation layer.
     let gif_live = gif.is_some() && !(animation.is_secret || animation.has_spoiler);
@@ -483,7 +480,15 @@ pub(in crate::ui) fn animation_attachment(
         .into_any_element()
     };
     let clip_downloading = !playing && file_is_downloading(play_id, files, downloading);
-    let gif_disc = if clip_downloading && downloading.is_user(play_id.0) {
+    let canceling = clip_downloading && downloading.is_user(play_id.0);
+    let play_label = if canceling {
+        tr(keys::Q_MISC_CANCEL_DOWNLOAD)
+    } else if playing {
+        tr(keys::Q_MISC_PAUSE)
+    } else {
+        tr(keys::Q_MISC_PLAY)
+    };
+    let gif_disc = if canceling {
         MediaDisc::Cancel(download_fraction(play_id, files))
     } else if clip_downloading {
         MediaDisc::PlayProgress(download_fraction(play_id, files))
