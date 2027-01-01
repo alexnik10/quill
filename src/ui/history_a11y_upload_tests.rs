@@ -1,6 +1,7 @@
-//! Mouse behaviour of media whose upload shows (pending or failed): a click
-//! beside the round disc does what it does without the upload, while the
-//! screen reader and the Tab key find only the disc.
+//! Media whose upload shows (a send going out or failed, or a media edit): a
+//! click beside the round disc does what it does without the upload, the
+//! screen reader and the Tab key find only the disc, and no badge sits under
+//! the sizes.
 
 use super::{
     draw_a11y_tree, find_history_list, find_node, frames, new_app_with_layout, subtree_ids,
@@ -15,12 +16,15 @@ use gpui_kit::{
 use quill::ids::{ChatId, MessageId};
 use quill::lang::{keys, tr};
 use quill::layout_style::LayoutStyle;
+use quill::state::{EditUpload, RequestPurpose};
 
 const ID: i64 = 9800;
 
 #[derive(Clone, Copy, Debug)]
 enum Media {
     Photo,
+    /// A photo with no local copy, so the bubble draws its placeholder.
+    RemotePhoto,
     Gif,
     Video,
     VideoNote,
@@ -31,9 +35,19 @@ enum Media {
     SpoilerAlbumTile,
 }
 
+/// Why the upload shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Out {
+    Sending,
+    Failed,
+    /// A media edit of a delivered message.
+    Editing,
+}
+
 struct Case {
     media: Media,
-    failed: bool,
+    /// The message's content, to deliver it again once sent.
+    content: String,
     app: Entity<QuillApp>,
     vcx: VisualTestContext,
     /// A click asked the round video to play. No clip plays while the
@@ -52,22 +66,24 @@ impl Drop for Case {
     }
 }
 
-fn sending(failed: bool) -> &'static str {
-    if failed {
-        r#"{"@type":"messageSendingStateFailed","error":{"@type":"error","code":400,"message":"FILE_PART_MISSING"},"can_retry":true,"need_another_sender":false,"need_another_reply_quote":false,"need_drop_reply":false,"required_paid_message_star_count":0,"retry_after":0}"#
-    } else {
-        r#"{"@type":"messageSendingStatePending","sending_id":1}"#
+fn sending_state(out: Out) -> &'static str {
+    match out {
+        Out::Sending => r#","sending_state":{"@type":"messageSendingStatePending","sending_id":1}"#,
+        Out::Failed => {
+            r#","sending_state":{"@type":"messageSendingStateFailed","error":{"@type":"error","code":400,"message":"FILE_PART_MISSING"},"can_retry":true,"need_another_sender":false,"need_another_reply_quote":false,"need_drop_reply":false,"required_paid_message_star_count":0,"retry_after":0}"#
+        }
+        Out::Editing => "",
     }
 }
 
-fn update(id: i64, album: i64, failed: bool, content: &str) -> String {
+fn update(id: i64, album: i64, out: Out, content: &str) -> String {
     let album = match album {
         0 => String::new(),
         album => format!(r#","media_album_id":"{album}""#),
     };
     format!(
-        r#"{{"@type":"updateNewMessage","message":{{"id":{id},"chat_id":11,"is_outgoing":true,"date":1790640000{album},"sending_state":{},"content":{content}}}}}"#,
-        sending(failed)
+        r#"{{"@type":"updateNewMessage","message":{{"id":{id},"chat_id":11,"is_outgoing":true,"date":1790640000{album}{},"content":{content}}}}}"#,
+        sending_state(out)
     )
 }
 
@@ -81,11 +97,22 @@ fn thumbnail(id: i32) -> String {
     )
 }
 
-fn photo(file: i32, spoiler: bool) -> String {
-    let file = uploading_file(file, UPLOAD_SIZE / 2);
+fn photo(file: &str, spoiler: bool) -> String {
     format!(
         r#"{{"@type":"messagePhoto","photo":{{"@type":"photo","has_stickers":false,"minithumbnail":null,"sizes":[{{"@type":"photoSize","type":"x","photo":{file},"width":640,"height":480,"progressive_sizes":[]}}]}},"caption":{CAPTION},"show_caption_above_media":false,"has_spoiler":{spoiler},"is_secret":false}}"#
     )
+}
+
+/// `uploading_file` with no local copy.
+fn remote_file(id: i32) -> String {
+    let local = crate::ui::demo::demo_media_allowlist().join("demo-clip-12s.mp4");
+    let local = serde_json::to_string(&local.to_string_lossy()).expect("path");
+    uploading_file(id, UPLOAD_SIZE / 2)
+        .replace(&local, r#""""#)
+        .replace(
+            r#""is_downloading_completed":true"#,
+            r#""is_downloading_completed":false"#,
+        )
 }
 
 fn video(file: i32, spoiler: bool) -> String {
@@ -104,54 +131,47 @@ fn document(name: &str, mime: &str, file: &str) -> String {
 }
 
 impl Case {
-    fn new(cx: &mut TestAppContext, media: Media, failed: bool) -> Self {
+    fn new(cx: &mut TestAppContext, media: Media, out: Out) -> Self {
         let (app, mut vcx) = new_app_with_layout(cx, LayoutStyle::Floating, false);
         let file = 9801;
+        let uploading = uploading_file(file, UPLOAD_SIZE / 2);
         let mut path = None;
+        let mut content = String::new();
+        let mut one = |built: String| {
+            content = built;
+            vec![update(ID, 0, out, &content)]
+        };
         let updates = match media {
-            Media::Photo => vec![update(ID, 0, failed, &photo(file, false))],
-            Media::SpoilerPhoto => vec![update(ID, 0, failed, &photo(file, true))],
-            Media::Video => vec![update(ID, 0, failed, &video(file, false))],
+            Media::Photo => one(photo(&uploading, false)),
+            Media::RemotePhoto => one(photo(&remote_file(file), false)),
+            Media::SpoilerPhoto => one(photo(&uploading, true)),
+            Media::Video => one(video(file, false)),
             Media::AlbumTile => (0..2)
-                .map(|i| update(ID + i, ID, failed, &video(file + i as i32, false)))
+                .map(|i| update(ID + i, ID, out, &video(file + i as i32, false)))
                 .collect(),
             Media::SpoilerAlbumTile => (0..2)
-                .map(|i| update(ID + i, ID, failed, &video(file + i as i32, true)))
+                .map(|i| update(ID + i, ID, out, &video(file + i as i32, true)))
                 .collect(),
-            Media::Gif => {
-                let file = uploading_file(file, UPLOAD_SIZE / 2);
-                let content = format!(
-                    r#"{{"@type":"messageAnimation","animation":{{"@type":"animation","duration":4,"width":640,"height":360,"file_name":"a.mp4","mime_type":"video/mp4","has_stickers":false,"minithumbnail":null,"thumbnail":null,"animation":{file}}},"caption":{CAPTION},"show_caption_above_media":false,"has_spoiler":false,"is_secret":false}}"#
-                );
-                vec![update(ID, 0, failed, &content)]
-            }
+            Media::Gif => one(format!(
+                r#"{{"@type":"messageAnimation","animation":{{"@type":"animation","duration":4,"width":640,"height":360,"file_name":"a.mp4","mime_type":"video/mp4","has_stickers":false,"minithumbnail":null,"thumbnail":null,"animation":{uploading}}},"caption":{CAPTION},"show_caption_above_media":false,"has_spoiler":false,"is_secret":false}}"#
+            )),
             Media::VideoNote => {
                 // Inline playback, as with a decoder, on any machine.
                 crate::ui::video_player::tests::queue_scripted_ready();
-                let file = uploading_file(file, UPLOAD_SIZE / 2);
-                let content = format!(
-                    r#"{{"@type":"messageVideoNote","video_note":{{"@type":"videoNote","duration":6,"waveform":"","length":240,"minithumbnail":null,"thumbnail":null,"speech_recognition_result":null,"video":{file}}},"is_viewed":false,"is_secret":false}}"#
-                );
-                vec![update(ID, 0, failed, &content)]
+                one(format!(
+                    r#"{{"@type":"messageVideoNote","video_note":{{"@type":"videoNote","duration":6,"waveform":"","length":240,"minithumbnail":null,"thumbnail":null,"speech_recognition_result":null,"video":{uploading}}},"is_viewed":false,"is_secret":false}}"#
+                ))
             }
-            Media::PictureFile => {
-                let file = uploading_file(file, UPLOAD_SIZE / 2);
-                vec![update(
-                    ID,
-                    0,
-                    failed,
-                    &document("d.png", "image/png", &file),
-                )]
-            }
+            Media::PictureFile => one(document("d.png", "image/png", &uploading)),
             Media::ThumbedDocument => {
                 // An executable: opening it asks first, in Quill's own box.
                 let exe = std::env::temp_dir().join(format!(
-                    "quill-upload-click-{}-{failed}-{:?}.exe",
+                    "quill-upload-click-{}-{out:?}-{:?}.exe",
                     std::process::id(),
                     std::thread::current().id()
                 ));
                 std::fs::write(&exe, b"x").expect("write document");
-                let file = uploading_file(file, UPLOAD_SIZE / 2).replace(
+                let file = uploading.replace(
                     &serde_json::to_string(
                         &crate::ui::demo::demo_media_allowlist()
                             .join("demo-clip-12s.mp4")
@@ -161,12 +181,7 @@ impl Case {
                     &serde_json::to_string(&exe.to_string_lossy()).expect("path"),
                 );
                 path = Some(exe);
-                vec![update(
-                    ID,
-                    0,
-                    failed,
-                    &document("setup.exe", "application/octet-stream", &file),
-                )]
+                one(document("setup.exe", "application/octet-stream", &file))
             }
         };
         app.update(&mut vcx, |app, cx| {
@@ -178,18 +193,80 @@ impl Case {
                 history.messages.clear();
             }
             app.apply_demo_uploads(updates, cx);
+            if let Some(session) = app.demo_session.as_mut() {
+                // A delivered GIF then shows its still, decoder or not.
+                session.settings.media_prefs.autoplay_gifs = false;
+            }
         });
         frames(&mut vcx);
         app.update(&mut vcx, |app, cx| app.jump_to_latest_messages(cx));
         frames(&mut vcx);
-        Self {
+        let mut case = Self {
             media,
-            failed,
+            content,
             app,
             vcx,
             asked_to_play: false,
             document: path,
+        };
+        if out == Out::Editing {
+            case.start_edit();
         }
+        case
+    }
+
+    /// A media edit of the message goes out.
+    fn start_edit(&mut self) {
+        self.app.update(&mut self.vcx, |app, cx| {
+            let session = app.demo_session.as_mut().expect("a demo session");
+            let request =
+                session.request_for_message(RequestPurpose::EditMessage, ChatId(11), MessageId(ID));
+            session.media.edit_uploads.start(
+                EditUpload {
+                    request,
+                    chat_id: ChatId(11),
+                    message_id: MessageId(ID),
+                    kind: quill::composer::EditMediaKind::Video,
+                    path: "/nowhere/new.mp4".into(),
+                    file: None,
+                    stage: Default::default(),
+                },
+                &session.requests,
+            );
+            app.notify_conversation(cx);
+            cx.notify();
+        });
+        frames(&mut self.vcx);
+    }
+
+    /// The upload ends: the edit is answered, or the send goes through.
+    fn finish_upload(&mut self, out: Out) {
+        let content = &self.content;
+        let sent = format!(
+            r#"{{"@type":"updateMessageSendSucceeded","old_message_id":{ID},"message":{{"id":{},"chat_id":11,"is_outgoing":true,"date":1790640000,"content":{content}}}}}"#,
+            ID + 100
+        );
+        self.app.update(&mut self.vcx, |app, cx| {
+            if out == Out::Editing {
+                let session = app.demo_session.as_mut().expect("a demo session");
+                let request = session
+                    .media
+                    .edit_uploads
+                    .of(ChatId(11), MessageId(ID), &session.requests)
+                    .map(|edit| edit.request)
+                    .expect("the edit");
+                session.requests.take(request);
+                app.notify_conversation(cx);
+                cx.notify();
+            } else {
+                app.apply_demo_uploads(vec![sent], cx);
+            }
+        });
+        frames(&mut self.vcx);
+    }
+
+    fn shows(&mut self, selector: String) -> bool {
+        self.vcx.debug_bounds(selector.leak()).is_some()
     }
 
     fn disc(&mut self) -> gpui_kit::Bounds<gpui_kit::Pixels> {
@@ -245,9 +322,12 @@ impl Case {
         let media = self.media;
         let asked_to_play = self.asked_to_play;
         self.app.read_with(&self.vcx, |app, _| match media {
-            Media::Photo | Media::Gif | Media::Video | Media::PictureFile | Media::AlbumTile => {
-                app.viewer.state.is_open()
-            }
+            Media::Photo
+            | Media::RemotePhoto
+            | Media::Gif
+            | Media::Video
+            | Media::PictureFile
+            | Media::AlbumTile => app.viewer.state.is_open(),
             Media::VideoNote => asked_to_play,
             Media::ThumbedDocument => app.privacy.extra.file_open.is_some(),
             Media::SpoilerPhoto | Media::SpoilerAlbumTile => app
@@ -258,8 +338,9 @@ impl Case {
     }
 }
 
-const ALL: [Media; 9] = [
+const ALL: [Media; 10] = [
     Media::Photo,
+    Media::RemotePhoto,
     Media::Gif,
     Media::Video,
     Media::VideoNote,
@@ -270,14 +351,22 @@ const ALL: [Media; 9] = [
     Media::SpoilerAlbumTile,
 ];
 
+fn states(media: Media) -> Vec<Out> {
+    match media {
+        // A round video message's media cannot be edited.
+        Media::VideoNote => vec![Out::Sending, Out::Failed],
+        _ => vec![Out::Sending, Out::Failed, Out::Editing],
+    }
+}
+
 fn click_beside_disc_acts(cx: &mut TestAppContext, media: Media) {
-    for failed in [false, true] {
-        let mut case = Case::new(cx, media, failed);
-        assert!(!case.acted(), "{media:?} failed={failed}: acted on its own");
+    for out in states(media) {
+        let mut case = Case::new(cx, media, out);
+        assert!(!case.acted(), "{media:?} {out:?}: acted on its own");
         case.click_beside_disc();
         assert!(
             case.acted(),
-            "{media:?} failed={failed}: a click beside the disc did nothing"
+            "{media:?} {out:?}: a click beside the disc did nothing"
         );
     }
 }
@@ -285,6 +374,19 @@ fn click_beside_disc_acts(cx: &mut TestAppContext, media: Media) {
 #[gpui_kit::test]
 fn a_click_beside_the_disc_opens_an_uploading_photo(cx: &mut TestAppContext) {
     click_beside_disc_acts(cx, Media::Photo);
+}
+
+#[gpui_kit::test]
+fn a_click_beside_the_disc_opens_an_uploading_photo_that_is_not_here(cx: &mut TestAppContext) {
+    let case = Case::new(cx, Media::RemotePhoto, Out::Failed);
+    let here = case.app.read_with(&case.vcx, |app, _| {
+        app.session()
+            .and_then(|session| session.file(quill::ids::FileId(9801)))
+            .is_some_and(|file| file.usable_path().is_some())
+    });
+    assert!(!here, "the fixture has no local copy");
+    drop(case);
+    click_beside_disc_acts(cx, Media::RemotePhoto);
 }
 
 #[gpui_kit::test]
@@ -325,28 +427,28 @@ fn a_click_beside_the_disc_reveals_an_uploading_spoiler(cx: &mut TestAppContext)
 
 #[gpui_kit::test]
 fn the_link_under_an_uploading_documents_name_opens_it(cx: &mut TestAppContext) {
-    for failed in [false, true] {
-        let mut case = Case::new(cx, Media::ThumbedDocument, failed);
+    for out in states(Media::ThumbedDocument) {
+        let mut case = Case::new(cx, Media::ThumbedDocument, out);
         let selector: &'static str = format!("doc-action-{ID}").leak();
         let link = case.vcx.debug_bounds(selector).expect(selector);
         case.click(link.center());
-        assert!(case.acted(), "failed={failed}: the link did nothing");
+        assert!(case.acted(), "{out:?}: the link did nothing");
     }
 }
 
 #[gpui_kit::test]
 fn a_click_on_the_disc_does_not_also_act_on_the_media(cx: &mut TestAppContext) {
     for media in ALL {
-        for failed in [false, true] {
-            let mut case = Case::new(cx, media, failed);
+        for out in states(media) {
+            let mut case = Case::new(cx, media, out);
             let disc = case.disc();
             case.click(disc.center());
-            assert!(!case.acted(), "{media:?} failed={failed}");
+            assert!(!case.acted(), "{media:?} {out:?}");
             // A pending send asks before it cancels; a failed one retries.
             let asked = case
                 .app
                 .read_with(&case.vcx, |app, _| app.cancel_upload_asked());
-            assert_eq!(asked, !case.failed, "{media:?} failed={failed}");
+            assert_eq!(asked, out != Out::Failed, "{media:?} {out:?}");
         }
     }
 }
@@ -361,8 +463,8 @@ fn the_disc_is_the_only_button_and_tab_stop_of_uploading_media(cx: &mut TestAppC
             Media::VideoNote => 2,
             _ => 1,
         };
-        for failed in [false, true] {
-            let mut case = Case::new(cx, media, failed);
+        for out in states(media) {
+            let mut case = Case::new(cx, media, out);
             // A file that is here has "Quick Look" under its name.
             let quick_look = matches!(media, Media::ThumbedDocument)
                 && case.vcx.update(|window, _| window.can_preview_files());
@@ -374,29 +476,55 @@ fn the_disc_is_the_only_button_and_tab_stop_of_uploading_media(cx: &mut TestAppC
                 .into_iter()
                 .filter_map(|id| find_node(&tree, id))
                 .filter(|node| node.role == Role::Button)
-                // The row's own menu button, on every message.
-                .filter(|node| node.label.as_deref() != Some(tr(keys::Q_MEDIA_MESSAGE_ACTIONS)))
+                // The row's own buttons: its menu, and on a delivered
+                // message (under edit) reply and react.
+                .filter(|node| {
+                    ![
+                        keys::Q_MEDIA_MESSAGE_ACTIONS,
+                        keys::Q_MEDIA_REPLY,
+                        keys::Q_MEDIA_REACT_2,
+                    ]
+                    .into_iter()
+                    .any(|key| node.label.as_deref() == Some(tr(key)))
+                })
                 .collect();
             let labels: Vec<_> = buttons
                 .iter()
                 .filter_map(|node| node.label.clone())
                 .collect();
-            assert_eq!(
-                buttons.len(),
-                controls,
-                "{media:?} failed={failed}: {labels:?}"
-            );
+            assert_eq!(buttons.len(), controls, "{media:?} {out:?}: {labels:?}");
             assert!(
                 buttons
                     .iter()
                     .any(|node| node.bounds.is_some_and(|b| b.contains(&disc.center()))),
-                "{media:?} failed={failed}: {labels:?}"
+                "{media:?} {out:?}: {labels:?}"
             );
             assert_eq!(
                 tab_stops(&mut case),
                 controls,
-                "{media:?} failed={failed}: {labels:?}"
+                "{media:?} {out:?}: {labels:?}"
             );
+        }
+    }
+}
+
+#[gpui_kit::test]
+fn no_badge_sits_under_the_upload_sizes(cx: &mut TestAppContext) {
+    for (media, badge) in [(Media::Gif, "gif-badge"), (Media::PictureFile, "file-pill")] {
+        for out in states(media) {
+            let mut case = Case::new(cx, media, out);
+            assert!(
+                case.shows(format!("upload-status-{ID}")),
+                "{media:?} {out:?}: the sizes"
+            );
+            assert!(!case.shows(badge.into()), "{media:?} {out:?}: a badge");
+            case.finish_upload(out);
+            let id = if out == Out::Editing { ID } else { ID + 100 };
+            assert!(
+                !case.shows(format!("upload-status-{id}")),
+                "{media:?} {out:?}: still uploading"
+            );
+            assert!(case.shows(badge.into()), "{media:?} {out:?}: no badge back");
         }
     }
 }

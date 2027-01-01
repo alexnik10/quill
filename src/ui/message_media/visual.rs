@@ -350,6 +350,8 @@ pub(in crate::ui) fn animation_attachment(
     let thumb_id = animation.thumb_file_id().unwrap_or(FileId(0));
     let mime = animation.mime_type.clone();
     let gif = gif.filter(|_| playing);
+    // The upload's sizes take the corner of the "GIF" badge.
+    let uploading = upload.is_some();
     // The GIF and the controls over it are drawn by the animation layer.
     let gif_live = gif.is_some() && !(animation.is_secret || animation.has_spoiler);
     // A still only: the clip itself is not a picture. A `.gif` file is one.
@@ -443,7 +445,7 @@ pub(in crate::ui) fn animation_attachment(
                         .map(|this| corners.round(this))
                         .object_fit(ObjectFit::Cover),
                 )
-                .child(gif_badge())
+                .when(!uploading, |this| this.child(gif_badge()))
                 .child(
                     div()
                         .absolute()
@@ -507,7 +509,6 @@ pub(in crate::ui) fn animation_attachment(
     } else {
         MediaDisc::Play
     };
-    let uploading = upload.is_some();
     let gif_visual = div()
         .id(("gif-visual", row_id))
         .relative()
@@ -527,7 +528,9 @@ pub(in crate::ui) fn animation_attachment(
             },
         )
         .child(picture)
-        .when(!live && !gif_live, |this| this.child(gif_badge()));
+        .when(!live && !gif_live && !uploading, |this| {
+            this.child(gif_badge())
+        });
     let gif_frame = div()
         .relative()
         .group(MEDIA_VISUAL_GROUP)

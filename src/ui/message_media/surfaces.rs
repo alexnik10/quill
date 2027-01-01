@@ -94,6 +94,7 @@ pub(super) fn live_tile(
 /// The "GIF" badge in a GIF tile's top-left corner.
 pub(super) fn gif_badge() -> Div {
     div()
+        .debug_selector(|| "gif-badge".to_string())
         .absolute()
         .top_1()
         .left_1()

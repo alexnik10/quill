@@ -80,6 +80,8 @@ pub(in crate::ui) fn picture_file_attachment(
         .as_deref()
         .is_some_and(|path| crate::ui::hdr_image::has_hdr(path, cx));
     let format = quill::media_viewer::picture_format_label(doc);
+    // The upload's sizes take the corner of the format pill.
+    let uploading = upload.is_some();
     let still = full_path.as_ref().map(|path| {
         fill(img(sized_media(path, (frame_w, frame_h), dims, Fit::Cover)))
             .with_fallback(|| div().into_any_element())
@@ -95,7 +97,7 @@ pub(in crate::ui) fn picture_file_attachment(
                     .absolute()
                     .inset_0()
                     .child(fill(img(ImageSource::Render(frame))))
-                    .child(file_pill(format.clone(), hdr))
+                    .children((!uploading).then(|| file_pill(format.clone(), hdr)))
                     .child(name_badge(name.clone(), status.clone(), frame_w))
                     .into_any_element()
             };
@@ -112,7 +114,6 @@ pub(in crate::ui) fn picture_file_attachment(
         }
         None => still,
     };
-    let uploading = upload.is_some();
     let disc = (full_path.is_none() && !uploading).then(|| {
         let state = if downloading_now {
             MediaDisc::Progress(download_fraction(file_id, files))
@@ -152,7 +153,7 @@ pub(in crate::ui) fn picture_file_attachment(
         .children(preview)
         .children(picture)
         .children(disc)
-        .child(file_pill(format, hdr))
+        .children((!uploading).then(|| file_pill(format, hdr)))
         .child(name_badge(name, status, frame_w))
         .into_any_element();
     with_upload(row_id, card, upload, upload_context, cx)
@@ -163,6 +164,7 @@ pub(in crate::ui) fn picture_file_attachment(
 /// colours: it sits on the picture, not the theme.
 fn file_pill(format: String, hdr: bool) -> Div {
     div()
+        .debug_selector(|| "file-pill".to_string())
         .absolute()
         .top_1()
         .left_1()
