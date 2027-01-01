@@ -3075,13 +3075,13 @@ fn section_2_3_uploading_media_has_no_nested_buttons_and_contextual_row_disc(
     assert!(
         buttons
             .iter()
-            .any(|l| l == "Cancel Upload, Video 1 of 2, 03:07"),
+            .any(|l| l == "Cancel Upload, Video, 03:07, 1 of 2"),
         "uploading 2-video album tile 1 must carry contextual Cancel Upload: {buttons:?}"
     );
     assert!(
         buttons
             .iter()
-            .any(|l| l == "Cancel Upload, Video 2 of 2, 03:07"),
+            .any(|l| l == "Cancel Upload, Video, 03:07, 2 of 2"),
         "uploading 2-video album tile 2 must carry contextual Cancel Upload: {buttons:?}"
     );
     assert!(

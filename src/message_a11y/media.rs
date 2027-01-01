@@ -334,7 +334,8 @@ fn format_amount(amount: i64) -> String {
 }
 
 /// Accessible label for an album tile button (`album_tile`):
-/// `{Type} [N of M][, {duration}][, {item caption}]`.
+/// - video with duration: `Video, {duration}[, N of M][, {item caption}]`
+/// - other media: `{Type}[ N of M][, {item caption}]`
 pub fn album_tile_a11y_label(content: &MessageContent, item: Option<&MediaItemA11y>) -> String {
     let kind = match content {
         MessageContent::Photo(_) => tr(keys::IN_DLG_PHOTO),
@@ -342,15 +343,25 @@ pub fn album_tile_a11y_label(content: &MessageContent, item: Option<&MediaItemA1
         MessageContent::Animation(_) => tr(keys::Q_MEDIA_GIF),
         _ => tr(keys::IN_DLG_FILE),
     };
-    let head = match item.and_then(MediaItemA11y::position_label) {
-        Some(pos) => format!("{kind} {pos}"),
-        None => kind.to_string(),
+    let duration = match content {
+        MessageContent::Video(video) if video.duration > 0 => {
+            Some(format_duration_text(i64::from(video.duration)))
+        }
+        _ => None,
     };
-    let mut parts = vec![head];
-    if let MessageContent::Video(video) = content
-        && video.duration > 0
-    {
-        parts.push(format_duration_text(i64::from(video.duration)));
+    let pos = item.and_then(MediaItemA11y::position_label);
+    let mut parts = Vec::new();
+    if let Some(duration) = duration {
+        parts.push(kind.to_string());
+        parts.push(duration);
+        if let Some(pos) = pos {
+            parts.push(pos);
+        }
+    } else {
+        parts.push(match pos {
+            Some(pos) => format!("{kind} {pos}"),
+            None => kind.to_string(),
+        });
     }
     if let Some(caption) = item.and_then(MediaItemA11y::caption_text) {
         parts.push(caption.to_string());
@@ -359,7 +370,7 @@ pub fn album_tile_a11y_label(content: &MessageContent, item: Option<&MediaItemA1
 }
 
 /// Contextual accessible label for an interactive media spoiler reveal button:
-/// `Reveal spoiler, {Type} [N of M][, {duration}][, {item caption}]`.
+/// `Reveal spoiler, <album_tile_a11y_label>`.
 pub fn media_spoiler_a11y_label(content: &MessageContent, item: Option<&MediaItemA11y>) -> String {
     format!(
         "{}, {}",

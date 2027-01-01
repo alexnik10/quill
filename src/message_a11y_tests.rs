@@ -1246,7 +1246,7 @@ fn album_tile_and_media_spoiler_labels_format_position_duration_and_caption() {
     );
     assert_eq!(
         album_tile_a11y_label(&video, Some(&item_2)),
-        "Video 2 of 3, 00:07, Summer clip"
+        "Video, 00:07, 2 of 3, Summer clip"
     );
     assert_eq!(
         media_spoiler_a11y_label(&photo, None),
@@ -1259,7 +1259,7 @@ fn album_tile_and_media_spoiler_labels_format_position_duration_and_caption() {
     assert_eq!(media_spoiler_a11y_label(&gif, None), "Reveal spoiler, GIF");
     assert_eq!(
         media_spoiler_a11y_label(&video, Some(&item_2)),
-        "Reveal spoiler, Video 2 of 3, 00:07, Summer clip"
+        "Reveal spoiler, Video, 00:07, 2 of 3, Summer clip"
     );
 }
 
