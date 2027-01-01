@@ -2433,7 +2433,7 @@ fn assert_no_nested_buttons(tree: &A11yTreeSnapshot, root: NodeId) {
 }
 
 #[gpui_kit::test]
-fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppContext) {
+fn history_media_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppContext) {
     use quill::ids::FileId;
     use quill::state::{HistoryMessage, SendState};
     use quill::telegram::envelope::{
@@ -3086,9 +3086,7 @@ fn section_2_3_controls_have_contextual_labels_and_clean_roles(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn section_2_3_uploading_media_has_no_nested_buttons_and_contextual_row_disc(
-    cx: &mut TestAppContext,
-) {
+fn uploading_media_has_no_nested_buttons_and_contextual_row_disc(cx: &mut TestAppContext) {
     use crate::ui::history::upload_demo::{
         UPLOAD_SIZE, pending_document, pending_video, pending_voice, uploading_file,
     };

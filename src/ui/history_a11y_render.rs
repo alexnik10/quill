@@ -8,8 +8,7 @@
 //!   anchoring, keyboard-only inset focus rings, and AccessKit actions.
 //! - Unified empty/error/loading `Role::List` placeholders.
 //! - Accessible row names (`history_row_a11y_name`, delegating directly to
-//!   `quill::message_a11y`). Stage 3 attaches `Role::Document` opt-in at text
-//!   and `RichMessage` mount points (never on the whole row wrapper).
+//!   `quill::message_a11y`).
 #![deny(clippy::indexing_slicing)]
 
 use super::app::QuillApp;
@@ -261,10 +260,6 @@ impl QuillApp {
     /// Wrap a rendered message row body with strict `Role::ListItem` semantics,
     /// `.skip_tab_stops(...)` isolation, quiet LMB focus anchoring, keyboard
     /// focus ring, and AccessKit `Focus`/`ScrollIntoView` actions.
-    ///
-    /// `row_focused` is also passed to row content builders so Stage 3 can
-    /// mount opt-in `Role::Document` subtrees and inline synthetic children on
-    /// the focused row's text or article body (never on this row wrapper).
     pub(super) fn wrap_history_row_a11y(
         &self,
         ix: usize,

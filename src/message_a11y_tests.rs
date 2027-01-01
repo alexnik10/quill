@@ -188,7 +188,7 @@ fn via_bot_normalizes_missing_at_sign_and_works_without_sender_name() {
 }
 
 #[test]
-fn outgoing_messages_omit_me_and_place_status_in_stage2_positions() {
+fn outgoing_messages_omit_me_and_order_delivery_status() {
     let mut msg = message(MessageContent::Text(TextContent::plain("Hi")), true);
     let mut context = MessageA11yContext {
         receipt: OutboxReceiptView::Read,

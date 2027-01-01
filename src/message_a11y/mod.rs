@@ -566,8 +566,8 @@ fn status_line(
     (!parts.is_empty()).then(|| parts.join(" "))
 }
 
-/// Block 5: `"Reactions: 👍 2, ❤️"`. Custom and paid reactions stay deferred to
-/// Stage 5.
+/// Block 5: `"Reactions: 👍 2, ❤️"`. Custom and paid reactions are currently
+/// omitted.
 fn reactions_line(message: &HistoryMessage) -> Option<String> {
     let reactions = message.interaction_info.as_ref()?.reactions.as_ref()?;
     let parts: Vec<String> = reactions
