@@ -853,10 +853,9 @@
 "qll_media_a11y_at_time" = "at {time}";
 "qll_media_a11y_views#one" = "{count} Views";
 "qll_media_a11y_views#other" = "{count} Views";
-"qll_media_a11y_reply_to" = "In reply to {name}";
-"qll_media_a11y_reply_to_story" = "In reply to story";
-"qll_media_a11y_reply_to_story_from" = "In reply to story from {name}";
-"qll_media_a11y_reply_to_deleted" = "In reply to deleted message";
+"qll_media_a11y_reply_to_story" = "Reply to story";
+"qll_media_a11y_reply_to_story_from" = "Reply to story from {name}";
+"qll_media_a11y_reply_to_deleted" = "Reply to deleted message";
 "qll_media_a11y_transcript" = "Transcript: {text}";
 "qll_media_a11y_collapsed" = "collapsed";
 "qll_media_a11y_out_of_block_quote" = "Out of block quote";
@@ -872,7 +871,6 @@
 "qll_media_a11y_out_of_table" = "Out of table";
 "qll_media_a11y_not_fully_loaded" = "Not fully loaded";
 "qll_media_a11y_item_of" = "{index} of {total}";
-"qll_media_a11y_retry_download" = "Retry download of {name}";
 "qll_media_empty_media_title" = "No media to show";
 "qll_media_empty_photos_title" = "No photos to show";
 "qll_media_empty_videos_title" = "No videos to show";

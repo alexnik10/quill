@@ -44,7 +44,6 @@
 "qll_misc_camera" = "Камера";
 "qll_misc_camera_device_linking_is_available" = "Привязка устройства по камере доступна на macOS.";
 "qll_misc_cancel_download" = "Отменить загрузку";
-"qll_misc_cancel_download_of" = "Отменить загрузку {name}";
 "qll_misc_cannot_forward_this_message" = "Это сообщение нельзя переслать";
 "qll_misc_change_tab_layout" = "Изменить расположение вкладок";
 "qll_misc_changing_colors_needs_telegram_premium" = "Для смены цветов нужен Telegram Premium.";
@@ -449,6 +448,7 @@
 "qll_misc_restore_chat_windows" = "Восстановить окна чатов?";
 "qll_misc_resume" = "Продолжить";
 "qll_misc_retry" = "Повторить";
+"qll_misc_retry_download" = "Повторить скачивание";
 "qll_misc_reveal_spoiler" = "Показать спойлер";
 "qll_misc_rotate" = "Повернуть";
 "qll_misc_s_telegram_client_doesnt_support" = "Клиент Telegram у {name} не поддерживает эту функцию. Чтобы она заработала, нужно установить обновление.";

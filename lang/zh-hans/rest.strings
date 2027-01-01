@@ -24,7 +24,6 @@
 "qll_rest_language_links_need_a_signed" = "语言链接需要一个已登录的账号";
 "qll_rest_left_after" = "（之后还剩 {max}）";
 "qll_rest_open_gift_link" = "打开礼物链接";
-"qll_rest_open_picture_file" = "打开图片文件 {name}";
 "qll_rest_picture" = "图片";
 "qll_rest_replay_the_message_effect" = "重播消息特效";
 "qll_rest_search_members" = "搜索成员";

@@ -136,7 +136,7 @@ impl DocOrigin {
 }
 
 /// Primary button `aria_label` for a document row (`doc-disc` or `doc-thumb`):
-/// `{Open | Cancel download of | Retry download of | Download} {name}[, {size}][, {N of M}][, {caption}]`.
+/// `{Open {name} | Cancel download, {name} | Retry download, {name} | Download {name}}[, {size}][, {N of M}][, {caption}]`.
 pub(super) fn document_primary_a11y_label(
     name: &str,
     size_label: &str,
@@ -145,12 +145,19 @@ pub(super) fn document_primary_a11y_label(
     failed_now: bool,
     item: Option<&quill::message_a11y::MediaItemA11y>,
 ) -> String {
+    let with_name = |verb: &str| {
+        if name.is_empty() {
+            verb.to_string()
+        } else {
+            format!("{verb}, {name}")
+        }
+    };
     let action = if ready {
         tr_with(keys::Q_MISC_OPEN_2, &[("name", name)])
     } else if downloading_now {
-        tr_with(keys::Q_MISC_CANCEL_DOWNLOAD_OF, &[("name", name)])
+        with_name(tr(keys::Q_MISC_CANCEL_DOWNLOAD))
     } else if failed_now {
-        tr_with(keys::Q_MEDIA_A11Y_RETRY_DOWNLOAD, &[("name", name)])
+        with_name(tr(keys::Q_MISC_RETRY_DOWNLOAD))
     } else {
         tr_with(keys::Q_MISC_DOWNLOAD, &[("name", name)])
     };
@@ -524,11 +531,11 @@ mod tests {
         );
         assert_eq!(
             document_primary_a11y_label("report.pdf", "450 KB", false, true, false, None),
-            "Cancel download of report.pdf, 450 KB"
+            "Cancel download, report.pdf, 450 KB"
         );
         assert_eq!(
             document_primary_a11y_label("report.pdf", "450 KB", false, false, true, Some(&item)),
-            "Retry download of report.pdf, 450 KB, 2 of 3, Q4 notes"
+            "Retry download, report.pdf, 450 KB, 2 of 3, Q4 notes"
         );
         assert_eq!(
             document_primary_a11y_label("report.pdf", "", false, false, false, Some(&item)),

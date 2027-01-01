@@ -166,7 +166,7 @@ fn an_incoming_text_reads_sender_headers_text_status_and_reactions() {
     let name = message_accessibility_name(&msg, &context, &Revealed::default(), &idle_files);
     assert_eq!(
         name,
-        "Ada\nvia @gif\nIn reply to Grace\nForwarded from News (Bob)\nHello there\nPinned\n\
+        "Ada\nvia @gif\nReply to Grace\nForwarded from News (Bob)\nHello there\nPinned\n\
          Received edited at 14:05 3 replies\nReactions: 👍 2, ❤"
     );
     assert!(!name.contains("Ignored Preview"));
@@ -328,15 +328,15 @@ fn short_reply_headers_cover_all_variants() {
     };
     check(
         ReplyA11yView::Message(Some("Ada › Design".into())),
-        "In reply to Ada › Design",
+        "Reply to Ada › Design",
     );
     check(ReplyA11yView::Message(None), "Reply");
     check(
         ReplyA11yView::Story(Some("Ada".into())),
-        "In reply to story from Ada",
+        "Reply to story from Ada",
     );
-    check(ReplyA11yView::Story(None), "In reply to story");
-    check(ReplyA11yView::Deleted, "In reply to deleted message");
+    check(ReplyA11yView::Story(None), "Reply to story");
+    check(ReplyA11yView::Deleted, "Reply to deleted message");
     check(ReplyA11yView::Loading, "Reply");
 }
 
@@ -741,12 +741,13 @@ fn voice_and_video_notes_report_not_played_both_directions_and_transcripts() {
         thumb_height: 0,
     };
     let vn_msg = message(MessageContent::VideoNote(vn), false);
+    let sized_done = |_: FileId| (DownloadStatusView::Done, Some(2 * 1024 * 1024));
     assert_eq!(
         message_accessibility_name(
             &vn_msg,
             &MessageA11yContext::default(),
             &Revealed::default(),
-            &done_files
+            &sized_done
         ),
         "Video message, View once, Not played, 00:08\nReceived"
     );
@@ -774,14 +775,17 @@ fn video_and_animation_omit_dimensions_and_honor_media_spoilers() {
         alternatives: Vec::new(),
     };
     let vmsg = message(MessageContent::Video(video), false);
+    let sized_done = |_: FileId| (DownloadStatusView::Done, Some(5 * 1024 * 1024));
     let spoken = message_accessibility_name(
         &vmsg,
         &MessageA11yContext::default(),
         &Revealed::default(),
-        &done_files,
+        &sized_done,
     );
-    assert_eq!(spoken, "Video, Hidden media, clip.mp4, 00:09\nReceived");
+    assert_eq!(spoken, "Video, Hidden media, 00:09\nReceived");
     assert!(!spoken.contains("1920"));
+    assert!(!spoken.contains("clip.mp4"));
+    assert!(!spoken.contains("MB"));
 
     let anim = AnimationContent {
         duration: 2,
@@ -804,9 +808,33 @@ fn video_and_animation_omit_dimensions_and_honor_media_spoilers() {
             &amsg,
             &MessageA11yContext::default(),
             &Revealed::default(),
-            &done_files
+            &sized_done
         ),
-        "GIF, View once, Hidden media, cat.mp4, 00:02\nReceived"
+        "GIF, View once, Hidden media, 00:02\nReceived"
+    );
+
+    let sticker = crate::telegram::envelope::StickerContent {
+        emoji: "😀".into(),
+        width: 512,
+        height: 512,
+        format: crate::telegram::envelope::StickerFormat::Webp,
+        file_id: FileId(11),
+        thumb_file_id: None,
+        thumb_width: 0,
+        thumb_height: 0,
+        is_premium: false,
+        premium: None,
+        set_id: 0,
+    };
+    let smsg = message(MessageContent::Sticker(sticker), false);
+    assert_eq!(
+        message_accessibility_name(
+            &smsg,
+            &MessageA11yContext::default(),
+            &Revealed::default(),
+            &sized_done
+        ),
+        "Sticker, 😀\nReceived"
     );
 }
 

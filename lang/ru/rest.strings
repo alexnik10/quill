@@ -23,7 +23,6 @@
 "qll_rest_language_links_need_a_signed" = "Для языковых ссылок нужно войти в аккаунт";
 "qll_rest_left_after" = " (осталось {max})";
 "qll_rest_open_gift_link" = "Открыть ссылку на подарок";
-"qll_rest_open_picture_file" = "Открыть файл изображения {name}";
 "qll_rest_picture" = "Изображение";
 "qll_rest_replay_the_message_effect" = "Повторить эффект сообщения";
 "qll_rest_search_members" = "Поиск участников";

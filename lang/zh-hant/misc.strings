@@ -42,7 +42,6 @@
 "qll_misc_camera" = "攝影機";
 "qll_misc_camera_device_linking_is_available" = "macOS 上可以連結攝影機裝置。";
 "qll_misc_cancel_download" = "取消下載";
-"qll_misc_cancel_download_of" = "取消下載 {name}";
 "qll_misc_cannot_forward_this_message" = "這則訊息無法轉傳";
 "qll_misc_change_tab_layout" = "變更分頁配置";
 "qll_misc_changing_colors_needs_telegram_premium" = "要改顏色需要 Telegram Premium。";
@@ -441,6 +440,7 @@
 "qll_misc_restore_chat_windows" = "要還原聊天視窗嗎？";
 "qll_misc_resume" = "繼續";
 "qll_misc_retry" = "重試";
+"qll_misc_retry_download" = "重試下載";
 "qll_misc_reveal_spoiler" = "顯示劇透";
 "qll_misc_rotate" = "旋轉";
 "qll_misc_s_telegram_client_doesnt_support" = "{name} 的 Telegram 用戶端不支援這個功能，要請對方先安裝更新才行。";

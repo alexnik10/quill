@@ -29,6 +29,7 @@ struct AttachmentSpec<'a> {
     song: Option<(&'a str, &'a str)>,
     name: Option<&'a str>,
     duration: i32,
+    omit_size: bool,
 }
 
 fn format_attachment(
@@ -64,7 +65,9 @@ fn format_attachment(
     if spec.duration > 0 {
         out.push(format_duration_text(i64::from(spec.duration)));
     }
-    if let Some(size) = size.filter(|&size| size > 0) {
+    if !spec.omit_size
+        && let Some(size) = size.filter(|&size| size > 0)
+    {
         out.push(format_size_text(size));
     }
     out
@@ -121,6 +124,7 @@ pub(super) fn content_parts(
                     view_once: note.is_secret,
                     not_played: !note.is_viewed,
                     duration: note.duration,
+                    omit_size: true,
                     ..Default::default()
                 },
                 file_status,
@@ -148,8 +152,8 @@ pub(super) fn content_parts(
                     kind: tr(keys::IN_DLG_VIDEO),
                     view_once: video.is_secret,
                     spoiler: media_spoiler_covered(video.has_spoiler),
-                    name: Some(&video.file_name),
                     duration: video.duration,
+                    omit_size: true,
                     ..Default::default()
                 },
                 file_status,
@@ -163,8 +167,8 @@ pub(super) fn content_parts(
                     kind: tr(keys::Q_MEDIA_GIF),
                     view_once: animation.is_secret,
                     spoiler: media_spoiler_covered(animation.has_spoiler),
-                    name: Some(&animation.file_name),
                     duration: animation.duration,
+                    omit_size: true,
                     ..Default::default()
                 },
                 file_status,
@@ -176,12 +180,9 @@ pub(super) fn content_parts(
             if !sticker.emoji.is_empty() {
                 out.push(sticker.emoji.clone());
             }
-            let (status, size) = file_status(sticker.file_id);
+            let (status, _) = file_status(sticker.file_id);
             if let Some(label) = download_status_label(status) {
                 out.push(label.to_string());
-            }
-            if let Some(size) = size.filter(|&size| size > 0) {
-                out.push(format_size_text(size));
             }
             parts = out;
             Vec::new()

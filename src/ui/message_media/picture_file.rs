@@ -140,7 +140,7 @@ pub(in crate::ui) fn picture_file_attachment(
         .bg(fill_muted())
         .when(!uploading, |this| {
             this.role(gpui_kit::Role::Button)
-                .aria_label(tr_with(keys::Q_REST_OPEN_PICTURE_FILE, &[("name", &name)]))
+                .aria_label(tr_with(keys::Q_MISC_OPEN_2, &[("name", &name)]))
                 .tab_index(0)
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {

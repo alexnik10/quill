@@ -482,7 +482,7 @@ fn push_header_lines(context: &MessageA11yContext, lines: &mut Vec<String>) {
 fn reply_line(reply: &ReplyA11yView) -> String {
     match reply {
         ReplyA11yView::Message(Some(name)) if !name.is_empty() => {
-            tr_with(keys::Q_MEDIA_A11Y_REPLY_TO, &[("name", name)])
+            tr_with(keys::PREVIEW_REPLY_TO, &[("name", name)])
         }
         ReplyA11yView::Message(_) | ReplyA11yView::Loading => tr(keys::Q_MISC_REPLY).to_string(),
         ReplyA11yView::Story(Some(name)) if !name.is_empty() => {

@@ -42,7 +42,6 @@
 "qll_misc_camera" = "摄像头";
 "qll_misc_camera_device_linking_is_available" = "摄像头设备关联只在 macOS 上可用。";
 "qll_misc_cancel_download" = "取消下载";
-"qll_misc_cancel_download_of" = "取消下载 {name}";
 "qll_misc_cannot_forward_this_message" = "这条消息没法转发";
 "qll_misc_change_tab_layout" = "更改标签页布局";
 "qll_misc_changing_colors_needs_telegram_premium" = "换颜色需要 Telegram Premium。";
@@ -441,6 +440,7 @@
 "qll_misc_restore_chat_windows" = "恢复聊天窗口？";
 "qll_misc_resume" = "继续";
 "qll_misc_retry" = "重试";
+"qll_misc_retry_download" = "重试下载";
 "qll_misc_reveal_spoiler" = "显示遮罩内容";
 "qll_misc_rotate" = "旋转";
 "qll_misc_s_telegram_client_doesnt_support" = "{name} 的 Telegram 客户端不支持这个功能，得先装上更新。";

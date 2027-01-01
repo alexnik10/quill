@@ -139,7 +139,6 @@
 "qll_rest_language_links_need_a_signed" = "Language links need a signed-in account";
 "qll_rest_left_after" = " ({max} left after)";
 "qll_rest_open_gift_link" = "Open Gift Link";
-"qll_rest_open_picture_file" = "Open picture file {name}";
 "qll_rest_picture" = "Picture";
 "qll_rest_replay_the_message_effect" = "Replay the message effect";
 "qll_rest_search_members" = "Search members";

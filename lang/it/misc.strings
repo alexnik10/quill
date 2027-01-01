@@ -42,7 +42,6 @@
 "qll_misc_camera" = "Fotocamera";
 "qll_misc_camera_device_linking_is_available" = "Il collegamento del dispositivo tramite fotocamera è disponibile su macOS.";
 "qll_misc_cancel_download" = "Annulla download";
-"qll_misc_cancel_download_of" = "Annulla il download di {name}";
 "qll_misc_cannot_forward_this_message" = "Impossibile inoltrare questo messaggio";
 "qll_misc_change_tab_layout" = "Cambia layout delle schede";
 "qll_misc_changing_colors_needs_telegram_premium" = "Per cambiare i colori serve Telegram Premium.";
@@ -443,6 +442,7 @@
 "qll_misc_restore_chat_windows" = "Ripristinare le finestre delle chat?";
 "qll_misc_resume" = "Riprendi";
 "qll_misc_retry" = "Riprova";
+"qll_misc_retry_download" = "Riprova il download";
 "qll_misc_reveal_spoiler" = "Mostra spoiler";
 "qll_misc_rotate" = "Ruota";
 "qll_misc_s_telegram_client_doesnt_support" = "Il client Telegram di {name} non supporta questa funzione. Deve prima installare un aggiornamento.";
